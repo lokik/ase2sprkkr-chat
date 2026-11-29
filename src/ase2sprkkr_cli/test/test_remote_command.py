@@ -89,6 +89,8 @@ def _record(*, state="running", filename=None, task="SCF"):
         id="run-123",
         state=SimpleNamespace(value=state, is_terminal=(state == "finished")),
         return_code=None, message=None, failure_phase=None,
+        file_state=SimpleNamespace(value="done" if state == "finished" else "waiting"),
+        file_failure_phase=None, file_message=None,
         metadata={"ase2sprkkr": {"task": task}},
         files=SimpleNamespace(output_file=filename),
         execution=SimpleNamespace(backend_id="opaque"),
@@ -97,19 +99,14 @@ def _record(*, state="running", filename=None, task="SCF"):
 
 def test_status_uses_persistent_run_and_adds_scf_progress(monkeypatch, capsys):
     record = _record(filename="scf.out")
-    status = SimpleNamespace(
-        state=SimpleNamespace(value="running"), return_code=None,
-        message=None, failure_phase=None,
-    )
-    from kkrunner.backends.contracts import BackendCapability
-    client = SimpleNamespace(
-        backend=SimpleNamespace(supports=frozenset({BackendCapability.STATUS})),
-        status=lambda *records: (status,),
-    )
-    manager = SimpleNamespace(
-        store=SimpleNamespace(get=lambda run: record),
-        client_for=lambda run: client,
-    )
+    from kkrunner.runs import observation
+
+    async def status_record(value):
+        assert value is record
+        return {**observation.record_facts(value), "state": "running"}
+
+    monkeypatch.setattr(observation, "status_record", status_record)
+    manager = SimpleNamespace()
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (manager, record))
     monkeypatch.setattr(remote, "_snapshot_progress", lambda m, r: {
         "iteration": 8, "error": 1e-4, "b_error": 0,
@@ -121,6 +118,7 @@ def test_status_uses_persistent_run_and_adds_scf_progress(monkeypatch, capsys):
     facts = json.loads(capsys.readouterr().out)
     assert facts["run_id"] == "run-123"
     assert facts["state"] == "running"
+    assert facts["file_state"] == "waiting"
     assert facts["scf"]["iteration"] == 8
 
 
