@@ -12,9 +12,9 @@ from ase2sprkkr.outputs.project_results import UnrecoverableProjectResultError, 
 def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("NO_SUCH_TASK").upper()}}, processing_required=True
-    )
+    ))
     record = manager.complete(record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True)
     with pytest.raises(UnrecoverableProjectResultError):
         project_output.retry_project_postprocessing(manager, record)
@@ -29,9 +29,9 @@ def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
 def test_reader_constructor_programming_error_is_not_reclassified(tmp_path, monkeypatch):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
-    )
+    ))
     record = manager.complete(record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True)
     error = RuntimeError("reader constructor failed")
 
@@ -52,9 +52,9 @@ def test_reader_constructor_programming_error_is_not_reclassified(tmp_path, monk
 def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkeypatch):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
-    )
+    ))
     record = manager.transition(record, state=RunState.FINISHED, file_state=RunFileState.WAITING, execution=record.execution.submitted("job-1"))
     monkeypatch.setattr(
         project_output, "_result_processor_for_record", lambda _manager, _record: lambda outcome: outcome
@@ -79,7 +79,7 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
 
     output = tmp_path / "run.out"
     output.write_bytes(b"partial output")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(
             stdout=FileEntry(
@@ -88,7 +88,7 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
         ),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.transition(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
     )
@@ -122,7 +122,7 @@ def test_failed_download_reader_construction_does_not_reopen_run(tmp_path, monke
     from kkrunner.files import FileEntry, FileManifest
 
     manager = RunManager(RunStore(tmp_path / "runs"))
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(
             stdout=FileEntry(
@@ -133,7 +133,7 @@ def test_failed_download_reader_construction_does_not_reopen_run(tmp_path, monke
         ),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.transition(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend")
     )
@@ -159,12 +159,12 @@ def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original result")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
     )
@@ -201,12 +201,12 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
     )
@@ -237,12 +237,12 @@ def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path)
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
     )
@@ -267,12 +267,12 @@ def test_postprocessing_retry_reader_constructor_error_does_not_reopen(tmp_path,
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
     )
@@ -301,12 +301,12 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("saved data")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("job-existing")
     )
@@ -339,12 +339,12 @@ def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("saved data")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
-    )
+    ))
     record = manager.complete(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
     )
