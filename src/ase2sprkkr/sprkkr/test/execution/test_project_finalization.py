@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from kkrunner import RunFileState, RunState, RunStore
 from kkrunner.runs import FailurePhase
+from kkrunner.files.availability import capture_result_files
 from kkrunner.runs.manager import RunManager
 
 import ase2sprkkr.outputs.project_results as project_output
@@ -15,7 +16,10 @@ def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
     record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("NO_SUCH_TASK").upper()}}, processing_required=True
     ))
-    record = manager.complete(record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True)
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+    )
     with pytest.raises(UnrecoverableProjectResultError):
         project_output.retry_project_postprocessing(manager, record)
     failed = store.get(record.id)
@@ -32,7 +36,10 @@ def test_reader_constructor_programming_error_is_not_reclassified(tmp_path, monk
     record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
     ))
-    record = manager.complete(record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True)
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+    )
     error = RuntimeError("reader constructor failed")
 
     class BrokenReader:
@@ -92,13 +99,12 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
     record = manager.transition(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
     )
-    manager.complete(
+    manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.DOWNLOAD,
         file_message="connection dropped",
-        artifacts_available=False,
     )
     import ase2sprkkr.outputs.project_results as project_results
 
@@ -137,8 +143,8 @@ def test_failed_download_reader_construction_does_not_reopen_run(tmp_path, monke
     record = manager.transition(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend")
     )
-    failed = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.FAILED, return_code=0, file_failure_phase=FailurePhase.DOWNLOAD, artifacts_available=False
+    failed = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.FAILED, return_code=0, file_failure_phase=FailurePhase.DOWNLOAD
     )
 
     def broken_reader(*args):
@@ -165,16 +171,17 @@ def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
         file_message="transient parse error",
-        artifacts_available=True,
     )
     assert failed.files.captured_at is not None
     calls = []
@@ -207,15 +214,16 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
     )
 
     def broken(_outcome):
@@ -243,15 +251,16 @@ def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path)
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
     )
     output.write_text("overwritten")
     with pytest.raises(ValueError, match="unchanged historical artifacts"):
@@ -273,15 +282,16 @@ def test_postprocessing_retry_reader_constructor_error_does_not_reopen(tmp_path,
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
     )
     monkeypatch.setattr(
         project_output,
@@ -307,15 +317,16 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("job-existing")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("job-existing"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
     )
     from ase2sprkkr.outputs.task_result import TaskResult
 
@@ -345,15 +356,16 @@ def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.complete(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING, return_code=0, artifacts_available=True, execution=record.execution.submitted("existing-backend")
+    record = manager.transition(
+        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+        return_code=0, files=capture_result_files(record.files),
+        execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.complete(
+    failed = manager.transition(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
     )
     monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
     assert retry_project_postprocessing(manager, failed.id) == parsed
