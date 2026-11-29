@@ -327,3 +327,17 @@ def test_persisted_follow_uses_recorded_target_and_stream_paths(monkeypatch, cap
     assert calls == [("native-id", {"stdout_path": "case.out", "stderr_path": None,
                                     "stdout_offset": 0, "stderr_offset": None})]
     assert capsys.readouterr().out == "result\n"
+
+
+def test_direct_process_handle_uses_direct_backend(monkeypatch, capsys):
+    from kkrunner.backends import DirectBackend
+    from kkrunner.targets import LocalTarget
+
+    handle = "direct:42:123:00000000-0000-0000-0000-000000000000"
+    async def call(self, operation, identifier):
+        assert operation.backend is DirectBackend and operation.method == "status"
+        assert identifier == handle
+        return {"state": "running"}
+    monkeypatch.setattr(LocalTarget, "call", call)
+    remote.run(_parse("status", "--remote-id", handle), None)
+    assert json.loads(capsys.readouterr().out) == {"state": "running"}

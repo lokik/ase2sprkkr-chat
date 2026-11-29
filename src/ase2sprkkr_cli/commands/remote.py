@@ -189,11 +189,10 @@ def _persisted_status(manager, record):
 
 
 def _handle_operation(identifier, method):
-    from kkrunner.backends import backend_class
-    from kkrunner.remote.handles import decode_handle
+    from kkrunner.backends import backend_for_handle
     from kkrunner.targets.contracts import Operation
 
-    return Operation.for_backend(backend_class(decode_handle(identifier)["kind"]), method)
+    return Operation.for_backend(backend_for_handle(identifier), method)
 
 
 def _call_handle(identifier, method):
