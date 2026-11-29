@@ -48,7 +48,6 @@ def _wait_for_live_output(runner, observation, output_seen, output, timeout=30):
 def test_remote_executor_over_ssh(docker_execution_image):
     from ase.build import bulk
     from kkrunner.client import ExecutionClient
-    from kkrunner.client.pool import ClientPool
     from kkrunner.targets import SshTarget
     from kkrunner.projects import ProjectRunManager, ProjectRepository
 
@@ -76,7 +75,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
             profile = SPRKKRProfile(executable_dir='/opt/sprkkr', executable_suffix='', mpi=False, local_root=tmp, remote_root='/home/tester/ase2sprkkr-runs')
             projects = ProjectRepository(tmp / 'projects')
             project = projects.create('SSH integration')
-            manager = ProjectRunManager(client_pool=ClientPool(), project_repository=projects).for_project(project)
+            manager = ProjectRunManager(project_repository=projects).for_project(project)
             output_seen = Event()
             output = []
             first_output_at = []
@@ -122,7 +121,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
             subprocess.run(ssh + ['test', '-s', remote_pot_new], check=True)
             subprocess.run(ssh + ['cmp', '--', remote_potential, remote_pot_new], check=True)
             run_id = runner.id
-            restarted = ProjectRunManager(client_pool=ClientPool(), project_repository=projects).for_project(project)
+            restarted = ProjectRunManager(project_repository=projects).for_project(project)
             record = restarted.store.get(run_id)
             restarted_executor = restarted.client_for(record)
             replayed = load_project_result(restarted, run_id)

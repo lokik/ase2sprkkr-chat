@@ -16,7 +16,6 @@ from ..configuration import config, ExecutionProfile
 from kkrunner import ExecutionSpec
 from kkrunner.backends.config import BackendConfig
 from kkrunner.client import ExecutionClient
-from kkrunner.client.pool import default_client_pool
 from kkrunner.client.staging import StagingSpec
 from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
@@ -341,9 +340,7 @@ def create_client_from_profile(profile: SPRKKRProfile):
     return ExecutionClient.from_config(profile.target, profile.backend_config)
 
 
-def client_from_profile(profile: SPRKKRProfile):
-    """Reuse a client based on its backend and connection, not staging or MPI."""
-    return default_client_pool().for_config(profile.target, profile.backend_config)
+client_from_profile = create_client_from_profile
 
 
 # Retain the calculator's existing executor= argument and import paths while
