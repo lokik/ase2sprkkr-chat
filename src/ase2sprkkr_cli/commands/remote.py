@@ -152,42 +152,6 @@ def _snapshot_progress(manager, record):
         return ScfProgressParser.latest_from_file(filename)
 
 
-def _record_facts(record):
-    return {
-        "run_id": record.id,
-        "state": record.state.value,
-        "return_code": record.return_code,
-        "error": record.message,
-        "failure_phase": (
-            None if record.failure_phase is None else record.failure_phase.value
-        ),
-    }
-
-
-
-def _persisted_status(manager, record):
-    """Query backend facts without mutating the client-owned lifecycle record."""
-    facts = _record_facts(record)
-    if record.state.is_terminal or record.execution.backend_id is None:
-        return facts
-
-    from kkrunner.backends.contracts import BackendCapability
-
-    client = manager.client_for(record)
-    if BackendCapability.STATUS not in client.backend.supports:
-        return facts
-    status, = client.status(record.execution)
-    facts.update(
-        state=status.state.value,
-        return_code=status.return_code,
-        error=status.message,
-        failure_phase=(
-            None if status.failure_phase is None else status.failure_phase.value
-        ),
-    )
-    return facts
-
-
 def _handle_operation(identifier, method):
     from kkrunner.backends import backend_for_handle
     from kkrunner.targets.contracts import Operation
@@ -207,8 +171,11 @@ def _status(args):
     if args.remote_id:
         facts = _call_handle(identifier, "status")
     else:
+        from kkrunner.runs.observation import status_record
+        from kkrunner.support.async_utils import run_coro_sync
+
         manager, record = _manager_and_record(identifier)
-        facts = _persisted_status(manager, record)
+        facts = {"run_id": record.id, **run_coro_sync(status_record(record))}
         if not args.status_only:
             progress = _snapshot_progress(manager, record)
             if progress is not None:
@@ -340,8 +307,11 @@ def _cancel(args):
     if args.remote_id:
         facts = _call_handle(identifier, "cancel")
     else:
+        from kkrunner.runs.observation import record_facts
+
         manager, _ = _manager_and_record(identifier)
-        facts = _record_facts(manager.cancel(identifier))
+        record = manager.cancel(identifier)
+        facts = {"run_id": record.id, **record_facts(record)}
     print(json.dumps(facts), flush=True)
 
 
