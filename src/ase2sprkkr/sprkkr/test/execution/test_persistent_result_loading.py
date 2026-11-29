@@ -15,12 +15,12 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "saved.out"
     output.write_text("saved output")
-    record = manager.new_record(
+    record = manager.store.save(manager.new_record(
         directory=tmp_path,
         metadata={"ase2sprkkr": {"task": "DOS"}},
         processing_required=True,
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
-    )
+    ))
     if file_state == RunFileState.POSTPROCESSED:
         record = manager.complete(record, state=RunState.FINISHED, return_code=0, artifacts_available=True)
         manager.retry_postprocessing(record, lambda outcome: outcome)
