@@ -5,7 +5,6 @@ from dataclasses import replace
 import pytest
 
 from kkrunner.client import ExecutionClient
-from kkrunner.client.pool import ClientPool
 from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
 
@@ -16,13 +15,13 @@ from ase2sprkkr.sprkkr.profile import (
 )
 
 
-def test_local_profile_uses_direct_backend_and_reuses_client():
+def test_local_profile_uses_direct_backend():
     profile = SPRKKRProfile(mpi="auto")
     client = client_from_profile(profile)
     assert isinstance(client, ExecutionClient)
     assert client.target == LocalTarget()
     assert client.backend.name == "direct"
-    assert client_from_profile(replace(profile, mpi=8)) is client
+    assert client_from_profile(replace(profile, mpi=8)).backend_config == client.backend_config
 
 
 def test_backend_selection_is_independent_of_ssh_transport():
@@ -58,7 +57,7 @@ def test_staging_is_per_run_not_client_identity(tmp_path):
         local_root=tmp_path, remote_root="/scratch/a", input_sync="missing",
     )
     b = replace(a, remote_root="/scratch/b", input_sync="always")
-    assert client_from_profile(a) is client_from_profile(b)
+    assert client_from_profile(a).target == client_from_profile(b).target
     with (tmp_path / "in.inp").open("w") as input_file:
         spec = a.create_execution("kkrscf", input_file, tmp_path / "out", tmp_path)
     assert spec.staging.local_root == str(tmp_path)
@@ -92,12 +91,3 @@ def test_invalid_ssh_profile_rejected():
             executor="ssh", host="example.org", remote_command=("custom-agent",)
         ).target
 
-
-def test_client_pool_discard_and_recreate():
-    pool = ClientPool()
-    profile = SPRKKRProfile()
-    key = (profile.target, profile.backend_config)
-    first = pool.for_config(*key)
-    assert pool.for_config(*key) is first
-    assert pool.discard(key) is first
-    assert pool.for_config(*key) is not first

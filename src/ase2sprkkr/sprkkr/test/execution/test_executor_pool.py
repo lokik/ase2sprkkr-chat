@@ -1,8 +1,7 @@
-"""Client pooling keys on transport and backend, not run-specific staging."""
+"""Run-specific parameters are independent of execution-client configuration."""
 
 from dataclasses import replace
 
-from kkrunner.client.pool import ClientPool
 from kkrunner.files import FileEntry, FileManifest
 from kkrunner.runs.conflicts import submission_conflicts
 from kkrunner.runs.manager import RunManager
@@ -19,7 +18,6 @@ def test_unused_local_fields_do_not_change_client_identity(tmp_path):
     )
     assert plain.target == unused.target
     assert plain.backend_config == unused.backend_config
-    assert client_from_profile(plain) is client_from_profile(unused)
     manager = RunManager(RunStore(tmp_path / "runs"))
     files = FileManifest(stdout=FileEntry(local_path=str(tmp_path / "shared.out")))
     first = manager.new_record(directory=tmp_path, files=files,
@@ -29,17 +27,15 @@ def test_unused_local_fields_do_not_change_client_identity(tmp_path):
     assert submission_conflicts(first, second)
 
 
-def test_client_pool_reuses_client_for_distinct_mpi_counts():
-    pool = ClientPool()
-    first = SPRKKRProfile(mpi=8)
-    second = replace(first, mpi=64)
-    assert pool.for_config(first.target, first.backend_config) is pool.for_config(
-        second.target, second.backend_config
-    )
+def test_mpi_counts_do_not_change_client_configuration():
+    first = client_from_profile(SPRKKRProfile(mpi=8))
+    second = client_from_profile(SPRKKRProfile(mpi=64))
+    assert first is not second
+    assert first.target == second.target
+    assert first.backend_config == second.backend_config
 
 
 def test_ssh_staging_not_part_of_client_identity():
-    pool = ClientPool()
     first = SPRKKRProfile(
         executor="ssh", host="cluster", local_root="/home/a",
         remote_root="/scratch/a", input_sync="missing",
@@ -50,15 +46,5 @@ def test_ssh_staging_not_part_of_client_identity():
     assert first.target == second.target
     assert first.backend_config == second.backend_config
     assert first.launch_parameters != second.launch_parameters
-    assert pool.for_config(first.target, first.backend_config) is pool.for_config(
-        second.target, second.backend_config
-    )
+    assert client_from_profile(first).backend_config == client_from_profile(second).backend_config
 
-
-def test_client_pool_discard_recreates_client():
-    pool = ClientPool()
-    profile = SPRKKRProfile()
-    key = (profile.target, profile.backend_config)
-    first = pool.for_config(*key)
-    assert pool.discard(key) is first
-    assert pool.for_config(*key) is not first

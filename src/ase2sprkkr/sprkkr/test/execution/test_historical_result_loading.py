@@ -48,8 +48,8 @@ def _spec(tmp_path):
     return ExecutionSpec(argv=(), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
 
 
-def _manager(store, *, client_pool=None):
-    return RunManager(store, client_pool=client_pool)
+def _manager(store):
+    return RunManager(store)
 
 
 def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code=0, task='DOS'):
