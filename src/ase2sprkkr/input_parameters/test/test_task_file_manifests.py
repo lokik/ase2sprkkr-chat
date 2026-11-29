@@ -25,7 +25,7 @@ def test_scf_declares_new_potential_as_output(tmp_path):
     # FULLPOT adds an optional shape-function cache for the same SCF task.
     parameters.SCF.FULLPOT = True
     parameters.CONTROL.SFNFIL = "Fe.sfn"
-    assert parameters.cache_files(str(tmp_path)) == (str(tmp_path / "Fe.sfn"),)
+    assert tuple(map(str, parameters.cache_files(str(tmp_path)))) == (str(tmp_path / "Fe.sfn"),)
 
 
 @pytest.mark.parametrize(
@@ -49,7 +49,7 @@ def test_gilbert_fluctuation_file_is_required_for_m_t(tmp_path):
     parameters.TASK.SETFLUCT = "M_T"
     parameters.TASK.FLUCTFIL = "magnetization.dat"
 
-    assert parameters.input_files(str(tmp_path)) == (
+    assert tuple(map(str, parameters.input_files(str(tmp_path)))) == (
         str(tmp_path / "magnetization.dat"),
     )
 
@@ -59,7 +59,7 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "unrelated"
 
-    assert parameters.output_files(str(tmp_path)) == (
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (
         str(tmp_path / "Fe.pot_ex_sprkkr"),
         str(tmp_path / "Fe.pot.only_coulomb_new"),
     )
@@ -70,7 +70,7 @@ def test_jxc_output_files_change_with_relativistic_mode(tmp_path):
     parameters.CONTROL.DATASET = "Fe"
     parameters.MODE.MODE = "FREL"
 
-    assert parameters.output_files(str(tmp_path)) == (
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (
         str(tmp_path / "Fe_JXC_XCPLTEN_Jij.dat"),
         str(tmp_path / "Fe_JXC_XCPLTEN_Jij_*.agr"),
         str(tmp_path / "Fe_JXC_XCPLTEN_Dij.dat"),
@@ -78,7 +78,7 @@ def test_jxc_output_files_change_with_relativistic_mode(tmp_path):
     )
 
     parameters.MODE.MODE = "SP-SREL"
-    assert parameters.output_files(str(tmp_path)) == (
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (
         str(tmp_path / "Fe_JXC_J_ij.dat"),
         str(tmp_path / "Fe_JXC_Jij_*.agr"),
     )
@@ -90,11 +90,11 @@ def test_spec_inputs_follow_native_flags(tmp_path):
         parameters.CONTROL.DATASET = "Fe"
         assert parameters.input_files(str(tmp_path)) == ()
         parameters.TASK.INPVER = 0
-        assert parameters.input_files(str(tmp_path)) == (
+        assert tuple(map(str, parameters.input_files(str(tmp_path)))) == (
             str(tmp_path / "input.inp"),
         )
         parameters.TASK.STRVER = 0
-        assert parameters.input_files(str(tmp_path)) == (
+        assert tuple(map(str, parameters.input_files(str(tmp_path)))) == (
             str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
         )
 
@@ -109,11 +109,11 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         )
         if task == "CLPES":
             outputs += (str(tmp_path / "Fe_CLPES_corewf"),)
-        assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
 
         # Selecting S polarization does not itself enable two output channels.
         parameters.SPEC_PH.POL_P = "S"
-        assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
 
         if task != "CLPES":
             for npol in (0, 3):
@@ -124,11 +124,11 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
                     str(tmp_path / f"Fe_{task}_data_pol1.spc"),
                     str(tmp_path / f"Fe_{task}_data_pol2.spc"),
                 )
-                assert tuple(file for file in output_files if file.collect) == expected
+                assert tuple(str(file) for file in output_files if file.collect) == expected
 
     parameters = InputParameters.create("BAND")
     parameters.CONTROL.DATASET = "Fe"
-    assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == (
+    assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == (
         str(tmp_path / "Fe_BAND_SPEC.out"), str(tmp_path / "Fe_BAND_data.spc"),
     )
 
