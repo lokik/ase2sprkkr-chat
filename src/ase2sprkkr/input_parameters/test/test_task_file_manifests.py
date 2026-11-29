@@ -174,13 +174,13 @@ def test_dos_native_energy_constraints():
 
 
 def test_manifest_rejects_duplicate_output_declarations(tmp_path):
-    from kkrunner.runs.base import ExecutionSpec
     from kkrunner.files.manifest import FileManifest
     from ase2sprkkr.input_parameters.task_definition import TaskFile
+    from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
     result = tmp_path / "result.dat"
-    spec = ExecutionSpec(
-        argv=("true",), directory=str(tmp_path),
+    spec = SPRKKRProfile(mpi=False).create_execution(
+        "true", directory=str(tmp_path),
         input_file=tmp_path / "input.inp",
         output_file=tmp_path / "stdout.out",
         output_files=(TaskFile(result, optional=True), TaskFile(result)),
@@ -310,3 +310,56 @@ def test_direct_task_definition_output_contract_includes_results_without_duplica
     dos = InputParameters.create("DOS").task_definition
     assert tuple(map(str, dos.output_files)) == ("{DATASET_ADSI}.dos",)
     assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
+
+
+@pytest.mark.parametrize("polarizations, expected", [
+    (1, ("Fe_ARPES_data.spc",)),
+    (0, ("Fe_ARPES_data_pol1.spc", "Fe_ARPES_data_pol2.spc")),
+])
+def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, polarizations, expected):
+    from kkrunner import FileSpec
+    from kkrunner.files import FileManifest
+    from ase2sprkkr.input_parameters.task_definition import TaskFile
+    from ase2sprkkr.sprkkr.profile import SPRKKRProfile
+
+    parameters = InputParameters.create("ARPES")
+    parameters.CONTROL.DATASET = "Fe"
+    parameters.TASK.INPVER = 0
+    parameters.SPEC_PH.NPOL = polarizations
+    declarations = parameters.output_files(str(tmp_path))
+    spec = SPRKKRProfile(mpi=False).create_execution(
+        "true", tmp_path / "run.inp", tmp_path / "run.out", str(tmp_path),
+        input_files=(*parameters.input_files(str(tmp_path)),
+                     TaskFile("generated.dat", write=True)),
+        output_files=declarations,
+        cache_files=(TaskFile("cache", type="TAU", info="Internal cache",
+                              kind="directory", optional=True),),
+    )
+    assert all(type(item) is FileSpec for item in
+               (*spec.input_files, *spec.output_files, *spec.cache_files))
+    assert tuple(item.pathname for item in spec.output_files if item.pathname.endswith(".spc")) == tuple(
+        str(tmp_path / name) for name in expected
+    )
+    assert spec.cache_files == (FileSpec("cache", kind="directory", optional=True),)
+    manifest = FileManifest.from_spec(spec)
+    assert any(item.local_path == str(tmp_path / "input.inp") for item in manifest.input_entries)
+    assert any(item.local_path == str(tmp_path / "generated.dat") and item.write
+               for item in manifest.input_entries)
+    assert any(not item.collect for item in manifest.outputs)
+    assert not hasattr(spec.cache_files[0], "type")
+    assert not hasattr(spec.cache_files[0], "info")
+
+
+def test_task_file_is_not_implicitly_a_path():
+    import os
+    from ase2sprkkr.input_parameters.task_file import TaskFile, as_file_spec
+    from kkrunner import FileSpec
+
+    declaration = TaskFile("cache", optional=True, kind="directory", write=True)
+    with pytest.raises(TypeError):
+        os.fspath(declaration)
+    assert as_file_spec(declaration) == FileSpec(
+        "cache", optional=True, kind="directory", write=True,
+    )
+    with pytest.raises(TypeError):
+        as_file_spec(TaskFile(lambda parameters: "cache"))

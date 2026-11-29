@@ -20,6 +20,7 @@ from kkrunner.client.staging import StagingSpec
 from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
 from ..profiles import ASEProfile, LegacyProfile, ase_command_profile_values
+from ..input_parameters.task_file import as_file_spec
 
 
 @dataclass(frozen=True)
@@ -196,9 +197,9 @@ class SPRKKRProfile:
             error_file=error_file,
             directory=directory,
             stdin=stdin,
-            input_files=tuple(input_files),
-            output_files=tuple(output_files),
-            cache_files=tuple(cache_files),
+            input_files=tuple(map(as_file_spec, input_files)),
+            output_files=tuple(map(as_file_spec, output_files)),
+            cache_files=tuple(map(as_file_spec, cache_files)),
             mpi_argv=None if mpi_argv is None else tuple(mpi_argv),
             mpi=mpi,
             staging=staging,

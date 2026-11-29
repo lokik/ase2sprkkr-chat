@@ -22,9 +22,9 @@ def _parameters(task, dataset="Fe"):
 
 def _declare_file(parameters, directory, suffix):
     return next(
-        Path(os.fspath(file))
+        Path(file.pathname)
         for file in parameters.output_files(str(directory))
-        if os.fspath(file).endswith(suffix)
+        if file.pathname.endswith(suffix)
     )
 
 
@@ -89,8 +89,8 @@ def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):
 def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
     parameters = _parameters("BSFEK")
     output_files = parameters.output_files(str(tmp_path))
-    main = next(Path(os.fspath(x)) for x in output_files if not x.optional)
-    spin = next(Path(os.fspath(x)) for x in output_files if x.optional)
+    main = next(Path(x.pathname) for x in output_files if not x.optional)
+    spin = next(Path(x.pathname) for x in output_files if x.optional)
     main.write_bytes(b"BSF data")
 
     result = BsfResult(parameters, None, str(tmp_path), task_name="BSFEK")
@@ -109,12 +109,12 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     parameters = _parameters("JXC")
     declared = parameters.output_files(str(tmp_path))
     jij = next(
-        Path(os.fspath(x)) for x in declared
-        if os.fspath(x).endswith("_XCPLTEN_Jij.dat")
+        Path(x.pathname) for x in declared
+        if x.pathname.endswith("_XCPLTEN_Jij.dat")
     )
     plot_pattern = next(
-        os.fspath(x) for x in declared
-        if "_XCPLTEN_Jij_" in os.fspath(x) and ".agr" in os.fspath(x)
+        x.pathname for x in declared
+        if "_XCPLTEN_Jij_" in x.pathname and ".agr" in x.pathname
     )
     plot = Path(plot_pattern.replace("*", "Fe"))
     jij.write_bytes(b"couplings")
@@ -143,8 +143,8 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
 def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
     parameters = _parameters("JXC")
     jij = next(
-        Path(os.fspath(x)) for x in parameters.output_files(str(tmp_path))
-        if os.fspath(x).endswith("_XCPLTEN_Jij.dat")
+        Path(x.pathname) for x in parameters.output_files(str(tmp_path))
+        if x.pathname.endswith("_XCPLTEN_Jij.dat")
     )
     jij.write_bytes(b"couplings")
 
@@ -198,7 +198,7 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
 def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_path):
     parameters = _parameters("GILBERT")
     declared = parameters.output_files(str(tmp_path))
-    plot = next(Path(os.fspath(x)) for x in declared if os.fspath(x).endswith(".agr"))
+    plot = next(Path(x.pathname) for x in declared if x.pathname.endswith(".agr"))
     plot.write_bytes(b"agr test")
 
     result = TaskResult(parameters, None, str(tmp_path), task_name="GILBERT")

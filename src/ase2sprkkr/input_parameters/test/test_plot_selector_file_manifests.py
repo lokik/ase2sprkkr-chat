@@ -7,7 +7,7 @@ def _names(task, tmp_path):
     parameters = InputParameters.create(task)
     parameters.CONTROL.DATASET = "manifest_test"
     return {
-        os.path.basename(os.fspath(path))
+        os.path.basename(path.pathname)
         for path in parameters.output_files(tmp_path)
     }
 

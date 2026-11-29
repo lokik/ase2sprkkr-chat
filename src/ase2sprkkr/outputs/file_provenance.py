@@ -162,7 +162,7 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
 
     for _kind, declaration in declarations:
-        declared = local_path(declaration)
+        declared = local_path(declaration.pathname)
         pattern = os.fspath(declared)
         paths = (
             tuple(local_path(match) for match in operations.glob(pattern, recursive=False))
@@ -263,7 +263,7 @@ def capture_result_file_manifest(
 
     parameters, declarations = task_file_declarations(result)
     for kind, declaration in declarations:
-        path = absolute(declaration)
+        path = absolute(declaration.pathname)
         optional = declaration.optional
         if glob.has_magic(str(path)):
             for match in operations.glob(str(path), recursive=False):

@@ -3,7 +3,7 @@
 import os
 
 from ..input_parameters_definitions import InputParametersDefinition
-from kkrunner.files import TaskFile
+from ..task_file import TaskFile
 from ._filenames import dataset_adsi
 
 

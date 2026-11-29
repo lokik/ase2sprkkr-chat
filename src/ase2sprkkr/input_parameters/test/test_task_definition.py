@@ -338,7 +338,7 @@ def _pickleable_optional_file_callback(parameters):
 @pytest.mark.parametrize("kind", ("input", "output", "cache"))
 def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
     from dataclasses import fields
-    file = TaskFile("{dataset}.dos", type="DOS", info="DOS", optional=True)
+    file = TaskFile("{dataset}.dos", type="DOS", info="Density of states", optional=True)
     task = TaskDefinition("SCF", **{f"{kind}_files": ("input.dat", file)})
     declarations = getattr(task, f"{kind}_files")
     assert declarations == (TaskFile("input.dat"), file)
