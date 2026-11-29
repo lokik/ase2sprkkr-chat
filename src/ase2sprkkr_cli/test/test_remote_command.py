@@ -148,15 +148,15 @@ def test_direct_status_avoids_persistence(monkeypatch, capsys):
 def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys):
     seen = []
 
-    def following(record, out, err, *, from_start):
+    async def following(record, emit, *, from_start):
         seen.append((record.id, from_start))
-        out.write(b"ignore\nWA")
-        out.flush()
-        out.write(b"RN here\n")
-        err.write(b"ERR here\n")
+        emit(b"ignore\nWA", "out")
+        emit(b"RN here\n", "out")
+        emit(b"ERR here\n", "err")
         return {"state": "finished"}
 
-    monkeypatch.setattr(remote, "_follow_record", following)
+    from kkrunner.runs import observation
+    monkeypatch.setattr(observation, "follow_record", following)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--regex", "WARN", "--from-start"), None)
     captured = capsys.readouterr()
@@ -166,15 +166,16 @@ def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys):
 
 
 def test_follow_info_is_additive_with_regex(monkeypatch, capsys):
-    def following(_, out, err, *, from_start):
-        out.write(
+    async def following(_, emit, *, from_start):
+        emit(
             b"  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
             b" ETOT -42.5 SCF - cycle not converged - continue\n"
-            b"ERROR: supplemental\n"
+            b"ERROR: supplemental\n", "out",
         )
         return {"state": "finished"}
 
-    monkeypatch.setattr(remote, "_follow_record", following)
+    from kkrunner.runs import observation
+    monkeypatch.setattr(observation, "follow_record", following)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--info", "--regex", "ERROR"), None)
     output = capsys.readouterr().out
@@ -189,12 +190,13 @@ def test_follow_raw_has_framing(monkeypatch):
     proxy = SimpleNamespace(buffer=capture, write=lambda *args: None, flush=lambda: None)
     monkeypatch.setattr(remote.sys, "stdout", proxy)
 
-    def following(_, out, err, *, from_start):
-        out.write(b"raw")
-        err.write(b"error")
+    async def following(_, emit, *, from_start):
+        emit(b"raw", "out")
+        emit(b"error", "err")
         return {"state": "finished"}
 
-    monkeypatch.setattr(remote, "_follow_record", following)
+    from kkrunner.runs import observation
+    monkeypatch.setattr(observation, "follow_record", following)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--raw"), None)
     assert capture.getvalue().startswith(STREAM_MAGIC)

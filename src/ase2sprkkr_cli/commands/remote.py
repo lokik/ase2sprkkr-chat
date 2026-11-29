@@ -301,65 +301,37 @@ def _observe(args, observer):
             listener.flush()
 
 
-def _follow_target(target, operation, identifier, stdout, stderr, **options):
-    from kkrunner.support.async_utils import run_coro_sync
-
+def _emit_to_sinks(stdout, stderr):
     def emit(data, kind):
         sink = stderr if kind == "err" else stdout
         sink.write(data)
         sink.flush()
-
-    return run_coro_sync(target.follow(operation, identifier, emit, **options))
-
-
-def _follow_record(record, stdout, stderr, *, from_start):
-    if record.state.is_terminal and not record.is_active:
-        if from_start:
-            seen = set()
-            for entry, sink in ((record.files.stdout, stdout), (record.files.stderr, stderr)):
-                if entry is not None and entry.local_path and entry.local_path not in seen:
-                    seen.add(entry.local_path)
-                    with open(entry.local_path, "rb") as source:
-                        while data := source.read(65536):
-                            sink.write(data)
-                            sink.flush()
-        return _record_facts(record)
-    execution = record.execution
-    if execution.backend_id is None:
-        raise RuntimeError("Run has not been submitted")
-    if not execution.available:
-        raise ValueError("Unsupported backend or transport; only local history is available")
-
-    from kkrunner.backends import backend_class
-    from kkrunner.targets.contracts import Operation
-
-    out_path, err_path = record.files.stream_paths(remote=not execution.target.is_local)
-    return _follow_target(
-        execution.target, Operation.for_backend(backend_class(execution.backend.name), "follow"),
-        execution.backend_id, stdout, stderr,
-        stdout_path=out_path, stderr_path=err_path,
-        stdout_offset=0 if from_start and out_path is not None else None,
-        stderr_offset=0 if from_start and err_path is not None else None,
-    )
+    return emit
 
 
 def _follow(args):
+    from kkrunner.support.async_utils import run_coro_sync
+
     identifier = _identity(args)
     if args.remote_id:
         from kkrunner.targets import LocalTarget
 
         def observe(stdout, stderr):
             offset = 0 if args.from_start else None
-            return _follow_target(
-                LocalTarget(), _handle_operation(identifier, "follow"), identifier, stdout, stderr,
+            return run_coro_sync(LocalTarget().follow(
+                _handle_operation(identifier, "follow"), identifier, _emit_to_sinks(stdout, stderr),
                 stdout_offset=offset, stderr_offset=offset,
                 stdout_path=args.stdout_path, stderr_path=args.stderr_path,
-            )
+            ))
     else:
+        from kkrunner.runs.observation import follow_record
+
         _, record = _manager_and_record(identifier)
 
         def observe(stdout, stderr):
-            return _follow_record(record, stdout, stderr, from_start=args.from_start)
+            return run_coro_sync(follow_record(
+                record, _emit_to_sinks(stdout, stderr), from_start=args.from_start,
+            ))
 
     return _observe(args, observe)
 
