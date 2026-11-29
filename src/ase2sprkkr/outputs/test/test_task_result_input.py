@@ -165,15 +165,15 @@ def test_loader_input_cache_parses_once_and_returns_detached_parameters(
     a.CONTROL.DATASET = "changed"
     assert b.CONTROL.DATASET() == "shared"
 
-    # Reusing the same loader deliberately reuses FileOperations observations.
-    # A changed file need not invalidate an existing cache automatically.
+    # A reused loader must not attribute cached parsed bytes to a changed file.
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     source.write_text(parameters.to_string(validate=False))
     third = TaskResult(None, None, str(tmp_path), output_file="three.out", task_name="ARPES")
-    loader.associate_result(third)
-    assert third.input_parameters.CONTROL.DATASET() == "shared"
-    assert third.input_parameters is not a
-    assert third.input_parameters is not b
+    import pytest
+    from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
+
+    with pytest.raises(_FileChangedDuringReadError, match="Native input changed after parsing"):
+        loader.associate_result(third)
     assert len(calls) == 1
 
     # A fresh loader owns fresh observations and reads the updated file.

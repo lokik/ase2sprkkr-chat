@@ -168,7 +168,7 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
 
         def parse_sfn(filename, **kwargs):
             assert filename == expected_filename
-            assert set(kwargs) == {"try_only", "potential"}
+            assert kwargs == {"try_only": "sfn", "potential": None, "potential_source": fullpot}
             return parsed
 
         monkeypatch.setattr(ResultFile, "from_file", parse_sfn)
