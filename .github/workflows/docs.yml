@@ -31,6 +31,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz pandoc
+      - name: Checkout matching KKRunner refactor
+        if: github.repository == 'lokik/ase2sprkkr-chat' && github.head_ref == 'refactor-independent-run-states'
+        uses: actions/checkout@v6
+        with:
+          repository: lokik/kkrunner-chat
+          ref: ae5aeaea54d4e8dc7b42a45437d97535835cdce8
+          path: .ci/kkrunner
+      - name: Install matching KKRunner
+        if: github.repository == 'lokik/ase2sprkkr-chat' && github.head_ref == 'refactor-independent-run-states'
+        run: python -m pip install ./.ci/kkrunner
       - name: Install ASE2SPRKKR and documentation tools
         run: |
           python -m pip install -e '.[plot,psij]'

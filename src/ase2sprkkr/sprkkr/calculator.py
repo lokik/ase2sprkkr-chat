@@ -529,12 +529,22 @@ class SPRKKR(BaseCalculator):
             error_file=error_file,
             metadata=metadata,
         )
-        result = runner.run()
-        if runner.state != RunState.FINISHED:
-            raise CalculationFailed(
+        def calculation_failed():
+            return CalculationFailed(
                 f"SPR-KKR calculation {runner.state.value} "
                 f"(return code {runner.return_code}): {runner.failure_message}"
             )
+
+        try:
+            result = runner.run()
+        except Exception as exc:
+            # The output parser can fail on the partial output of a failed
+            # native calculation. Preserve that diagnostic as the cause.
+            if runner.state in (RunState.FAILED, RunState.CANCELLED):
+                raise calculation_failed() from exc
+            raise
+        if runner.state != RunState.FINISHED:
+            raise calculation_failed()
         self._update_from_result(
             result,
             adopt_potential=(

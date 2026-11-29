@@ -86,7 +86,7 @@ def test_full_dos_output_parser_emits_same_events_and_retains_lines(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     parsed, error, return_code = parser.read_from_file(path, read_args=[result])
     assert parsed is result
-    assert error is None and return_code == 0
+    assert error is None and return_code is None
     assert result.output_lines == [
         "13/300 done.",
         "14/300 done.",

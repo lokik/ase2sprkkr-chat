@@ -907,7 +907,7 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     (tmp_path / "calc.inp").write_text("unrelated input")
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        inputs=(FileEntry(str(original)),), input_versions=(captured,), captured_at="historical",
+        input=FileEntry(str(original)), input_versions=(captured,), captured_at="historical",
     )
     loader = ResultLoader()
     monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))

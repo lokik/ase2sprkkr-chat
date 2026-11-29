@@ -7,7 +7,7 @@ from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
 
 def _manager(tmp_path):
-    return ProjectRunManager(RunStore(tmp_path / 'runs'), project_repository=ProjectRepository(tmp_path / 'projects'))
+    return ProjectRunManager(project_repository=ProjectRepository(tmp_path / 'projects', run_store=RunStore(tmp_path / 'runs')))
 
 
 def test_calculator_forwards_default_project_and_executor(tmp_path, monkeypatch):
