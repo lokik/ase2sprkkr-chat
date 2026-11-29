@@ -259,3 +259,51 @@ def test_project_reader_does_not_parse_unrecorded_input(tmp_path):
     record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
     record = replace(record, files=replace(record.files, input_versions=()))
     assert _reader_for_record(record).input_parameters is None
+
+
+@pytest.mark.parametrize("changed", [None, "input", "output"])
+def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monkeypatch, changed):
+    from ase2sprkkr.outputs import project_results
+    from ase2sprkkr.outputs.task_result import TaskResult
+
+    input_file = tmp_path / "run.inp"
+    input_file.write_text("original input")
+    output_file = tmp_path / "run.out"
+    output_file.write_text("original output")
+    record = _record(tmp_path, "DOS", input_file=input_file)
+    record = replace(
+        record, state=RunState.FINISHED, file_state=RunFileState.DONE,
+        files=replace(
+            record.files, stdout=FileEntry(str(output_file)),
+            output_versions=(FileVersion.capture(output_file, require_digest=True),),
+            captured_at="2026-11-16T00:00:00+00:00",
+        ),
+    )
+    manager = _Manager(record)
+    reads = []
+    original_get = manager.store.get
+
+    def get(run_id):
+        reads.append(run_id)
+        return original_get(run_id)
+
+    monkeypatch.setattr(manager.store, "get", get)
+
+    class Reader:
+        input_parameters = object()
+
+        def read_from_file(self, filename, **kwargs):
+            assert kwargs["input_file"] == str(input_file)
+            if changed is not None:
+                (input_file if changed == "input" else output_file).write_text("replacement bytes")
+            return TaskResult(None, None, tmp_path, output_file=filename, task_name="DOS")
+
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current: Reader())
+    if changed is None:
+        assert project_results.load_project_result(manager, record.id).run_record is record
+        # Initial lookup, input check after reader construction, and one
+        # post-parse lookup shared by both file identity checks.
+        assert reads == [record.id] * 3
+    else:
+        with pytest.raises(ProjectResultUnavailableError, match=f"historical {changed} .*changed during parsing"):
+            project_results.load_project_result(manager, record.id)

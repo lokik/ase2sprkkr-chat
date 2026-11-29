@@ -287,8 +287,9 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     result.run_record = record
     from .result_loader import ResultLoader
     result = ResultLoader().associate_result(result)
-    if not output_file_is_current(resolve_record(record, manager.store)):
+    latest = resolve_record(record, manager.store)
+    if not output_file_is_current(latest):
         raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and not input_file_is_current(resolve_record(record, manager.store)):
+    if input_file is not None and not input_file_is_current(latest):
         raise ProjectResultUnavailableError(record, "historical input changed during parsing")
     return result
