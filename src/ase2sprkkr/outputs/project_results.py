@@ -13,6 +13,7 @@ from ..common.module_registry import RegistryEntryNotFound
 from kkrunner.files import FileState
 from kkrunner.runs import FailurePhase
 from kkrunner.runs.files import input_file_is_current, output_file_is_current
+from kkrunner.runs.stores import resolve_record
 from kkrunner import RunFileState
 from ..input_parameters.input_parameters import InputParameters
 from ..input_parameters.task_definition import TaskMismatchError
@@ -39,10 +40,6 @@ class ProjectResultUnavailableError(RuntimeError):
 
 class UnrecoverableProjectResultError(ProjectResultUnavailableError):
     """The persisted metadata is insufficient to reconstruct this result."""
-
-
-def _record(manager, run):
-    return manager.store.get(run) if isinstance(run, str) else manager.store.get(run.id)
 
 
 def application_metadata(record):
@@ -117,7 +114,7 @@ def _result_processor_for_record(manager, record):
             return_code=outcome.return_code,
             input_file=outcome.input_file,
             directory=record.execution.directory.local,
-            run_record=_record(manager, record),
+            run_record=resolve_record(record, manager.store),
         )
 
     return process_result
@@ -132,7 +129,7 @@ def attach_project_run(
     output_listener=None,
 ):
     """Reconnect an active execution whose output is not yet confirmed published."""
-    record = _record(manager, run)
+    record = resolve_record(run, manager.store)
     if record.file_state == RunFileState.COLLECTING or (
         record.file_state == RunFileState.FAILED
         and record.file_failure_phase == FailurePhase.DOWNLOAD
@@ -157,7 +154,7 @@ def attach_project_run(
     def completed(result):
         from .task_result import TaskResult
         if isinstance(result, TaskResult):
-            result.run_record = manager.store.get(record.id)
+            result.run_record = resolve_record(record, manager.store)
         if callback is not None:
             callback(result)
 
@@ -172,7 +169,7 @@ def attach_project_run(
 
 def finish_project_files(manager, run):
     """Collect published files and interpret them without reattaching a job."""
-    record = _record(manager, run)
+    record = resolve_record(run, manager.store)
     if record.file_state == RunFileState.POSTPROCESSED:
         return load_project_result(manager, record, allow_unparsed=True)
     # Resolve the reader before reopening a failed reservation.
@@ -189,7 +186,7 @@ def finish_project_files(manager, run):
 
 def retry_project_postprocessing(manager, run):
     """Process prepared or preserved result files locally, without executing the task."""
-    record = _record(manager, run)
+    record = resolve_record(run, manager.store)
     # Reader construction is outside the transition: programming errors and
     # missing definitions must leave the original failure record unchanged.
     return _process_project_record(manager, record, _result_processor_for_record(manager, record))
@@ -202,7 +199,7 @@ def _process_project_record(manager, record, processor):
     # results carry the optional project provenance attribute.
     from .task_result import TaskResult
     if isinstance(result, TaskResult):
-        result.run_record = manager.store.get(record.id)
+        result.run_record = resolve_record(record, manager.store)
         from .result_loader import ResultLoader
         result = ResultLoader().associate_result(result)
     return result
@@ -217,7 +214,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     Loading is local-only unless the caller explicitly requests restoration
     of missing captured files.
     """
-    record = _record(manager, run)
+    record = resolve_record(run, manager.store)
     if record.is_active:
         raise ProjectResultUnavailableError(
             record, f"run files are still active ({record.file_state.value})"
@@ -262,7 +259,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
 
     input_file = None
     if reader.input_parameters is not None:
-        if not input_file_is_current(_record(manager, record)):
+        if not input_file_is_current(resolve_record(record, manager.store)):
             raise ProjectResultUnavailableError(record, "historical input changed during parsing")
         input_file = result_files.input_file
 
@@ -278,7 +275,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         if not allow_unparsed:
             raise
         # A file may be replaced while the parser is running.
-        if not os.path.isfile(output_file) or not output_file_is_current(_record(manager, record)):
+        if not os.path.isfile(output_file) or not output_file_is_current(resolve_record(record, manager.store)):
             raise ProjectResultUnavailableError(
                 record, "historical output disappeared or changed during parsing"
             ) from exc
@@ -290,8 +287,8 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     result.run_record = record
     from .result_loader import ResultLoader
     result = ResultLoader().associate_result(result)
-    if not output_file_is_current(_record(manager, record)):
+    if not output_file_is_current(resolve_record(record, manager.store)):
         raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and not input_file_is_current(_record(manager, record)):
+    if input_file is not None and not input_file_is_current(resolve_record(record, manager.store)):
         raise ProjectResultUnavailableError(record, "historical input changed during parsing")
     return result

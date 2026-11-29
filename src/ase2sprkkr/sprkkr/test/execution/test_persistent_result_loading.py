@@ -120,3 +120,31 @@ def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_pat
         RunState.FINISHED, "saved output",
     )
     assert manager.store.get(record.id).file_state == RunFileState.POSTPROCESSED
+
+
+def test_history_record_uses_its_own_store(tmp_path, monkeypatch):
+    owner, record, output = stored_run(tmp_path)
+    other = RunManager(RunStore(tmp_path / "other-runs"))
+    # Deliberately reuse the ID in another store; the bound reference must
+    # select the original history, not whatever happens to share its ID.
+    other.store.save(other.new_record(directory=tmp_path, run_id=record.id))
+
+    class Reader:
+        input_parameters = None
+
+        def read_from_file(self, filename, **kwargs):
+            assert filename == str(output)
+            return TaskResult(None, None, output.parent, output_file=filename, task_name="DOS")
+
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current: Reader())
+    result = project_results.load_project_result(other, record)
+    assert result.run_record == owner.store.get(record.id)
+
+
+def test_history_rejects_replaced_record_identity(tmp_path):
+    from dataclasses import replace
+
+    manager, record, _ = stored_run(tmp_path)
+    stale = replace(record, created_at="2000-01-01T00:00:00+00:00")
+    with pytest.raises(ValueError, match="different persistent identity"):
+        project_results.load_project_result(manager, stale)
