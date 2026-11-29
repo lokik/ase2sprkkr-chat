@@ -10,8 +10,8 @@ import pyparsing as pp
 from ..common.process_output_reader import ProcessExitError
 from ..common.warnings import DataValidityError
 from ..common.module_registry import RegistryEntryNotFound
-from kkrunner.files import ArtifactAvailabilityState, FileState
-from kkrunner.runs import FailurePhase, HistoricalFileMismatchError
+from kkrunner.files import FileState
+from kkrunner.runs import FailurePhase
 from kkrunner.runs.files import input_file_is_current, output_file_is_current
 from kkrunner import RunFileState
 from ..input_parameters.input_parameters import InputParameters
@@ -226,18 +226,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     if restore_missing:
         # Restore every available file independently. Missing auxiliary files do
         # not invalidate a historical result whose primary output is intact.
-        try:
-            record = manager.retrieve_result_files(record)
-        except HistoricalFileMismatchError as exc:
-            # Older KKRunner versions raise the digest mismatch directly, rather
-            # than returning a per-file failure. Preserve the same public error
-            # and store the primary result's unavailability in either case.
-            output_file = None if record.files is None else record.files.output_file
-            if output_file is not None:
-                record = manager.update_artifact_availability(
-                    record, output_file, ArtifactAvailabilityState.FAILED, str(exc),
-                )
-            raise ProjectResultUnavailableError(record, str(exc)) from exc
+        record = manager.retrieve_result_files(record)
     result_files = record.files
     if result_files is not None and result_files.captured_at is None:
         raise ProjectResultUnavailableError(
