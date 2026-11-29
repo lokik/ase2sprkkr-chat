@@ -3,8 +3,10 @@ from dataclasses import replace
 
 import pytest
 from kkrunner import ExecutionSpec, RunFileState, RunState, RunStore
-from kkrunner.files import ArtifactAvailabilityState, FileEntry, FileManifest, FileState, FileVersion
+from kkrunner.files import FileAvailabilityState, FileEntry, FileManifest, FileState, FileVersion
 from kkrunner.runs.manager import RunManager
+from kkrunner.files.availability import capture_result_files
+from ._saved_records import save_snapshot
 from kkrunner.targets import SshTarget
 from kkrunner.runs import files as run_files
 
@@ -19,7 +21,7 @@ class _HistoryAccess:
         self.output_file = None
         self.restored_output = 'original output'
 
-    def resolve_result_groups(self, record, files):
+    async def resolve_result_groups_async(self, record, files):
         files = tuple(files)
         self.fetch_calls.append((record.id, files))
         return {
@@ -28,13 +30,15 @@ class _HistoryAccess:
             for path in files
         }
 
-    async def download_result_file(self, entry, *, verify=None):
-        target = Path(entry.local_path)
+    async def get_file(self, remote, local, *, verify=None, overwrite=False):
+        assert remote == "/remote/run.out"
+        assert not overwrite
+        target = Path(local)
         temporary = target.with_name(".restored-output")
         try:
             temporary.write_text(self.restored_output)
             if verify is not None:
-                verify(str(target), temporary)
+                verify(temporary)
             temporary.replace(target)
             return True
         finally:
@@ -45,18 +49,18 @@ def _spec(tmp_path):
     input_file = tmp_path / 'run.inp'
     output_file = tmp_path / 'run.out'
     input_file.write_text('input')
-    return ExecutionSpec(argv=(), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
-
-
-def _manager(store):
-    return RunManager(store)
+    return ExecutionSpec(argv=("true",), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
 
 
 def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code=0, task='DOS'):
     store = RunStore(tmp_path / 'runs')
-    manager = _manager(store)
+    manager = RunManager(store)
     executor = _HistoryAccess()
-    monkeypatch.setattr(run_files, "FileAccess", lambda target: executor)
+    # Keep KKRunner's real digest verification; only simulate remote I/O.
+    monkeypatch.setattr(run_files.FileAccess, "resolve_result_groups_async",
+                        lambda self, record, files: executor.resolve_result_groups_async(record, files))
+    monkeypatch.setattr(SshTarget, "get_file",
+                        lambda self, *args, **kwargs: executor.get_file(*args, **kwargs))
     spec = _spec(tmp_path)
     output_file = tmp_path / 'run.out'
     output_file.write_text('original output')
@@ -68,7 +72,11 @@ def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code
         files=files, metadata={'ase2sprkkr': {'task': str(task).upper()}}, processing_required=True,
     )
     record = manager.store.save(record)
-    record = manager.complete(record, state=state, file_state=RunFileState.DONE, execution=record.execution.submitted('job-1'), return_code=return_code, artifacts_available=True)
+    record = save_snapshot(
+        record, state=state, file_state=RunFileState.POSTPROCESSED,
+        execution=record.execution.submitted('job-1'), return_code=return_code,
+        files=capture_result_files(record.files),
+    )
     return (manager, executor, record)
 
 
@@ -113,7 +121,7 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert result.return_code == 0
     assert result.run_record.state == RunState.FINISHED
     assert result.run_record.files.state == FileState.CURRENT
-    assert result.run_record.files.availability_state == ArtifactAvailabilityState.AVAILABLE
+    assert result.run_record.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
 
 
 @pytest.mark.parametrize(
@@ -140,40 +148,41 @@ def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypat
             load_project_result(manager, record.id, restore_missing=True)
         restored = error.value.record
     else:
-        # The run manager reports per-artifact failures rather than aborting
+        # The run manager reports per-file failures rather than aborting
         # retrieval, so other historical files can still be recovered.
         restored = manager.retrieve_result_files(record.id)
 
     stored = manager.store.get(record.id)
     assert stored.state == RunState.FINISHED
     assert not path.exists()
-    assert not list(tmp_path.glob('.run.out.*.tmp'))
+    assert not (tmp_path / '.restored-output').exists()
     for result in (restored, stored):
         assert result.files.state == FileState.MISSING
-        assert result.files.availability_state == ArtifactAvailabilityState.FAILED
-        assert 'overwritten' in result.files.availability_message
+        assert result.files.stdout.availability_state == FileAvailabilityState.FAILED
+        assert 'overwritten' in result.files.stdout.availability_message
 
 
-def test_retrieval_programming_error_is_not_persisted_as_artifact_failure(tmp_path, monkeypatch):
+def test_retrieval_programming_error_is_not_persisted_as_file_failure(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     (tmp_path / 'run.out').unlink()
 
-    async def broken_fetch(entry, *, verify=None):
+    async def broken_fetch(remote, local, *, verify=None, overwrite=False):
         raise KeyError('programming error')
-    executor.download_result_file = broken_fetch
+    executor.get_file = broken_fetch
     with pytest.raises(KeyError, match='programming error'):
         manager.retrieve_result_files(record.id)
     stored = manager.store.get(record.id)
-    assert stored.files.availability_state == ArtifactAvailabilityState.AVAILABLE
+    assert stored.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
 
 
 def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
     store = RunStore(tmp_path / 'runs')
-    manager = _manager(store)
+    manager = RunManager(store)
     spec = _spec(tmp_path)
     record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
     record = manager.store.save(record)
-    record = manager.complete(record, state=RunState.FINISHED, return_code=0, artifacts_available=False)
+    record = save_snapshot(record, state=RunState.FINISHED,
+                           file_state=RunFileState.DONE, return_code=0)
     with pytest.raises(ProjectResultUnavailableError, match='unavailable'):
         load_project_result(manager, record.id)
 
