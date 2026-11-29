@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+from ._saved_records import save_snapshot
+
 import pytest
 from kkrunner import RunFileState, ExecutionOutcome, RunState, RunStore
 from kkrunner.files import FileEntry, FileManifest
@@ -23,16 +25,16 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
         files=FileManifest(stdout=FileEntry(local_path=str(output))),
     ))
     if file_state == RunFileState.POSTPROCESSED:
-        record = manager.transition(
+        record = save_snapshot(
             record, state=RunState.FINISHED, file_state=RunFileState.READY,
             return_code=0, files=capture_result_files(record.files),
         )
         manager.retry_postprocessing(record, lambda outcome: outcome)
         record = manager.store.get(record.id)
     elif file_state == RunFileState.WAITING:
-        record = manager.transition(record, state=RunState.FINISHED, file_state=file_state)
+        record = save_snapshot(record, state=RunState.FINISHED, file_state=file_state)
     else:
-        record = manager.transition(
+        record = save_snapshot(
             record, state=RunState.FINISHED, file_state=file_state,
             return_code=0, files=capture_result_files(record.files),
         )
