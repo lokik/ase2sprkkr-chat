@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+from ._saved_records import save_snapshot
+
 import pytest
 from kkrunner import RunFileState, RunState, RunStore
 from kkrunner.runs import FailurePhase
@@ -16,7 +18,7 @@ def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
     record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("NO_SUCH_TASK").upper()}}, processing_required=True
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
     )
@@ -36,7 +38,7 @@ def test_reader_constructor_programming_error_is_not_reclassified(tmp_path, monk
     record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
     )
@@ -62,7 +64,7 @@ def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkey
     record = manager.store.save(manager.new_record(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
     ))
-    record = manager.transition(record, state=RunState.FINISHED, file_state=RunFileState.WAITING, execution=record.execution.submitted("job-1"))
+    record = save_snapshot(record, state=RunState.FINISHED, file_state=RunFileState.WAITING, execution=record.execution.submitted("job-1"))
     monkeypatch.setattr(
         project_output, "_result_processor_for_record", lambda _manager, _record: lambda outcome: outcome
     )
@@ -96,10 +98,10 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
     )
-    manager.transition(
+    save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -140,10 +142,10 @@ def test_failed_download_reader_construction_does_not_reopen_run(tmp_path, monke
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend")
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.FAILED, return_code=0, file_failure_phase=FailurePhase.DOWNLOAD
     )
 
@@ -171,12 +173,12 @@ def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -214,12 +216,12 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -251,12 +253,12 @@ def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path)
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -282,12 +284,12 @@ def test_postprocessing_retry_reader_constructor_error_does_not_reopen(tmp_path,
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -317,12 +319,12 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("job-existing"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
@@ -356,12 +358,12 @@ def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
-    record = manager.transition(
+    record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
         return_code=0, files=capture_result_files(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
-    failed = manager.transition(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
