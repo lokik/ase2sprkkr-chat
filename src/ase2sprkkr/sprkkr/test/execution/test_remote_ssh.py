@@ -49,7 +49,8 @@ def test_remote_executor_over_ssh(docker_execution_image):
     from ase.build import bulk
     from kkrunner.client import ExecutionClient
     from kkrunner.targets import SshTarget
-    from kkrunner.projects import ProjectRunManager, ProjectRepository
+    from kkrunner.projects import ProjectRepository
+    from kkrunner import RunManager
 
     from ase2sprkkr.outputs.project_results import load_project_result
     from ase2sprkkr.sprkkr.calculator import SPRKKR
@@ -75,7 +76,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
             profile = SPRKKRProfile(executable_dir='/opt/sprkkr', executable_suffix='', mpi=False, local_root=tmp, remote_root='/home/tester/ase2sprkkr-runs')
             projects = ProjectRepository(tmp / 'projects')
             project = projects.create('SSH integration')
-            manager = ProjectRunManager(project_repository=projects).for_project(project)
+            manager = RunManager(project_repository=projects)
             output_seen = Event()
             output = []
             first_output_at = []
@@ -88,7 +89,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
                     output_seen.set()
             workdir = tmp / 'calculation'
             workdir.mkdir()
-            calculator = SPRKKR(atoms=bulk('Al'), directory=workdir, executor=executor, profile=profile, project=manager, empty_spheres=False, print_output=False)
+            calculator = SPRKKR(atoms=bulk('Al'), directory=workdir, executor=executor, profile=profile, project=project, execution_manager=manager, empty_spheres=False, print_output=False)
             runner = calculator.create_run(options={'NITER': 2, 'NKTAB': 5, 'NE': 5}, read_callback=read_output)
             from concurrent.futures import ThreadPoolExecutor
 
@@ -121,7 +122,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
             subprocess.run(ssh + ['test', '-s', remote_pot_new], check=True)
             subprocess.run(ssh + ['cmp', '--', remote_potential, remote_pot_new], check=True)
             run_id = runner.id
-            restarted = ProjectRunManager(project_repository=projects).for_project(project)
+            restarted = RunManager(project_repository=projects)
             record = restarted.store.get(run_id)
             restarted_executor = restarted.client_for(record)
             replayed = load_project_result(restarted, run_id)

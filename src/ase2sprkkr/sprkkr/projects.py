@@ -4,7 +4,7 @@ from pathlib import Path
 
 from platformdirs import user_state_dir
 
-from kkrunner.projects import Project, ProjectRepository, ProjectRunManager
+from kkrunner.projects import Project, ProjectRepository
 from kkrunner import RunManager, RunStore
 
 
@@ -16,7 +16,7 @@ def default_project_repository():
     )
 
 
-def project_execution_manager(project_repository=None, *, project=None):
+def project_execution_manager(project_repository=None):
     """Retain project definitions while keeping current run records separate.
 
     Old development RunRecord formats in the ASE2SPRKKR state directory are
@@ -24,19 +24,25 @@ def project_execution_manager(project_repository=None, *, project=None):
     their own colocated run store, including isolated application/test stores.
     """
     projects = project_repository if project_repository is not None else default_project_repository()
-    return ProjectRunManager(project_repository=projects, project=project)
+    return RunManager(project_repository=projects)
 
 
-def resolve_project_manager(project):
-    """Interpret the calculator's project option using application storage policy."""
-    if project is None or project is False:
-        return None
-    if isinstance(project, (Project, str)):
-        return project_execution_manager(project=project)
-    if isinstance(project, RunManager):
-        if project.store is None:
+def resolve_run_tracking(project, execution_manager=None):
+    """Select storage separately from the project membership of this calculation."""
+    if execution_manager is not None:
+        if not isinstance(execution_manager, RunManager):
+            raise TypeError("execution_manager must be a RunManager")
+        if execution_manager.store is None:
             raise ValueError("An explicit RunManager requires a store")
-        if isinstance(project, ProjectRunManager) and project.project_id is None:
-            raise ValueError("ProjectRunManager must be bound to a project")
-        return project
-    raise TypeError("project must be a Project, project ID, or explicit RunManager")
+    if project is None or project is False:
+        return execution_manager, None
+    if isinstance(project, Project):
+        project_id = project.id
+    elif isinstance(project, str):
+        project_id = project
+    else:
+        raise TypeError("project must be a Project or project ID")
+    manager = project_execution_manager() if execution_manager is None else execution_manager
+    if manager.project_repository is None:
+        raise ValueError("Project tracking requires a manager configured with its project repository")
+    return manager, manager.project_repository.project(project_id).id
