@@ -58,12 +58,17 @@ def test_stream_paths_require_direct_identity_in_either_argument_order(paths, pa
 
 @pytest.mark.parametrize("paths_first", [False, True])
 def test_direct_follow_accepts_both_stream_paths(monkeypatch, paths_first):
-    from kkrunner.remote import service
+    from kkrunner.remote.handles import encode_handle
+    from kkrunner.targets import LocalTarget
 
     calls = []
-    monkeypatch.setattr(service, "follow_remote", lambda *args, **kwargs: calls.append(kwargs))
+    async def follow(self, operation, identifier, callback, **kwargs):
+        assert operation.method == "follow"
+        calls.append(kwargs)
+        return {"state": "finished"}
+    monkeypatch.setattr(LocalTarget, "follow", follow)
     paths = ("--stdout-path", "stdout.out", "--stderr-path", "stderr.out")
-    identity = ("--remote-id", "opaque")
+    identity = ("--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"}))
     arguments = (*paths, *identity) if paths_first else (*identity, *paths)
     remote.run(_parse("follow", *arguments), None)
     assert calls[0]["stdout_path"] == "stdout.out"
@@ -128,26 +133,31 @@ def test_status_only_does_not_snapshot(monkeypatch, capsys):
 
 
 def test_direct_status_avoids_persistence(monkeypatch, capsys):
-    from kkrunner.remote import service
+    from kkrunner.remote.handles import encode_handle
+    from kkrunner.targets import LocalTarget
+    from kkrunner.backends import PsijBackend
     monkeypatch.setattr(remote, "_manager_and_record", lambda _: pytest.fail("unexpected store"))
-    monkeypatch.setattr(service, "status_remote", lambda _: {"state": "running"})
-    remote.run(_parse("status", "--remote-id", "opaque"), None)
+    async def call(self, operation, identifier):
+        assert operation.backend is PsijBackend and operation.method == "status"
+        return {"state": "running"}
+    monkeypatch.setattr(LocalTarget, "call", call)
+    remote.run(_parse("status", "--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"})), None)
     assert json.loads(capsys.readouterr().out) == {"state": "running"}
 
 
 def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys):
     seen = []
 
-    def following(run_id, out, err, *, from_start):
-        seen.append((run_id, from_start))
+    def following(record, out, err, *, from_start):
+        seen.append((record.id, from_start))
         out.write(b"ignore\nWA")
         out.flush()
         out.write(b"RN here\n")
         err.write(b"ERR here\n")
         return {"state": "finished"}
 
-    manager = SimpleNamespace(follow_output=following)
-    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (manager, _record()))
+    monkeypatch.setattr(remote, "_follow_record", following)
+    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--regex", "WARN", "--from-start"), None)
     captured = capsys.readouterr()
     assert seen == [("run-123", True)]
@@ -164,9 +174,8 @@ def test_follow_info_is_additive_with_regex(monkeypatch, capsys):
         )
         return {"state": "finished"}
 
-    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (
-        SimpleNamespace(follow_output=following), _record(),
-    ))
+    monkeypatch.setattr(remote, "_follow_record", following)
+    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--info", "--regex", "ERROR"), None)
     output = capsys.readouterr().out
     assert "Iteration     8 RMS(V)" in output
@@ -185,22 +194,25 @@ def test_follow_raw_has_framing(monkeypatch):
         err.write(b"error")
         return {"state": "finished"}
 
-    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (
-        SimpleNamespace(follow_output=following), _record(),
-    ))
+    monkeypatch.setattr(remote, "_follow_record", following)
+    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--raw"), None)
     assert capture.getvalue().startswith(STREAM_MAGIC)
 
 
 def test_cancel_persisted_and_direct(monkeypatch, capsys):
-    from kkrunner.remote import service
+    from kkrunner.remote.handles import encode_handle
+    from kkrunner.targets import LocalTarget
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (
-        SimpleNamespace(cancel_run=lambda rid: {"state": "running"}), _record(),
+        SimpleNamespace(cancel=lambda rid: _record()), _record(),
     ))
-    monkeypatch.setattr(service, "cancel_remote", lambda _: {"state": "cancelled"})
+    async def call(self, operation, identifier):
+        assert operation.method == "cancel"
+        return {"state": "cancelled"}
+    monkeypatch.setattr(LocalTarget, "call", call)
     remote.run(_parse("cancel", "run-123"), None)
     assert json.loads(capsys.readouterr().out)["state"] == "running"
-    remote.run(_parse("cancel", "--remote-id", "opaque"), None)
+    remote.run(_parse("cancel", "--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"})), None)
     assert json.loads(capsys.readouterr().out)["state"] == "cancelled"
 
 
@@ -216,7 +228,7 @@ p = argparse.ArgumentParser()
 remote.parser(p)
 p.parse_args(["status", "opaque"])
 assert "ase2sprkkr" not in sys.modules
-assert "kkrunner.remote.service" not in sys.modules
+assert "kkrunner.backends" not in sys.modules
 assert "kkrunner.runs.manager" not in sys.modules
 """
     subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
@@ -291,3 +303,25 @@ def test_terminal_status_never_uses_unverified_output(tmp_path):
         snapshot_file=lambda *args, **kwargs: pytest.fail("terminal output cannot be snapshotted"),
     )
     assert remote._snapshot_progress(manager, record) is None
+
+
+def test_persisted_follow_uses_recorded_target_and_stream_paths(monkeypatch, capsys):
+    from kkrunner.backends import PsijBackend
+    from kkrunner.targets import LocalTarget
+    calls = []
+    async def follow(self, operation, identifier, callback, **options):
+        assert operation.backend is PsijBackend and operation.method == "follow"
+        calls.append((identifier, options))
+        callback(b"result\n", "out")
+        return {"state": "finished"}
+    monkeypatch.setattr(LocalTarget, "follow", follow)
+    record = _record()
+    record.is_active = True
+    record.execution = SimpleNamespace(backend_id="native-id", available=True,
+                                       target=LocalTarget(), backend=SimpleNamespace(name="psij"))
+    record.files.stream_paths = lambda *, remote: ("case.out", None)
+    monkeypatch.setattr(remote, "_manager_and_record", lambda _: (None, record))
+    remote.run(_parse("follow", record.id, "--from-start"), None)
+    assert calls == [("native-id", {"stdout_path": "case.out", "stderr_path": None,
+                                    "stdout_offset": 0, "stderr_offset": None})]
+    assert capsys.readouterr().out == "result\n"

@@ -152,9 +152,8 @@ def _snapshot_progress(manager, record):
         return ScfProgressParser.latest_from_file(filename)
 
 
-def _persisted_status(manager, record):
-    """Query backend facts without mutating the client-owned lifecycle record."""
-    facts = {
+def _record_facts(record):
+    return {
         "run_id": record.id,
         "state": record.state.value,
         "return_code": record.return_code,
@@ -163,16 +162,21 @@ def _persisted_status(manager, record):
             None if record.failure_phase is None else record.failure_phase.value
         ),
     }
+
+
+
+def _persisted_status(manager, record):
+    """Query backend facts without mutating the client-owned lifecycle record."""
+    facts = _record_facts(record)
     if record.state.is_terminal or record.execution.backend_id is None:
         return facts
 
     from kkrunner.backends.contracts import BackendCapability
-    from kkrunner.client import JobAttachment
 
     client = manager.client_for(record)
     if BackendCapability.STATUS not in client.backend.supports:
         return facts
-    status, = client.status(JobAttachment(record.execution, record.files))
+    status, = client.status(record.execution)
     facts.update(
         state=status.state.value,
         return_code=status.return_code,
@@ -184,11 +188,25 @@ def _persisted_status(manager, record):
     return facts
 
 
+def _handle_operation(identifier, method):
+    from kkrunner.backends import backend_class
+    from kkrunner.remote.handles import decode_handle
+    from kkrunner.targets.contracts import Operation
+
+    return Operation.for_backend(backend_class(decode_handle(identifier)["kind"]), method)
+
+
+def _call_handle(identifier, method):
+    from kkrunner.support.async_utils import run_coro_sync
+    from kkrunner.targets import LocalTarget
+
+    return run_coro_sync(LocalTarget().call(_handle_operation(identifier, method), identifier))
+
+
 def _status(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import status_remote
-        facts = status_remote(identifier)
+        facts = _call_handle(identifier, "status")
     else:
         manager, record = _manager_and_record(identifier)
         facts = _persisted_status(manager, record)
@@ -283,27 +301,65 @@ def _observe(args, observer):
             listener.flush()
 
 
+def _follow_target(target, operation, identifier, stdout, stderr, **options):
+    from kkrunner.support.async_utils import run_coro_sync
+
+    def emit(data, kind):
+        sink = stderr if kind == "err" else stdout
+        sink.write(data)
+        sink.flush()
+
+    return run_coro_sync(target.follow(operation, identifier, emit, **options))
+
+
+def _follow_record(record, stdout, stderr, *, from_start):
+    if record.state.is_terminal and not record.is_active:
+        if from_start:
+            seen = set()
+            for entry, sink in ((record.files.stdout, stdout), (record.files.stderr, stderr)):
+                if entry is not None and entry.local_path and entry.local_path not in seen:
+                    seen.add(entry.local_path)
+                    with open(entry.local_path, "rb") as source:
+                        while data := source.read(65536):
+                            sink.write(data)
+                            sink.flush()
+        return _record_facts(record)
+    execution = record.execution
+    if execution.backend_id is None:
+        raise RuntimeError("Run has not been submitted")
+    if not execution.available:
+        raise ValueError("Unsupported backend or transport; only local history is available")
+
+    from kkrunner.backends import backend_class
+    from kkrunner.targets.contracts import Operation
+
+    out_path, err_path = record.files.stream_paths(remote=not execution.target.is_local)
+    return _follow_target(
+        execution.target, Operation.for_backend(backend_class(execution.backend.name), "follow"),
+        execution.backend_id, stdout, stderr,
+        stdout_path=out_path, stderr_path=err_path,
+        stdout_offset=0 if from_start and out_path is not None else None,
+        stderr_offset=0 if from_start and err_path is not None else None,
+    )
+
+
 def _follow(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import follow_remote
+        from kkrunner.targets import LocalTarget
 
         def observe(stdout, stderr):
-            # In direct mode no manifest is available; caller may explicitly
-            # provide paths for scheduler output files.
             offset = 0 if args.from_start else None
-            return follow_remote(
-                identifier, stdout, stderr,
+            return _follow_target(
+                LocalTarget(), _handle_operation(identifier, "follow"), identifier, stdout, stderr,
                 stdout_offset=offset, stderr_offset=offset,
                 stdout_path=args.stdout_path, stderr_path=args.stderr_path,
             )
     else:
-        manager, _ = _manager_and_record(identifier)
+        _, record = _manager_and_record(identifier)
 
         def observe(stdout, stderr):
-            return manager.follow_output(
-                identifier, stdout, stderr, from_start=args.from_start,
-            )
+            return _follow_record(record, stdout, stderr, from_start=args.from_start)
 
     return _observe(args, observe)
 
@@ -311,12 +367,10 @@ def _follow(args):
 def _cancel(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import cancel_remote
-
-        facts = cancel_remote(identifier)
+        facts = _call_handle(identifier, "cancel")
     else:
         manager, _ = _manager_and_record(identifier)
-        facts = manager.cancel_run(identifier)
+        facts = _record_facts(manager.cancel(identifier))
     print(json.dumps(facts), flush=True)
 
 
