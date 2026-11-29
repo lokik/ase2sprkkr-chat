@@ -11,7 +11,7 @@ def _names(task, tmp_path):
     parameters.CONTROL.DATASET = DATASET
     parameters.CONTROL.ADSI = ""
     return parameters, {
-        os.path.basename(os.fspath(path))
+        os.path.basename(path.pathname)
         for path in parameters.output_files(tmp_path)
     }
 
@@ -43,7 +43,7 @@ def test_jxc_outputs_without_adsi_follow_relativistic_mode(tmp_path):
 
     parameters.MODE.MODE = "SP-SREL"
     names = {
-        os.path.basename(os.fspath(path))
+        os.path.basename(path.pathname)
         for path in parameters.output_files(tmp_path)
     }
     assert {f"{DATASET}_J_ij.dat", f"{DATASET}_Jij_*.agr"} <= names

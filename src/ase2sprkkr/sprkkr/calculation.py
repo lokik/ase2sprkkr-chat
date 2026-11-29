@@ -11,7 +11,7 @@ import os
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 
-from kkrunner.files import TaskFile
+from ..input_parameters.task_file import TaskFile
 
 from ..common.file_utils import Directory
 from ..common.output_printing import output_listeners

@@ -38,7 +38,7 @@ def _validate_executable(value: str) -> str:
     return value
 
 
-from kkrunner import TaskFile
+from .task_file import TaskFile
 
 
 class _MissingTaskFileValue(ValueError):
@@ -474,9 +474,9 @@ class InputParametersRegistry(ModuleRegistry):
             # duplicate (and retain its original ordering and metadata).
             # Duplicate declarations within one role remain validation errors.
             result_files = self.files_for_task(task, parameters, directory, "result")
-            explicit_paths = {os.fspath(file) for file in files}
+            explicit_paths = {file.pathname for file in files}
             return (*files, *(file for file in result_files
-                              if os.fspath(file) not in explicit_paths))
+                              if file.pathname not in explicit_paths))
         return files
 
 

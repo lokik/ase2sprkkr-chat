@@ -710,7 +710,8 @@ def test_spec_input_requires_explicit_task_selector(name):
 
 def test_spec_native_dos_side_effect_is_reserved_but_not_collected(tmp_path):
     """KKRSPEC writes an otherwise unused DOS header before entering SPECMAIN."""
-    from kkrunner import ExecutionSpec, TaskFile
+    from kkrunner import ExecutionSpec
+    from ..task_file import TaskFile, as_file_spec
     from kkrunner.files.manifest import FileManifest
 
     for task_name in ("SPLEED", "ARPES", "AIPES", "BAND"):
@@ -724,9 +725,9 @@ def test_spec_native_dos_side_effect_is_reserved_but_not_collected(tmp_path):
         assert uncollected[0].pathname == str(tmp_path / f"Fe2_{params.CONTROL.ADSI()}.dos")
 
         manifest = FileManifest.from_spec(ExecutionSpec(
-            ["kkrspec"], directory=tmp_path, output_files=outputs,
+            ["kkrspec"], directory=tmp_path, output_files=tuple(map(as_file_spec, outputs)),
         ))
         assert any(not entry.collect for entry in manifest.outputs)
         assert uncollected[0].pathname not in manifest.output_files
-        assert uncollected[0].pathname not in [item.local_path for item in manifest.artifacts]
+        assert uncollected[0].pathname not in [item.local_path for item in manifest.result_files]
         assert any(entry.collect for entry in manifest.outputs)
