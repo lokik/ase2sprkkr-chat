@@ -69,6 +69,7 @@ class SPRKKR(BaseCalculator):
         profile=None,
         executor=None,
         project=None,
+        execution_manager=None,
         **kwargs,
     ):
         if potential is not None and not isinstance(potential, (bool, str)):
@@ -107,6 +108,7 @@ class SPRKKR(BaseCalculator):
         )
         self.executor = executor
         self.project = project
+        self.execution_manager = execution_manager
         self.label = label
         self._counter = 0
 
@@ -370,6 +372,7 @@ class SPRKKR(BaseCalculator):
         profile: Optional[SPRKKRProfile] = None,
         executor=None,
         project=None,
+        execution_manager=None,
         restart_scf: bool = False,
         clear_cache: bool = False,
         error_file=None,
@@ -398,6 +401,8 @@ class SPRKKR(BaseCalculator):
         print_output = first_non_none(print_output, self.print_output)
         if project is None:
             project = self.project
+        if execution_manager is None:
+            execution_manager = self.execution_manager
         if executor is None and not explicit_profile:
             executor = self.executor
 
@@ -422,6 +427,7 @@ class SPRKKR(BaseCalculator):
             profile=run_profile,
             executor=executor,
             project=project,
+            execution_manager=execution_manager,
             print_output=print_output,
             read_callback=read_callback,
             callback=callback,
@@ -477,6 +483,7 @@ class SPRKKR(BaseCalculator):
         profile=None,
         executor=None,
         project=None,
+        execution_manager=None,
         restart_scf: bool = False,
         clear_cache: bool = False,
         error_file=None,
@@ -524,6 +531,7 @@ class SPRKKR(BaseCalculator):
             profile=run_profile,
             executor=executor,
             project=project,
+            execution_manager=execution_manager,
             restart_scf=restart_scf,
             clear_cache=clear_cache,
             error_file=error_file,

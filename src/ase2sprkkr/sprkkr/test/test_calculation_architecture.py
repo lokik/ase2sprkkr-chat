@@ -292,27 +292,31 @@ def test_reader_file_not_found_is_not_relabelled_as_missing_executable(
 
 
 def test_tracked_run_rejects_directory_deleted_on_client_exit(tmp_path, fe_bulk):
-    from kkrunner.projects import ProjectRunManager, ProjectRepository
+    from kkrunner.projects import ProjectRepository
+    from kkrunner import RunManager
     projects = ProjectRepository(tmp_path / 'projects')
-    manager = ProjectRunManager(project_repository=projects, project=projects.create('Persistent'))
+    project = projects.create('Persistent')
+    manager = RunManager(project_repository=projects)
     calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
     prepared = calculator.prepare(directory=False)
     directory = Path(prepared.directory)
     with pytest.raises(ValueError, match='persistent calculation directory'):
-        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), project=manager)
+        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), project=project, execution_manager=manager)
     assert prepared.closed
     assert not directory.exists()
 
 
 def test_tracked_run_rejects_temporary_stderr(tmp_path, fe_bulk):
-    from kkrunner.projects import ProjectRunManager, ProjectRepository
+    from kkrunner.projects import ProjectRepository
+    from kkrunner import RunManager
     projects = ProjectRepository(tmp_path / 'projects')
-    manager = ProjectRunManager(project_repository=projects, project=projects.create('Persistent'))
+    project = projects.create('Persistent')
+    manager = RunManager(project_repository=projects)
     calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
     prepared = calculator.prepare(directory=tmp_path)
     with pytest.raises(ValueError, match='persistent stderr'):
         prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(),
-                            project=manager, error_file=False)
+                            project=project, execution_manager=manager, error_file=False)
     assert prepared.closed
 
 

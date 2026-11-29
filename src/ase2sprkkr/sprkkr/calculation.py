@@ -16,7 +16,7 @@ from kkrunner.files import TaskFile
 from ..common.file_utils import Directory
 from ..common.output_printing import output_listeners
 from kkrunner.runs.base import ExecutionResources
-from .projects import resolve_project_manager
+from .projects import resolve_run_tracking
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.cluster_potentials import ClusterPotential
 from . import _preparation as preparation
@@ -261,6 +261,7 @@ class PreparedCalculation:
         profile: SPRKKRProfile,
         executor=None,
         project=None,
+        execution_manager=None,
         print_output=False,
         read_callback=None,
         callback=None,
@@ -289,6 +290,7 @@ class PreparedCalculation:
             profile=profile,
             executor=executor,
             project=project,
+            execution_manager=execution_manager,
             print_output=print_output,
             read_callback=read_callback,
             callback=callback,
@@ -416,6 +418,7 @@ def _create_sprkkr_run(
     profile: SPRKKRProfile,
     executor=None,
     project=None,
+    execution_manager=None,
     print_output=False,
     read_callback=None,
     callback=None,
@@ -460,9 +463,9 @@ def _create_sprkkr_run(
         )
         if executor is None:
             executor = executor_from_profile(profile)
-        manager = resolve_project_manager(project)
+        manager, project_id = resolve_run_tracking(project, execution_manager)
         if metadata is not None and manager is None:
-            raise ValueError("Run metadata requires a persistent project")
+            raise ValueError("Run metadata requires a tracked run")
         if metadata is not None and "ase2sprkkr" in metadata:
             raise ValueError("The 'ase2sprkkr' run metadata namespace is reserved")
         if manager is not None:
@@ -542,6 +545,7 @@ def _create_sprkkr_run(
         runner = executor.create_run(
             spec,
             tracked=manager if manager is not None else False,
+            project_id=project_id,
             detached=(True if profile.detached and executor.backend.name == "direct" else None),
             process_result=process_result,
             callback=finalized,

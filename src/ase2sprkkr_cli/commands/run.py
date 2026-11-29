@@ -79,8 +79,8 @@ def _project_manager(identifier):
         raise CLIUsageError(f"Invalid project ID {identifier!r}; expected a UUID") from None
 
     try:
-        manager = project_execution_manager(project=project_id)
-        project = manager.projects.project(manager.project_id)
+        manager = project_execution_manager()
+        project = manager.project_repository.project(project_id)
     except (KeyError, FileNotFoundError, ValueError):
         raise CLIUsageError(f"Project ID {identifier!r} does not exist") from None
     return manager, project
@@ -169,7 +169,8 @@ def run(args, global_args):
     manager = None
     if args.project_id is not None:
         manager, project = _project_manager(args.project_id)
-        kwargs["project"] = manager
+        kwargs["project"] = project.id
+        kwargs["execution_manager"] = manager
     else:
         project = None
 

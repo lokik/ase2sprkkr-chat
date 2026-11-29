@@ -58,7 +58,7 @@ def test_project_id_resolves_existing_application_project(monkeypatch, tmp_path)
     monkeypatch.setattr(projects, "default_project_repository", lambda: repository)
 
     manager, resolved = command._project_manager(project.id)
-    assert manager.project_id == project.id
+    assert manager.project_repository is repository
     assert resolved == project
     assert manager.store.directory == tmp_path / "projects_runs"
 
@@ -112,7 +112,7 @@ def test_project_submit_only_uses_profile_and_project_directory(monkeypatch, cap
     calls = _fake_calculator(monkeypatch)
     project_id = uuid4().hex
     manager = SimpleNamespace(project_id=project_id)
-    project = SimpleNamespace(directory="/project/work")
+    project = SimpleNamespace(id=project_id, directory="/project/work")
     monkeypatch.setattr(command, "_project_manager", lambda identity: (manager, project))
 
     command.run(
@@ -121,7 +121,8 @@ def test_project_submit_only_uses_profile_and_project_directory(monkeypatch, cap
     )
     assert calls[0] == ("profile", "cluster")
     assert calls[1][0] == "create"
-    assert calls[1][1]["project"] is manager
+    assert calls[1][1]["project"] == project_id
+    assert calls[1][1]["execution_manager"] is manager
     assert calls[1][1]["directory"] == "/project/work"
     assert [c[0] for c in calls[2:]] == ["submit", "close"]
     assert "Run ID: run-123" in capsys.readouterr().out
@@ -130,8 +131,8 @@ def test_project_submit_only_uses_profile_and_project_directory(monkeypatch, cap
 @pytest.mark.parametrize("detached", [False, True])
 def test_project_waits_and_explicit_directory_overrides_project(monkeypatch, capsys, detached):
     calls = _fake_calculator(monkeypatch, detached=detached)
-    monkeypatch.setattr(command, "_project_manager", lambda _: (
-        object(), SimpleNamespace(directory="/project/work"),
+    monkeypatch.setattr(command, "_project_manager", lambda identity: (
+        object(), SimpleNamespace(id=identity, directory="/project/work"),
     ))
     command.run(
         _args("sample.pot", "--project-id", uuid4().hex, "--directory", "/another"),
@@ -144,8 +145,8 @@ def test_project_waits_and_explicit_directory_overrides_project(monkeypatch, cap
 
 def test_submit_only_rejects_attached_execution_and_closes_unstarted_runner(monkeypatch):
     calls = _fake_calculator(monkeypatch, detached=False)
-    monkeypatch.setattr(command, "_project_manager", lambda _: (
-        object(), SimpleNamespace(directory=None),
+    monkeypatch.setattr(command, "_project_manager", lambda identity: (
+        object(), SimpleNamespace(id=identity, directory=None),
     ))
     with pytest.raises(CLIUsageError, match="requires detached execution"):
         command.run(_args("sample.pot", "--project-id", uuid4().hex, "--submit-only"), None)
@@ -166,8 +167,8 @@ def test_persistent_run_reports_nonfinished_state(monkeypatch):
     from kkrunner import RunState
 
     calls = _fake_calculator(monkeypatch, state=RunState.FAILED)
-    monkeypatch.setattr(command, "_project_manager", lambda _: (
-        object(), SimpleNamespace(directory=None),
+    monkeypatch.setattr(command, "_project_manager", lambda identity: (
+        object(), SimpleNamespace(id=identity, directory=None),
     ))
     with pytest.raises(CalculationFailed, match="calculation failed"):
         command.run(_args("sample.pot", "--project-id", uuid4().hex), None)
