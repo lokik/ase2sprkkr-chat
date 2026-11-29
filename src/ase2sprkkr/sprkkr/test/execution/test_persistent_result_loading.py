@@ -50,7 +50,7 @@ def test_live_record_and_history_use_same_reader_factory(monkeypatch, tmp_path):
             calls.append(str(filename))
             return TaskResult(None, None, output.parent, output_file=filename, task_name='DOS')
 
-    def reader_factory(owner, current):
+    def reader_factory(current):
         assert current.id == record.id
         return Reader()
 
@@ -88,7 +88,7 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     monkeypatch.setattr(
         project_results,
         "_reader_for_record",
-        lambda owner, run: SimpleNamespace(read_from_file=lambda *args, **kwargs: expected),
+        lambda run: SimpleNamespace(read_from_file=lambda *args, **kwargs: expected),
     )
     captured = {}
 

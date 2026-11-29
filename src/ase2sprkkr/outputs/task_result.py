@@ -456,7 +456,7 @@ class TaskResult:
             raise FileNotFoundError(f"Run {record.id} has no recorded output file")
 
         from .project_results import _reader_for_record
-        reader = _reader_for_record(None, record)
+        reader = _reader_for_record(record)
         available_input = files.input_file if reader.input_parameters is not None else None
 
         result = reader.read_from_file(
