@@ -5,8 +5,7 @@ from pathlib import Path
 from platformdirs import user_state_dir
 
 from kkrunner.projects import Project, ProjectRepository, ProjectRunManager
-from kkrunner import RunStore
-from kkrunner.projects.resolution import resolve_project_manager as _resolve_project_manager
+from kkrunner import RunManager, RunStore
 
 
 def default_project_repository():
@@ -29,7 +28,15 @@ def project_execution_manager(project_repository=None, *, project=None):
 
 
 def resolve_project_manager(project):
-    """Apply application storage policy only when constructing a new manager."""
+    """Interpret the calculator's project option using application storage policy."""
+    if project is None or project is False:
+        return None
     if isinstance(project, (Project, str)):
         return project_execution_manager(project=project)
-    return _resolve_project_manager(project)
+    if isinstance(project, RunManager):
+        if project.store is None:
+            raise ValueError("An explicit RunManager requires a store")
+        if isinstance(project, ProjectRunManager) and project.project_id is None:
+            raise ValueError("ProjectRunManager must be bound to a project")
+        return project
+    raise TypeError("project must be a Project, project ID, or explicit RunManager")
