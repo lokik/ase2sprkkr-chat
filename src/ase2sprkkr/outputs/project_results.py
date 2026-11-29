@@ -12,6 +12,7 @@ from ..common.warnings import DataValidityError
 from ..common.module_registry import RegistryEntryNotFound
 from kkrunner.files import ArtifactAvailabilityState, FileState
 from kkrunner.runs import FailurePhase, HistoricalFileMismatchError
+from kkrunner.runs.files import input_file_is_current, output_file_is_current
 from kkrunner import RunFileState
 from ..input_parameters.input_parameters import InputParameters
 from ..input_parameters.task_definition import TaskMismatchError
@@ -61,13 +62,10 @@ def _task_definition_for_record(record):
         ) from None
 
 
-def _input_parameters_for_record(manager, record, task_definition):
+def _input_parameters_for_record(record, task_definition):
     result_files = record.files
-    input_file = None if result_files is None else result_files.input_file
-    current_input = (manager.input_file_is_current(record) if manager is not None
-                     else any(str(v.path) == input_file and v.is_current()
-                              for v in result_files.input_versions))
-    if input_file is None or not current_input:
+    input_file = result_files.input_file
+    if input_file is None or not result_files.input_versions or not input_file_is_current(record):
         return None
     if application_metadata(record).get("input_definition") is None:
         return None
@@ -95,10 +93,10 @@ def _input_parameters_for_record(manager, record, task_definition):
         ) from exc
 
 
-def _reader_for_record(manager, record):
+def _reader_for_record(record):
     """Create the task-owned output reader declared by the persisted task."""
     task_definition = _task_definition_for_record(record)
-    parameters = _input_parameters_for_record(manager, record, task_definition)
+    parameters = _input_parameters_for_record(record, task_definition)
     reader_class = reader_registry.class_for_task(task_definition)
     return reader_class(
         parameters,
@@ -110,7 +108,7 @@ def _reader_for_record(manager, record):
 
 def _result_processor_for_record(manager, record):
     """Build the generic execution→TaskResult boundary in the outputs layer."""
-    reader = _reader_for_record(manager, record)
+    reader = _reader_for_record(record)
 
     def process_result(outcome):
         return reader.read_from_file(
@@ -251,7 +249,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         )
 
     output_file = result_files.output_file
-    output_available = manager.output_file_is_current(record)
+    output_available = output_file_is_current(record)
     if not output_available:
         # Distinguish a changed historical file from a missing file: both must
         # prevent parsing, but the user needs the actual reason for recovery.
@@ -269,13 +267,13 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
             record, output_error or "output result file is unavailable"
         )
 
-    reader = _reader_for_record(manager, record)
+    reader = _reader_for_record(record)
     # The record's terminal state and its OS exit status are independent.
     return_code = record.return_code
 
     input_file = None
     if reader.input_parameters is not None:
-        if not manager.input_file_is_current(record):
+        if not input_file_is_current(_record(manager, record)):
             raise ProjectResultUnavailableError(record, "historical input changed during parsing")
         input_file = result_files.input_file
 
@@ -291,7 +289,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         if not allow_unparsed:
             raise
         # A file may be replaced while the parser is running.
-        if not os.path.isfile(output_file) or not manager.output_file_is_current(record):
+        if not os.path.isfile(output_file) or not output_file_is_current(_record(manager, record)):
             raise ProjectResultUnavailableError(
                 record, "historical output disappeared or changed during parsing"
             ) from exc
@@ -303,8 +301,8 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     result.run_record = record
     from .result_loader import ResultLoader
     result = ResultLoader().associate_result(result)
-    if not manager.output_file_is_current(record):
+    if not output_file_is_current(_record(manager, record)):
         raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and not manager.input_file_is_current(record):
+    if input_file is not None and not input_file_is_current(_record(manager, record)):
         raise ProjectResultUnavailableError(record, "historical input changed during parsing")
     return result

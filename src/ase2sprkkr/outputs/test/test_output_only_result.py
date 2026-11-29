@@ -25,24 +25,17 @@ def saved_run(tmp_path):
         id="run", state=RunState.FAILED, file_state=RunFileState.DONE, is_active=False, files=files,
         metadata={"ase2sprkkr": {"task": "SCF"}},
         execution=SimpleNamespace(directory=SimpleNamespace(local=str(tmp_path))),
-        return_code=139,
+        return_code=139, failure_phase=None,
     )
 
     class Manager:
         def __init__(self):
             self.store = SimpleNamespace(get=lambda _id: record)
-            self.current = True
             self.retrieve_calls = 0
 
         def retrieve_result_files(self, value):
             self.retrieve_calls += 1
             return value
-
-        def output_file_is_current(self, value):
-            return self.current
-
-        def input_file_is_current(self, value):
-            return False
 
     return Manager(), record, output
 
@@ -57,7 +50,7 @@ def fail_read(monkeypatch, error, *, on_read=None):
             raise error
 
     monkeypatch.setattr(project_results, "_reader_for_record",
-                        lambda _manager, _record: Reader())
+                        lambda _record: Reader())
 
 
 @pytest.mark.parametrize("error", [
@@ -115,17 +108,17 @@ def test_reader_construction_errors_do_not_fall_back(saved_run, monkeypatch):
 
 
 def test_unverified_output_is_rejected(saved_run, monkeypatch):
-    manager, record, _ = saved_run
-    manager.current = False
+    manager, record, output = saved_run
+    output.write_text('replacement output')
     fail_read(monkeypatch, EOFError("Truncated OUT"))
     with pytest.raises(project_results.ProjectResultUnavailableError):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
 
 
 def test_output_changed_during_parse_is_rejected(saved_run, monkeypatch):
-    manager, record, _ = saved_run
+    manager, record, output = saved_run
     fail_read(monkeypatch, EOFError("Truncated OUT"),
-              on_read=lambda: setattr(manager, "current", False))
+              on_read=lambda: output.write_text("replacement output"))
     with pytest.raises(project_results.ProjectResultUnavailableError,
                        match="changed during parsing"):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)

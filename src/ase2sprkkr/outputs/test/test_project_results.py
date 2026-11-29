@@ -1,8 +1,9 @@
+from dataclasses import replace
 from functools import cache
 from types import SimpleNamespace
 import pytest
 from ase2sprkkr.common.module_registry import RegistryEntryNotFound
-from kkrunner.files import FileManifest, FileEntry
+from kkrunner.files import FileManifest, FileEntry, FileVersion
 from kkrunner.runs import ExecutionMetadata, WorkingDirectory, RunRecord
 from kkrunner.targets import LocalTarget
 from kkrunner import RunFileState, RunState
@@ -22,18 +23,17 @@ class _Store:
 
 class _Manager:
 
-    def __init__(self, record, *, input_current=True):
+    def __init__(self, record):
         self.store = _Store(record)
-        self.input_current = input_current
-
-    def input_file_is_current(self, record):
-        return self.input_current
 
     def attach(self, record, *, process_result, client=None, callback=None, output_listener=None):
         return SimpleNamespace(record=record, process_result=process_result, executor=client)
 
 def _record(tmp_path, task, *, input_definition=None, input_file=None):
-    files = FileManifest() if input_file is None else FileManifest(input=FileEntry(local_path=str(input_file)))
+    files = FileManifest() if input_file is None else FileManifest(
+        input=FileEntry(local_path=str(input_file)),
+        input_versions=(FileVersion.capture(input_file, require_digest=True),),
+    )
     return RunRecord(id='run', state=RunState.RUNNING, file_state=RunFileState.WAITING, created_at='2026-01-01T00:00:00+00:00', updated_at='2026-01-01T00:00:00+00:00', execution=ExecutionMetadata(LocalTarget(), WorkingDirectory(str(tmp_path)), backend_id='1'), files=files, metadata={'ase2sprkkr': {'task': str(task).upper(), 'input_definition': str(input_definition).upper()}}, processing_required=True)
 
 @cache
@@ -53,7 +53,7 @@ def _input_file(tmp_path, task):
 def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, reader_type, with_input):
     input_file = _input_file(tmp_path, task) if with_input else None
     record = _record(tmp_path, task, input_definition=schema.lower(), input_file=input_file)
-    reader = _reader_for_record(_Manager(record), record)
+    reader = _reader_for_record(record)
     assert isinstance(reader, reader_type)
     assert reader.task_name == task
     parameters = reader.input_parameters
@@ -69,7 +69,8 @@ def test_project_attach_does_not_parse_stale_input(tmp_path):
     input_file = tmp_path / 'run.inp'
     input_file.write_text('not valid SPR-KKR input')
     record = _record(tmp_path, 'DOS', input_definition='dos', input_file=input_file)
-    reader = _reader_for_record(_Manager(record, input_current=False), record)
+    input_file.write_text('replacement input')
+    reader = _reader_for_record(record)
     assert isinstance(reader, DosOutputReader)
     assert reader.input_parameters is None
 
@@ -149,9 +150,6 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
             calls.append("retrieve")
             return rec
 
-        def output_file_is_current(self, rec):
-            return rec.files.output_versions[0].is_current()
-
     class Reader:
         input_parameters = None
 
@@ -160,7 +158,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
             return result
 
     manager = Manager(record)
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda _manager, _record: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda _record: Reader())
     loaded = project_results.load_project_result(manager, record.id)
     assert loaded is result
     assert loaded.run_record is record
@@ -255,3 +253,10 @@ def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
     attached = attach_project_run(_Manager(record), record.id)
     assert attached.record.state is state
     assert callable(attached.process_result)
+
+
+def test_project_reader_does_not_parse_unrecorded_input(tmp_path):
+    input_file = _input_file(tmp_path, "DOS")
+    record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
+    record = replace(record, files=replace(record.files, input_versions=()))
+    assert _reader_for_record(record).input_parameters is None
