@@ -184,7 +184,6 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
 
     from kkrunner import RunManager, RunStore
     from kkrunner.files import FileVersion
-    from kkrunner.runs import HistoricalFileMismatchError
 
     from ase2sprkkr.outputs import capture_result_file_versions
     from ase2sprkkr.outputs.project_results import load_project_result
@@ -226,12 +225,12 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
         # Directory navigation is safe, but scientific/file operations must
         # remain unavailable for missing, replaced or unrecorded artifacts.
         assert option.actions() == ("open_directory",)
-        with pytest.raises(HistoricalFileMismatchError):
+        with pytest.raises(OSError, match="Result file"):
             option.parsed_file()
-        with pytest.raises(HistoricalFileMismatchError):
+        with pytest.raises(OSError, match="Result file"):
             option.open()
         destination = tmp_path / "copied.agr"
-        with pytest.raises(HistoricalFileMismatchError):
+        with pytest.raises(OSError, match="Result file"):
             option.copy_to(destination)
         assert not destination.exists()
 

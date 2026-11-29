@@ -286,8 +286,7 @@ class OutputFileOption(OutputOption):
     def require_current(self):
         """Validate this file once, raising for missing or wrong bytes."""
         if not self._assess_file()[2]:
-            from kkrunner.runs import HistoricalFileMismatchError
-            raise HistoricalFileMismatchError(
+            raise OSError(
                 f"Result file is missing, overwritten, or not attributed: {self.path()}"
             )
         return self.path()
