@@ -8,7 +8,6 @@ import pytest
 from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion
 from ase2sprkkr.outputs import FileAttribution, ResultLoader
 from ase2sprkkr.outputs.task_result import TaskResult
-from kkrunner.runs import HistoricalFileMismatchError
 
 
 def test_associate_incomplete_result_records_file_provenance(tmp_path):
@@ -75,7 +74,7 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert older.files["converged"].attributed_to == second.resolve()
     assert newer.files["converged"].attribution is FileAttribution.LIKELY
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         older.require_current_file(potential)
     assert loader.companion_scf(dos) is newer
     assert loader.load_file(second) is newer
@@ -293,7 +292,7 @@ def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monk
     assert file.attribution is FileAttribution.UNKNOWN
     assert not file.is_current()
     assert not result.file_is_current(potential)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(potential)
 
 

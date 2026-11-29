@@ -255,8 +255,7 @@ class TaskResult:
                 option.require_current()
             return
         if not self.file_is_current(path):
-            from kkrunner.runs import HistoricalFileMismatchError
-            raise HistoricalFileMismatchError(f"Result file is unavailable or changed: {path}")
+            raise OSError(f"Result file is unavailable or changed: {path}")
 
     def parse_result_file(self, file, potential=None):
         """Parse a registered structured result file in this calculation context."""

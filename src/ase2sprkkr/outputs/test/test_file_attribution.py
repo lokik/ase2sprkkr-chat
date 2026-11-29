@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 from kkrunner.files import FileManifest, FileVersion
-from kkrunner.runs import HistoricalFileMismatchError
 
 from ase2sprkkr.outputs import FileAttribution, TaskResult
 
@@ -64,7 +63,7 @@ def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
     assert option.attributed_to == tmp_path / "newer.out"
     assert not result.file_is_current(path)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
     option.set_attribution(
@@ -74,7 +73,7 @@ def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
     )
     assert option.attribution is FileAttribution.UNKNOWN
     assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
 
 
@@ -100,7 +99,7 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path.unlink()
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "recorded_file_missing"
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
 
@@ -116,7 +115,7 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "not_in_manifest"
     assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
 
@@ -136,7 +135,7 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     result.require_current_file(host)
     host.write_text("changed")
     assert not result.file_is_current(host)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(host)
 
 
@@ -154,7 +153,7 @@ def test_observed_version_fences_against_later_rewrites(tmp_path):
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "observed_version_changed"
     assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
 
 
@@ -190,7 +189,7 @@ def test_path_level_validation_considers_all_registered_roles(tmp_path):
     assert input_option.is_current()
     assert not output_option.is_current()
     assert not result.file_is_current(path)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
 
 
@@ -241,7 +240,7 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
     parsed = object()
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *_args, **_kwargs: parsed)
     assert result.parse_result_file(valid) is parsed
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.parse_result_file(rejected)
 
 
@@ -359,7 +358,7 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         assert option.recorded_version is None
         assert option.observed_version is None
         assert not option.is_current()
-        with pytest.raises(HistoricalFileMismatchError):
+        with pytest.raises(OSError, match="Result file"):
             option.require_current()
 
     if rollback:

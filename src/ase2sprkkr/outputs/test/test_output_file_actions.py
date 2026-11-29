@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from kkrunner.files import FileVersion
-from kkrunner.runs import HistoricalFileMismatchError
 
 from ase2sprkkr.outputs.result_options import (
     FileAttribution, OutputFileOption, create_output_section, generated_output,
@@ -62,11 +61,11 @@ def test_copy_and_open_reject_overwritten_historical_file(tmp_path, monkeypatch)
         "ase2sprkkr.outputs.result_options._open_system_path", opened.append,
     )
 
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.copy_to(tmp_path / "copy.dat")
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.open()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.export_nexus(tmp_path / "archive.nxs")
     assert opened == []
     assert not (tmp_path / "copy.dat").exists()
