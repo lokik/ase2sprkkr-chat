@@ -85,13 +85,17 @@ class GrammarPool:
         self._available = []
         self._lock = Lock()
 
+    def build(self):
+        """Build a fresh component inside the enclosing grammar build context."""
+        return self._factory()
+
     @contextmanager
     def acquire(self, *, parse_all=False):
         with self._lock:
             entry = self._available.pop() if self._available else None
         if entry is None:
             with grammar_build() as resets:
-                grammar = self._factory()
+                grammar = self.build()
                 complete = complete_grammar(grammar)
             entry = grammar, complete, resets
         grammar, complete, resets = entry
