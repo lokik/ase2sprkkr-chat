@@ -1,13 +1,10 @@
+"""Stderr routes are declarations, not opened application handles."""
+
 import os
 from pathlib import Path
 
-import pytest
 from ase.build import bulk
-
-from ...input_parameters.input_parameters import InputParameters
-from ...potentials.potentials import Potential
-
-from kkrunner import ExecutionClient
+from kkrunner.client import ExecutionClient
 from ..calculator import SPRKKR
 from ..profile import SPRKKRProfile
 
@@ -21,68 +18,45 @@ def _calculator(tmp_path):
     )
 
 
-@pytest.fixture
-def lightweight_input_writes(monkeypatch):
-    """Keep real run preparation/file ownership, skip unrelated serialization.
-
-    No process is started, and these tests only examine stderr paths.
-    """
-    def write_marker(self, file, *args, **kwargs):
-        file.write("# stderr-routing test only\n")
-
-    monkeypatch.setattr(Potential, "save_to_file", write_marker)
-    monkeypatch.setattr(InputParameters, "save_to_file", write_marker)
-
-
-def test_default_error_file_is_output_file_plus_err(tmp_path, lightweight_input_writes):
+def test_default_error_file_is_output_file_plus_err(tmp_path):
     runner = _calculator(tmp_path).create_run(executor=ExecutionClient())
     try:
-        output_name = runner.spec.output_file.name
-        assert runner.spec.error_file.name == output_name + ".err"
-        assert runner.spec.error_file is not runner.spec.output_file
-        assert runner.spec.error_file in runner.spec.output_files
+        output_name = os.fspath(runner.spec.output_file)
+        error_name = os.fspath(runner.spec.error_file)
+        assert error_name == output_name + ".err"
+        assert not Path(error_name).exists()
     finally:
         runner.close()
 
 
-def test_error_file_true_explicitly_merges_with_output(tmp_path, lightweight_input_writes):
+def test_error_file_true_explicitly_merges_with_output(tmp_path):
+    runner = _calculator(tmp_path).create_run(executor=ExecutionClient(), error_file=True)
+    try:
+        assert os.fspath(runner.spec.error_file) == os.fspath(runner.spec.output_file)
+        assert sum(os.fspath(item) == os.fspath(runner.spec.output_file)
+                   for item in runner.spec.output_files) == 1
+    finally:
+        runner.close()
+
+
+def test_explicit_error_file_path_is_resolved_in_calculation_directory(tmp_path):
     runner = _calculator(tmp_path).create_run(
-        executor=ExecutionClient(),
-        error_file=True,
+        executor=ExecutionClient(), error_file="logs/stderr.txt", create_subdirs=True,
     )
     try:
-        assert runner.spec.error_file is runner.spec.output_file
-        assert sum(
-            item is runner.spec.output_file for item in runner.spec.output_files
-        ) == 1
+        assert os.fspath(runner.spec.error_file) == os.fspath(tmp_path / "logs" / "stderr.txt")
+        assert not Path(runner.spec.error_file).exists()
     finally:
         runner.close()
 
 
-def test_explicit_error_file_path_is_resolved_in_calculation_directory(tmp_path, lightweight_input_writes):
-    runner = _calculator(tmp_path).create_run(
-        executor=ExecutionClient(),
-        error_file="logs/stderr.txt",
-        create_subdirs=True,
-    )
+def test_error_file_false_plans_temporary_path_without_opening_it(tmp_path):
+    runner = _calculator(tmp_path).create_run(executor=ExecutionClient(), error_file=False)
+    error_path = Path(runner.spec.error_file)
     try:
-        assert runner.spec.error_file.name == os.fspath(
-            tmp_path / "logs" / "stderr.txt"
-        )
-        assert Path(runner.spec.error_file.name).is_file()
+        assert error_path != Path(runner.spec.output_file)
+        assert error_path.parent == tmp_path
+        assert not error_path.exists()
     finally:
         runner.close()
-
-
-def test_error_file_false_requests_managed_temporary_file(tmp_path, lightweight_input_writes):
-    runner = _calculator(tmp_path).create_run(
-        executor=ExecutionClient(),
-        error_file=False,
-    )
-    error_name = runner.spec.error_file.name
-    try:
-        assert runner.spec.error_file is not runner.spec.output_file
-        assert Path(error_name).is_file()
-    finally:
-        runner.close()
-    assert not Path(error_name).exists()
+    assert not error_path.exists()

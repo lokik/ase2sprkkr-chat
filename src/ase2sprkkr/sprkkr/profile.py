@@ -171,12 +171,19 @@ class SPRKKRProfile:
         )
         argv = [executable]
         mpi_argv = None
+        input_file = as_file_spec(input_file)
         stdin = input_file
 
         if mpi.requested:
-            input_name = input_file.name
-            if len(input_name) > 80:
-                input_name = os.path.relpath(input_name, directory)
+            input_name = os.fspath(input_file) if isinstance(input_file, (str, os.PathLike)) else input_file.name
+            # Keep paths inside the calculation directory target-independent;
+            # remote staging preserves their relative names. Never discard an
+            # input subdirectory merely because the caller passed a Path.
+            if os.path.isabs(input_name):
+                relative = os.path.relpath(input_name, directory)
+                if (relative != os.pardir and not relative.startswith(os.pardir + os.sep)
+                        or len(input_name) > 80):
+                    input_name = relative
             mpi_argv = [executable + "MPI", input_name]
             if gdb:
                 # Let the executor prepend whichever MPI launcher it uses.
@@ -187,7 +194,8 @@ class SPRKKRProfile:
             # This is also the serial command used by ``mpi='auto'`` when MPI
             # autodetection falls back to non-MPI execution.
             stdin = None
-            print(f"run <{input_file.name}")
+            input_name = os.fspath(input_file) if isinstance(input_file, (str, os.PathLike)) else input_file.name
+            print(f"run <{input_name}")
             argv = ["gdb", executable]
 
         return ExecutionSpec(
