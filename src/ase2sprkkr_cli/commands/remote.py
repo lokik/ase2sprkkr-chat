@@ -185,7 +185,7 @@ def _status(args):
         from kkrunner.runs.observation import status_record
         from kkrunner.support.async_utils import run_coro_sync
 
-        manager, record = _manager_and_record(identifier)
+        _, record = _manager_and_record(identifier)
         facts = {"run_id": record.id, **run_coro_sync(status_record(record))}
         if not args.status_only:
             progress = _snapshot_progress(record)
@@ -222,14 +222,13 @@ class _TextSink:
 class _FramedSink:
     """Preserve the runner's binary stream protocol without parsing it."""
 
-    def __init__(self, kind, destination):
+    def __init__(self, kind, destination, protocol):
         self.kind = kind
         self.destination = destination
+        self.protocol = protocol
 
     def write(self, data):
-        from kkrunner.remote.stream import stream_protocol
-
-        self.destination.write(stream_protocol().encode(self.kind, data))
+        self.destination.write(self.protocol.encode(self.kind, data))
 
     def flush(self):
         self.destination.flush()
@@ -247,7 +246,7 @@ def _observe(args, observer):
         destination = sys.stdout.buffer
         destination.write(protocol.magic)
         destination.flush()
-        stdout, stderr = _FramedSink("out", destination), _FramedSink("err", destination)
+        stdout, stderr = _FramedSink("out", destination, protocol), _FramedSink("err", destination, protocol)
         outcome = observer(stdout, stderr)
         destination.write(protocol.encode("terminal", outcome))
         destination.flush()
