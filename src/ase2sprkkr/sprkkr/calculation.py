@@ -200,7 +200,7 @@ class PreparedCalculation:
         The returned stack belongs to the application. Do not close it while
         native execution may still need the paths or a result exposes them.
         """
-        workspace = ExitStack()
+        workspace = ExitStack() if self._temporary_directory or self._temporary_files else None
         if self._temporary_directory and self._directory_resources is not None:
             workspace.callback(self._directory_resources.close)
             self._directory_resources = None
@@ -210,10 +210,11 @@ class PreparedCalculation:
         try:
             self.close()
         except BaseException:
-            try:
-                workspace.close()
-            except BaseException:
-                pass
+            if workspace is not None:
+                try:
+                    workspace.close()
+                except BaseException:
+                    pass
             raise
         return workspace
 
@@ -672,17 +673,7 @@ def _create_sprkkr_run(
         error_path, temporary_error = _plan_error_file(
             error_file, output_file, calculation.directory,
         )
-    except BaseException:
-        if materialize is not None:
-            try:
-                calculation.close()
-            except BaseException:
-                pass
-        raise
-    created = False
-    input_parameters = calculation.input_parameters
-
-    try:
+        input_parameters = calculation.input_parameters
         listeners, print_info = output_listeners(print_output)
         task = input_parameters.task_definition_required()
         reader = task.output_reader(
@@ -750,6 +741,8 @@ def _create_sprkkr_run(
                     unstarted.detach()
                 workspace = prepared.release_execution_files()
                 if temporary_error:
+                    if workspace is None:
+                        workspace = ExitStack()
                     workspace.callback(Path(error_path).unlink, missing_ok=True)
             except BaseException:
                 # The native producer has not yet been called.
@@ -811,11 +804,11 @@ def _create_sprkkr_run(
             # Only an unstarted application's empty workspace may be removed
             # automatically. Detach this finalizer before native submission.
             unstarted = finalize(calculation, calculation.directory_resources.close)
-        created = True
         return runner
-    finally:
-        if not created and materialize is not None:
+    except BaseException:
+        if materialize is not None:
             try:
                 calculation.close()
             except BaseException:
                 pass
+        raise
