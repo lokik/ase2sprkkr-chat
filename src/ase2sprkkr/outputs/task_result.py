@@ -370,7 +370,7 @@ class TaskResult:
 
     def _ordered_output_files(self):
         """Put actual result files first; omit internal, untyped task caches."""
-        from fnmatch import fnmatchcase
+        from kkrunner.files.paths import declaration_matches
 
         from .file_provenance import task_file_declarations
 
