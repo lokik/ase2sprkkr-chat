@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kkrunner.files import FileManifest, FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileVersion
 
 from ase2sprkkr.outputs import FileAttribution, TaskResult
 
@@ -82,7 +82,7 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path.write_text("old")
     version = FileVersion.capture(path, require_digest=True)
     manifest = FileManifest(
-        output_versions=(version,),
+        outputs=(FileEntry(version.path, version=version),),
         captured_at="2026-11-22T00:00:00+00:00",
     )
     result = TaskResult(None, None, tmp_path, task_name="DOS")
@@ -127,7 +127,7 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     version = FileVersion.capture(host, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=(FileEntry(version.path, version=version),), captured_at="2026-11-22T00:00:00+00:00",
     ))
 
     assert "host" not in result.files
@@ -216,7 +216,7 @@ def test_metadata_only_history_is_likely_not_verified(tmp_path):
     version = FileVersion.capture(path, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=(FileEntry(version.path, version=version),), captured_at="2026-11-22T00:00:00+00:00",
     ))
     option = result.files.add_file("metadata", path)
     assert option.attribution is FileAttribution.LIKELY
@@ -280,7 +280,7 @@ def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
     option = result.files.add_file("unexpected", folder)
     option.set_attribution(
         FileAttribution.LIKELY,
-        recorded_version=FileVersion.capture(folder, digest=False, kind="directory"),
+        recorded_version=FileVersion.capture(folder, digest=False),
     )
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "not_regular_file"
@@ -344,7 +344,7 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     observed = FileVersion.capture(old, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=(FileEntry(version.path, version=version),), captured_at="2026-11-22T00:00:00+00:00",
     ))
     option = result.files.add_file("curve", old)
     option.set_attribution(FileAttribution.VERIFIED, recorded_version=version,
