@@ -343,12 +343,12 @@ class TaskResult:
         and caches stay available through output_values and the file manifest,
         but are not standalone end-of-run result tabs.
         """
-        from fnmatch import fnmatchcase
+        from kkrunner.files.paths import declaration_matches
         from .file_provenance import task_file_declarations
 
         _params, declarations = task_file_declarations(self, kinds=("result",))
         patterns = tuple(
-            os.path.normcase(os.path.abspath(os.fspath(declaration)))
+            (os.path.normcase(os.path.abspath(declaration.pathname)), declaration.kind)
             for _kind, declaration in declarations if declaration.collect
         )
         if not patterns:
@@ -361,7 +361,8 @@ class TaskResult:
             if not isinstance(value, OutputFileOption):
                 continue
             path = os.path.normcase(os.path.abspath(os.fspath(value.path())))
-            if path in seen_paths or not any(fnmatchcase(path, pattern) for pattern in patterns):
+            if path in seen_paths or not any(declaration_matches(path, name, pattern=kind == "pattern", directory=kind == "directory")
+                                              for name, kind in patterns):
                 continue
             seen_paths.add(path)
             results[name] = value
@@ -375,7 +376,7 @@ class TaskResult:
 
         _parameters, declarations = task_file_declarations(self, kinds=("cache",))
         cache_patterns = tuple(
-            os.fspath(value) for kind, value in declarations if kind == "cache"
+            (value.pathname, value.kind) for kind, value in declarations if kind == "cache"
         )
         files = self.files.items()
         visible = {}
@@ -386,7 +387,8 @@ class TaskResult:
             if name.casefold() in {"taudir", "tau_dir"}:
                 # Native TAUDIR is a calculation cache, not a result file.
                 continue
-            if any(fnmatchcase(value.path(), pattern) for pattern in cache_patterns):
+            if any(declaration_matches(value.path(), name, pattern=kind == "pattern", directory=kind == "directory")
+                   for name, kind in cache_patterns):
                 continue
             visible[name] = value
         task_files = {name: value for name, value in visible.items() if value.file_type}
