@@ -152,7 +152,7 @@ def test_ssh_profile_can_use_psij_on_target():
     )
     assert isinstance(client, ExecutionClient)
     assert client.backend.name == "psij"
-    assert client.backend.options == {
+    assert dict(client.backend.options) == {
         "executor_name": "slurm", "url": "local://scheduler",
     }
 
@@ -161,4 +161,4 @@ def test_direct_psij_profile_defaults_to_slurm():
     client = executor_from_profile(SPRKKRProfile(executor="psij"))
     assert isinstance(client, ExecutionClient)
     assert client.backend.name == "psij"
-    assert client.backend.options == {"executor_name": "slurm", "url": None}
+    assert dict(client.backend.options) == {"executor_name": "slurm", "url": None}

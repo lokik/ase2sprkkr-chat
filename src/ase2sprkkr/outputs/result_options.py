@@ -1,6 +1,7 @@
 """Option and section types used to expose task results."""
 
 import os
+import stat
 import platform
 import shutil
 import subprocess
@@ -187,7 +188,7 @@ class OutputFileOption(OutputOption):
                 recorded = result_file_version(owner, self.path())
 
         if recorded is not None:
-            if recorded.kind != "file":
+            if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
             state = recorded.state()
             if recorded.available:
@@ -216,7 +217,8 @@ class OutputFileOption(OutputOption):
         if evidence == "scf_mtime_tie_or_unreadable":
             return FileAttribution.UNKNOWN, evidence, False
 
-        if observed is not None and observed.kind != "file":
+        if (observed is not None and observed.fingerprint is not None
+                and not stat.S_ISREG(observed.fingerprint.mode)):
             return FileAttribution.UNKNOWN, "not_regular_file", False
         if observed is not None and observed.state() is not FileState.CURRENT:
             return FileAttribution.UNKNOWN, "observed_version_changed", False

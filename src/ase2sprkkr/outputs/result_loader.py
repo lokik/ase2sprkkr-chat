@@ -371,7 +371,7 @@ class ResultLoader:
             # alone are not result sources. Explicit result files (including
             # e.g. SCF's SFN) are already observed above.
             for version in (*manifest.input_versions, *manifest.output_versions):
-                if version.kind == "file" and version.path not in sources:
+                if version.path not in sources:
                     sources[version.path] = self._observe_source(version.path)
         input_candidates = None
         if not historical and "input" not in result.files and result._input_parameters is None:
