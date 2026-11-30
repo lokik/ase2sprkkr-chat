@@ -108,7 +108,10 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
             runner.run()
         assert all((tmp_path / name).read_text() == "original"
                    for name in ("case.inp", "case.pot", "case.out", "case.out.err"))
-        assert disk.runs() == (old,)
+        # Recovery may update the old native state while checking conflicts.
+        # The reservation must still identify the same run and protect its files.
+        assert tuple(record.id for record in disk.runs()) == (old.id,)
+        assert disk.get(old.id).files == old.files
         assert not memory.runs()
     finally:
         runner.close()

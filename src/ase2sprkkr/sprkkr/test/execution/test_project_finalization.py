@@ -241,7 +241,7 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
     assert manager.store.get(failed.id).state == RunState.FINISHED
 
 
-def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path):
+def test_postprocessing_retry_refuses_modified_or_uncaptured_files(tmp_path):
     from kkrunner.files import FileEntry, FileManifest
 
     manager = RunManager(RunStore(tmp_path / "runs"))
@@ -265,7 +265,7 @@ def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path)
         file_failure_phase=FailurePhase.POSTPROCESSING,
     )
     output.write_text("overwritten")
-    with pytest.raises(ValueError, match="unchanged historical artifacts"):
+    with pytest.raises(ValueError, match="Postprocessing requires unchanged captured"):
         manager.retry_postprocessing(failed.id, lambda outcome: outcome)
     assert manager.store.get(failed.id).file_state == RunFileState.FAILED
 
