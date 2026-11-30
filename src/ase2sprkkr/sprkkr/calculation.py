@@ -728,8 +728,8 @@ def _create_sprkkr_run(
             nonlocal workspace
             # Explicit prepared input may still contain buffered writes.
             # Do not flush or close borrowed handles before reservation.
-            prepared = materialize() if materialize is not None else calculation
             try:
+                prepared = materialize() if materialize is not None else calculation
                 if materialize is None and not isinstance(prepared.input_file, (str, os.PathLike)):
                     prepared.input_file.flush()
                 if error_file is not None and not isinstance(error_file, (bool, str, os.PathLike)):
@@ -747,7 +747,12 @@ def _create_sprkkr_run(
             except BaseException:
                 # The native producer has not yet been called.
                 try:
-                    prepared.close()
+                    if workspace is not None:
+                        workspace.close()
+                except BaseException:
+                    pass
+                try:
+                    calculation.close()
                 except BaseException:
                     pass
                 raise
@@ -766,6 +771,7 @@ def _create_sprkkr_run(
             )
 
         def finalized(out):
+            nonlocal workspace
             if out is not None:
                 out.run_record = runner.record
                 # Only a successfully published, parsed result may become
@@ -773,7 +779,8 @@ def _create_sprkkr_run(
                 # leave paths available for diagnosis or recovery.
                 if (workspace is not None and runner.exception is None
                         and runner.record.file_state is RunFileState.POSTPROCESSED):
-                    out._own_workspace(workspace.pop_all())
+                    out._own_workspace(workspace)
+                    workspace = None
             flush_listeners()
             if callback:
                 callback(out)

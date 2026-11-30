@@ -363,3 +363,40 @@ def test_persistent_preparation_needs_no_temporary_workspace(tmp_path, fe_bulk):
     assert prepared.release_execution_files() is None
     assert prepared.closed and prepared.input_file.closed
     assert input_path.is_file()
+
+
+def test_parsed_result_keeps_temporary_workspace_after_run_close(monkeypatch, fe_bulk):
+    import sys
+    from types import SimpleNamespace
+    from kkrunner import ExecutionSpec, RunFileState
+    from ...outputs.task_result import TaskResult
+
+    def execution(self, executable, input_file, output_file, directory, **kwargs):
+        return ExecutionSpec(
+            (sys.executable, "-c", "print('result')"),
+            directory=directory, input_file=input_file, output_file=output_file,
+            error_file=kwargs["error_file"], input_files=kwargs["input_files"],
+        )
+
+    def reader(self, *, input_parameters, calculator, directory, **kwargs):
+        return SimpleNamespace(read_from_file=lambda output, error, **kw: TaskResult(
+            input_parameters, calculator, directory, output_file=output,
+            input_file=kw["input_file"],
+        ))
+
+    monkeypatch.setattr(SPRKKRProfile, "create_execution", execution)
+    monkeypatch.setattr(TaskDefinition, "output_reader", reader)
+    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
+    runner = calculator.create_run(directory=False, executor=ExecutionClient())
+    directory = Path(runner.spec.directory)
+    try:
+        result = runner.run()
+        assert runner.record.file_state is RunFileState.POSTPROCESSED
+        runner.close()
+        assert Path(result.path_to("output")).read_text().strip() == "result"
+        result.close()
+        assert not directory.exists()
+    finally:
+        if directory.exists():
+            import shutil
+            shutil.rmtree(directory)
