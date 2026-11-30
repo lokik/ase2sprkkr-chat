@@ -43,9 +43,9 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     result.files.add_file("missing", str(missing))
     result.files.add_file("unrelated", str(unrelated))
     result.run_record = SimpleNamespace(files=FileManifest(
-        stdout=FileEntry(str(output)),
-        outputs=(FileEntry(str(curve)), FileEntry(str(missing))),
-        output_versions=recorded,
+        stdout=FileEntry(str(output), version=recorded[0]),
+        outputs=(FileEntry(str(curve), version=recorded[1]),
+                 FileEntry(str(missing), version=recorded[2])),
         captured_at="2026-11-26T00:00:00+00:00",
     ))
 
