@@ -32,7 +32,8 @@ class _Manager:
 def _record(tmp_path, task, *, input_definition=None, input_file=None):
     files = FileManifest() if input_file is None else FileManifest(
         input=FileEntry(local_path=str(input_file)),
-        input_versions=(FileVersion.capture(input_file, require_digest=True),),
+        input_members=(FileEntry(local_path=str(input_file),
+                                 version=FileVersion.capture(input_file, require_digest=True)),),
     )
     return RunRecord(id='run', state=RunState.RUNNING, file_state=RunFileState.WAITING, created_at='2026-01-01T00:00:00+00:00', updated_at='2026-01-01T00:00:00+00:00', execution=ExecutionMetadata(LocalTarget(), WorkingDirectory(str(tmp_path)), backend_id='1'), files=files, metadata={'ase2sprkkr': {'task': str(task).upper(), 'input_definition': str(input_definition).upper()}}, processing_required=True)
 
@@ -131,10 +132,10 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
     output.write_text("SCF output")
     missing_dos = tmp_path / "scf_SCFSTART.dos"
     files = FileManifest(
-        stdout=FileEntry(str(output), availability_state="available"),
+        stdout=FileEntry(str(output), availability_state="available",
+                         version=FileVersion.capture(output, require_digest=True)),
         outputs=(FileEntry(str(missing_dos), optional=True, availability_state="failed",
                            availability_message="Historical artifact was not retrieved"),),
-        output_versions=(FileVersion.capture(output, require_digest=True),),
         captured_at="2026-11-13T00:00:00+00:00",
     )
     record = _record(tmp_path, "SCF")
@@ -195,10 +196,11 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     auxiliary.write_text("@type xy\n0 1\n&\n")
     output_version = FileVersion.capture(output, require_digest=True)
     auxiliary_version = FileVersion.capture(auxiliary, require_digest=True)
-    versions = (output_version,) if auxiliary_state == "unrecorded" else (output_version, auxiliary_version)
     files = FileManifest(
-        stdout=FileEntry(str(output)), outputs=(FileEntry(str(auxiliary), optional=True),),
-        output_versions=versions, captured_at="2026-11-16T00:00:00+00:00",
+        stdout=FileEntry(str(output), version=output_version),
+        outputs=(FileEntry(str(auxiliary), optional=True,
+                           version=None if auxiliary_state == "unrecorded" else auxiliary_version),),
+        captured_at="2026-11-16T00:00:00+00:00",
     )
     manager = RunManager(RunStore(tmp_path / "runs"))
     record = replace(manager.new_record(directory=tmp_path, files=files,
@@ -257,7 +259,7 @@ def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
 def test_project_reader_does_not_parse_unrecorded_input(tmp_path):
     input_file = _input_file(tmp_path, "DOS")
     record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
-    record = replace(record, files=replace(record.files, input_versions=()))
+    record = replace(record, files=replace(record.files, input_members=()))
     assert _reader_for_record(record).input_parameters is None
 
 
@@ -274,8 +276,8 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
     record = replace(
         record, state=RunState.FINISHED, file_state=RunFileState.DONE,
         files=replace(
-            record.files, stdout=FileEntry(str(output_file)),
-            output_versions=(FileVersion.capture(output_file, require_digest=True),),
+            record.files, stdout=FileEntry(str(output_file),
+                                           version=FileVersion.capture(output_file, require_digest=True)),
             captured_at="2026-11-16T00:00:00+00:00",
         ),
     )
