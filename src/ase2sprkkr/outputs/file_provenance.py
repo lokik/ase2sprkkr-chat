@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 import glob
 import os
+import stat
 
 from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion
 
@@ -34,8 +35,9 @@ def result_file_version(result: TaskResult, path, *, require_digest=False) -> Fi
     if files is None or files.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    return next((version for version in files.all_versions
-                 if os.path.abspath(os.fspath(version.path)) == path), None)
+    return next((entry.version for entry in (*files.input_entries, *files.collected_output_entries)
+                 if entry.version is not None
+                 and os.path.abspath(os.fspath(entry.version.path)) == path), None)
 
 
 def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion]:
@@ -164,14 +166,18 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     for _kind, declaration in declarations:
         declared = local_path(declaration.pathname)
         pattern = os.fspath(declared)
-        paths = (
-            tuple(local_path(match) for match in operations.glob(pattern, recursive=False))
-            if glob.has_magic(pattern)
-            else (declared,)
-        )
+        manifest = result_file_manifest(result)
+        if declaration.kind == "pattern":
+            if manifest is None:
+                paths = tuple(local_path(match) for match in glob.glob(pattern))
+            else:
+                paths = tuple(Path(entry.local_path) for entry in manifest.collected_output_entries
+                              if entry.local_path is not None and entry.version is not None
+                              and Path(entry.local_path).match(pattern))
+        else:
+            paths = (declared,)
         found = [path for path in paths if operations.is_file(path)]
-        if result.run_record is not None:
-            # Wildcards must not discover additional outputs of a newer run.
+        if manifest is not None or result.run_record is not None:
             found = [path for path in found if result_file_version(result, path) is not None]
         if not found and not declaration.optional:
             missing_required.add(pattern)
@@ -231,8 +237,6 @@ def capture_result_file_manifest(
     This does not mutate result.files: a declaration does not prove that a
     file was produced by this particular calculation.
     """
-    from kkrunner.files import CacheEntry
-
     operations = file_operations if file_operations is not None else FileOperations()
     directory = Path(result.directory).expanduser().absolute()
     source = output_path if output_path is not None else result.output_file
@@ -245,9 +249,9 @@ def capture_result_file_manifest(
 
     output = absolute(source)
     # Each path has one semantic role; observed roles take precedence.
-    entries: dict[Path, tuple[str, bool, str | None]] = {}
+    entries: dict[Path, tuple[str, bool, str]] = {}
 
-    def add(value, role, *, optional=False, pattern=None, observed=False):
+    def add(value, role, *, optional=False, observed=False, file_kind="file"):
         if value is None or not os.fspath(value):
             return
         path = absolute(value)
@@ -258,19 +262,19 @@ def capture_result_file_manifest(
             entries[path] = (
                 role,
                 previous[1] if previous is not None else optional,
-                previous[2] if previous is not None else pattern,
+                previous[2] if previous is not None else file_kind,
             )
 
     parameters, declarations = task_file_declarations(result)
     for kind, declaration in declarations:
         path = absolute(declaration.pathname)
         optional = declaration.optional
-        if glob.has_magic(str(path)):
-            for match in operations.glob(str(path), recursive=False):
+        if declaration.kind == "pattern":
+            for match in glob.glob(str(path)):
                 if operations.is_file(match):
-                    add(match, kind, optional=optional, pattern=str(path))
+                    add(match, kind, optional=optional)
         else:
-            add(path, kind, optional=optional)
+            add(path, kind, optional=optional, file_kind=declaration.kind)
 
     if parameters is not None:
         # The primary starting potential is a CONTROL value, not necessarily
@@ -295,13 +299,13 @@ def capture_result_file_manifest(
             elif result.sfn_generated is False:
                 kind = "input"
             else:
-                kind = entries.get(absolute(location), ("input", False, None))[0]
+                kind = entries.get(absolute(location), ("input", False))[0]
         elif role in {"taudir", "tau_dir"}:
             kind = "cache"
         else:
             # A path which is a declared input/cache stays there even if
             # SPR-KKR also lists it in the OUT FILES section.
-            kind = entries.get(absolute(location), ("output", False, None))[0]
+            kind = entries.get(absolute(location), ("output", False))[0]
         add(location, kind, observed=True)
 
     add(primary, "input", observed=True)
@@ -322,45 +326,47 @@ def capture_result_file_manifest(
         return tuple(sorted(path for path, item in entries.items() if item[0] == kind))
 
     def entry(path):
-        kind, optional, pattern = entries[path]
+        kind, optional, file_kind = entries[path]
+        if file_kind == "directory":
+            try:
+                exists = stat.S_ISDIR(operations.stat(path).st_mode)
+            except (FileNotFoundError, NotADirectoryError):
+                exists = False
+        else:
+            exists = operations.is_file(path)
         status = None
         message = None
         if kind in {"output", "cache"}:
-            if operations.is_file(path):
+            if exists:
                 status = "available"
             elif kind == "cache" or optional:
                 status = "skipped"
             else:
                 status = "failed"
                 message = f"Required result file is missing: {path}"
-        return FileEntry(
-            local_path=str(path), optional=optional, source_pattern=pattern,
-            availability_state=status, availability_message=message,
+        version = (
+            known.get(path) or (FileVersion.capture(path, digest=kind == "output") if exists else None)
+            if kind != "cache" and file_kind == "file" else None
         )
-
-    def versions(paths, *, digest):
-        return tuple(
-            known.get(path) or FileVersion.capture(path, digest=digest)
-            for path in paths if operations.is_file(path)
+        return FileEntry(
+            # Every imported pathname is literal, even if it contains glob syntax.
+            local_path=str(path), optional=optional, kind=file_kind, version=version,
+            availability_state=status, availability_message=message,
         )
 
     inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
     return FileManifest(
-        input=entry(primary) if primary in inputs else None,
-        inputs=tuple(entry(path) for path in inputs if path != primary),
+        input=FileEntry(local_path=str(primary), optional=entries[primary][1]) if primary in inputs else None,
+        input_members=tuple(entry(path) for path in inputs),
         outputs=tuple(entry(path) for path in outputs),
-        caches=tuple(CacheEntry(entry(path)) for path in caches),
+        caches=tuple(entry(path) for path in caches),
         stdout=FileEntry(
             local_path=str(output),
+            version=output_version or known.get(output) or FileVersion.capture(output, require_digest=True),
             availability_state="available" if operations.is_file(output) else "failed",
             availability_message=(
                 None if operations.is_file(output) else f"Result OUT file is missing: {output}"
             ),
-        ),
-        input_versions=versions(inputs, digest=False),
-        output_versions=(
-            output_version or known.get(output) or FileVersion.capture(output, require_digest=True),
-            *versions(outputs, digest=True),
         ),
         captured_at=datetime.now(timezone.utc).isoformat(),
     )
