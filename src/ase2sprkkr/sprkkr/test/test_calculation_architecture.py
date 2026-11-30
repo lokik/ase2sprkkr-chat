@@ -5,7 +5,7 @@ from pathlib import Path
 from ase.build import bulk
 import pytest
 
-from kkrunner.client import EndpointClient
+from kkrunner.client import ExecutionClient
 from ...input_parameters.input_parameters import InputParameters
 from ...input_parameters.task_definition import TaskDefinition
 from ...potentials.potentials import Potential
@@ -51,29 +51,26 @@ def test_calculator_exposes_preparation_as_public_boundary():
     assert "return_run" not in inspect.signature(SPRKKR.calculate).parameters
 
 
-def test_unstarted_run_owns_temporary_calculation_directory(fe_bulk):
+def test_unstarted_run_borrows_temporary_calculation_directory(fe_bulk):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(),
         profile=SPRKKRProfile(mpi=False),
         empty_spheres=False,
     )
 
-    runner = calculator.create_run(
-        directory=False,
-        executor=EndpointClient(),
-        empty_spheres=False,
-    )
+    plan = calculator.plan(directory=False, empty_spheres=False)
+    runner = plan.create_run(profile=calculator.profile, executor=ExecutionClient())
     directory = runner.spec.directory
 
     assert os.path.isdir(directory)
-    assert os.path.exists(runner.spec.input_file.name)
-
     runner.close()
+    assert os.path.isdir(directory)
 
+    plan.close()
     assert not os.path.exists(directory)
 
 
-def test_temporary_input_and_potential_are_path_backed_until_runner_close(tmp_path, fe_bulk):
+def test_temporary_paths_are_planned_without_opening_files(tmp_path, fe_bulk):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(),
         directory=tmp_path,
@@ -81,27 +78,16 @@ def test_temporary_input_and_potential_are_path_backed_until_runner_close(tmp_pa
         empty_spheres=False,
     )
 
-    runner = calculator.create_run(
-        input_file=False,
-        potential_file=False,
-        output_file=False,
-        executor=EndpointClient(),
-    )
-
-    input_name = runner.spec.input_file.name
-    potential_names = [
-        value for value in runner.spec.input_files if isinstance(value, str)
-    ]
-
-    assert isinstance(input_name, str)
-    assert Path(input_name).is_file()
-    assert len(potential_names) == 1
-    assert Path(potential_names[0]).is_file()
-
-    runner.close()
+    plan = calculator.plan(input_file=False, potential_file=False, output_file=False)
+    runner = plan.create_run(profile=calculator.profile, executor=ExecutionClient())
+    input_name, potential_name = plan.input_file, plan.potential_file
 
     assert not Path(input_name).exists()
-    assert not Path(potential_names[0]).exists()
+    assert not Path(potential_name).exists()
+    runner.close()
+    plan.close()
+    assert not Path(input_name).exists()
+    assert not Path(potential_name).exists()
 
 
 def test_preparation_snapshots_input_parameters(tmp_path, fe_bulk):
@@ -186,14 +172,16 @@ def test_prepared_calculation_constructs_its_runner(tmp_path, fe_bulk):
     runner = prepared.create_run(
         result_context=calculator,
         profile=calculator.profile,
-        executor=EndpointClient(),
+        executor=ExecutionClient(),
     )
 
     assert runner.spec.directory == str(tmp_path)
-    assert runner.spec.input_file is prepared.input_file
+    assert os.fspath(runner.spec.input_file) == prepared.input_file.name
     assert runner.spec.argv == (task.executable,)
 
     runner.close()
+    assert not prepared.closed
+    prepared.close()
     assert prepared.closed
 
 
@@ -284,10 +272,11 @@ def test_reader_file_not_found_is_not_relabelled_as_missing_executable(
         prepared.create_run(
             result_context=calculator,
             profile=calculator.profile,
-            executor=EndpointClient(),
+            executor=ExecutionClient(),
         )
 
-    assert prepared.closed
+    assert not prepared.closed
+    prepared.close()
     assert prepared.input_file.closed
 
 
@@ -299,8 +288,9 @@ def test_tracked_run_rejects_directory_deleted_on_client_exit(tmp_path, fe_bulk)
     prepared = calculator.prepare(directory=False)
     directory = Path(prepared.directory)
     with pytest.raises(ValueError, match='persistent calculation directory'):
-        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=EndpointClient(), project=manager)
-    assert prepared.closed
+        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), project=manager)
+    assert not prepared.closed
+    prepared.close()
     assert not directory.exists()
 
 
@@ -311,22 +301,102 @@ def test_tracked_run_rejects_temporary_stderr(tmp_path, fe_bulk):
     calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
     prepared = calculator.prepare(directory=tmp_path)
     with pytest.raises(ValueError, match='persistent stderr'):
-        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=EndpointClient(),
+        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(),
                             project=manager, error_file=False)
-    assert prepared.closed
+    assert not prepared.closed
+    prepared.close()
 
 
 def test_untracked_clear_cache_keeps_temporary_directory(fe_bulk):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(), profile=SPRKKRProfile(mpi=False), empty_spheres=False,
     )
-    runner = calculator.create_run(
-        directory=False, executor=EndpointClient(), clear_cache=True,
-    )
+    plan = calculator.plan(directory=False, clear_cache=True)
+    runner = plan.create_run(profile=calculator.profile, executor=ExecutionClient())
     directory = Path(runner.spec.directory)
     try:
-        assert runner.record is None
+        assert directory.is_dir()
+        runner.close()
         assert directory.is_dir()
     finally:
-        runner.close()
+        plan.close()
     assert not directory.exists()
+
+
+def test_temporary_preparation_handles_are_closed_before_result_owns_paths(fe_bulk):
+    from ...outputs.task_result import TaskResult
+
+    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
+    prepared = calculator.prepare(directory=False, input_file=False, potential_file=False)
+    directory = Path(prepared.directory)
+    input_path = Path(prepared.input_file.name)
+    workspace = prepared.release_execution_files()
+    assert prepared.closed
+    assert prepared.input_file.closed
+    assert input_path.is_file()
+    result = TaskResult(prepared.input_parameters, calculator, directory)
+    result._own_workspace(workspace)
+    assert input_path.is_file()
+    result.close()
+    result.close()
+    assert not directory.exists()
+
+
+def test_unclaimed_workspace_preserves_paths_for_uncertain_execution(fe_bulk):
+    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
+    prepared = calculator.prepare(directory=False, input_file=False)
+    directory = Path(prepared.directory)
+    input_path = Path(prepared.input_file.name)
+    workspace = prepared.release_execution_files()
+    try:
+        # ExitStack does not implicitly clean up on loss of the client.
+        assert prepared.closed and input_path.is_file()
+        assert directory.is_dir()
+    finally:
+        workspace.close()
+
+
+def test_persistent_preparation_needs_no_temporary_workspace(tmp_path, fe_bulk):
+    calculator = SPRKKR(atoms=fe_bulk.copy(), directory=tmp_path, mpi=False, empty_spheres=False)
+    prepared = calculator.prepare()
+    input_path = Path(prepared.input_file.name)
+    assert prepared.release_execution_files() is None
+    assert prepared.closed and prepared.input_file.closed
+    assert input_path.is_file()
+
+
+def test_parsed_result_keeps_temporary_workspace_after_run_close(monkeypatch, fe_bulk):
+    import sys
+    from types import SimpleNamespace
+    from kkrunner import ExecutionSpec, RunFileState
+    from ...outputs.task_result import TaskResult
+
+    def execution(self, executable, input_file, output_file, directory, **kwargs):
+        return ExecutionSpec(
+            (sys.executable, "-c", "print('result')"),
+            directory=directory, input_file=input_file, output_file=output_file,
+            error_file=kwargs["error_file"], input_files=kwargs["input_files"],
+        )
+
+    def reader(self, *, input_parameters, calculator, directory, **kwargs):
+        return SimpleNamespace(read_from_file=lambda output, error, **kw: TaskResult(
+            input_parameters, calculator, directory, output_file=output,
+            input_file=kw["input_file"],
+        ))
+
+    monkeypatch.setattr(SPRKKRProfile, "create_execution", execution)
+    monkeypatch.setattr(TaskDefinition, "output_reader", reader)
+    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
+    runner = calculator.create_run(directory=False, executor=ExecutionClient())
+    directory = Path(runner.spec.directory)
+    try:
+        result = runner.run()
+        assert runner.record.file_state is RunFileState.POSTPROCESSED
+        runner.close()
+        assert Path(result.path_to("output")).read_text().strip() == "result"
+        result.close()
+        assert not directory.exists()
+    finally:
+        if directory.exists():
+            import shutil
+            shutil.rmtree(directory)
