@@ -143,7 +143,7 @@ def attach_project_run(
 ):
     """Reconnect an active execution whose output is not yet confirmed published."""
     record = resolve_record(run, manager.store)
-    if record.file_state == RunFileState.COLLECTING or (
+    if record.file_state.is_finalizing or (
         record.file_state == RunFileState.FAILED
         and record.file_failure_phase == FailurePhase.DOWNLOAD
     ):
