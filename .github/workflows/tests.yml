@@ -6,6 +6,8 @@ on:
   push:
     branches-ignore:
       - 'chatgpt-**'
+      # Audit branches are tested as PRs against the integration snapshot.
+      - 'audit8-*'
   pull_request:
     branches:
       - cluster
