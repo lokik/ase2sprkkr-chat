@@ -12,9 +12,9 @@ from ..common.warnings import DataValidityError
 from ..common.module_registry import RegistryEntryNotFound
 from kkrunner.files import FileState
 from kkrunner.runs import FailurePhase
-from kkrunner.runs.files import input_file_is_current, output_file_is_current
 from kkrunner.runs.stores import resolve_record
-from kkrunner import RunFileState
+from kkrunner import RunFileState, RunState
+from kkrunner.execution import NO_EXECUTION_FAILURES
 from ..input_parameters.input_parameters import InputParameters
 from ..input_parameters.task_definition import TaskMismatchError
 from .reader_registry import reader_registry
@@ -59,10 +59,23 @@ def _task_definition_for_record(record):
         ) from None
 
 
+def _input_file_is_current(record):
+    path = record.files.input_file
+    version = None if path is None else record.files.input_version(path)
+    return version is not None and version.is_current()
+
+
+def _output_file_is_current(record):
+    if record.state == RunState.NEW or record.failure_phase in NO_EXECUTION_FAILURES:
+        return False
+    entry = record.files.stdout
+    return entry is not None and entry.version is not None and entry.version.is_current()
+
+
 def _input_parameters_for_record(record, task_definition):
     result_files = record.files
     input_file = result_files.input_file
-    if input_file is None or not result_files.input_versions or not input_file_is_current(record):
+    if input_file is None or not _input_file_is_current(record):
         return None
     if application_metadata(record).get("input_definition") is None:
         return None
@@ -235,7 +248,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         )
 
     output_file = result_files.output_file
-    output_available = output_file_is_current(record)
+    output_available = _output_file_is_current(record)
     if not output_available:
         # Distinguish a changed historical file from a missing file: both must
         # prevent parsing, but the user needs the actual reason for recovery.
@@ -243,10 +256,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
             result_files.stdout.availability_message
             if result_files.stdout is not None else None
         )
-        version = next((
-            item for item in result_files.output_versions
-            if os.path.abspath(os.fspath(item.path)) == os.path.abspath(os.fspath(output_file))
-        ), None)
+        version = result_files.stdout.version
         if version is not None and version.state() == FileState.OVERWRITTEN:
             output_error = f"historical output was overwritten: {output_file}"
         raise ProjectResultUnavailableError(
@@ -259,7 +269,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
 
     input_file = None
     if reader.input_parameters is not None:
-        if not input_file_is_current(resolve_record(record, manager.store)):
+        if not _input_file_is_current(resolve_record(record, manager.store)):
             raise ProjectResultUnavailableError(record, "historical input changed during parsing")
         input_file = result_files.input_file
 
@@ -275,7 +285,7 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         if not allow_unparsed:
             raise
         # A file may be replaced while the parser is running.
-        if not os.path.isfile(output_file) or not output_file_is_current(resolve_record(record, manager.store)):
+        if not os.path.isfile(output_file) or not _output_file_is_current(resolve_record(record, manager.store)):
             raise ProjectResultUnavailableError(
                 record, "historical output disappeared or changed during parsing"
             ) from exc
@@ -288,8 +298,8 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     from .result_loader import ResultLoader
     result = ResultLoader().associate_result(result)
     latest = resolve_record(record, manager.store)
-    if not output_file_is_current(latest):
+    if not _output_file_is_current(latest):
         raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and not input_file_is_current(latest):
+    if input_file is not None and not _input_file_is_current(latest):
         raise ProjectResultUnavailableError(record, "historical input changed during parsing")
     return result
