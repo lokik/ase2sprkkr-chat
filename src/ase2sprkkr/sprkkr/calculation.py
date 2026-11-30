@@ -8,6 +8,8 @@ and adapts prepared calculations to the generic execution subsystem.
 from __future__ import annotations
 
 import os
+from pathlib import Path
+from weakref import finalize
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 
@@ -15,10 +17,9 @@ from kkrunner.files import TaskFile
 
 from ..common.file_utils import Directory
 from ..common.output_printing import output_listeners
-from kkrunner.runs.base import ExecutionResources
 from .projects import memory_execution_manager, project_execution_manager, resolve_project_manager
-from kkrunner.runs import Run
 from kkrunner import ExecutionSpec, MemoryRunStore
+from kkrunner.execution import RunFileState
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.cluster_potentials import ClusterPotential
 from . import _preparation as preparation
@@ -33,9 +34,10 @@ class PreparedCalculation:
 
     Instances own the concrete parameter snapshot, path-backed calculation
     files and, when applicable, an entered temporary working-directory context.
-    Ownership can be transferred to a runner when preprocessing begins,
-    explicitly released for ``save_input(return_files=True)``, or terminated
-    with :meth:`close`.
+    Preparation handles are released under the execution reservation.
+    Temporary path ownership belongs to the application, not the runner.
+    The caller can also release handles for ``save_input(return_files=True)``
+    or terminate preparation with :meth:`close`.
 
     :meth:`prepare` is the canonical factory because it resolves all public
     calculator sentinels and establishes these invariants. The generated
@@ -104,9 +106,10 @@ class PreparedCalculation:
     ):
         """Create an unstarted runner borrowing this calculation.
 
-        Its resources transfer to the run only when reserved preprocessing
-        starts. If creation, cancellation or reservation fails before that
-        boundary, the caller retains ownership and must close the calculation.
+        Reserved preprocessing closes the application preparation handles.
+        If creation, cancellation or reservation fails before that boundary,
+        the caller retains ownership and must close the calculation. A parsed
+        successful result owns any temporary paths needed for later access.
         The prepared calculation does not depend on the calculator facade.
         ``result_context`` is optional runtime context for output readers; the
         :class:`SPRKKR` facade supplies itself so result convenience APIs can
@@ -119,6 +122,8 @@ class PreparedCalculation:
         Tracked runs require persistent working-directory and stderr paths so
         they can be recovered after the client exits.
         """
+        if self.closed:
+            raise RuntimeError("Prepared calculation is already closed")
         return _create_sprkkr_run(
             self,
             result_context=result_context,
@@ -188,6 +193,29 @@ class PreparedCalculation:
     def _update_closed_state(self):
         if self._file_resources is None and self._directory_resources is None:
             self._closed = True
+
+    def release_execution_files(self):
+        """Close preparation handles and separate temporary-path cleanup.
+
+        The returned stack belongs to the application. Do not close it while
+        native execution may still need the paths or a result exposes them.
+        """
+        workspace = ExitStack()
+        if self._temporary_directory and self._directory_resources is not None:
+            workspace.callback(self._directory_resources.close)
+            self._directory_resources = None
+        for file in self._temporary_files:
+            file.preserve()
+            workspace.callback(Path(file.name).unlink, missing_ok=True)
+        try:
+            self.close()
+        except BaseException:
+            try:
+                workspace.close()
+            except BaseException:
+                pass
+            raise
+        return workspace
 
     def detach(self):
         """Close client handles but preserve paths after uncertain execution."""
@@ -436,7 +464,7 @@ class CalculationPlan:
         return None if self.output_plan is None else self.output_plan.path
 
     def create_run(self, **kwargs):
-        """Transfer this unmaterialized plan to a runner."""
+        """Create a runner borrowing this application-owned plan."""
         if self._closed or self._prepared is not None:
             raise RuntimeError("Calculation plan was already materialized or closed")
         return _create_sprkkr_run(
@@ -474,7 +502,10 @@ class CalculationPlan:
         if self.output_plan is not None:
             selection = self.output_plan.selection
             if not isinstance(selection, (bool, str, os.PathLike)):
-                selection.close()  # Transfer a supplied named target before KKRunner opens it.
+                if isinstance(selection, preparation.TemporaryNamedFile):
+                    selection.close_file()
+                else:
+                    selection.close()  # Release the named target before KKRunner opens it.
         return prepared
 
     def _materialize(self, *, open_output=True):
@@ -631,26 +662,8 @@ def _create_sprkkr_run(
     :class:`ExecutionOutcome` values; the generic postprocessing layer merely
     invokes the callable defined here.
     """
-    error_resources = ExitStack()
-    calculation_resources = ExitStack()
-    release = calculation.close
-
-    def close_calculation():
-        release()
-
-    # An unmaterialized plan owns only private planning resources. A
-    # prepared calculation may own buffered user files and remains borrowed
-    # until reservation succeeds; its cleanup must not run on rejection.
-    if materialize is not None:
-        calculation_resources.callback(close_calculation)
-
-    def detach():
-        nonlocal release
-        error_resources.pop_all()  # Preserve a possibly active temporary stderr.
-        release = calculation.detach
-        calculation_resources.close()
-
-    resources = ExecutionResources(calculation_resources, error_resources, on_detach=detach)
+    workspace = None
+    unstarted = None
     try:
         input_file = preparation.execution_path(calculation.input_file, calculation.directory)
         output_file = preparation.execution_path(calculation.output_file, calculation.directory)
@@ -660,9 +673,13 @@ def _create_sprkkr_run(
             error_file, output_file, calculation.directory,
         )
     except BaseException:
-        resources.close(suppress_errors=True)
+        if materialize is not None:
+            try:
+                calculation.close()
+            except BaseException:
+                pass
         raise
-    handed_off = False
+    created = False
     input_parameters = calculation.input_parameters
 
     try:
@@ -717,21 +734,30 @@ def _create_sprkkr_run(
         )
 
         def preprocess():
-            if materialize is not None:
-                materialize()
-            else:
-                calculation_resources.callback(close_calculation)
-                # The explicit prepared-calculation API can supply a still
-                # buffered input handle. Flush only under the reservation.
-                if not isinstance(calculation.input_file, (str, os.PathLike)):
-                    calculation.input_file.flush()
-                if calculation.output_file is not None and not isinstance(calculation.output_file, (str, os.PathLike)):
-                    calculation.output_file.close()  # Standalone prepare() may have returned an open OUT.
-            if error_file is not None and not isinstance(error_file, (bool, str, os.PathLike)):
-                error_file.close()
-            if temporary_error:
-                from pathlib import Path
-                error_resources.callback(Path(error_path).unlink, missing_ok=True)
+            nonlocal workspace
+            # Explicit prepared input may still contain buffered writes.
+            # Do not flush or close borrowed handles before reservation.
+            prepared = materialize() if materialize is not None else calculation
+            try:
+                if materialize is None and not isinstance(prepared.input_file, (str, os.PathLike)):
+                    prepared.input_file.flush()
+                if error_file is not None and not isinstance(error_file, (bool, str, os.PathLike)):
+                    if isinstance(error_file, preparation.TemporaryNamedFile):
+                        error_file.close_file()
+                    else:
+                        error_file.close()
+                if unstarted is not None:
+                    unstarted.detach()
+                workspace = prepared.release_execution_files()
+                if temporary_error:
+                    workspace.callback(Path(error_path).unlink, missing_ok=True)
+            except BaseException:
+                # The native producer has not yet been called.
+                try:
+                    prepared.close()
+                except BaseException:
+                    pass
+                raise
 
         def flush_listeners():
             for listener in listeners:
@@ -749,8 +775,13 @@ def _create_sprkkr_run(
         def finalized(out):
             if out is not None:
                 out.run_record = runner.record
+                # Only a successfully published, parsed result may become
+                # the owner of temporary data. On uncertain or failed runs
+                # leave paths available for diagnosis or recovery.
+                if (workspace is not None and runner.exception is None
+                        and runner.record.file_state is RunFileState.POSTPROCESSED):
+                    out._own_workspace(workspace.pop_all())
             flush_listeners()
-            # Run has already released ExecutionResources before completion.
             if callback:
                 callback(out)
 
@@ -763,27 +794,28 @@ def _create_sprkkr_run(
                 "profile": profile.name,
             },
         }}
-        runner = Run.create(
-            executor, spec,
-            persistent=manager,
+        runner = executor.create_run(
+            spec,
+            tracked=manager,
             detached=detached,
             process_result=process_result,
             callback=finalized,
-            owned_resources=resources,
             preprocess=preprocess,
             **record_options,
         )
-        handed_off = True
-        try:
-            for listener in listeners:
-                runner.add_output_listener(listener)
-            if read_callback:
-                runner.add_output_listener(read_callback)
-        except BaseException:
-            # An unstarted Run can release resources it already owns.
-            runner.close()
-            raise
+        for listener in listeners:
+            runner.add_output_listener(listener)
+        if read_callback:
+            runner.add_output_listener(read_callback)
+        if materialize is not None and calculation.temporary_directory:
+            # Only an unstarted application's empty workspace may be removed
+            # automatically. Detach this finalizer before native submission.
+            unstarted = finalize(calculation, calculation.directory_resources.close)
+        created = True
         return runner
     finally:
-        if not handed_off:
-            resources.close(suppress_errors=True)
+        if not created and materialize is not None:
+            try:
+                calculation.close()
+            except BaseException:
+                pass
