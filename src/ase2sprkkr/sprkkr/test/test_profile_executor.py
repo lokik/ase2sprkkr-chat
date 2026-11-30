@@ -103,11 +103,13 @@ def test_unknown_runtime_executor_is_rejected():
         executor_from_profile(SPRKKRProfile(executor="custom"))
 
 
-def test_mpi_intent_does_not_change_pooled_client(tmp_path):
+def test_mpi_intent_does_not_change_client_configuration(tmp_path):
     profile = SPRKKRProfile(mpi=8)
     one = executor_from_profile(profile)
     other = executor_from_profile(replace(profile, mpi=16))
-    assert one is other
+    assert one is not other
+    assert one.backend == other.backend
+    assert one.target == other.target
     path = tmp_path / "run.inp"
     path.write_text("input")
     spec = profile.create_execution(

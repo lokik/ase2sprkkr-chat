@@ -129,7 +129,7 @@ def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
             captured.update(kwargs)
             return object()
 
-    monkeypatch.setattr(calculator, "prepare", lambda **kwargs: Prepared())
+    monkeypatch.setattr(calculator, "plan", lambda **kwargs: Prepared())
     calculator.create_run()
     assert captured["project"] is project
     assert captured["execution_manager"] is manager
@@ -148,7 +148,7 @@ def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, mo
             captured.update(kwargs)
             return object()
 
-    monkeypatch.setattr(calculator, "prepare", lambda **kwargs: Prepared())
+    monkeypatch.setattr(calculator, "plan", lambda **kwargs: Prepared())
     calculator.create_run(profile=profile)
     assert captured["profile"] is profile
     assert captured["executor"] is None
