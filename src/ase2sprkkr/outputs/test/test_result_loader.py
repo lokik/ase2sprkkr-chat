@@ -112,7 +112,7 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         if Path(path) == old:
             result.run_record = SimpleNamespace(
-                files=FileManifest(captured_at="historical", output_versions=(version,))
+                files=FileManifest(captured_at="historical", outputs=(FileEntry(version.path, version=version),))
             )
         return result
 
@@ -256,7 +256,7 @@ def test_historical_missing_file_is_unknown_not_wrong_result(tmp_path, monkeypat
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
-            captured_at="historical", output_versions=(captured,),
+            captured_at="historical", outputs=(FileEntry(captured.path, version=captured),),
         ))
         return result
 
@@ -325,7 +325,7 @@ def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeyp
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
-            captured_at="historical", output_versions=(captured,),
+            captured_at="historical", outputs=(FileEntry(captured.path, version=captured),),
         ))
         return result
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
@@ -887,7 +887,7 @@ def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monke
     replacement.replace(output)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        stdout=FileEntry(str(output)), output_versions=(recorded,), captured_at="historical",
+        stdout=FileEntry(output, version=recorded), captured_at="historical",
     )
     loader = ResultLoader()
     loader.associate_result(result)
@@ -906,7 +906,7 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     (tmp_path / "calc.inp").write_text("unrelated input")
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        input=FileEntry(str(original)), input_versions=(captured,), captured_at="historical",
+        input=FileEntry(original), input_members=(FileEntry(original, version=captured),), captured_at="historical",
     )
     loader = ResultLoader()
     monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))
@@ -924,10 +924,10 @@ def test_historical_cache_files_only_invalidate_when_used_by_result(tmp_path, ro
     recorded = FileVersion.capture(output, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        stdout=FileEntry(str(output)),
-        input_versions=(captured,) if role == "input" else (),
-        output_versions=(recorded, captured) if role == "output" else (recorded,),
-        cache_versions=(captured,),
+        stdout=FileEntry(output, version=recorded),
+        input_members=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
+        outputs=(FileEntry(auxiliary, version=captured),) if role == "output" else (),
+        caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
         captured_at="historical",
     )
     if role == "registered":
