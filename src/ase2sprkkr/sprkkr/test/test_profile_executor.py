@@ -93,7 +93,7 @@ def test_psij_profile_creates_configured_backend():
     ))
     assert isinstance(client.target, LocalTarget)
     assert client.backend.name == "psij"
-    assert client.backend.options == {
+    assert dict(client.backend.options) == {
         "executor_name": "slurm", "url": "local://scheduler",
     }
 
