@@ -39,7 +39,7 @@ def test_mpi_gdb_execution_uses_xterm_per_rank(tmp_path):
         "gdb",
         "--args",
         "kkrscfMPI",
-        str(tmp_path / "run.inp"),
+        "run.inp",
     )
     assert spec.mpi == MpiSpec(
         required=True, autodetect=True, process_count=4, warning=False
@@ -59,7 +59,7 @@ def test_auto_gdb_keeps_serial_fallback_command(tmp_path):
         "gdb",
         "--args",
         "kkrscfMPI",
-        str(tmp_path / "run.inp"),
+        "run.inp",
     )
     assert spec.mpi == MpiSpec(autodetect=True, warning=False)
     assert spec.stdin is None

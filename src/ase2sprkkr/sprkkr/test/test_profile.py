@@ -122,7 +122,7 @@ def test_ssh_defaults_to_supervised_kkrunner_backend():
     from kkrunner.backends import SupervisedBackend
 
     profile = SPRKKRProfile(executor="ssh", host="cluster.example")
-    assert isinstance(profile.backend_config.create(), SupervisedBackend)
+    assert profile.backend_config.implementation is SupervisedBackend
     assert profile.backend_config.name == "kkrunner"
 
 
@@ -136,7 +136,7 @@ def test_named_kkrunner_backend_round_trips_through_user_config():
     ssh.backend.set("kkrunner")
     profile = resolve_sprkkr_profile("cluster", configuration=config)
     assert profile.backend == "kkrunner"
-    assert isinstance(profile.backend_config.create(), SupervisedBackend)
+    assert profile.backend_config.implementation is SupervisedBackend
 
 
 def test_obsolete_process_backend_name_is_rejected():

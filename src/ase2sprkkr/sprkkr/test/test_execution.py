@@ -43,7 +43,7 @@ def test_profile_builds_portable_mpi_intent():
         "kkrscf", input_file, object(), "/tmp", mpi_supported=True,
     )
     assert spec.argv == ("/opt/sprkkr/kkrscf_v97",)
-    assert spec.mpi_argv == ("/opt/sprkkr/kkrscf_v97MPI", "/tmp/Fe.inp")
+    assert spec.mpi_argv == ("/opt/sprkkr/kkrscf_v97MPI", "Fe.inp")
     assert spec.mpi == MpiSpec(required=True, launcher=("mpirun", "-np", "4"))
     assert spec.stdin is input_file
 
@@ -61,7 +61,7 @@ def test_embedded_tasks_use_native_serial_and_mpi_binary_names(task, binary):
         mpi_supported=True,
     )
     assert spec.argv == (f"/opt/sprkkr/{binary}",)
-    assert spec.mpi_argv == (f"/opt/sprkkr/{binary}MPI", "/tmp/cluster.inp")
+    assert spec.mpi_argv == (f"/opt/sprkkr/{binary}MPI", "cluster.inp")
 
 
 def test_non_mpi_task_ignores_profile_mpi():

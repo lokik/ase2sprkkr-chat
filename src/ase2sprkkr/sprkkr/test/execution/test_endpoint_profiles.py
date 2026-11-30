@@ -21,7 +21,7 @@ def test_local_profile_uses_direct_backend():
     assert isinstance(client, ExecutionClient)
     assert client.target == LocalTarget()
     assert client.backend.name == "direct"
-    assert client_from_profile(replace(profile, mpi=8)).backend_config == client.backend_config
+    assert client_from_profile(replace(profile, mpi=8)).backend == client.backend
 
 
 def test_backend_selection_is_independent_of_ssh_transport():

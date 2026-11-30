@@ -32,7 +32,7 @@ def test_mpi_counts_do_not_change_client_configuration():
     second = client_from_profile(SPRKKRProfile(mpi=64))
     assert first is not second
     assert first.target == second.target
-    assert first.backend_config == second.backend_config
+    assert first.backend == second.backend
 
 
 def test_ssh_staging_not_part_of_client_identity():
@@ -46,5 +46,5 @@ def test_ssh_staging_not_part_of_client_identity():
     assert first.target == second.target
     assert first.backend_config == second.backend_config
     assert first.launch_parameters != second.launch_parameters
-    assert client_from_profile(first).backend_config == client_from_profile(second).backend_config
+    assert client_from_profile(first).backend == client_from_profile(second).backend
 
