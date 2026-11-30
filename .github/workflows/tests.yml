@@ -34,14 +34,14 @@ jobs:
          mkdir -p ~/.config/matplotlib
          echo "text.usetex : False" >> ~/.config/matplotlib/matplotlibrc
     - name: Checkout matching KKRunner refactor
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: c7ce4d0955b68bbde212f169fa5f2ead5c2ece18
+        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
         path: .ci/kkrunner
     - name: Install matching KKRunner
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       run: python -m pip install ./.ci/kkrunner
     - name: Install ASE2SPRKKR with declared KKRunner dependency
       run: ./install_dependencies.sh '.[psij]'
@@ -60,14 +60,14 @@ jobs:
          mkdir -p ~/.config/matplotlib
          echo "text.usetex : False" >> ~/.config/matplotlib/matplotlibrc
     - name: Checkout matching KKRunner refactor
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: c7ce4d0955b68bbde212f169fa5f2ead5c2ece18
+        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
         path: .ci/kkrunner
     - name: Install matching KKRunner
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       run: python -m pip install ./.ci/kkrunner
     - name: Install ASE2SPRKKR with declared KKRunner dependency
       run: ./install_dependencies.sh '.[psij]'
@@ -75,8 +75,8 @@ jobs:
       env:
         ASE2SPRKKR_RUN_DOCKER_TESTS: '1'
         ASE2SPRKKR_TEST_KKRUNNER_REQUIREMENT: >-
-          ${{ github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
-              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@c7ce4d0955b68bbde212f169fa5f2ead5c2ece18' || '' }}
+          ${{ github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
+              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@aed9c7dedaf018434f893c353e20b4f8b7887c11' || '' }}
       run: >-
         "$GITHUB_WORKSPACE/run_tests"
         -k
@@ -102,14 +102,14 @@ jobs:
         mkdir -p ~/.config/matplotlib
         echo "text.usetex : False" >> ~/.config/matplotlib/matplotlibrc
     - name: Checkout matching KKRunner refactor
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: c7ce4d0955b68bbde212f169fa5f2ead5c2ece18
+        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
         path: .ci/kkrunner
     - name: Install matching KKRunner
-      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'refactor-independent-run-states')
+      if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
       run: python -m pip install ./.ci/kkrunner
     - name: Install ASE2SPRKKR with declared KKRunner dependency
       run: ./install_dependencies.sh '.[psij]'
