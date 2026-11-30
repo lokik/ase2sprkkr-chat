@@ -6,7 +6,7 @@ import tempfile
 import numpy as np
 import pyparsing as pp
 import pytest
-from kkrunner import TaskFile
+from ase2sprkkr.input_parameters.task_file import TaskFile
 
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, catch_warnings_of
