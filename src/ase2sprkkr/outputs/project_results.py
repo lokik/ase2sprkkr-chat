@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import logging
 
 import pyparsing as pp
@@ -110,19 +109,38 @@ def _reader_for_record(record, input_file, *, task_definition=None):
     )
 
 
+def _read_record_result(record, input_file, output_file, error_file, return_code, files,
+                        *, task_definition=None, allow_unparsed=False):
+    """Read one selected file snapshot, independently of its publication state."""
+    reader = (_reader_for_record(record, input_file) if task_definition is None
+              else _reader_for_record(record, input_file, task_definition=task_definition))
+    try:
+        return reader.read_from_file(
+            output_file,
+            error=error_file,
+            return_code=return_code,
+            input_file=input_file,
+            directory=record.execution.directory.local,
+            file_manifest=files,
+        )
+    except _UNPARSABLE_OUTPUT_ERRORS as exc:
+        if not allow_unparsed:
+            raise
+        logger.warning(
+            "Cannot parse historical run %s; attempting OUT-only result",
+            record.id, exc_info=True,
+        )
+        return OutputOnlyResult(record, exc)
+
+
 def _result_processor_for_record(record):
     """Build the generic execution→TaskResult boundary in the outputs layer."""
     task_definition = _task_definition_for_record(record)
 
     def process_result(outcome):
-        reader = _reader_for_record(record, outcome.input_file, task_definition=task_definition)
-        return reader.read_from_file(
-            outcome.output_file,
-            outcome.error_file,
-            return_code=outcome.return_code,
-            input_file=outcome.input_file,
-            directory=record.execution.directory.local,
-            file_manifest=outcome.files,
+        return _read_record_result(
+            record, outcome.input_file, outcome.output_file, outcome.error_file,
+            outcome.return_code, outcome.files, task_definition=task_definition,
         )
 
     return process_result
@@ -200,16 +218,22 @@ def retry_project_postprocessing(manager, run):
 
 
 def _process_project_record(manager, record, processor):
-    result = manager.retry_postprocessing(record, processor)
-    # TaskResult provenance belongs to the outputs layer, not the generic project manager.
-    # Generic processors may return immutable or scalar values.  Only task
-    # results carry the optional project provenance attribute.
     from .task_result import TaskResult
+    from .result_loader import ResultLoader
+
+    def process(outcome):
+        result = processor(outcome)
+        if isinstance(result, TaskResult):
+            # Association may read native input and inspect captured sources.
+            # Finish it within the same claim and identity verification.
+            result.file_manifest = outcome.files
+            ResultLoader().associate_result(result)
+        return result
+
+    result = manager.retry_postprocessing(record, process)
     if isinstance(result, TaskResult):
         result.run_record = resolve_record(record, manager.store)
         result.file_manifest = None
-        from .result_loader import ResultLoader
-        result = ResultLoader().associate_result(result)
     return result
 
 
@@ -260,30 +284,12 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         )
 
     input_file = current_input_file(result_files)
-    reader = _reader_for_record(record, input_file)
-    return_code = record.return_code
-
-    try:
-        result = reader.read_from_file(
-            output_file,
-            return_code=return_code,
-            input_file=input_file,
-            directory=record.execution.directory.local,
-            run_record=record,
-        )
-    except _UNPARSABLE_OUTPUT_ERRORS as exc:
-        if not allow_unparsed:
-            raise
-        # A file may be replaced while the parser is running.
-        if not os.path.isfile(output_file) or not _output_file_is_current(resolve_record(record, manager.store)):
-            raise ProjectResultUnavailableError(
-                record, "historical output disappeared or changed during parsing"
-            ) from exc
-        logger.warning(
-            "Cannot parse historical run %s; exposing verified OUT only",
-            record.id, exc_info=True,
-        )
-        result = OutputOnlyResult(record, exc)
+    # A historical inspection requires only the verified primary OUT. It
+    # does not consume stderr or require every auxiliary file to be present.
+    result = _read_record_result(
+        record, input_file, output_file, None, record.return_code, result_files,
+        allow_unparsed=allow_unparsed,
+    )
     result.run_record = record
     from .result_loader import ResultLoader
     result = ResultLoader().associate_result(result)
