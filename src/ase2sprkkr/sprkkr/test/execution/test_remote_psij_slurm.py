@@ -121,9 +121,9 @@ def test_remote_executor_runs_psij_slurm_over_ssh(docker_execution_image):
                     _remote_error(exc.__cause__)
                 raise
             assert runner.backend_id is not None
-            assert dict(runner.execution.backend.options)['executor_name'] == 'slurm'
-            assert runner.execution.target.host == 'tester@127.0.0.1'
-            assert runner.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
+            assert dict(runner.record.execution.backend.options)['executor_name'] == 'slurm'
+            assert runner.record.execution.target.host == 'tester@127.0.0.1'
+            assert runner.record.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
             try:
                 result = runner.wait()
             except Exception as exc:

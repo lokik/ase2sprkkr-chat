@@ -546,9 +546,10 @@ class SPRKKR(BaseCalculator):
             metadata=metadata,
         )
         def calculation_failed():
+            record = runner.record
             return CalculationFailed(
-                f"SPR-KKR calculation {runner.state.value} "
-                f"(return code {runner.return_code}): {runner.failure_message}"
+                f"SPR-KKR calculation {record.state.value} "
+                f"(return code {record.return_code}): {record.message}"
             )
 
         try:
