@@ -16,7 +16,7 @@ def test_associate_incomplete_result_records_file_provenance(tmp_path):
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
 
     assert ResultLoader().associate_result(result) is result
-    assert result.files["output"].observed_version.is_current()
+    assert result.files["output"].observed_version.is_current(output)
     assert result.return_code is None
 
 
@@ -113,9 +113,10 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
         if Path(path) == old:
             result.run_record = SimpleNamespace(
                 files=FileManifest(outputs=OutputFiles(
-                    entries=(FileEntry(version.path, version=version),),
-                    stdout=FileEntry(path, version=FileVersion.capture(path)),
-                    materialized=True, captured_at="historical",
+                    declarations=None,
+                members=(FileEntry(path, version=FileVersion.capture(path)),
+                         FileEntry(potential, version=version)),
+                stdout_index=0, captured_at="historical",
                 ))
             )
             result.files.add_file("converged", potential)
@@ -262,9 +263,10 @@ def test_historical_missing_file_is_unknown_not_wrong_result(tmp_path, monkeypat
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
             outputs=OutputFiles(
-                entries=(FileEntry(captured.path, version=captured),),
-                stdout=FileEntry(path, version=FileVersion.capture(path)),
-                materialized=True, captured_at="historical",
+                declarations=None,
+                members=(FileEntry(path, version=FileVersion.capture(path)),
+                         FileEntry(potential, version=captured)),
+                stdout_index=0, captured_at="historical",
             ),
         ))
         result.files.add_file("converged", potential)
@@ -336,9 +338,10 @@ def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeyp
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
             outputs=OutputFiles(
-                entries=(FileEntry(captured.path, version=captured),),
-                stdout=FileEntry(path, version=FileVersion.capture(path)),
-                materialized=True, captured_at="historical",
+                declarations=None,
+                members=(FileEntry(path, version=FileVersion.capture(path)),
+                         FileEntry(potential, version=captured)),
+                stdout_index=0, captured_at="historical",
             ),
         ))
         result.files.add_file("converged", potential)
@@ -901,8 +904,8 @@ def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monke
     replacement.replace(output)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        outputs=OutputFiles(stdout=FileEntry(output, version=recorded),
-                            materialized=True, captured_at="historical"),
+        outputs=OutputFiles(declarations=None, members=(FileEntry(output, version=recorded),),
+                            stdout_index=0, captured_at="historical"),
     )
     loader = ResultLoader()
     loader.associate_result(result)
@@ -921,10 +924,10 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     (tmp_path / "calc.inp").write_text("unrelated input")
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        input_path=original, inputs=(FileEntry(original, version=captured),),
-        inputs_materialized=True,
-        outputs=OutputFiles(stdout=FileEntry(output, version=FileVersion.capture(output)),
-                            materialized=True, captured_at="historical"),
+        input_path=original, input_members=(FileEntry(original, version=captured),),
+        input_declarations=None,
+        outputs=OutputFiles(declarations=None, members=(FileEntry(output, version=FileVersion.capture(output)),),
+                            stdout_index=0, captured_at="historical"),
     )
     loader = ResultLoader()
     monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))
@@ -942,13 +945,14 @@ def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, rol
     recorded = FileVersion.capture(output, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        inputs=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
-        inputs_materialized=True,
+        input_members=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
+        input_declarations=None,
         outputs=OutputFiles(
-            stdout=FileEntry(output, version=recorded),
-            entries=(FileEntry(auxiliary, version=captured),) if role == "output" else (),
-            caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
-            materialized=True, captured_at="historical",
+            declarations=None, stdout_index=0,
+            members=(FileEntry(output, version=recorded),) + (
+                (FileEntry(auxiliary, version=captured),) if role == "output" else ()),
+            cache_members=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
+            captured_at="historical",
         ),
     )
     if role == "registered":

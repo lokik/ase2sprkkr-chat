@@ -68,7 +68,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     output.write_bytes(b"OUT")
     selected.write_bytes(b"captured DOS")
     manifest = capture_result_files(FileManifest(outputs=OutputFiles(
-        (FileEntry(selected),), stdout=FileEntry(output),
+        declarations=(FileEntry(output), FileEntry(selected)), stdout_index=0,
     )))
     late.write_bytes(b"unrelated DOS")
     declaration = SimpleNamespace(
@@ -312,9 +312,10 @@ def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, mon
     result = TaskResult(parameters, None, str(tmp_path), output_file=out.name, task_name="SCF")
     result.file_manifest = FileManifest(
         outputs=OutputFiles(
-            stdout=FileEntry(out, version=FileVersion.capture(out)),
-            entries=(FileEntry(startup, version=FileVersion.capture(startup)),),
-            captured_at="2026-11-30T00:00:00+00:00", materialized=True,
+            declarations=None, stdout_index=0,
+            members=(FileEntry(out, version=FileVersion.capture(out), availability_state="available"),
+                     FileEntry(startup, version=FileVersion.capture(startup), availability_state="available")),
+            captured_at="2026-11-30T00:00:00+00:00",
         ),
     )
 

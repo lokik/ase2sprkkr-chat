@@ -20,10 +20,10 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     actual_state = FileVersion.state
     checks = []
 
-    def counted_state(self):
+    def counted_state(self, path):
         if self is observed:
             checks.append(self)
-        return actual_state(self)
+        return actual_state(self, path)
 
     monkeypatch.setattr(FileVersion, "state", counted_state)
 
@@ -82,8 +82,8 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path.write_text("old")
     version = FileVersion.capture(path, require_digest=True)
     manifest = FileManifest(
-        outputs=OutputFiles((FileEntry(version.path, version=version),),
-                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
+        outputs=OutputFiles(declarations=None, members=(FileEntry(path, version=version),),
+                            captured_at="2026-11-22T00:00:00+00:00"),
     )
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=manifest)
@@ -108,7 +108,7 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
     path.write_text("fresh data")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(
-        files=FileManifest(outputs=OutputFiles(materialized=True, captured_at="2026-11-22T00:00:00+00:00")),
+        files=FileManifest(outputs=OutputFiles(declarations=None, captured_at="2026-11-22T00:00:00+00:00")),
     )
     option = result.files.add_file("unknown", path)
 
@@ -127,8 +127,8 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     version = FileVersion.capture(host, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles((FileEntry(version.path, version=version),),
-                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
+        outputs=OutputFiles(declarations=None, members=(FileEntry(host, version=version),),
+                            captured_at="2026-11-22T00:00:00+00:00"),
     ))
 
     assert "host" not in result.files
@@ -217,8 +217,8 @@ def test_metadata_only_history_is_likely_not_verified(tmp_path):
     version = FileVersion.capture(path, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles((FileEntry(version.path, version=version),),
-                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
+        outputs=OutputFiles(declarations=None, members=(FileEntry(path, version=version),),
+                            captured_at="2026-11-22T00:00:00+00:00"),
     ))
     option = result.files.add_file("metadata", path)
     assert option.attribution is FileAttribution.LIKELY
@@ -346,8 +346,8 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     observed = FileVersion.capture(old, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles((FileEntry(version.path, version=version),),
-                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
+        outputs=OutputFiles(declarations=None, members=(FileEntry(old, version=version),),
+                            captured_at="2026-11-22T00:00:00+00:00"),
     ))
     option = result.files.add_file("curve", old)
     option.set_attribution(FileAttribution.LIKELY, observed_version=observed)

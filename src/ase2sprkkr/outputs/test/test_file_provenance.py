@@ -12,10 +12,9 @@ def test_import_manifest_uses_content_identity(tmp_path):
     result.files.add_file("DATA", str(path))
 
     version = manifest_file_version(result.to_file_manifest(), path)
-    assert version.path == path.absolute()
     assert version.digest is not None
     assert version.available
-    assert version.state() is FileState.CURRENT
+    assert version.state(path) is FileState.CURRENT
 
 
 def test_empty_result_exports_no_file_members(tmp_path):
@@ -44,10 +43,10 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     result.files.add_file("missing", str(missing))
     result.files.add_file("unrelated", str(unrelated))
     result.run_record = SimpleNamespace(files=FileManifest(outputs=OutputFiles(
-        (FileEntry(str(curve), version=recorded[1]),
-         FileEntry(str(missing), version=recorded[2])),
-        stdout=FileEntry(str(output), version=recorded[0]),
-        captured_at="2026-11-26T00:00:00+00:00", materialized=True,
+        declarations=None, members=(FileEntry(output, version=recorded[0]),
+                                    FileEntry(curve, version=recorded[1]),
+                                    FileEntry(missing, version=recorded[2])),
+        stdout_index=0, captured_at="2026-11-26T00:00:00+00:00",
     )))
 
     curve.write_text("replacement")
@@ -59,8 +58,8 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     assert manifest_file_version(manifest, curve) == recorded[1]
     assert manifest_file_version(manifest, missing) == recorded[2]
     assert manifest_file_version(manifest, unrelated) is None
-    assert recorded[1].state() is FileState.OVERWRITTEN
-    assert recorded[2].state() is FileState.MISSING
+    assert recorded[1].state(curve) is FileState.OVERWRITTEN
+    assert recorded[2].state(missing) is FileState.MISSING
     assert result.files["curve"].actions() == ("open_directory",)
 
 
@@ -76,9 +75,9 @@ def test_captured_result_supersedes_input_version_but_not_original_input_role(tm
     result = TaskResult(None, None, tmp_path, input_file=str(path), task_name="DOS")
     result.file_manifest = FileManifest(
         input_path=path,
-        inputs=(FileEntry(path, version=original),), inputs_materialized=True,
-        outputs=OutputFiles((FileEntry(path, version=final),),
-                            captured_at="2026-11-26T00:00:00+00:00", materialized=True),
+        input_members=(FileEntry(path, version=original),), input_declarations=None,
+        outputs=OutputFiles(declarations=None, members=(FileEntry(path, version=final),),
+                            captured_at="2026-11-26T00:00:00+00:00"),
     )
     result.files.add_file("DATA", str(path))
 
