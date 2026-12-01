@@ -951,7 +951,7 @@ def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, rol
             declarations=None, stdout_index=0,
             members=(FileEntry(output, version=recorded),) + (
                 (FileEntry(auxiliary, version=captured),) if role == "output" else ()),
-            cache_members=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
+            caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
             captured_at="historical",
         ),
     )

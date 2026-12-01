@@ -40,7 +40,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: a39daabb6243a604f50c8ec1be1e7133dc0dfc60
+        ref: 3b48f810897d860ca2ecb3621e951bed8a0f488b
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
@@ -66,7 +66,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: a39daabb6243a604f50c8ec1be1e7133dc0dfc60
+        ref: 3b48f810897d860ca2ecb3621e951bed8a0f488b
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
@@ -78,7 +78,7 @@ jobs:
         ASE2SPRKKR_RUN_DOCKER_TESTS: '1'
         ASE2SPRKKR_TEST_KKRUNNER_REQUIREMENT: >-
           ${{ github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
-              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@a39daabb6243a604f50c8ec1be1e7133dc0dfc60' || '' }}
+              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@3b48f810897d860ca2ecb3621e951bed8a0f488b' || '' }}
       run: >-
         "$GITHUB_WORKSPACE/run_tests"
         -k
@@ -108,7 +108,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: a39daabb6243a604f50c8ec1be1e7133dc0dfc60
+        ref: 3b48f810897d860ca2ecb3621e951bed8a0f488b
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
