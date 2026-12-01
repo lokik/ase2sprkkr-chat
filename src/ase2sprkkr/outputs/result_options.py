@@ -185,7 +185,8 @@ class OutputFileOption(OutputOption):
             historical = (result_file_manifest(owner) is not None
                           or owner.run_record is not None)
             if historical and recorded is None:
-                recorded = result_file_version(owner, self.path())
+                recorded = result_file_version(owner, self.path(),
+                                               original_input=self.name.casefold() == "input")
 
         if recorded is not None:
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):

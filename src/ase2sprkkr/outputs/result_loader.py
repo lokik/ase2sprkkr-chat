@@ -232,7 +232,7 @@ class ResultLoader:
         if manifest is not None or result.run_record is not None:
             # A tracked run has exactly one authoritative native input.
             # Do not search the directory when it is missing or overwritten.
-            filename = manifest.input_file if manifest is not None else None
+            filename = manifest.input_path if manifest is not None else None
             if filename is None:
                 return
             if "input" not in result.files or result.path_to("input") != os.fspath(filename):
@@ -242,7 +242,7 @@ class ResultLoader:
             filename = result.path_to("input")
             if (result._input_parameters is None
                     and result.__dict__.get("input_parameters") is None
-                    and result.file_is_current(filename)):
+                    and result.files["input"].is_current()):
                 try:
                     parameters, identity = self.inputs.parse(filename)
                 except _INPUT_DISCOVERY_ERRORS:
@@ -338,7 +338,8 @@ class ResultLoader:
                 path = Path(item.path()).expanduser().absolute()
             except (OSError, ValueError):
                 continue
-            recorded = result_file_version(result, path) if historical else None
+            recorded = (result_file_version(result, path, original_input=name.casefold() == "input")
+                        if historical else None)
             if name == "input" and item.observed_version is not None:
                 # The input parser has already established the identity of
                 # the actual bytes used to construct the parameters.
@@ -370,8 +371,10 @@ class ResultLoader:
             # by the parser. Its restoration matters, but execution caches
             # alone are not result sources. Explicit result files (including
             # e.g. SCF's SFN) are already observed above.
-            for version in (*manifest.input_versions, *manifest.output_versions):
-                if version.path not in sources:
+            from itertools import chain
+            for entry in chain(manifest.inputs, manifest.outputs.collected()):
+                version = entry.version
+                if version is not None and version.path not in sources:
                     sources[version.path] = self._observe_source(version.path)
         input_candidates = None
         if not historical and "input" not in result.files and result._input_parameters is None:
