@@ -262,7 +262,7 @@ class TaskResult:
         if result_file_manifest(self) is None and self.run_record is None:
             return os.path.isfile(path)
         version = result_file_version(self, path)
-        return version is not None and version.is_current()
+        return version is not None and version.is_current(path)
 
     def require_current_file(self, path):
         """Validate a registered file once, otherwise check its run manifest."""
@@ -408,7 +408,7 @@ class TaskResult:
         """Return the existing run manifest or explicitly snapshot an imported result.
 
         An import snapshot records present bytes, not proof of their original
-        calculation provenance. It does not attach a run or mutate this result.
+        calculation provenance. It never attaches a run.
         """
         from .file_provenance import capture_result_file_manifest
 

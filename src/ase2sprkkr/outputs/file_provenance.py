@@ -144,7 +144,9 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     from kkrunner.files.availability import materialize_local_manifest
     manifest = result_file_manifest(result)
     if manifest is None:
-        manifest = materialize_local_manifest(import_declarations(result))
+        manifest = getattr(result, "_import_selection", None)
+        if manifest is None:
+            manifest = materialize_local_manifest(import_declarations(result), require_outputs=True)
         result._import_selection = manifest
     captured = tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
                      if entry.local_path is not None and entry.kind == "file"

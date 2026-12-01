@@ -19,7 +19,7 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import result_file_manifest
+from .file_provenance import result_file_manifest, capture_result_file_manifest
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
@@ -380,6 +380,11 @@ class ResultLoader:
             item = result.files["converged"]
             item.set_attribution(status, evidence=evidence, attributed_to=owner,
                                  observed_version=item.observed_version)
+        # Seal the selected external members after scientific attribution.
+        # Neither the loader nor the result constructs a synthetic RunRecord.
+        result.file_manifest = capture_result_file_manifest(result)
+        result._imported_manifest = True
+        result.__dict__.pop("_import_selection", None)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""

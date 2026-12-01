@@ -479,12 +479,12 @@ class CalculationPlan:
     def reservation(self, *, run_manager=None):
         """Reserve standalone preparation without starting a native backend."""
         primary, inputs = self.input_declarations
-        spec = ExecutionSpec(
+        spec = ExecutionSpec.from_declarations(
             argv=(), directory=self.directory,
             input_file=primary, input_files=inputs, output_file=self.output_file,
         )
         manager = project_execution_manager() if run_manager is None else run_manager
-        return manager.preprocessing_reservation(spec)
+        return manager.preprocessing_reservation(spec.files, local_root=spec.mapping.local_root)
 
     def prepare(self, *, run_manager=None):
         """Materialize standalone input files while protecting their namespace."""
@@ -518,8 +518,8 @@ class CalculationPlan:
             raise RuntimeError("Calculation plan was already materialized or closed")
         try:
             version = self.resolved_input.source_version
-            if version is not None and not version.is_current():
-                raise ValueError(f"Input parameters changed after planning: {version.path}")
+            if version is not None and not version.is_current(self.resolved_input.input_file):
+                raise ValueError(f"Input parameters changed after planning: {self.resolved_input.input_file}")
             # A path-only potential may have changed since planning. Validate
             # the geometry under reservation, before opening any write target.
             preparation.validate_task_system(
