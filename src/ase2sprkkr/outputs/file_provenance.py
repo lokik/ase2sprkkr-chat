@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 import glob
 import os
@@ -34,6 +33,11 @@ def result_file_version(result: TaskResult, path, *, require_digest=False,
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
         return FileVersion.capture(path, require_digest=require_digest)
+    return manifest_file_version(files, path, original_input=original_input)
+
+
+def manifest_file_version(files, path, *, original_input=False) -> FileVersion | None:
+    """Select a recorded identity by pathname and role without filesystem I/O."""
     if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
@@ -44,37 +48,6 @@ def result_file_version(result: TaskResult, path, *, require_digest=False,
             if entry.local_path == path and entry.version is not None:
                 version = entry.version
     return version
-
-
-def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion]:
-    """Capture path-backed output values exposed by *result*.
-
-    Output options are owned by ASE2SPRKKR and expose ``path()`` when their
-    value is backed by a file. Provenance enrichment is deliberately best-effort:
-    an optional or unstable output is omitted rather than represented by a weak
-    metadata-only identity.
-    """
-    from .result_options import OutputFileOption
-
-    historical = (result_file_manifest(result) is not None
-                  or result.run_record is not None)
-    versions: dict[str, FileVersion] = {}
-    for key, value in result.output_values.items():
-        if not isinstance(value, OutputFileOption):
-            continue
-        try:
-            path = value.path()
-            if not historical and not value.is_current():
-                continue
-            version = result_file_version(result, path, require_digest=True,
-                                          original_input=value.name.casefold() == "input")
-            if version is not None:
-                versions[str(key)] = version
-        except (OSError, ValueError):
-            # An optional or unstable file cannot establish content identity.
-            continue
-    return MappingProxyType(versions)
-
 
 
 def task_file_declarations(result, *, kinds=("input", "cache", "output")):
@@ -256,14 +229,14 @@ def capture_result_file_manifest(
     operations = file_operations if file_operations is not None else FileOperations()
     directory = Path(result.directory).expanduser().absolute()
     source = output_path if output_path is not None else result.output_file
-    if source is None:
-        raise ValueError("Cannot create a result file manifest without an OUT file")
 
     def absolute(value):
         path = Path(os.fspath(value)).expanduser()
         return path.absolute() if path.is_absolute() else (directory / path).absolute()
 
-    output = absolute(source)
+    output = absolute(source) if source is not None else None
+    if result.output_file is not None and absolute(result.output_file) != output:
+        raise ValueError("An imported manifest must refer to the parsed OUT")
     # Each path has one semantic role; observed roles take precedence.
     entries: dict[Path, tuple[str, bool, str]] = {}
 
@@ -335,11 +308,20 @@ def capture_result_file_manifest(
 
     # A parsed import may already have rejected a reused potential or other
     # pathname. Do not turn that rejected attribution into captured evidence.
-    excluded = {absolute(option.path()) for option in result.files.items().values()
-                if not option.is_current()}
     observed_output = result.files["output"].observed_version if "output" in result.files else None
     if observed_output is not None and not observed_output.is_current():
         raise ValueError("Result OUT changed since parsing")
+    observed = {}
+    excluded = set()
+    for option in result.files.items().values():
+        path = absolute(option.path())
+        version = option.observed_version
+        if version is not None and not version.is_current():
+            raise ValueError(f"Result file changed since parsing: {path}")
+        if not option.is_current():
+            excluded.add(path)
+        elif version is not None:
+            observed[path] = version
     known = {absolute(v.path): v for v in (result_files or {}).values()}
     for path in known:
         if path != output and path not in entries:
@@ -374,7 +356,7 @@ def capture_result_file_manifest(
             version = None
         else:
             version = (
-                known.get(path) or (operations.capture_version(path, digest=kind == "output") if exists else None)
+                known.get(path) or (operations.capture_version(path) if exists else None)
                 if kind != "cache" and file_kind == "file" else None
             )
         return FileEntry(
@@ -384,6 +366,17 @@ def capture_result_file_manifest(
         )
 
     inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
+    stdout = None
+    if output is not None:
+        exists = operations.is_file(output)
+        stdout = FileEntry(
+            local_path=str(output),
+            version=output_version or known.get(output) or (
+                operations.capture_version(output, require_digest=True) if exists else None
+            ),
+            availability_state="available" if exists else "failed",
+            availability_message=None if exists else f"Result OUT file is missing: {output}",
+        )
     manifest = FileManifest(
         input_path=str(primary) if primary in inputs else None,
         inputs=tuple(entry(path) for path in inputs),
@@ -391,21 +384,14 @@ def capture_result_file_manifest(
         outputs=OutputFiles(
             entries=tuple(entry(path) for path in outputs),
             caches=tuple(entry(path) for path in caches),
-            stdout=FileEntry(
-                local_path=str(output),
-                version=output_version or known.get(output) or operations.capture_version(output, require_digest=True),
-                availability_state="available" if operations.is_file(output) else "failed",
-                availability_message=(
-                    None if operations.is_file(output) else f"Result OUT file is missing: {output}"
-                ),
-            ),
+            stdout=stdout,
             materialized=True,
             captured_at=datetime.now(timezone.utc).isoformat(),
         ),
     )
-    if observed_output is not None and not observed_output.is_current():
-        raise ValueError("Result OUT changed during manifest capture")
+    if any(not version.is_current() for version in observed.values()):
+        raise ValueError("Result file changed during manifest capture")
     return manifest
 
 
-__all__ = ["capture_result_file_versions", "capture_result_file_manifest", "result_file_version"]
+__all__ = ["capture_result_file_manifest", "manifest_file_version", "result_file_version"]
