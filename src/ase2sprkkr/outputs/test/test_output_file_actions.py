@@ -3,7 +3,7 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from kkrunner.files import FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
 from ase2sprkkr.outputs.result_options import (
     FileAttribution, OutputFileOption, create_output_section, generated_output,
@@ -50,10 +50,10 @@ def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path):
 
 def test_copy_and_open_reject_overwritten_historical_file(tmp_path, monkeypatch):
     option, path = _file(tmp_path)
-    option.set_attribution(
-        FileAttribution.VERIFIED,
-        recorded_version=FileVersion.capture(path, require_digest=True),
-    )
+    option._container.result.file_manifest = FileManifest(outputs=OutputFiles(
+        entries=(FileEntry(path, version=FileVersion.capture(path, require_digest=True)),),
+        materialized=True, captured_at="2026-11-22T00:00:00+00:00",
+    ))
     path.write_text("new contents", encoding="utf-8")
     assert option.actions() == ("open_directory",)
     opened = []
@@ -211,9 +211,13 @@ def test_export_nexus_uses_verified_registered_input_without_guessing(
 
     # A neighboring file must not be silently read after the registered
     # historical input was proven to be from a different version.
-    result.files["input"].set_attribution(
-        FileAttribution.VERIFIED,
-        recorded_version=FileVersion.capture(original, require_digest=True),
+    result.file_manifest = FileManifest(
+        input_path=original, inputs_materialized=True,
+        inputs=(FileEntry(original, version=FileVersion.capture(original, require_digest=True)),),
+        outputs=OutputFiles(
+            entries=(FileEntry(source, version=FileVersion.capture(source, require_digest=True)),),
+            materialized=True, captured_at="2026-11-22T00:00:00+00:00",
+        ),
     )
     original.write_text("REPLACED INPUT", encoding="utf-8")
     option.export_nexus(tmp_path / "second.nxs")
