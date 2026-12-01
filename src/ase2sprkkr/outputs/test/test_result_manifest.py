@@ -254,3 +254,15 @@ def test_import_manifest_does_not_adopt_replaced_stdout(tmp_path):
     (tmp_path / "run.out").write_text("replacement")
     with pytest.raises(ValueError, match="OUT changed"):
         result.to_file_manifest()
+
+
+def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path):
+    result = TaskResult(None, None, tmp_path, task_name="DOS")
+    path = tmp_path / "result.dos"
+    path.write_text("scientific result")
+    result.files.add_file("DOS", path)
+    manifest = result.to_file_manifest()
+    assert manifest.outputs.stdout is None
+    assert len(manifest.outputs.entries) == 1
+    assert manifest.outputs.entries[0].version.is_current()
+    assert result.file_manifest is None

@@ -1,29 +1,30 @@
 from types import SimpleNamespace
 
 from kkrunner.files.versions import FileState
-from ase2sprkkr.outputs import TaskResult, capture_result_file_versions
+from ase2sprkkr.outputs import TaskResult
+from ase2sprkkr.outputs.file_provenance import manifest_file_version
 
 
-def test_capture_result_file_versions_uses_content_identity(tmp_path):
+def test_import_manifest_uses_content_identity(tmp_path):
     path = tmp_path / "result.dat"
     path.write_bytes(b"result")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.files.add_file("DATA", str(path))
 
-    versions = capture_result_file_versions(result)
-
-    version = versions["DATA"]
+    version = manifest_file_version(result.to_file_manifest(), path)
     assert version.path == path.absolute()
     assert version.digest is not None
     assert version.available
     assert version.state() is FileState.CURRENT
 
 
-def test_capture_result_file_versions_ignores_non_path_outputs(tmp_path):
+def test_empty_result_exports_no_file_members(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     assert result.file_manifest is None
 
-    assert dict(capture_result_file_versions(result)) == {}
+    manifest = result.to_file_manifest()
+    assert tuple(manifest.outputs.collected()) == ()
+    assert manifest.inputs == ()
 
 
 def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_path):
@@ -52,13 +53,14 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     curve.write_text("replacement")
     missing.unlink()
 
-    versions = capture_result_file_versions(result)
-    assert versions["output"] == recorded[0]
-    assert versions["curve"] == recorded[1]
-    assert versions["missing"] == recorded[2]
-    assert "unrelated" not in versions
-    assert versions["curve"].state() is FileState.OVERWRITTEN
-    assert versions["missing"].state() is FileState.MISSING
+    manifest = result.to_file_manifest()
+    assert manifest is result.run_record.files
+    assert manifest_file_version(manifest, output) == recorded[0]
+    assert manifest_file_version(manifest, curve) == recorded[1]
+    assert manifest_file_version(manifest, missing) == recorded[2]
+    assert manifest_file_version(manifest, unrelated) is None
+    assert recorded[1].state() is FileState.OVERWRITTEN
+    assert recorded[2].state() is FileState.MISSING
     assert result.files["curve"].actions() == ("open_directory",)
 
 

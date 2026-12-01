@@ -307,7 +307,7 @@ def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monk
 
 
 def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import capture_result_file_versions
+    from ase2sprkkr.outputs.file_provenance import manifest_file_version
 
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
@@ -322,11 +322,11 @@ def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, m
     )
     old_result = ResultLoader().load_file(older)
     assert old_result.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
-    assert "converged" not in capture_result_file_versions(old_result)
+    assert manifest_file_version(old_result.to_file_manifest(), potential) is None
 
 
 def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import capture_result_file_versions
+    from ase2sprkkr.outputs.file_provenance import manifest_file_version
 
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("historical")
@@ -346,8 +346,7 @@ def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeyp
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     result = ResultLoader().load_file(output)
     potential.unlink()
-    versions = capture_result_file_versions(result)
-    assert versions["converged"] == captured
+    assert manifest_file_version(result.to_file_manifest(), potential) == captured
 
 
 def test_cached_unmatched_input_is_rediscovered_after_repair(tmp_path, monkeypatch):

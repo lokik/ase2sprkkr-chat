@@ -198,7 +198,6 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     from kkrunner import RunManager, RunStore
     from kkrunner.files import FileVersion
 
-    from ase2sprkkr.outputs import capture_result_file_versions
     from ase2sprkkr.outputs.project_results import load_project_result
 
     output = tmp_path / "scf.out"
@@ -227,11 +226,10 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     assert result.run_record.return_code is None  # Unknown OS status still permits OUT parsing.
     assert result.return_code is None
     option = result.files["curve"]
-    captured = capture_result_file_versions(result)
     if auxiliary_state == "unrecorded":
-        assert "curve" not in captured
+        assert option.recorded_version is None
     else:
-        assert captured["curve"] == auxiliary_version
+        assert option.recorded_version == auxiliary_version
     if auxiliary_state == "current":
         assert "plot" in option.actions()
         assert option.parsed_file() is not None
