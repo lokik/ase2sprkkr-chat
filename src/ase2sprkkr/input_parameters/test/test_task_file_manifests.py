@@ -174,19 +174,17 @@ def test_dos_native_energy_constraints():
 
 
 def test_manifest_rejects_duplicate_output_declarations(tmp_path):
-    from kkrunner.files.manifest import FileManifest
     from ase2sprkkr.input_parameters.task_definition import TaskFile
     from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
     result = tmp_path / "result.dat"
-    spec = SPRKKRProfile(mpi=False).create_execution(
-        "true", directory=str(tmp_path),
-        input_file=tmp_path / "input.inp",
-        output_file=tmp_path / "stdout.out",
-        output_files=(TaskFile(result, optional=True), TaskFile(result)),
-    )
     with pytest.raises(ValueError, match="Duplicate file declaration"):
-        FileManifest.from_spec(spec)
+        SPRKKRProfile(mpi=False).create_execution(
+            "true", directory=str(tmp_path),
+            input_file=tmp_path / "input.inp",
+            output_file=tmp_path / "stdout.out",
+            output_files=(TaskFile(result, optional=True), TaskFile(result)),
+        )
 
 
 def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
@@ -323,8 +321,7 @@ def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(
     (0, ("Fe_ARPES_data_pol1.spc", "Fe_ARPES_data_pol2.spc")),
 ])
 def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, polarizations, expected):
-    from kkrunner import FileSpec
-    from kkrunner.files import FileManifest
+    from kkrunner.files import FileEntry
     from ase2sprkkr.input_parameters.task_definition import TaskFile
     from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
@@ -341,19 +338,15 @@ def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, 
         cache_files=(TaskFile("cache", type="TAU", info="Internal cache",
                               kind="directory", optional=True),),
     )
-    assert all(type(item) is FileSpec for item in
-               (*spec.input_files, *spec.output_files, *spec.cache_files))
-    assert tuple(item.pathname for item in spec.output_files if item.pathname.endswith(".spc")) == tuple(
+    manifest = spec.files
+    assert tuple(item.local_path for item in manifest.outputs.entries if item.local_path.endswith(".spc")) == tuple(
         str(tmp_path / name) for name in expected
     )
-    assert spec.cache_files == (FileSpec("cache", kind="directory", optional=True),)
-    manifest = FileManifest.from_spec(spec)
-    assert any(item.local_path == str(tmp_path / "input.inp") for item in manifest.input_entries)
+    assert manifest.outputs.caches == (FileEntry(tmp_path / "cache", kind="tree", optional=True),)
+    assert manifest.input.local_path == str(tmp_path / "run.inp")
     assert any(item.local_path == str(tmp_path / "generated.dat") and item.write
-               for item in manifest.input_entries)
-    assert any(not item.collect for item in manifest.outputs)
-    assert not hasattr(spec.cache_files[0], "type")
-    assert not hasattr(spec.cache_files[0], "info")
+               for item in manifest.inputs)
+    assert manifest.outputs.uncollected
 
 
 def test_task_file_is_not_implicitly_a_path():
