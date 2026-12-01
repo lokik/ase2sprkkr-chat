@@ -341,7 +341,7 @@ class ResultLoader:
             self._discover_input(result)
             result._source_snapshot = (
                 self.observe_manifest_sources(manifest)
-                if result.files["output"].is_current() else None
+                if "output" not in result.files or result.files["output"].is_current() else None
             )
             return
         self._expected_files(result)
@@ -375,8 +375,7 @@ class ResultLoader:
         input_candidates = None
         if "input" not in result.files and result._input_parameters is None:
             input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
-        result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
-        attribution = self._scf_attribution(result, output)
+        attribution = self._scf_attribution(result, output) if output is not None else None
         if attribution is not None:
             status, evidence, owner = attribution
             item = result.files["converged"]
@@ -388,6 +387,10 @@ class ResultLoader:
             result, selection=selection, output_version=output_version,
         )
         result._imported_manifest = True
+        for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.collected()):
+            if entry.version is not None:
+                sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
+        result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""
@@ -425,10 +428,10 @@ class ResultLoader:
         a new result, not when checking already parsed sources.
         """
         snapshot = result._source_snapshot
-        if snapshot is None or "output" not in result.files:
+        if snapshot is None:
             return False
         if (result_file_manifest(result) is None
-                and result.files["output"].observed_version is None):
+                and ("output" not in result.files or result.files["output"].observed_version is None)):
             return False
         try:
             for path, version in snapshot.files:
@@ -449,7 +452,7 @@ class ResultLoader:
     @_file_batch
     def associate_result(self, result: TaskResult) -> TaskResult:
         """Annotate an existing result (including one from a persisted run)."""
-        path = Path(result.path_to("output")).expanduser().resolve()
+        path = Path(result.path_to("output")).expanduser().resolve() if "output" in result.files else None
         self._associate(result, path)
         return result
 
