@@ -144,7 +144,6 @@ class OutputFileOption(OutputOption):
             super().__init__(option)
             self.attribution = option._file_attribution
             self.evidence = option._file_attribution_evidence
-            self.recorded = option._file_recorded_version
             self.observed = option.observed_version
             self.attributed_to = option.attributed_to
 
@@ -152,7 +151,7 @@ class OutputFileOption(OutputOption):
             super().rollback()
             self.option.set_attribution(
                 self.attribution, evidence=self.evidence,
-                recorded_version=self.recorded, observed_version=self.observed,
+                observed_version=self.observed,
                 attributed_to=self.attributed_to,
             )
 
@@ -258,7 +257,7 @@ class OutputFileOption(OutputOption):
             if result_file_manifest(owner) is not None or owner.run_record is not None:
                 return result_file_version(owner, self.path(),
                                            original_input=self.name.casefold() == "input")
-        return self._file_recorded_version
+        return None
 
     @property
     def observed_version(self):
@@ -266,14 +265,13 @@ class OutputFileOption(OutputOption):
         return self._file_observed_version
 
     def set_attribution(
-        self, attribution, *, evidence=None, recorded_version=None,
+        self, attribution, *, evidence=None,
         observed_version=None, attributed_to=None,
     ):
         if not isinstance(attribution, FileAttribution):
             raise TypeError("attribution must be a FileAttribution")
         self._file_attribution = attribution
         self._file_attribution_evidence = evidence
-        self._file_recorded_version = recorded_version
         self._file_observed_version = observed_version
         self._file_attributed_to = attributed_to
         return self

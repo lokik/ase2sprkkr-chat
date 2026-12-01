@@ -546,12 +546,12 @@ class KkrOutputReader:
         return result
 
     @maybeclassmethod
-    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, run_record=None, file_manifest=None, on_files_parsed=None):
+    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, file_manifest=None, on_files_parsed=None):
         """Parse output of an already finished SPR-KKR calculation."""
         if self is None:
             self = cls(None, None, directory)
         standalone_loader = None
-        if (on_files_parsed is None and run_record is None and file_manifest is None
+        if (on_files_parsed is None and file_manifest is None
                 and self.input_parameters is None
                 and isinstance(output, (str, os.PathLike))):
             from .result_loader import ResultLoader
@@ -559,15 +559,10 @@ class KkrOutputReader:
             standalone_loader = ResultLoader()
             on_files_parsed = standalone_loader._prepare_input
         result = self.create_result(output, input_file)
-        if run_record is not None:
-            result.run_record = run_record
-        else:
-            result.file_manifest = file_manifest
-        if (file_manifest is not None or run_record is not None) and input_file is None:
-            # Do not let a file restored during this read become an input
-            # that was never selected and verified by the processing scope.
-            if self.input_parameters is None:
-                result.input_parameters = None
+        result.file_manifest = file_manifest
+        if file_manifest is not None and input_file is None and self.input_parameters is None:
+            # Do not read an original input not selected for this parse.
+            result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
 
         if on_files_parsed is not None:
