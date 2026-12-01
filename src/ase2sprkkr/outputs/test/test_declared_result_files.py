@@ -58,7 +58,7 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
 @pytest.mark.parametrize("kind", ["file", "pattern"])
 def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monkeypatch, kind):
     from types import SimpleNamespace
-    from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
+    from kkrunner.files import FileEntry, FileManifest, OutputFiles
     from kkrunner.files.availability import capture_result_files
 
     parameters = _parameters("DOS")
@@ -67,7 +67,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     late = tmp_path / "late.dos"
     output.write_bytes(b"OUT")
     selected.write_bytes(b"captured DOS")
-    manifest = capture_result_files(FileManifest(outputs=OutputDeclarations(
+    manifest = capture_result_files(FileManifest(outputs=OutputFiles(
         (FileEntry(selected),), stdout=FileEntry(output),
     )))
     late.write_bytes(b"unrelated DOS")
@@ -103,7 +103,7 @@ def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
     assert "output" in result.output_values
     manifest = result.to_file_manifest()
     expected = _declare_file(parameters, tmp_path, ".dos")
-    declared = next(x for x in manifest.outputs if x.local_path == str(expected))
+    declared = next(x for x in manifest.outputs.entries if x.local_path == str(expected))
     assert not declared.optional
     assert declared.availability_state == "failed"
 
@@ -171,7 +171,7 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     assert len([v for v in result.files.items().values() if v.path() == str(jij)]) == 1
 
     manifest = result.to_file_manifest()
-    assert str(plot) in {entry.local_path for entry in manifest.outputs}
+    assert str(plot) in {entry.local_path for entry in manifest.outputs.entries}
 
 
 def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
@@ -216,13 +216,13 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
 
 
 def test_recorded_spectra_do_not_adopt_later_files(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
+    from kkrunner.files import FileEntry, FileManifest, OutputFiles
     from kkrunner.files.availability import capture_result_files
 
     parameters = _parameters("ARPES")
     selected = tmp_path / "captured_data.spc"
     selected.write_bytes(b"captured spectrum")
-    files = capture_result_files(FileManifest(outputs=OutputDeclarations((FileEntry(selected),))))
+    files = capture_result_files(FileManifest(outputs=OutputFiles((FileEntry(selected),))))
     late = _declare_file(parameters, tmp_path, ".spc")
     late.write_bytes(b"unrelated spectrum")
     result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
@@ -285,13 +285,13 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
 
     # Do not infer SPLEED outputs using the incompatible ARPES schema.
     manifest = result.to_file_manifest()
-    assert manifest.stdout.local_path == str(output)
-    assert not manifest.outputs
+    assert manifest.outputs.stdout.local_path == str(output)
+    assert not manifest.outputs.entries
     assert any(item.local_path.endswith("Fe.pot") for item in manifest.inputs)
 
 
 def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, monkeypatch):
-    from kkrunner.files import FileEntry, FileManifest, FileVersion
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
     from ase2sprkkr.outputs import file_provenance
 
     parameters = _parameters("SCF")
@@ -302,9 +302,11 @@ def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, mon
     (tmp_path / "New_SCFSTART.dos").write_text("unrelated")
     result = TaskResult(parameters, None, str(tmp_path), output_file=out.name, task_name="SCF")
     result.file_manifest = FileManifest(
-        stdout=FileEntry(out, version=FileVersion.capture(out)),
-        outputs=(FileEntry(startup, version=FileVersion.capture(startup)),),
-        captured_at="2026-11-30T00:00:00+00:00",
+        outputs=OutputFiles(
+            stdout=FileEntry(out, version=FileVersion.capture(out)),
+            entries=(FileEntry(startup, version=FileVersion.capture(startup)),),
+            captured_at="2026-11-30T00:00:00+00:00", materialized=True,
+        ),
     )
 
     def unexpected(*args, **kwargs):
