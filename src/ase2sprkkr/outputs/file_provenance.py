@@ -332,6 +332,13 @@ def capture_result_file_manifest(
                 "output" if str(result.task_name).casefold() == "scf" else "input",
             )
 
+    # A parsed import may already have rejected a reused potential or other
+    # pathname. Do not turn that rejected attribution into captured evidence.
+    excluded = {absolute(option.path()) for option in result.files.items().values()
+                if not option.is_current()}
+    observed_output = result.files["output"].observed_version if "output" in result.files else None
+    if observed_output is not None and not observed_output.is_current():
+        raise ValueError("Result OUT changed since parsing")
     known = {absolute(v.path): v for v in (result_files or {}).values()}
     for path in known:
         if path != output and path not in entries:
@@ -359,10 +366,16 @@ def capture_result_file_manifest(
             else:
                 status = "failed"
                 message = f"Required result file is missing: {path}"
-        version = (
-            known.get(path) or (operations.capture_version(path, digest=kind == "output") if exists else None)
-            if kind != "cache" and file_kind == "file" else None
-        )
+        if path in excluded and exists and kind != "cache":
+            if kind == "output":
+                status = "skipped" if optional else "failed"
+                message = None if optional else f"Result file is not attributable: {path}"
+            version = None
+        else:
+            version = (
+                known.get(path) or (operations.capture_version(path, digest=kind == "output") if exists else None)
+                if kind != "cache" and file_kind == "file" else None
+            )
         return FileEntry(
             # Every imported pathname is literal, even if it contains glob syntax.
             local_path=str(path), optional=optional, kind=file_kind, version=version,
@@ -370,7 +383,7 @@ def capture_result_file_manifest(
         )
 
     inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
-    return FileManifest(
+    manifest = FileManifest(
         input_path=str(primary) if primary in inputs else None,
         inputs=tuple(entry(path) for path in inputs),
         inputs_materialized=True,
@@ -389,6 +402,9 @@ def capture_result_file_manifest(
             captured_at=datetime.now(timezone.utc).isoformat(),
         ),
     )
+    if observed_output is not None and not observed_output.is_current():
+        raise ValueError("Result OUT changed during manifest capture")
+    return manifest
 
 
 __all__ = ["capture_result_file_versions", "capture_result_file_manifest", "result_file_version"]

@@ -230,3 +230,27 @@ def test_export_existing_manifest_does_not_replace_recorded_identity(tmp_path):
     (tmp_path / "run.out").write_text("replacement")
     assert result.to_file_manifest() is manifest
     assert manifest.outputs.stdout.version.state() is FileState.OVERWRITTEN
+
+
+def test_manifest_import_does_not_promote_rejected_file_attribution(tmp_path):
+    from ase2sprkkr.outputs import FileAttribution
+    result = _result(tmp_path)
+    potential = tmp_path / "start.pot_new"
+    potential.write_text("later run")
+    result.files["converged"].set_attribution(FileAttribution.NOT_THIS_RESULT,
+                                             evidence="newer_scf_stdout")
+    manifest = result.to_file_manifest()
+    entry = next(entry for entry in manifest.outputs.entries if entry.local_path == str(potential))
+    assert entry.version is None
+    assert entry.availability_state == "failed"
+    assert result.file_manifest is None
+
+
+def test_import_manifest_does_not_adopt_replaced_stdout(tmp_path):
+    import pytest
+    from ase2sprkkr.outputs import ResultLoader
+    result = _result(tmp_path)
+    ResultLoader().associate_result(result)
+    (tmp_path / "run.out").write_text("replacement")
+    with pytest.raises(ValueError, match="OUT changed"):
+        result.to_file_manifest()
