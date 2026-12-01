@@ -456,34 +456,6 @@ class TaskResult:
             manager, run, allow_unparsed=allow_unparsed, restore_missing=restore_missing,
         )
 
-    @classmethod
-    def from_run_record(
-        cls, record, *, output_file=None, error_file=None, return_code=None
-    ):
-        """Parse a locally available run using its persisted task metadata.
-
-        File retrieval and fingerprint verification are handled by
-        :meth:`from_run` through the project run manager, not by this method.
-        """
-        files = record.files
-        if files is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output files")
-        stdout = files.outputs.stdout
-        output = (None if stdout is None else stdout.local_path) if output_file is None else output_file
-        if output is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output file")
-
-        from .project_results import _read_record_result
-        from kkrunner.files.versions import current_input_file
-
-        result = _read_record_result(
-            record, current_input_file(files), output, error_file,
-            record.return_code if return_code is None else return_code, files,
-        )
-        result.run_record = record
-        from .result_loader import ResultLoader
-        return ResultLoader().associate_result(result)
-
 
 class KkrOutputReader:
     """Parse SPR-KKR output streams into a TaskResult.
@@ -587,6 +559,11 @@ class KkrOutputReader:
             result.run_record = run_record
         else:
             result.file_manifest = file_manifest
+        if (file_manifest is not None or run_record is not None) and input_file is None:
+            # Do not let a file restored during this read become an input
+            # that was never selected and verified by the processing scope.
+            if self.input_parameters is None:
+                result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
 
         if on_files_parsed is not None:

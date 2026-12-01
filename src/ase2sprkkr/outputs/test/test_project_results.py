@@ -171,7 +171,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
             return result
 
     manager = Manager(record)
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda _record, input_file: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda _record, input_file, **kwargs: Reader())
     loaded = project_results.load_project_result(manager, record.id)
     assert loaded is result
     assert loaded.run_record is record
@@ -313,11 +313,11 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
                 (input_file if changed == "input" else output_file).write_text("replacement bytes")
             return TaskResult(None, None, tmp_path, output_file=filename, task_name="DOS")
 
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file, **kwargs: Reader())
     if changed is None:
         assert project_results.load_project_result(manager, record.id).run_record is record
-        # One initial snapshot and one post-parse lookup for both checks.
-        assert reads == [record.id] * 2
+        # Both checks use the originally selected immutable snapshot.
+        assert reads == [record.id]
     else:
         with pytest.raises(ProjectResultUnavailableError, match=f"historical {changed} .*changed during parsing"):
             project_results.load_project_result(manager, record.id)

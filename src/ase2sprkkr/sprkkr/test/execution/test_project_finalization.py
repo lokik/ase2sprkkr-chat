@@ -379,8 +379,11 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
 
     monkeypatch.setattr(
         project_output,
-        "_result_processor_for_record",
-        lambda _record: lambda outcome: TaskResult(None, None, str(tmp_path), output_file=outcome.output_file, task_name="DOS"),
+        "_reader_for_record",
+        lambda _record, _input_file, **kwargs: SimpleNamespace(
+            read_from_file=lambda filename, **options: TaskResult(
+                None, None, str(tmp_path), output_file=filename, task_name="DOS"),
+        ),
     )
     from ase2sprkkr.outputs.result_loader import ResultLoader
 

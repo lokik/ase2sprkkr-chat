@@ -41,8 +41,8 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
     return manager, record, output
 
 
-def test_live_record_and_history_use_same_reader_factory(monkeypatch, tmp_path):
-    manager, record, output = stored_run(tmp_path)
+def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_path):
+    manager, record, output = stored_run(tmp_path, file_state=RunFileState.READY)
     calls = []
 
     class Reader:
@@ -52,15 +52,17 @@ def test_live_record_and_history_use_same_reader_factory(monkeypatch, tmp_path):
             calls.append(str(filename))
             return TaskResult(None, None, output.parent, output_file=filename, task_name='DOS')
 
-    def reader_factory(current, input_file):
+    def reader_factory(current, input_file, **kwargs):
         assert current.id == record.id
         return Reader()
 
     monkeypatch.setattr(project_results, "_reader_for_record", reader_factory)
-    first = TaskResult.from_run_record(record)
+    first = project_results.retry_project_postprocessing(manager, record.id)
     second = project_results.load_project_result(manager, record.id)
     assert calls == [str(output), str(output)]
-    assert first.run_record == second.run_record == record
+    assert first.run_record == second.run_record == manager.store.get(record.id)
+    assert first.run_record.file_state == RunFileState.POSTPROCESSED
+    assert first.file_manifest is second.file_manifest is None
 
 
 def test_history_rejects_modified_output(tmp_path):
@@ -142,7 +144,7 @@ def test_history_record_uses_its_own_store(tmp_path, monkeypatch):
             assert filename == str(output)
             return TaskResult(None, None, output.parent, output_file=filename, task_name="DOS")
 
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file, **kwargs: Reader())
     result = project_results.load_project_result(other, record)
     assert result.run_record == owner.store.get(record.id)
 

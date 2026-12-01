@@ -765,15 +765,11 @@ def _create_sprkkr_run(
             for listener in listeners:
                 listener.flush()
 
+        from ..outputs.project_results import read_outcome
+
         def process_result(outcome):
             flush_listeners()
-            return reader.read_from_file(
-                outcome.output_file,
-                outcome.error_file,
-                return_code=outcome.return_code,
-                input_file=outcome.input_file,
-                file_manifest=outcome.files,
-            )
+            return read_outcome(reader, outcome)
 
         def finalized(out):
             nonlocal workspace

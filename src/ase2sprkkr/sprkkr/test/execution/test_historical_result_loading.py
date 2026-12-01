@@ -84,7 +84,7 @@ def _patch_reader(monkeypatch, parsed):
             result = TaskResult(None, None, Path(output).parent, output_file=output, task_name='DOS')
             result.return_code = kwargs['return_code']
             return result
-    monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file: Reader())
+    monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
 
 
 @pytest.mark.parametrize("entrypoint", ("loader", "from_run"))
@@ -137,7 +137,7 @@ def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypat
 
             def read_from_file(self, *args, **kwargs):
                 raise AssertionError('overwritten historical output must not be parsed')
-        monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file: Reader())
+        monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
         with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
             load_project_result(manager, record.id, restore_missing=True)
         restored = error.value.record

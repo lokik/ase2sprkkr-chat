@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pyparsing as pp
 import pytest
 from kkrunner import RunFileState, RunState
-from kkrunner.files import FileEntry, FileManifest, FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
 from ase2sprkkr.common.process_output_reader import ProcessExitError, ProcessOutputParser
 from ase2sprkkr.common.warnings import DataValidityError
@@ -17,8 +17,10 @@ def saved_run(tmp_path):
     output = tmp_path / "crashed.out"
     output.write_text("VERSION SPR-KKR\nSCF iteration 1\n")
     files = FileManifest(
-        stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
-        captured_at="2026-11-18T00:00:00+00:00",
+        outputs=OutputFiles(
+            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
+            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+        ),
     )
     record = SimpleNamespace(
         id="run", state=RunState.FAILED, file_state=RunFileState.DONE, is_active=False, files=files,
@@ -49,7 +51,7 @@ def fail_read(monkeypatch, error, *, on_read=None):
             raise error
 
     monkeypatch.setattr(project_results, "_reader_for_record",
-                        lambda _record: Reader())
+                        lambda _record, _input_file, **kwargs: Reader())
 
 
 @pytest.mark.parametrize("error", [
@@ -99,7 +101,7 @@ def test_unrecognized_failures_still_raise(saved_run, monkeypatch, error):
 
 def test_reader_construction_errors_do_not_fall_back(saved_run, monkeypatch):
     manager, record, _ = saved_run
-    def broken_reader(*_args):
+    def broken_reader(*_args, **_kwargs):
         raise EOFError("Reader setup failed")
     monkeypatch.setattr(project_results, "_reader_for_record", broken_reader)
     with pytest.raises(EOFError, match="Reader setup failed"):
@@ -165,8 +167,10 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
     output = tmp_path / "truncated_SCF.out"
     output.write_text("SPR-KKR output was truncated before the FILES section\n")
     files = FileManifest(
-        stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
-        captured_at="2026-11-18T00:00:00+00:00",
+        outputs=OutputFiles(
+            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
+            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+        ),
     )
     manager = RunManager(RunStore(tmp_path / "runs"))
     record = replace(

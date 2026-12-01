@@ -233,10 +233,13 @@ class ResultLoader:
             # A tracked run has exactly one authoritative native input.
             # Do not search the directory when it is missing or overwritten.
             filename = manifest.input_path if manifest is not None else None
-            if filename is None:
-                return
-            if "input" not in result.files or result.path_to("input") != os.fspath(filename):
+            if filename is not None and (
+                    "input" not in result.files or result.path_to("input") != os.fspath(filename)):
                 result.files.add_file("input", filename)
+            # Captured result parameters are supplied or lazily resolved from
+            # the already selected input by the reader. Association must not
+            # start another native-input parse.
+            return
         if "input" in result.files:
             # A file named by the stdout or by the run is authoritative.
             filename = result.path_to("input")

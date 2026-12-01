@@ -9,12 +9,10 @@ import pyparsing as pp
 from ..common.process_output_reader import ProcessExitError
 from ..common.warnings import DataValidityError
 from ..common.module_registry import RegistryEntryNotFound
-from kkrunner.files import FileState
-from kkrunner.files.versions import current_input_file
+from kkrunner.runs.processing import CapturedResultUnavailable, read_captured_result
 from kkrunner.runs import FailurePhase
 from kkrunner.runs.stores import resolve_record
 from kkrunner import RunFileState, RunState
-from kkrunner.execution import NO_EXECUTION_FAILURES
 from ..input_parameters.input_parameters import InputParameters
 from ..input_parameters.task_definition import TaskMismatchError
 from .reader_registry import reader_registry
@@ -57,13 +55,6 @@ def _task_definition_for_record(record):
         raise UnrecoverableProjectResultError(
             record, f"unknown persisted task {application_metadata(record)['task']!r}"
         ) from None
-
-
-def _output_file_is_current(record):
-    if record.state == RunState.NEW or record.failure_phase in NO_EXECUTION_FAILURES:
-        return False
-    entry = record.files.outputs.stdout
-    return entry is not None and entry.version is not None and entry.version.is_current()
 
 
 def _input_parameters_for_record(record, task_definition, input_file):
@@ -109,38 +100,43 @@ def _reader_for_record(record, input_file, *, task_definition=None):
     )
 
 
-def _read_record_result(record, input_file, output_file, error_file, return_code, files,
-                        *, task_definition=None, allow_unparsed=False):
-    """Read one selected file snapshot, independently of its publication state."""
-    reader = (_reader_for_record(record, input_file) if task_definition is None
-              else _reader_for_record(record, input_file, task_definition=task_definition))
+def read_outcome(reader, outcome, *, primary_only=False, unparsed_record=None):
+    """Interpret one captured outcome using a prepared or reconstructed reader."""
+    from .task_result import TaskResult
+    from .result_loader import ResultLoader
+
     try:
-        return reader.read_from_file(
-            output_file,
-            error=error_file,
-            return_code=return_code,
-            input_file=input_file,
-            directory=record.execution.directory.local,
-            file_manifest=files,
+        result = reader.read_from_file(
+            outcome.output_file,
+            error=None if primary_only else outcome.error_file,
+            return_code=outcome.return_code,
+            input_file=outcome.input_file,
+            file_manifest=outcome.files,
         )
     except _UNPARSABLE_OUTPUT_ERRORS as exc:
-        if not allow_unparsed:
+        if unparsed_record is None:
             raise
         logger.warning(
-            "Cannot parse historical run %s; attempting OUT-only result",
-            record.id, exc_info=True,
+            "Cannot parse run %s; attempting OUT-only result",
+            unparsed_record.id, exc_info=True,
         )
-        return OutputOnlyResult(record, exc)
+        result = OutputOnlyResult(unparsed_record, exc)
+    if isinstance(result, TaskResult):
+        if result.run_record is None:
+            result.file_manifest = outcome.files
+        ResultLoader().associate_result(result)
+    return result
 
 
-def _result_processor_for_record(record):
-    """Build the generic execution→TaskResult boundary in the outputs layer."""
+def _result_processor_for_record(record, *, primary_only=False, allow_unparsed=False):
+    """Reconstruct only the application reader; use the same outcome parser."""
     task_definition = _task_definition_for_record(record)
 
     def process_result(outcome):
-        return _read_record_result(
-            record, outcome.input_file, outcome.output_file, outcome.error_file,
-            outcome.return_code, outcome.files, task_definition=task_definition,
+        reader = _reader_for_record(record, outcome.input_file, task_definition=task_definition)
+        return read_outcome(
+            reader, outcome, primary_only=primary_only,
+            unparsed_record=record if allow_unparsed else None,
         )
 
     return process_result
@@ -219,18 +215,8 @@ def retry_project_postprocessing(manager, run):
 
 def _process_project_record(manager, record, processor):
     from .task_result import TaskResult
-    from .result_loader import ResultLoader
 
-    def process(outcome):
-        result = processor(outcome)
-        if isinstance(result, TaskResult):
-            # Association may read native input and inspect captured sources.
-            # Finish it within the same claim and identity verification.
-            result.file_manifest = outcome.files
-            ResultLoader().associate_result(result)
-        return result
-
-    result = manager.retry_postprocessing(record, process)
+    result = manager.retry_postprocessing(record, processor)
     if isinstance(result, TaskResult):
         result.run_record = resolve_record(record, manager.store)
         result.file_manifest = None
@@ -256,46 +242,14 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         # Restore every available file independently. Missing auxiliary files do
         # not invalidate a historical result whose primary output is intact.
         record = manager.retrieve_result_files(record)
-    result_files = record.files
-    if result_files.outputs.captured_at is None:
-        raise ProjectResultUnavailableError(
-            record, "historical output is unavailable: no authoritative file snapshot"
-        )
-    stdout = result_files.outputs.stdout
-    if stdout is None or stdout.local_path is None:
-        raise ProjectResultUnavailableError(
-            record, "no persisted output result file"
-        )
-
-    output_file = stdout.local_path
-    output_available = _output_file_is_current(record)
-    if not output_available:
-        # Distinguish a changed historical file from a missing file: both must
-        # prevent parsing, but the user needs the actual reason for recovery.
-        output_error = (
-            stdout.availability_message
-            if stdout is not None else None
-        )
-        version = stdout.version
-        if version is not None and version.state() == FileState.OVERWRITTEN:
-            output_error = f"historical output was overwritten: {output_file}"
-        raise ProjectResultUnavailableError(
-            record, output_error or "output result file is unavailable"
-        )
-
-    input_file = current_input_file(result_files)
-    # A historical inspection requires only the verified primary OUT. It
-    # does not consume stderr or require every auxiliary file to be present.
-    result = _read_record_result(
-        record, input_file, output_file, None, record.return_code, result_files,
-        allow_unparsed=allow_unparsed,
+    processor = _result_processor_for_record(
+        record, primary_only=True, allow_unparsed=allow_unparsed,
     )
+    try:
+        result = read_captured_result(record, processor, primary_only=True)
+    except CapturedResultUnavailable as exc:
+        raise ProjectResultUnavailableError(record, str(exc)) from exc
+
     result.run_record = record
-    from .result_loader import ResultLoader
-    result = ResultLoader().associate_result(result)
-    latest = resolve_record(record, manager.store)
-    if not _output_file_is_current(latest):
-        raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and current_input_file(latest.files) != input_file:
-        raise ProjectResultUnavailableError(record, "historical input changed during parsing")
+    result.file_manifest = None
     return result
