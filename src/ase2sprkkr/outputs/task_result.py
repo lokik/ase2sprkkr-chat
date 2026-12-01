@@ -404,7 +404,11 @@ class TaskResult:
         output_version=None,
         file_operations=None,
     ):
-        """Capture the files used or produced by this result as a KKRunner manifest."""
+        """Return the existing run manifest or explicitly snapshot an imported result.
+
+        An import snapshot records present bytes, not proof of their original
+        calculation provenance. It does not attach a run or mutate this result.
+        """
         from .file_provenance import capture_result_file_manifest
 
         return capture_result_file_manifest(

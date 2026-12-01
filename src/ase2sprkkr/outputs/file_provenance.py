@@ -245,8 +245,9 @@ def capture_result_file_manifest(
     Missing literal paths remain declarations; unmatched patterns do not
     become fictitious file paths.
 
-    This does not mutate result.files: a declaration does not prove that a
-    file was produced by this particular calculation.
+    This does not attach a manifest or mutate result.files: a declaration
+    does not prove that a file was produced by this particular calculation.
+    Existing run manifests are returned unchanged.
     """
     existing = result_file_manifest(result)
     if existing is not None:
