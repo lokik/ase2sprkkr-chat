@@ -550,7 +550,6 @@ class KkrOutputReader:
             self = cls(None, None, directory)
         standalone_loader = None
         if (on_files_parsed is None and file_manifest is None
-                and self.input_parameters is None
                 and isinstance(output, (str, os.PathLike))):
             from .result_loader import ResultLoader
 
@@ -563,6 +562,8 @@ class KkrOutputReader:
             # Do not read an original input not selected for this parse.
             result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
+        output_version = (standalone_loader._observe_source(output_source)
+                          if standalone_loader is not None else None)
 
         if on_files_parsed is not None:
             self.parser._on_files_parsed = on_files_parsed
@@ -580,7 +581,7 @@ class KkrOutputReader:
             if "input" not in result.files:
                 result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
-            return standalone_loader.associate_result(result)
+            return standalone_loader.associate_result(result, output_version=output_version)
         if on_files_parsed is None or file_manifest is not None:
             result.enrich_declared_output_files(warn_missing=parsed_return_code == 0)
         return result

@@ -450,10 +450,10 @@ class ResultLoader:
             return False
 
     @_file_batch
-    def associate_result(self, result: TaskResult) -> TaskResult:
+    def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
         """Annotate an existing result (including one from a persisted run)."""
         path = Path(result.path_to("output")).expanduser().resolve() if "output" in result.files else None
-        self._associate(result, path)
+        self._associate(result, path, output_version=output_version)
         return result
 
     def _input_candidate_versions(self, directory):

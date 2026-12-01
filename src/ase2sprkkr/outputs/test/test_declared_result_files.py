@@ -48,6 +48,9 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     assert result.files["DOS"].path() == str(dos)
     assert result.output_values["DOS"].file_type == "dos"
     assert result.dos_filename == str(dos)
+    manifest = result.file_manifest
+    assert manifest is not None and manifest.outputs.captured_at is not None
+    assert result.to_file_manifest() is manifest
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
     # Reconciliation is idempotent and must not duplicate the GUI entry.
@@ -59,7 +62,7 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
 def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monkeypatch, kind):
     from types import SimpleNamespace
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
-    from kkrunner.files.availability import capture_result_files
+    from kkrunner.files.availability import capture_local_manifest
 
     parameters = _parameters("DOS")
     output = tmp_path / "run.out"
@@ -67,7 +70,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     late = tmp_path / "late.dos"
     output.write_bytes(b"OUT")
     selected.write_bytes(b"captured DOS")
-    manifest = capture_result_files(FileManifest(outputs=OutputFiles(
+    manifest = capture_local_manifest(FileManifest(outputs=OutputFiles(
         declarations=(FileEntry(output), FileEntry(selected)), stdout_index=0,
     )))
     late.write_bytes(b"unrelated DOS")
@@ -223,12 +226,12 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
 
 def test_recorded_spectra_do_not_adopt_later_files(tmp_path):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
-    from kkrunner.files.availability import capture_result_files
+    from kkrunner.files.availability import capture_local_manifest
 
     parameters = _parameters("ARPES")
     selected = tmp_path / "captured_data.spc"
     selected.write_bytes(b"captured spectrum")
-    files = capture_result_files(FileManifest(outputs=OutputFiles((FileEntry(selected),))))
+    files = capture_local_manifest(FileManifest(outputs=OutputFiles((FileEntry(selected),))))
     late = _declare_file(parameters, tmp_path, ".spc")
     late.write_bytes(b"unrelated spectrum")
     result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
@@ -295,13 +298,13 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
     # Do not infer SPLEED outputs using the incompatible ARPES schema.
     manifest = result.to_file_manifest()
     assert manifest.outputs.stdout.local_path == str(output)
-    assert not manifest.outputs.entries
-    assert any(item.local_path.endswith("Fe.pot") for item in manifest.inputs)
+    assert manifest.outputs.entries == (manifest.outputs.stdout,)
+    assert manifest.input_path is None
 
 
 def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, monkeypatch):
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
-    from ase2sprkkr.outputs import file_provenance
+    from kkrunner.files import availability
 
     parameters = _parameters("SCF")
     out = tmp_path / "run.out"
@@ -322,7 +325,7 @@ def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, mon
     def unexpected(*args, **kwargs):
         pytest.fail("Historical output registration must not expand a pattern")
 
-    monkeypatch.setattr(file_provenance.glob, "glob", unexpected)
+    monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
     result.enrich_declared_output_files(warn_missing=False)
     assert startup.name in result.files
     assert "New_SCFSTART.dos" not in result.files
