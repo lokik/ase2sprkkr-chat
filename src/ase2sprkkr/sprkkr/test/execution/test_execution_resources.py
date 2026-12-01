@@ -6,13 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from kkrunner import MemoryRunStore, RunManager, RunState
+from kkrunner import ExecutionOutcome, MemoryRunStore, RunManager, RunState
 from kkrunner.backends.contracts import SubmissionNotStarted
 from kkrunner.client import ExecutionClient
 from kkrunner.runs import Run
 
 from ase2sprkkr import InputParameters
 from ase2sprkkr.input_parameters.task_definition import TaskDefinition
+from ase2sprkkr.outputs.task_result import TaskResult
 from ase2sprkkr.sprkkr import calculation as calculation_module
 from ase2sprkkr.sprkkr.calculation import PreparedCalculation
 from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -23,13 +24,15 @@ def prepared(tmp_path, monkeypatch):
     parameters = InputParameters.create("DOS")
     for name in ("input_files", "output_files", "cache_files"):
         monkeypatch.setattr(InputParameters, name, lambda self, directory: ())
+    def read_result(output, error, **options):
+        result = TaskResult(parameters, None, tmp_path, output_file=output,
+                            input_file=options.get("input_file"))
+        result.return_code = options.get("return_code")
+        return result
+
     monkeypatch.setattr(
         TaskDefinition, "output_reader",
-        lambda self, **kwargs: SimpleNamespace(
-            read_from_file=lambda *args, **options: SimpleNamespace(
-                return_code=options.get("return_code"),
-            ),
-        ),
+        lambda self, **kwargs: SimpleNamespace(read_from_file=read_result),
     )
     monkeypatch.setattr(calculation_module, "resolve_task_executable", lambda *_: sys.executable)
     input_path = tmp_path / "run.inp"
@@ -174,3 +177,19 @@ def test_default_prepared_run_does_not_create_history(prepared):
     result = runner.run()
     assert result.file_manifest is runner.files
     assert runner.record.store is None
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_raw_cancelled_outcome_reaches_application_callback_without_provenance(prepared, tracked):
+    completed = []
+    manager = RunManager(MemoryRunStore()) if tracked else None
+    runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
+    outcome = ExecutionOutcome(state=RunState.CANCELLED)
+    try:
+        # Model the raw terminal result delivered by the execution subsystem.
+        runner.callback(outcome)
+        assert completed == [outcome]
+        assert not hasattr(outcome, "run_record")
+        assert not hasattr(outcome, "file_manifest")
+    finally:
+        runner.close()
