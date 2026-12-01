@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
-import glob
 import os
-import stat
 
-from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion, OutputFiles
+from kkrunner.files import FileManifest, FileOperations, FileSpec, FileVersion
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -143,26 +140,24 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     # decide what is a useful spectrum rather than creating duplicate entries.
     special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
 
+    from kkrunner.files.paths import declaration_matches
+    from kkrunner.files.availability import materialize_local_manifest
     manifest = result_file_manifest(result)
-    if manifest is not None:
-        from kkrunner.files.paths import declaration_matches
-        captured = (
-            tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
-                  if entry.local_path is not None and entry.version is not None)
-            if manifest.outputs.captured_at is not None else ()
-        )
+    if manifest is None:
+        manifest = materialize_local_manifest(import_declarations(result))
+        result._import_selection = manifest
+    captured = tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
+                     if entry.local_path is not None and entry.kind == "file"
+                     and entry.availability_state == "available")
 
     for _kind, declaration in declarations:
         declared = local_path(declaration.pathname)
         pattern = os.fspath(declared)
-        if manifest is not None:
-            paths = (path for path in captured
-                     if declaration_matches(path, declared, pattern=declaration.kind == "pattern"))
-        elif declaration.kind == "pattern":
-            paths = (local_path(match) for match in glob.glob(pattern))
-        else:
-            paths = (declared,)
-        found = [path for path in paths if operations.is_file(path)]
+        if not declaration.collect:
+            continue
+        found = [path for path in captured
+                 if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
+                                        directory=declaration.kind == "directory")]
         if not found and not declaration.optional:
             missing_required.add(pattern)
 
@@ -201,197 +196,114 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     return tuple(registered_now)
 
 
+def import_declarations(result, *, output_path=None, potential_path=None, extra_paths=()):
+    """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
+    from kkrunner.files.paths import declaration_matches
+
+    directory = Path(result.directory).expanduser().absolute()
+
+    def absolute(value):
+        return os.path.abspath(directory / Path(os.fspath(value)).expanduser())
+
+    source = output_path if output_path is not None else result.output_file
+    output = absolute(source) if source is not None else None
+    if result.output_file is not None and absolute(result.output_file) != output:
+        raise ValueError("An imported manifest must refer to the parsed OUT")
+    entries = {}
+
+    def add(value, role, *, optional=False, kind="file", collect=True):
+        if value is None or not os.fspath(value):
+            return
+        path = absolute(value)
+        if path != output:
+            entries[path, kind] = role, FileSpec(path, optional=optional, kind=kind, collect=collect)
+
+    def covers(path, spec):
+        return declaration_matches(path, spec.pathname, pattern=spec.kind == "pattern",
+                                   directory=spec.kind == "directory")
+
+    def role_for(path, default):
+        exact = entries.get((path, "file"))
+        if exact is not None:
+            return exact[0]
+        return next((role for role, spec in entries.values() if covers(path, spec)), default)
+
+    parameters, declarations = task_file_declarations(result)
+    for role, declaration in declarations:
+        add(declaration.pathname, role, optional=declaration.optional,
+            kind=declaration.kind, collect=declaration.collect)
+    if parameters is not None:
+        add(parameters.CONTROL.POTFIL(), "input")
+
+    primary = None if result.input_file is None else absolute(result.input_file)
+    for name, option in result.files.items().items():
+        name = str(name).casefold()
+        if name == "output":
+            continue
+        path = absolute(option.path())
+        if name in {"input", "potential", "start_potential"}:
+            role = "input"
+            if name == "input" and primary is None:
+                primary = path
+        elif name == "sfn":
+            role = ("output" if result.sfn_generated is True else "input"
+                    if result.sfn_generated is False else role_for(path, "input"))
+        elif name in {"taudir", "tau_dir"}:
+            role = "cache"
+        else:
+            role = role_for(path, "output")
+        if not any(existing_role == role and covers(path, spec)
+                   for existing_role, spec in entries.values()):
+            add(path, role, kind="directory" if name in {"taudir", "tau_dir"} else "file")
+    if primary is not None:
+        entries.pop((primary, "file"), None)
+    if potential_path is not None and not any(
+            covers(absolute(potential_path), spec) for _, spec in entries.values()):
+        add(potential_path, "output" if str(result.task_name).casefold() == "scf" else "input")
+    for path in extra_paths:
+        if absolute(path) != primary and not any(covers(absolute(path), spec) for _, spec in entries.values()):
+            add(path, "output")
+    return FileManifest.from_declarations(
+        directory=directory, input_file=primary, output_file=output,
+        input_files=tuple(spec for role, spec in entries.values() if role == "input"),
+        output_files=tuple(spec for role, spec in entries.values() if role == "output"),
+        cache_files=tuple(spec for role, spec in entries.values() if role == "cache"),
+    )
+
+
 def capture_result_file_manifest(
-    result: TaskResult,
-    *,
-    output_path: str | os.PathLike | None = None,
-    potential_path: str | os.PathLike | None = None,
+    result: TaskResult, *, output_path=None, potential_path=None,
     result_files: Mapping[str, FileVersion] | None = None,
     output_version: FileVersion | None = None,
     file_operations: FileOperations | None = None,
 ) -> FileManifest:
-    """Snapshot files declared by the task and observed by the parser.
+    """Capture external members with the same materializer as a real run."""
+    from kkrunner.files.availability import capture_local_manifest
 
-    InputParameters supplies resolved native input, output and cache files.
-    The parsed FILES section provides actual filenames and their roles.
-    Output wildcards are frozen to matching regular files at import time.
-    Missing literal paths remain declarations; unmatched patterns do not
-    become fictitious file paths.
-
-    This does not attach a manifest or mutate result.files: a declaration
-    does not prove that a file was produced by this particular calculation.
-    Existing run manifests are returned unchanged.
-    """
     existing = result_file_manifest(result)
     if existing is not None:
-        # Never recapture current files as if they were the original run.
         return existing
-    operations = file_operations if file_operations is not None else FileOperations()
     directory = Path(result.directory).expanduser().absolute()
-    source = output_path if output_path is not None else result.output_file
 
-    def absolute(value):
-        path = Path(os.fspath(value)).expanduser()
-        return path.absolute() if path.is_absolute() else (directory / path).absolute()
+    def absolute(path):
+        return os.path.abspath(directory / Path(path).expanduser())
 
-    output = absolute(source) if source is not None else None
-    if result.output_file is not None and absolute(result.output_file) != output:
-        raise ValueError("An imported manifest must refer to the parsed OUT")
-    # Each path has one semantic role; observed roles take precedence.
-    entries: dict[Path, tuple[str, bool, str]] = {}
-
-    def add(value, role, *, optional=False, observed=False, file_kind="file"):
-        if value is None or not os.fspath(value):
-            return
-        path = absolute(value)
-        if path == output:
-            return
-        if path not in entries or observed:
-            previous = entries.get(path)
-            entries[path] = (
-                role,
-                previous[1] if previous is not None else optional,
-                previous[2] if previous is not None else file_kind,
-            )
-
-    parameters, declarations = task_file_declarations(result)
-    for kind, declaration in declarations:
-        path = absolute(declaration.pathname)
-        optional = declaration.optional
-        if declaration.kind == "pattern":
-            for match in glob.glob(str(path)):
-                if operations.is_file(match):
-                    add(match, kind, optional=optional)
-        else:
-            add(path, kind, optional=optional, file_kind=declaration.kind)
-
-    if parameters is not None:
-        # The primary starting potential is a CONTROL value, not necessarily
-        # an auxiliary TaskFile declaration or an item in the OUT FILES table.
-        potential = parameters.CONTROL.POTFIL()
-        if potential:
-            add(potential, "input")
-
-    primary = None if result.input_file is None else absolute(result.input_file)
-    for name, option in result.files.items().items():
-        role = str(name).casefold()
-        if role == "output":
-            continue
-        location = option.path()
-        if role in {"input", "potential", "start_potential"}:
-            kind = "input"
-            if role == "input" and primary is None:
-                primary = absolute(location)
-        elif role == "sfn":
-            if result.sfn_generated is True:
-                kind = "output"
-            elif result.sfn_generated is False:
-                kind = "input"
-            else:
-                kind = entries.get(absolute(location), ("input", False))[0]
-        elif role in {"taudir", "tau_dir"}:
-            kind = "cache"
-        else:
-            # A path which is a declared input/cache stays there even if
-            # SPR-KKR also lists it in the OUT FILES section.
-            kind = entries.get(absolute(location), ("output", False))[0]
-        add(location, kind, observed=True)
-
-    add(primary, "input", observed=True)
-    if potential_path is not None:
-        potential = absolute(potential_path)
-        if potential not in entries:
-            add(
-                potential,
-                "output" if str(result.task_name).casefold() == "scf" else "input",
-            )
-
-    # A parsed import may already have rejected a reused potential or other
-    # pathname. Do not turn that rejected attribution into captured evidence.
-    observed_output = result.files["output"].observed_version if "output" in result.files else None
-    if observed_output is not None and not observed_output.is_current():
-        raise ValueError("Result OUT changed since parsing")
-    observed = {}
+    known = {absolute(path): version for path, version in (result_files or {}).items()}
+    output = output_path if output_path is not None else result.output_file
+    if output is not None and output_version is not None:
+        known[absolute(output)] = output_version
     excluded = set()
     for option in result.files.items().values():
         path = absolute(option.path())
-        version = option.observed_version
-        if version is not None and not version.is_current():
-            raise ValueError(f"Result file changed since parsing: {path}")
         if not option.is_current():
             excluded.add(path)
-        elif version is not None:
-            observed[path] = version
-    known = {absolute(v.path): v for v in (result_files or {}).values()}
-    for path in known:
-        if path != output and path not in entries:
-            add(path, "output")
-
-    def selected(kind):
-        return tuple(sorted(path for path, item in entries.items() if item[0] == kind))
-
-    def entry(path):
-        kind, optional, file_kind = entries[path]
-        if file_kind == "directory":
-            try:
-                exists = stat.S_ISDIR(operations.stat(path).st_mode)
-            except (FileNotFoundError, NotADirectoryError):
-                exists = False
-        else:
-            exists = operations.is_file(path)
-        status = None
-        message = None
-        if kind in {"output", "cache"}:
-            if exists:
-                status = "available"
-            elif kind == "cache" or optional:
-                status = "skipped"
-            else:
-                status = "failed"
-                message = f"Required result file is missing: {path}"
-        if path in excluded and exists and kind != "cache":
-            if kind == "output":
-                status = "skipped" if optional else "failed"
-                message = None if optional else f"Result file is not attributable: {path}"
-            version = None
-        else:
-            version = (
-                known.get(path) or (operations.capture_version(path) if exists else None)
-                if kind != "cache" and file_kind == "file" else None
-            )
-        return FileEntry(
-            # Every imported pathname is literal, even if it contains glob syntax.
-            local_path=str(path), optional=optional, kind=file_kind, version=version,
-            availability_state=status, availability_message=message,
-        )
-
-    inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
-    stdout = None
-    if output is not None:
-        exists = operations.is_file(output)
-        stdout = FileEntry(
-            local_path=str(output),
-            version=output_version or known.get(output) or (
-                operations.capture_version(output, require_digest=True) if exists else None
-            ),
-            availability_state="available" if exists else "failed",
-            availability_message=None if exists else f"Result OUT file is missing: {output}",
-        )
-    manifest = FileManifest(
-        input_path=str(primary) if primary in inputs else None,
-        inputs=tuple(entry(path) for path in inputs),
-        inputs_materialized=True,
-        outputs=OutputFiles(
-            entries=tuple(entry(path) for path in outputs),
-            caches=tuple(entry(path) for path in caches),
-            stdout=stdout,
-            materialized=True,
-            captured_at=datetime.now(timezone.utc).isoformat(),
-        ),
-    )
-    if any(not version.is_current() for version in observed.values()):
-        raise ValueError("Result file changed during manifest capture")
-    return manifest
+        elif option.observed_version is not None:
+            known.setdefault(path, option.observed_version)
+    selection = getattr(result, "_import_selection", None)
+    if selection is None or output_path is not None or potential_path is not None or result_files:
+        selection = import_declarations(result, output_path=output_path,
+                                        potential_path=potential_path, extra_paths=known)
+    return capture_local_manifest(selection, versions=known, excluded=excluded, require_outputs=True)
 
 
 __all__ = ["capture_result_file_manifest", "manifest_file_version", "result_file_version"]

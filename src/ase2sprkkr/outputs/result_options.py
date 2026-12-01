@@ -187,7 +187,7 @@ class OutputFileOption(OutputOption):
         if recorded is not None:
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
-            state = recorded.state()
+            state = recorded.state(self.path())
             if recorded.available:
                 current = (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
                     FileAttribution.VERIFIED, "run_manifest_digest", True)
@@ -220,7 +220,7 @@ class OutputFileOption(OutputOption):
         if (observed is not None and observed.fingerprint is not None
                 and not stat.S_ISREG(observed.fingerprint.mode)):
             return FileAttribution.UNKNOWN, "not_regular_file", False
-        if observed is not None and observed.state() is not FileState.CURRENT:
+        if observed is not None and observed.state(self.path()) is not FileState.CURRENT:
             return FileAttribution.UNKNOWN, "observed_version_changed", False
         if observed is not None:
             # Observation alone is not a run-time digest-based proof.
