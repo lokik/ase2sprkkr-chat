@@ -314,17 +314,13 @@ class TaskResult:
     def complete(self, error, return_code):
         self.error = error
         self.return_code = return_code
-        # Completed results are parsed from locally available output files.
-        # Absent declared outputs are not results; diagnose required ones only
-        # for calculations that report successful completion.
-        self.enrich_declared_output_files(warn_missing=return_code == 0)
 
-    def enrich_declared_output_files(self, *, warn_missing=True, file_operations=None):
+    def enrich_declared_output_files(self, *, warn_missing=True):
         """Expose existing task-declared outputs, preserving parsed FILES entries."""
         from .file_provenance import register_declared_result_files
 
         return register_declared_result_files(
-            self, warn_missing=warn_missing, file_operations=file_operations
+            self, warn_missing=warn_missing
         )
 
     @property
@@ -403,7 +399,6 @@ class TaskResult:
         potential_path=None,
         result_files=None,
         output_version=None,
-        file_operations=None,
     ):
         """Return the existing run manifest or explicitly snapshot an imported result.
 
@@ -418,7 +413,6 @@ class TaskResult:
             potential_path=potential_path,
             result_files=result_files,
             output_version=output_version,
-            file_operations=file_operations,
         )
 
     @classmethod
@@ -546,6 +540,7 @@ class KkrOutputReader:
 
         error, return_code = parsed_error, parsed_return_code
         result.complete(error, return_code)
+        result.enrich_declared_output_files(warn_missing=return_code == 0)
         return result
 
     @maybeclassmethod
@@ -586,4 +581,6 @@ class KkrOutputReader:
                 result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
             return standalone_loader.associate_result(result)
+        if on_files_parsed is None or file_manifest is not None:
+            result.enrich_declared_output_files(warn_missing=parsed_return_code == 0)
         return result

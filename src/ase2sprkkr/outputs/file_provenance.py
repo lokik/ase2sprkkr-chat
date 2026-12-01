@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 import os
 
-from kkrunner.files import FileManifest, FileOperations, FileSpec, FileVersion
+from kkrunner.files import FileManifest, FileSpec, FileVersion
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -82,7 +82,7 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 
-def register_declared_result_files(result, *, warn_missing=True, file_operations: FileOperations | None = None):
+def register_declared_result_files(result, *, warn_missing=True, selection=None):
     """Add existing task-declared outputs to the parsed result file registry.
 
     The native OUT FILES table is authoritative for observed names and types.
@@ -94,8 +94,6 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     import warnings
 
     from ..result_files import ResultFile
-
-    operations = file_operations if file_operations is not None else FileOperations()
 
     _parameters, declarations = task_file_declarations(result, kinds=("output",))
     if not declarations:
@@ -144,10 +142,9 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     from kkrunner.files.availability import materialize_local_manifest
     manifest = result_file_manifest(result)
     if manifest is None:
-        manifest = getattr(result, "_import_selection", None)
-        if manifest is None:
-            manifest = materialize_local_manifest(import_declarations(result), require_outputs=True)
-        result._import_selection = manifest
+        manifest = selection if selection is not None else materialize_local_manifest(
+            import_declarations(result), require_outputs=warn_missing,
+        )
     captured = tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
                      if entry.local_path is not None and entry.kind == "file"
                      and entry.availability_state == "available")
@@ -277,7 +274,7 @@ def capture_result_file_manifest(
     result: TaskResult, *, output_path=None, potential_path=None,
     result_files: Mapping[str, FileVersion] | None = None,
     output_version: FileVersion | None = None,
-    file_operations: FileOperations | None = None,
+    selection: FileManifest | None = None,
 ) -> FileManifest:
     """Capture external members with the same materializer as a real run."""
     from kkrunner.files.availability import capture_local_manifest
@@ -301,11 +298,11 @@ def capture_result_file_manifest(
             excluded.add(path)
         elif option.observed_version is not None:
             known.setdefault(path, option.observed_version)
-    selection = getattr(result, "_import_selection", None)
-    if selection is None or output_path is not None or potential_path is not None or result_files:
+    if selection is None:
         selection = import_declarations(result, output_path=output_path,
                                         potential_path=potential_path, extra_paths=known)
-    return capture_local_manifest(selection, versions=known, excluded=excluded, require_outputs=True)
+    return capture_local_manifest(selection, versions=known, excluded=excluded,
+                                  require_outputs=result.return_code in (None, 0))
 
 
 __all__ = ["capture_result_file_manifest", "manifest_file_version", "result_file_version"]

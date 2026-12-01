@@ -19,7 +19,7 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import result_file_manifest, capture_result_file_manifest
+from .file_provenance import result_file_manifest, capture_result_file_manifest, import_declarations, register_declared_result_files
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
@@ -308,13 +308,7 @@ class ResultLoader:
         # scientific inputs; preserve that conservative fallback contract.
         if isinstance(result, OutputOnlyResult):
             return
-        if self._discover_input(result):
-            # The output parser may have completed before the native input
-            # was discovered. Add declarations now that it is available.
-            result.enrich_declared_output_files(
-                warn_missing=result.return_code == 0,
-                file_operations=self.file_operations,
-            )
+        self._discover_input(result)
         try:
             potential = result.potential_filename
         except _POTENTIAL_DISCOVERY_ERRORS:
@@ -339,7 +333,7 @@ class ResultLoader:
                  if entry.version is not None}
         return _ResultSources(tuple((Path(path), self._observe_source(path)) for path in sorted(paths)))
 
-    def _associate(self, result, output):
+    def _associate(self, result, output, *, output_version=None):
         manifest = result_file_manifest(result)
         if manifest is not None:
             # Explicit association of an already parsed captured result needs
@@ -351,16 +345,24 @@ class ResultLoader:
             )
             return
         self._expected_files(result)
+        from kkrunner.files.availability import materialize_local_manifest
+
+        selection = materialize_local_manifest(
+            import_declarations(result), require_outputs=result.return_code == 0,
+        )
+        register_declared_result_files(
+            result, selection=selection, warn_missing=result.return_code == 0,
+        )
         sources = {}
         for name, item in result.files.items().items():
             try:
                 path = Path(item.path()).expanduser().absolute()
             except (OSError, ValueError):
                 continue
-            if name == "input" and item.observed_version is not None:
-                observed = item.observed_version
+            observed = output_version if name == "output" else item.observed_version
+            if observed is not None:
                 if not observed.is_current(path):
-                    raise _FileChangedDuringReadError(f"Native input changed after parsing: {path}")
+                    raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
             else:
                 observed = self._observe_source(path)
             sources[path] = observed
@@ -382,9 +384,10 @@ class ResultLoader:
                                  observed_version=item.observed_version)
         # Seal the selected external members after scientific attribution.
         # Neither the loader nor the result constructs a synthetic RunRecord.
-        result.file_manifest = capture_result_file_manifest(result)
+        result.file_manifest = capture_result_file_manifest(
+            result, selection=selection, output_version=output_version,
+        )
         result._imported_manifest = True
-        result.__dict__.pop("_import_selection", None)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""
@@ -477,7 +480,7 @@ class ResultLoader:
         result = TaskResult._parse_file(path, on_files_parsed=self._prepare_input)
         if self.file_operations.fingerprint(path, refresh=True) != version:
             raise _FileChangedDuringReadError(f"Output changed during parsing: {path}")
-        self._associate(result, path)
+        self._associate(result, path, output_version=FileVersion(version))
         if self.file_operations.fingerprint(path, refresh=True) != version:
             raise _FileChangedDuringReadError(f"Output changed during association: {path}")
         self._outputs[path] = result

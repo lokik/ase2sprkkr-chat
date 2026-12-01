@@ -97,6 +97,7 @@ def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
 
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
 
     assert "DOS" not in result.files
     assert "DOS" not in result.output_values
@@ -116,6 +117,7 @@ def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result.complete("execution failed", 1)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     assert not caught
     assert "DOS" not in result.files
 
@@ -129,6 +131,7 @@ def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
 
     result = BsfResult(parameters, None, str(tmp_path), task_name="BSFEK")
     result.complete(None, 0)
+    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     assert result.files["Bloch-SF"].path() == str(main)
     assert spin.name not in result.files
     assert "Bloch-SF" in result.output_values
@@ -163,6 +166,7 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     observed = result.files.add_file("jxc", str(jij), "jxc")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
 
     assert result.files["jxc"] is observed
     assert result.files[plot.name].path() == str(plot)
@@ -196,6 +200,7 @@ def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
 
     result = TaskResult(parameters, None, str(tmp_path), task_name="SCF")
     result.complete(None, 0)
+    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     assert startup.name in result.output_values
     assert result.files[startup.name].file_type == "dos"
 
@@ -208,6 +213,7 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     # SPC is registered by ArpesResult, not added under an unrelated filename.
     assert spc.name not in result.files
     assert "SPC" in result.output_values
@@ -242,6 +248,7 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
     result._file_content = ""
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     assert spc.name not in result.files
     assert "SPC" not in result.output_values
 
@@ -255,6 +262,7 @@ def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_pat
     result = TaskResult(parameters, None, str(tmp_path), task_name="GILBERT")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
+        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
 
     assert plot.name in result.output_values
     assert "open" in result.output_values[plot.name].actions()
@@ -279,6 +287,7 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
         parameters, None, str(tmp_path), output_file="run.out", task_name="SPLEED",
     )
     result.complete(None, 0)
+    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
     assert result.task_name == "spleed"
     assert result.input_parameters.definition_name == "ARPES"
     assert tuple(result.output_values) == ("output",)
