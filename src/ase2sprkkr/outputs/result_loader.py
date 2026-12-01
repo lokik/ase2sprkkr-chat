@@ -56,7 +56,7 @@ class _DirectoryIndex:
 @dataclass(frozen=True)
 class _ResultSources:
     """Small observation snapshot, retained without retaining the loader."""
-    files: tuple[FileVersion, ...]
+    files: tuple[tuple[Path, FileVersion], ...]
     input_candidates: tuple | None = None
 
 
@@ -255,7 +255,7 @@ class ResultLoader:
                 else:
                     result.input_parameters = parameters
                     result.files["input"].set_attribution(
-                        FileAttribution.LIKELY, observed_version=FileVersion(filename, identity),
+                        FileAttribution.LIKELY, observed_version=FileVersion(identity),
                     )
                     return True
             return
@@ -292,7 +292,7 @@ class ResultLoader:
             result.input_parameters = parameters
             result.files.add_file("input", filename)
             result.files["input"].set_attribution(
-                FileAttribution.LIKELY, observed_version=FileVersion(filename, identity),
+                FileAttribution.LIKELY, observed_version=FileVersion(identity),
             )
             return True
 
@@ -337,7 +337,7 @@ class ResultLoader:
 
         paths = {entry.local_path for entry in chain(manifest.inputs, manifest.outputs.collected())
                  if entry.version is not None}
-        return _ResultSources(tuple(self._observe_source(path) for path in sorted(paths)))
+        return _ResultSources(tuple((Path(path), self._observe_source(path)) for path in sorted(paths)))
 
     def _associate(self, result, output):
         manifest = result_file_manifest(result)
@@ -359,7 +359,7 @@ class ResultLoader:
                 continue
             if name == "input" and item.observed_version is not None:
                 observed = item.observed_version
-                if not observed.is_current():
+                if not observed.is_current(path):
                     raise _FileChangedDuringReadError(f"Native input changed after parsing: {path}")
             else:
                 observed = self._observe_source(path)
@@ -373,7 +373,7 @@ class ResultLoader:
         input_candidates = None
         if "input" not in result.files and result._input_parameters is None:
             input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
-        result._source_snapshot = _ResultSources(tuple(sources.values()), input_candidates)
+        result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
         attribution = self._scf_attribution(result, output)
         if attribution is not None:
             status, evidence, owner = attribution
@@ -403,7 +403,7 @@ class ResultLoader:
     def _observe_source(self, path):
         version = self.file_operations.capture_version(path, digest=False)
         if version.fingerprint is not None and not stat_module.S_ISREG(version.fingerprint.mode):
-            return FileVersion(path, None)
+            return FileVersion(None)
         return version
 
     @_file_batch
@@ -423,13 +423,13 @@ class ResultLoader:
                 and result.files["output"].observed_version is None):
             return False
         try:
-            for version in snapshot.files:
+            for path, version in snapshot.files:
                 if version.fingerprint is None:
                     # Use the same best-effort observation as association.
                     # An optional inaccessible file must not invalidate OUT.
-                    if self._observe_source(version.path).fingerprint is not None:
+                    if self._observe_source(path).fingerprint is not None:
                         return False
-                elif not version.is_current():
+                elif not version.is_current(path):
                     return False
             if (snapshot.input_candidates is not None
                     and self._input_candidate_versions(Path(result.directory).resolve()) != snapshot.input_candidates):
