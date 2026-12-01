@@ -38,13 +38,8 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    version = next((entry.version for entry in files.inputs
-                    if entry.version is not None and entry.local_path == path), None)
-    if not original_input:
-        for entry in files.outputs.entries:
-            if entry.local_path == path and entry.version is not None:
-                version = entry.version
-    return version
+    return next((entry.version for entry in files.versioned_entries(original_input=original_input)
+                 if entry.local_path == path), None)
 
 
 def task_file_declarations(result, *, kinds=("input", "cache", "output")):
