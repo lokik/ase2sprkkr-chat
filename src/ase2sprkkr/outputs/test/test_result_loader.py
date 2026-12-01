@@ -849,10 +849,12 @@ def test_declared_output_enrichment_propagates_programming_errors(tmp_path, monk
     result = TaskResult(None, None, tmp_path, output_file=output,
                         input_file=native_input, task_name="DOS")
 
-    def broken_enrichment(**kwargs):
+    from ase2sprkkr.outputs import result_loader
+
+    def broken_enrichment(*args, **kwargs):
         raise RuntimeError("broken output declarations")
 
-    monkeypatch.setattr(result, "enrich_declared_output_files", broken_enrichment)
+    monkeypatch.setattr(result_loader, "register_declared_result_files", broken_enrichment)
     with pytest.raises(RuntimeError, match="broken output declarations"):
         ResultLoader().associate_result(result)
 

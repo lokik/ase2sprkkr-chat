@@ -82,7 +82,7 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 
-def register_declared_result_files(result, *, warn_missing=True, selection=None):
+def register_declared_result_files(result, declarations, manifest, *, warn_missing=True):
     """Add existing task-declared outputs to the parsed result file registry.
 
     The native OUT FILES table is authoritative for observed names and types.
@@ -95,8 +95,7 @@ def register_declared_result_files(result, *, warn_missing=True, selection=None)
 
     from ..result_files import ResultFile
 
-    _parameters, declarations = task_file_declarations(result, kinds=("output",))
-    if not declarations:
+    if not any(role == "output" for role, _ in declarations):
         return ()
 
     directory = Path(result.directory).expanduser().absolute()
@@ -139,21 +138,15 @@ def register_declared_result_files(result, *, warn_missing=True, selection=None)
     special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
 
     from kkrunner.files.paths import declaration_matches
-    from kkrunner.files.availability import materialize_local_manifest
-    manifest = result_file_manifest(result)
-    if manifest is None:
-        manifest = selection if selection is not None else materialize_local_manifest(
-            import_declarations(result), require_outputs=warn_missing,
-        )
     captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
                      if entry.local_path is not None and entry.kind == "file"
                      and entry.availability_state == "available")
 
-    for _kind, declaration in declarations:
+    for role, declaration in declarations:
+        if role != "output" or not declaration.collect:
+            continue
         declared = local_path(declaration.pathname)
         pattern = os.fspath(declared)
-        if not declaration.collect:
-            continue
         found = [path for path in captured
                  if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
                                         directory=declaration.kind == "directory")]
@@ -195,7 +188,7 @@ def register_declared_result_files(result, *, warn_missing=True, selection=None)
     return tuple(registered_now)
 
 
-def import_declarations(result, *, output_path=None, potential_path=None, extra_paths=()):
+def import_declarations(result, parameters, declarations, *, output_path=None, potential_path=None, extra_paths=()):
     """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
     from kkrunner.files.paths import declaration_matches
 
@@ -227,7 +220,6 @@ def import_declarations(result, *, output_path=None, potential_path=None, extra_
             return exact[0]
         return next((role for role, spec in entries.values() if covers(path, spec)), default)
 
-    parameters, declarations = task_file_declarations(result)
     for role, declaration in declarations:
         add(declaration.pathname, role, optional=declaration.optional,
             kind=declaration.kind, collect=declaration.collect)
@@ -299,8 +291,8 @@ def capture_result_file_manifest(
         elif option.observed_version is not None:
             known.setdefault(path, option.observed_version)
     if selection is None:
-        selection = import_declarations(result, output_path=output_path,
-                                        potential_path=potential_path, extra_paths=known)
+        selection = import_declarations(result, *task_file_declarations(result),
+                                        output_path=output_path, potential_path=potential_path, extra_paths=known)
     return capture_local_manifest(selection, versions=known, excluded=excluded,
                                   require_outputs=result.return_code in (None, 0))
 

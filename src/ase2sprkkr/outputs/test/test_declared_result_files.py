@@ -35,6 +35,14 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     dos = _declare_file(parameters, tmp_path, ".dos")
     dos.write_bytes(b"DOS data")
 
+    # The same scientific declarations drive selection and registration.
+    declarations = InputParameters.output_files
+    calls = []
+    def output_files(self, directory):
+        calls.append(directory)
+        return declarations(self, directory)
+    monkeypatch.setattr(InputParameters, "output_files", output_files)
+
     # Emulate a parsed OUT stream which does not list the declared DOS file.
     reader = parameters.output_reader(directory=str(tmp_path))
     monkeypatch.setattr(
@@ -44,6 +52,7 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     )
     result = reader.read_from_file(str(output))
 
+    assert len(calls) == 1
     assert isinstance(result, DosResult)
     assert result.files["DOS"].path() == str(dos)
     assert result.output_values["DOS"].file_type == "dos"

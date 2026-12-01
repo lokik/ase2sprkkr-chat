@@ -317,11 +317,21 @@ class TaskResult:
 
     def enrich_declared_output_files(self, *, warn_missing=True):
         """Expose existing task-declared outputs, preserving parsed FILES entries."""
-        from .file_provenance import register_declared_result_files
+        from .file_provenance import (register_declared_result_files, task_file_declarations,
+                                      result_file_manifest, import_declarations)
 
-        return register_declared_result_files(
-            self, warn_missing=warn_missing
-        )
+        manifest = result_file_manifest(self)
+        if manifest is None:
+            from kkrunner.files.availability import materialize_local_manifest
+
+            parameters, declarations = task_file_declarations(self)
+            if not any(role == "output" for role, _ in declarations):
+                return ()
+            manifest = materialize_local_manifest(
+                import_declarations(self, parameters, declarations), require_outputs=warn_missing)
+        else:
+            _, declarations = task_file_declarations(self, kinds=("output",))
+        return register_declared_result_files(self, declarations, manifest, warn_missing=warn_missing)
 
     @property
     def atoms(self):

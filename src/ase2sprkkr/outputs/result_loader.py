@@ -19,7 +19,8 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import result_file_manifest, capture_result_file_manifest, import_declarations, register_declared_result_files
+from .file_provenance import (result_file_manifest, capture_result_file_manifest, import_declarations,
+                              register_declared_result_files, task_file_declarations)
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
@@ -347,12 +348,12 @@ class ResultLoader:
         self._expected_files(result)
         from kkrunner.files.availability import materialize_local_manifest
 
+        parameters, declarations = task_file_declarations(result)
+        required = result.return_code == 0
         selection = materialize_local_manifest(
-            import_declarations(result), require_outputs=result.return_code == 0,
+            import_declarations(result, parameters, declarations), require_outputs=required,
         )
-        register_declared_result_files(
-            result, selection=selection, warn_missing=result.return_code == 0,
-        )
+        register_declared_result_files(result, declarations, selection, warn_missing=required)
         sources = {}
         for name, item in result.files.items().items():
             try:
