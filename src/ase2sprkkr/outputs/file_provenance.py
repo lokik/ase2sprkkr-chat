@@ -32,12 +32,12 @@ def result_file_version(result: TaskResult, path, *, require_digest=False) -> Fi
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
         return FileVersion.capture(path, require_digest=require_digest)
-    if files is None or files.captured_at is None:
+    if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    return next((entry.version for entry in (*files.input_entries, *files.collected_output_entries)
-                 if entry.version is not None
-                 and os.path.abspath(os.fspath(entry.version.path)) == path), None)
+    from itertools import chain
+    return next((entry.version for entry in chain(files.inputs, files.outputs.collected())
+                 if entry.version is not None and entry.local_path == path), None)
 
 
 def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion]:
@@ -163,22 +163,26 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     # decide what is a useful spectrum rather than creating duplicate entries.
     special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
 
+    manifest = result_file_manifest(result)
+    if manifest is not None:
+        from kkrunner.files.paths import declaration_matches
+        captured = (
+            tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
+                  if entry.local_path is not None and entry.version is not None)
+            if manifest.outputs.captured_at is not None else ()
+        )
+
     for _kind, declaration in declarations:
         declared = local_path(declaration.pathname)
         pattern = os.fspath(declared)
-        manifest = result_file_manifest(result)
-        if declaration.kind == "pattern":
-            if manifest is None:
-                paths = tuple(local_path(match) for match in glob.glob(pattern))
-            else:
-                paths = tuple(Path(entry.local_path) for entry in manifest.collected_output_entries
-                              if entry.local_path is not None and entry.version is not None
-                              and Path(entry.local_path).match(pattern))
+        if manifest is not None:
+            paths = (path for path in captured
+                     if declaration_matches(path, declared, pattern=declaration.kind == "pattern"))
+        elif declaration.kind == "pattern":
+            paths = (local_path(match) for match in glob.glob(pattern))
         else:
             paths = (declared,)
         found = [path for path in paths if operations.is_file(path)]
-        if manifest is not None or result.run_record is not None:
-            found = [path for path in found if result_file_version(result, path) is not None]
         if not found and not declaration.optional:
             missing_required.add(pattern)
 

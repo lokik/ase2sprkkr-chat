@@ -55,6 +55,40 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
 
+@pytest.mark.parametrize("kind", ["file", "pattern"])
+def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monkeypatch, kind):
+    from types import SimpleNamespace
+    from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
+    from kkrunner.files.availability import capture_result_files
+
+    parameters = _parameters("DOS")
+    output = tmp_path / "run.out"
+    selected = tmp_path / "selected.dos"
+    late = tmp_path / "late.dos"
+    output.write_bytes(b"OUT")
+    selected.write_bytes(b"captured DOS")
+    manifest = capture_result_files(FileManifest(outputs=OutputDeclarations(
+        (FileEntry(selected),), stdout=FileEntry(output),
+    )))
+    late.write_bytes(b"unrelated DOS")
+    declaration = SimpleNamespace(
+        pathname=str(tmp_path / "*.dos" if kind == "pattern" else late),
+        kind=kind, optional=True, type="dos",
+    )
+    monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: (declaration,))
+    reader = parameters.output_reader(directory=str(tmp_path))
+
+    def parse(output_stream, error_stream, results, code):
+        assert results[0].file_manifest is manifest
+        return None, None, code
+
+    monkeypatch.setattr(reader.parser, "read_from_file", parse)
+    result = reader.read_from_file(str(output), file_manifest=manifest)
+    paths = {item.path() for item in result.files.items().values()}
+    assert str(late) not in paths
+    assert (str(selected) in paths) == (kind == "pattern")
+
+
 def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
     parameters = _parameters("DOS")
     output = tmp_path / "run.out"
@@ -179,6 +213,23 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     assert "SPC" in result.output_values
     assert result.files["SPC"].path() == str(spc)
     assert sum(x.path() == str(spc) for x in result.files.items().values()) == 1
+
+
+def test_recorded_spectra_do_not_adopt_later_files(tmp_path):
+    from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
+    from kkrunner.files.availability import capture_result_files
+
+    parameters = _parameters("ARPES")
+    selected = tmp_path / "captured_data.spc"
+    selected.write_bytes(b"captured spectrum")
+    files = capture_result_files(FileManifest(outputs=OutputDeclarations((FileEntry(selected),))))
+    late = _declare_file(parameters, tmp_path, ".spc")
+    late.write_bytes(b"unrelated spectrum")
+    result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
+    result.file_manifest = files
+
+    assert result.spc_filenames == (str(selected),)
+    assert result.output_values["SPC"].path() == str(selected)
 
 
 def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):

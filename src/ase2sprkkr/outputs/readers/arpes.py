@@ -16,7 +16,18 @@ class ArpesResult(TaskResult):
 
     @cached_property
     def spc_filenames(self):
-        """Native SPC outputs, declared by the task or discovered alongside stdout."""
+        """Native SPC outputs; recorded calculations use only captured membership."""
+        from ..file_provenance import result_file_manifest
+
+        manifest = result_file_manifest(self)
+        if manifest is not None:
+            if manifest.outputs.captured_at is None:
+                return ()
+            return tuple(sorted({
+                entry.local_path for entry in manifest.outputs.collected()
+                if entry.version is not None and entry.local_path.endswith(".spc")
+                and os.path.isfile(entry.local_path)
+            }))
         parameters = self.input_parameters
         if parameters is not None:
             return tuple(

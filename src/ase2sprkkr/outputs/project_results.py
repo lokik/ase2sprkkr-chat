@@ -116,7 +116,7 @@ def _reader_for_record(record):
     )
 
 
-def _result_processor_for_record(manager, record):
+def _result_processor_for_record(record):
     """Build the generic execution→TaskResult boundary in the outputs layer."""
     reader = _reader_for_record(record)
 
@@ -127,7 +127,7 @@ def _result_processor_for_record(manager, record):
             return_code=outcome.return_code,
             input_file=outcome.input_file,
             directory=record.execution.directory.local,
-            run_record=resolve_record(record, manager.store),
+            file_manifest=outcome.files,
         )
 
     return process_result
@@ -162,12 +162,13 @@ def attach_project_run(
 
     # An attach attempt does not own a running processor's lock, so reader
     # reconstruction failures must not finalize its processing state.
-    process_result = _result_processor_for_record(manager, record)
+    process_result = _result_processor_for_record(record)
 
     def completed(result):
         from .task_result import TaskResult
         if isinstance(result, TaskResult):
             result.run_record = resolve_record(record, manager.store)
+            result.file_manifest = None
         if callback is not None:
             callback(result)
 
@@ -186,7 +187,7 @@ def finish_project_files(manager, run):
     if record.file_state == RunFileState.POSTPROCESSED:
         return load_project_result(manager, record, allow_unparsed=True)
     # Resolve the reader before reopening a failed reservation.
-    processor = _result_processor_for_record(manager, record)
+    processor = _result_processor_for_record(record)
     record = manager.collect_files(record)
     if record.file_state == RunFileState.POSTPROCESSED:
         return load_project_result(manager, record, allow_unparsed=True)
@@ -202,7 +203,7 @@ def retry_project_postprocessing(manager, run):
     record = resolve_record(run, manager.store)
     # Reader construction is outside the transition: programming errors and
     # missing definitions must leave the original failure record unchanged.
-    return _process_project_record(manager, record, _result_processor_for_record(manager, record))
+    return _process_project_record(manager, record, _result_processor_for_record(record))
 
 
 def _process_project_record(manager, record, processor):
@@ -213,6 +214,7 @@ def _process_project_record(manager, record, processor):
     from .task_result import TaskResult
     if isinstance(result, TaskResult):
         result.run_record = resolve_record(record, manager.store)
+        result.file_manifest = None
         from .result_loader import ResultLoader
         result = ResultLoader().associate_result(result)
     return result
