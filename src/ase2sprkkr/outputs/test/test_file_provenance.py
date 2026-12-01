@@ -22,7 +22,7 @@ def test_empty_result_exports_no_file_members(tmp_path):
     assert result.file_manifest is None
 
     manifest = result.to_file_manifest()
-    assert tuple(manifest.outputs.collected()) == ()
+    assert tuple(manifest.outputs.entries) == ()
     assert manifest.inputs == ()
 
 

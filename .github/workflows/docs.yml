@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lokik/kkrunner-chat
-          ref: f5073bc33d10c1d9d16f27187206601a419e6066
+          ref: ac43409abe156fec856cebc6f6f89cdd41d4fff5
           path: .ci/kkrunner
       - name: Install matching KKRunner
         if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))

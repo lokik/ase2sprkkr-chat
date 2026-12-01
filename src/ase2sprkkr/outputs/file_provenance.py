@@ -41,7 +41,7 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     version = next((entry.version for entry in files.inputs
                     if entry.version is not None and entry.local_path == path), None)
     if not original_input:
-        for entry in files.outputs.collected():
+        for entry in files.outputs.entries:
             if entry.local_path == path and entry.version is not None:
                 version = entry.version
     return version
@@ -145,7 +145,7 @@ def register_declared_result_files(result, *, warn_missing=True, selection=None)
         manifest = selection if selection is not None else materialize_local_manifest(
             import_declarations(result), require_outputs=warn_missing,
         )
-    captured = tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
+    captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
                      if entry.local_path is not None and entry.kind == "file"
                      and entry.availability_state == "available")
 

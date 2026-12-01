@@ -329,7 +329,7 @@ class ResultLoader:
         """Cheap cache checkpoint, not a second source of run provenance."""
         from itertools import chain
 
-        paths = {entry.local_path for entry in chain(manifest.inputs, manifest.outputs.collected())
+        paths = {entry.local_path for entry in chain(manifest.inputs, manifest.outputs.entries)
                  if entry.version is not None}
         return _ResultSources(tuple((Path(path), self._observe_source(path)) for path in sorted(paths)))
 
@@ -387,7 +387,7 @@ class ResultLoader:
             result, selection=selection, output_version=output_version,
         )
         result._imported_manifest = True
-        for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.collected()):
+        for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.entries):
             if entry.version is not None:
                 sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
         result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
