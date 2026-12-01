@@ -468,13 +468,16 @@ class TaskResult:
         files = record.files
         if files is None:
             raise FileNotFoundError(f"Run {record.id} has no recorded output files")
-        output = files.output_file if output_file is None else output_file
+        stdout = files.outputs.stdout
+        output = (None if stdout is None else stdout.local_path) if output_file is None else output_file
         if output is None:
             raise FileNotFoundError(f"Run {record.id} has no recorded output file")
 
         from .project_results import _reader_for_record
-        reader = _reader_for_record(record)
-        available_input = files.input_file if reader.input_parameters is not None else None
+        from kkrunner.files.versions import current_input_file
+
+        available_input = current_input_file(files)
+        reader = _reader_for_record(record, available_input)
 
         result = reader.read_from_file(
             output,
