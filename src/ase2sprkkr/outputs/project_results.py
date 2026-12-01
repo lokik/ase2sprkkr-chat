@@ -11,6 +11,7 @@ from ..common.process_output_reader import ProcessExitError
 from ..common.warnings import DataValidityError
 from ..common.module_registry import RegistryEntryNotFound
 from kkrunner.files import FileState
+from kkrunner.files.versions import current_input_file
 from kkrunner.runs import FailurePhase
 from kkrunner.runs.stores import resolve_record
 from kkrunner import RunFileState, RunState
@@ -59,23 +60,15 @@ def _task_definition_for_record(record):
         ) from None
 
 
-def _input_file_is_current(record):
-    path = record.files.input_file
-    version = None if path is None else record.files.input_version(path)
-    return version is not None and version.is_current()
-
-
 def _output_file_is_current(record):
     if record.state == RunState.NEW or record.failure_phase in NO_EXECUTION_FAILURES:
         return False
-    entry = record.files.stdout
+    entry = record.files.outputs.stdout
     return entry is not None and entry.version is not None and entry.version.is_current()
 
 
-def _input_parameters_for_record(record, task_definition):
-    result_files = record.files
-    input_file = result_files.input_file
-    if input_file is None or not _input_file_is_current(record):
+def _input_parameters_for_record(record, task_definition, input_file):
+    if input_file is None:
         return None
     if application_metadata(record).get("input_definition") is None:
         return None
@@ -103,10 +96,11 @@ def _input_parameters_for_record(record, task_definition):
         ) from exc
 
 
-def _reader_for_record(record):
-    """Create the task-owned output reader declared by the persisted task."""
-    task_definition = _task_definition_for_record(record)
-    parameters = _input_parameters_for_record(record, task_definition)
+def _reader_for_record(record, input_file, *, task_definition=None):
+    """Create a reader using only the already verified original input."""
+    if task_definition is None:
+        task_definition = _task_definition_for_record(record)
+    parameters = _input_parameters_for_record(record, task_definition, input_file)
     reader_class = reader_registry.class_for_task(task_definition)
     return reader_class(
         parameters,
@@ -118,9 +112,10 @@ def _reader_for_record(record):
 
 def _result_processor_for_record(record):
     """Build the generic execution→TaskResult boundary in the outputs layer."""
-    reader = _reader_for_record(record)
+    task_definition = _task_definition_for_record(record)
 
     def process_result(outcome):
+        reader = _reader_for_record(record, outcome.input_file, task_definition=task_definition)
         return reader.read_from_file(
             outcome.output_file,
             outcome.error_file,
@@ -160,8 +155,7 @@ def attach_project_run(
             record, "files are ready for local processing; use retry_project_postprocessing()"
         )
 
-    # An attach attempt does not own a running processor's lock, so reader
-    # reconstruction failures must not finalize its processing state.
+    # Only immutable task metadata is resolved before acquiring ownership.
     process_result = _result_processor_for_record(record)
 
     def completed(result):
@@ -186,7 +180,7 @@ def finish_project_files(manager, run):
     record = resolve_record(run, manager.store)
     if record.file_state == RunFileState.POSTPROCESSED:
         return load_project_result(manager, record, allow_unparsed=True)
-    # Resolve the reader before reopening a failed reservation.
+    # Validate the task metadata, but do not read input files before collection.
     processor = _result_processor_for_record(record)
     record = manager.collect_files(record)
     if record.file_state == RunFileState.POSTPROCESSED:
@@ -201,8 +195,7 @@ def finish_project_files(manager, run):
 def retry_project_postprocessing(manager, run):
     """Process prepared or preserved result files locally, without executing the task."""
     record = resolve_record(run, manager.store)
-    # Reader construction is outside the transition: programming errors and
-    # missing definitions must leave the original failure record unchanged.
+    # Reader construction and file reads happen inside the owned processor.
     return _process_project_record(manager, record, _result_processor_for_record(record))
 
 
@@ -240,40 +233,35 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         # not invalidate a historical result whose primary output is intact.
         record = manager.retrieve_result_files(record)
     result_files = record.files
-    if result_files is not None and result_files.captured_at is None:
+    if result_files.outputs.captured_at is None:
         raise ProjectResultUnavailableError(
             record, "historical output is unavailable: no authoritative file snapshot"
         )
-    if result_files is None or result_files.output_file is None:
+    stdout = result_files.outputs.stdout
+    if stdout is None or stdout.local_path is None:
         raise ProjectResultUnavailableError(
             record, "no persisted output result file"
         )
 
-    output_file = result_files.output_file
+    output_file = stdout.local_path
     output_available = _output_file_is_current(record)
     if not output_available:
         # Distinguish a changed historical file from a missing file: both must
         # prevent parsing, but the user needs the actual reason for recovery.
         output_error = (
-            result_files.stdout.availability_message
-            if result_files.stdout is not None else None
+            stdout.availability_message
+            if stdout is not None else None
         )
-        version = result_files.stdout.version
+        version = stdout.version
         if version is not None and version.state() == FileState.OVERWRITTEN:
             output_error = f"historical output was overwritten: {output_file}"
         raise ProjectResultUnavailableError(
             record, output_error or "output result file is unavailable"
         )
 
-    reader = _reader_for_record(record)
-    # The record's terminal state and its OS exit status are independent.
+    input_file = current_input_file(result_files)
+    reader = _reader_for_record(record, input_file)
     return_code = record.return_code
-
-    input_file = None
-    if reader.input_parameters is not None:
-        if not _input_file_is_current(resolve_record(record, manager.store)):
-            raise ProjectResultUnavailableError(record, "historical input changed during parsing")
-        input_file = result_files.input_file
 
     try:
         result = reader.read_from_file(
@@ -302,6 +290,6 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
     latest = resolve_record(record, manager.store)
     if not _output_file_is_current(latest):
         raise ProjectResultUnavailableError(record, "historical output disappeared or changed during parsing")
-    if input_file is not None and not _input_file_is_current(latest):
+    if input_file is not None and current_input_file(latest.files) != input_file:
         raise ProjectResultUnavailableError(record, "historical input changed during parsing")
     return result

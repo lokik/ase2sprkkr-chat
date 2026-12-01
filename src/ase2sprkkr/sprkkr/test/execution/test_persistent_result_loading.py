@@ -6,7 +6,7 @@ from ._saved_records import save_snapshot
 
 import pytest
 from kkrunner import RunFileState, ExecutionOutcome, RunState, RunStore
-from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
+from kkrunner.files import FileEntry, FileManifest, OutputFiles
 from kkrunner.files.availability import capture_result_files
 from kkrunner.runs.manager import RunManager
 
@@ -22,7 +22,7 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
         directory=tmp_path,
         metadata={"ase2sprkkr": {"task": "DOS"}},
         processing_required=True,
-        files=FileManifest(outputs=OutputDeclarations(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
     ))
     if file_state == RunFileState.POSTPROCESSED:
         record = save_snapshot(
@@ -52,7 +52,7 @@ def test_live_record_and_history_use_same_reader_factory(monkeypatch, tmp_path):
             calls.append(str(filename))
             return TaskResult(None, None, output.parent, output_file=filename, task_name='DOS')
 
-    def reader_factory(current):
+    def reader_factory(current, input_file):
         assert current.id == record.id
         return Reader()
 
@@ -87,11 +87,13 @@ def test_from_run_uses_application_adapter(monkeypatch):
 def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     manager, record, output = stored_run(tmp_path, file_state=RunFileState.WAITING)
     expected = object()
-    monkeypatch.setattr(
-        project_results,
-        "_reader_for_record",
-        lambda run: SimpleNamespace(read_from_file=lambda *args, **kwargs: expected),
-    )
+    readers = []
+
+    def reader_factory(run, input_file, **kwargs):
+        readers.append(input_file)
+        return SimpleNamespace(read_from_file=lambda *args, **kwargs: expected)
+
+    monkeypatch.setattr(project_results, "_reader_for_record", reader_factory)
     captured = {}
 
     def attach(run, **kwargs):
@@ -100,9 +102,11 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
 
     monkeypatch.setattr(manager, "attach", attach)
     assert project_results.attach_project_run(manager, record.id) == "attached"
+    assert readers == []
     files = capture_result_files(record.files)
     assert captured["process_result"](ExecutionOutcome(files=files, return_code=0,
                                                        state=RunState.FINISHED)) is expected
+    assert readers == [None]
 
 
 def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_path):
@@ -138,7 +142,7 @@ def test_history_record_uses_its_own_store(tmp_path, monkeypatch):
             assert filename == str(output)
             return TaskResult(None, None, output.parent, output_file=filename, task_name="DOS")
 
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda current: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file: Reader())
     result = project_results.load_project_result(other, record)
     assert result.run_record == owner.store.get(record.id)
 
