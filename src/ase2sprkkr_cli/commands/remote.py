@@ -145,9 +145,9 @@ def _snapshot_progress(record):
     with tempfile.TemporaryDirectory(prefix="ase2sprkkr-scf-progress-") as directory:
         filename = Path(directory) / "progress.out"
         try:
-            from kkrunner.client import FileAccess
+            from kkrunner.client import snapshot_file
 
-            FileAccess(record.execution.target).snapshot_file(record, output, destination=filename)
+            snapshot_file(record, output, destination=filename)
         except FileNotFoundError:
             return None
         return ScfProgressParser.latest_from_file(filename)
@@ -331,10 +331,10 @@ def _cancel(args):
 
 def _snapshot(args):
     """Copy a declared file without modifying the canonical result."""
-    from kkrunner.client import FileAccess
+    from kkrunner.client import snapshot_file
 
     _, record = _manager_and_record(args.run_id)
-    copy = FileAccess(record.execution.target).snapshot_file(record, args.file, destination=args.destination)
+    copy = snapshot_file(record, args.file, destination=args.destination)
     print(os.fspath(copy), flush=True)
 
 

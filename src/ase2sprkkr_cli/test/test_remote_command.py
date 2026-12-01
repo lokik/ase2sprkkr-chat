@@ -258,13 +258,13 @@ def test_snapshot_uses_manager_and_prints_destination(monkeypatch, tmp_path, cap
     destination = tmp_path / "partial-copy.dat"
     calls = []
 
-    def snapshot_file(self, run, file, *, destination):
+    def snapshot_file(run, file, *, destination):
         calls.append((run.id, file, destination))
         destination.write_bytes(b"partially written")
         return destination
 
-    from kkrunner.client import FileAccess
-    monkeypatch.setattr(FileAccess, "snapshot_file", snapshot_file)
+    import kkrunner.client as client
+    monkeypatch.setattr(client, "snapshot_file", snapshot_file)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run_id: (None, record))
     remote.run(_parse(
         "snapshot", "run-123", "result.dat", "--destination", str(destination),
@@ -280,7 +280,7 @@ def test_running_scf_status_reads_an_observational_snapshot(tmp_path, monkeypatc
     record = _record(filename=str(output))
     seen = []
 
-    def snapshot_file(self, run, file, *, destination):
+    def snapshot_file(run, file, *, destination):
         assert run is record
         assert file == str(output)
         assert not output.exists()
@@ -292,8 +292,8 @@ def test_running_scf_status_reads_an_observational_snapshot(tmp_path, monkeypatc
         )
         return destination
 
-    from kkrunner.client import FileAccess
-    monkeypatch.setattr(FileAccess, "snapshot_file", snapshot_file)
+    import kkrunner.client as client
+    monkeypatch.setattr(client, "snapshot_file", snapshot_file)
     progress = remote._snapshot_progress(record)
     assert progress["iteration"] == 8
     assert len(seen) == 1
@@ -307,13 +307,13 @@ def test_missing_live_output_has_no_scf_progress(tmp_path, monkeypatch):
     def missing(*args, **kwargs):
         raise FileNotFoundError("not yet produced")
 
-    from kkrunner.client import FileAccess
-    monkeypatch.setattr(FileAccess, "snapshot_file", missing)
+    import kkrunner.client as client
+    monkeypatch.setattr(client, "snapshot_file", missing)
     assert remote._snapshot_progress(record) is None
 
 
 def test_terminal_status_never_uses_unverified_output(tmp_path, monkeypatch):
-    from kkrunner.client import FileAccess
+    import kkrunner.client as client
     from kkrunner.files import FileEntry, FileVersion
 
     output = tmp_path / "scf.out"
@@ -321,7 +321,7 @@ def test_terminal_status_never_uses_unverified_output(tmp_path, monkeypatch):
     record = _record(state="finished", filename=str(output))
     record.files.stdout = FileEntry(str(output), version=FileVersion.capture(output, require_digest=True))
     output.write_text("replacement output")
-    monkeypatch.setattr(FileAccess, "snapshot_file",
+    monkeypatch.setattr(client, "snapshot_file",
                         lambda *args, **kwargs: pytest.fail("terminal output cannot be snapshotted"))
     assert remote._snapshot_progress(record) is None
 

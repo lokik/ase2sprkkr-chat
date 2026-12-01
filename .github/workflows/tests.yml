@@ -40,7 +40,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
+        ref: 29140179103eaddd3dc700fb345664733c4a304f
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
@@ -66,7 +66,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
+        ref: 29140179103eaddd3dc700fb345664733c4a304f
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
@@ -78,7 +78,7 @@ jobs:
         ASE2SPRKKR_RUN_DOCKER_TESTS: '1'
         ASE2SPRKKR_TEST_KKRUNNER_REQUIREMENT: >-
           ${{ github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
-              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@aed9c7dedaf018434f893c353e20b4f8b7887c11' || '' }}
+              && 'kkrunner[psij] @ git+https://github.com/lokik/kkrunner-chat.git@29140179103eaddd3dc700fb345664733c4a304f' || '' }}
       run: >-
         "$GITHUB_WORKSPACE/run_tests"
         -k
@@ -108,7 +108,7 @@ jobs:
       uses: actions/checkout@v6
       with:
         repository: lokik/kkrunner-chat
-        ref: aed9c7dedaf018434f893c353e20b4f8b7887c11
+        ref: 29140179103eaddd3dc700fb345664733c4a304f
         path: .ci/kkrunner
     - name: Install matching KKRunner
       if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
