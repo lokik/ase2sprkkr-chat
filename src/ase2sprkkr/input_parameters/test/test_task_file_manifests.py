@@ -294,7 +294,7 @@ def test_phagen_export_is_a_result_not_a_temporary_cache(tmp_path):
     assert tuple(map(str, p.output_files(str(tmp_path)))) == expected
 
 
-def test_direct_task_definition_output_contract_includes_results_without_duplicates():
+def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(tmp_path):
     from ase2sprkkr.input_parameters.task_definition import TaskDefinition, TaskFile
 
     task = TaskDefinition(
@@ -305,11 +305,17 @@ def test_direct_task_definition_output_contract_includes_results_without_duplica
     assert tuple(map(str, task.output_files)) == ("data.dos", "log.out")
     assert tuple(map(str, task.result_files)) == ("data.dos",)
 
-    # A scientific declaration not explicitly listed in output_files must
-    # still remain visible in the full legacy TaskDefinition.output_files API.
-    dos = InputParameters.create("DOS").task_definition
-    assert tuple(map(str, dos.output_files)) == ("{DATASET_ADSI}.dos",)
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.DATASET = "Fe"
+    registry = parameters.input_parameters_registry
+    assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "output"))) == (
+        str(tmp_path / "data.dos"), str(tmp_path / "log.out"),
+    )
+
+    dos = parameters.task_definition
+    assert dos.output_files == ()
     assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
 
 
 @pytest.mark.parametrize("polarizations, expected", [
