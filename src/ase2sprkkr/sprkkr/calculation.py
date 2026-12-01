@@ -776,7 +776,9 @@ def _create_sprkkr_run(
 
         def finalized(out):
             nonlocal workspace
-            if out is not None:
+            from ..outputs.task_result import TaskResult
+
+            if isinstance(out, TaskResult):
                 if manager is not None:
                     out.run_record = runner.record
                 else:
