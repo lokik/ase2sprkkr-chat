@@ -177,7 +177,7 @@ def test_default_prepared_run_does_not_create_history(prepared):
     assert runner.manager is None
     assert runner.record.store is None
     result = runner.run()
-    assert result.file_manifest is runner.files
+    assert result.file_manifest is runner.record.files
     assert runner.record.store is None
 
 

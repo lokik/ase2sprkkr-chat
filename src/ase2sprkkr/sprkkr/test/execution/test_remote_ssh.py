@@ -98,8 +98,8 @@ def test_remote_executor_over_ssh(docker_execution_image):
                 try:
                     _wait_for_live_output(runner, observation, output_seen, output)
                     assert runner.backend_id is not None
-                    assert runner.execution.target.host == 'tester@127.0.0.1'
-                    assert runner.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
+                    assert runner.record.execution.target.host == 'tester@127.0.0.1'
+                    assert runner.record.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
                     result = observation.result(timeout=60)
                 except SubmissionNotStarted as exc:
                     if isinstance(exc.__cause__, subprocess.CalledProcessError):
@@ -117,7 +117,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
             potfil = result.input_parameters.CONTROL.POTFIL()
             # POTFIL may retain the local absolute path from the input parameters;
             # verify the file at the target-side mapping instead.
-            remote_potential = posixpath.join(runner.execution.directory.target, Path(potfil).name)
+            remote_potential = posixpath.join(runner.record.execution.directory.target, Path(potfil).name)
             remote_pot_new = remote_potential + '_new'
             subprocess.run(ssh + ['test', '-s', remote_pot_new], check=True)
             subprocess.run(ssh + ['cmp', '--', remote_potential, remote_pot_new], check=True)
