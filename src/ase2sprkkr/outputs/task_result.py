@@ -128,7 +128,7 @@ class TaskResult:
         if "input" not in self.files:
             return None
         filename = self.path_to("input")
-        return filename if self.file_is_current(filename) else None
+        return filename if self.files["input"].is_current() else None
 
     @property
     def is_embedded(self):

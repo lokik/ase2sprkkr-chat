@@ -23,11 +23,13 @@ def result_file_manifest(result: TaskResult) -> FileManifest | None:
     return record.files if record is not None else result.file_manifest
 
 
-def result_file_version(result: TaskResult, path, *, require_digest=False) -> FileVersion | None:
-    """Use the run's recorded provenance and capture only new imports.
+def result_file_version(result: TaskResult, path, *, require_digest=False,
+                        original_input=False) -> FileVersion | None:
+    """Select the final recorded version, or the original named input's version.
 
-    An absent version in a historical manifest is not permission to adopt the
-    bytes currently at that pathname as an output of the old calculation.
+    A collected output supersedes an input at the same path, as in KKRunner
+    historical restoration. An explicitly requested original input instead
+    requires the submitted bytes. Never adopt current bytes as new history.
     """
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
@@ -35,9 +37,13 @@ def result_file_version(result: TaskResult, path, *, require_digest=False) -> Fi
     if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    from itertools import chain
-    return next((entry.version for entry in chain(files.inputs, files.outputs.collected())
-                 if entry.version is not None and entry.local_path == path), None)
+    version = next((entry.version for entry in files.inputs
+                    if entry.version is not None and entry.local_path == path), None)
+    if not original_input:
+        for entry in files.outputs.collected():
+            if entry.local_path == path and entry.version is not None:
+                version = entry.version
+    return version
 
 
 def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion]:
@@ -60,7 +66,8 @@ def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion
             path = value.path()
             if not historical and not value.is_current():
                 continue
-            version = result_file_version(result, path, require_digest=True)
+            version = result_file_version(result, path, require_digest=True,
+                                          original_input=value.name.casefold() == "input")
             if version is not None:
                 versions[str(key)] = version
         except (OSError, ValueError):
