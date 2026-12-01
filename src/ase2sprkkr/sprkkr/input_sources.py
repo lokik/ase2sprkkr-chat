@@ -24,7 +24,7 @@ class ExistingPotentialInput:
 
     potential: Potential
     parameters: InputParameters
-    versions: tuple[FileVersion, ...]
+    versions: tuple[tuple[Path, FileVersion], ...]
 
 
 def existing_potential_files(parameters, directory):
@@ -64,7 +64,7 @@ def load_existing_potential_input(parameters, directory):
     """
     files = existing_potential_files(parameters, directory)
     source_paths = [files[name] for name in ("POTFIL", "POTFIL_CLU") if name in files]
-    versions = tuple(FileVersion.capture(path, require_digest=True) for path in source_paths)
+    versions = tuple((path, FileVersion.capture(path, require_digest=True)) for path in source_paths)
 
     host = PeriodicPotential.from_file(files["POTFIL"], check_file_unchanged=True)
     potential = host
@@ -75,7 +75,7 @@ def load_existing_potential_input(parameters, directory):
             files["POTFIL_CLU"], host=host, check_file_unchanged=True,
         )
 
-    if any(not version.is_current() for version in versions):
+    if any(not version.is_current(path) for path, version in versions):
         raise ValueError("A source potential changed while being loaded.")
 
     prepared = parameters.copy(copy_values=True)
