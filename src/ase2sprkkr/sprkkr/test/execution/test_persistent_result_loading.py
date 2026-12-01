@@ -6,7 +6,7 @@ from ._saved_records import save_snapshot
 
 import pytest
 from kkrunner import RunFileState, ExecutionOutcome, RunState, RunStore
-from kkrunner.files import FileEntry, FileManifest
+from kkrunner.files import FileEntry, FileManifest, OutputDeclarations
 from kkrunner.files.availability import capture_result_files
 from kkrunner.runs.manager import RunManager
 
@@ -22,7 +22,7 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
         directory=tmp_path,
         metadata={"ase2sprkkr": {"task": "DOS"}},
         processing_required=True,
-        files=FileManifest(stdout=FileEntry(local_path=str(output))),
+        files=FileManifest(outputs=OutputDeclarations(stdout=FileEntry(local_path=str(output)))),
     ))
     if file_state == RunFileState.POSTPROCESSED:
         record = save_snapshot(
@@ -100,14 +100,16 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
 
     monkeypatch.setattr(manager, "attach", attach)
     assert project_results.attach_project_run(manager, record.id) == "attached"
-    assert captured["process_result"](ExecutionOutcome(output_file=str(output), return_code=0)) is expected
+    files = capture_result_files(record.files)
+    assert captured["process_result"](ExecutionOutcome(files=files, return_code=0,
+                                                       state=RunState.FINISHED)) is expected
 
 
 def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_path):
     manager, record, output = stored_run(tmp_path, file_state=RunFileState.READY)
     monkeypatch.setattr(
         project_results, "_result_processor_for_record",
-        lambda owner, run: lambda outcome: (outcome.state, output.read_text()),
+        lambda run: lambda outcome: (outcome.state, output.read_text()),
     )
 
     def unexpected_backend(*args, **kwargs):

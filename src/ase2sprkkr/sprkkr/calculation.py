@@ -772,6 +772,7 @@ def _create_sprkkr_run(
                 outcome.error_file,
                 return_code=outcome.return_code,
                 input_file=outcome.input_file,
+                file_manifest=outcome.files,
             )
 
         def finalized(out):
@@ -781,8 +782,7 @@ def _create_sprkkr_run(
             if isinstance(out, TaskResult):
                 if manager is not None:
                     out.run_record = runner.record
-                else:
-                    out.file_manifest = runner.files
+                    out.file_manifest = None
                 # Only a successfully published, parsed result may become
                 # the owner of temporary data. On uncertain or failed runs
                 # leave paths available for diagnosis or recovery.

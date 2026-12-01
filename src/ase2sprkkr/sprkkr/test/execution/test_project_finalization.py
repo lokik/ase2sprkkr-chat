@@ -66,7 +66,7 @@ def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkey
     ))
     record = save_snapshot(record, state=RunState.FINISHED, file_state=RunFileState.WAITING, execution=record.execution.submitted("job-1"))
     monkeypatch.setattr(
-        project_output, "_result_processor_for_record", lambda _manager, _record: lambda outcome: outcome
+        project_output, "_result_processor_for_record", lambda _record: lambda outcome: outcome
     )
 
     def fail_attach(*_args, **_kwargs):
@@ -335,7 +335,7 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(
         project_output,
         "_result_processor_for_record",
-        lambda _manager, _record: lambda outcome: TaskResult(None, None, str(tmp_path), output_file=outcome.output_file, task_name="DOS"),
+        lambda _record: lambda outcome: TaskResult(None, None, str(tmp_path), output_file=outcome.output_file, task_name="DOS"),
     )
     result = retry_project_postprocessing(manager, failed.id)
     assert isinstance(result, TaskResult)

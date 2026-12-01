@@ -28,6 +28,8 @@ def prepared(tmp_path, monkeypatch):
         result = TaskResult(parameters, None, tmp_path, output_file=output,
                             input_file=options.get("input_file"))
         result.return_code = options.get("return_code")
+        result.file_manifest = options["file_manifest"]
+        assert result.file_manifest.outputs.captured_at is not None
         return result
 
     monkeypatch.setattr(
