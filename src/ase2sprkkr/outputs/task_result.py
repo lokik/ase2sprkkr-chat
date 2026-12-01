@@ -47,6 +47,7 @@ class TaskResult:
         self._workspace = None
         self.run_record = None
         self.file_manifest = None
+        self._imported_manifest = False
         self._source_snapshot = None
         self.return_code = None
         self._input_parameters = input_parameters
@@ -428,7 +429,7 @@ class TaskResult:
         return ResultLoader().load_file(file)
 
     @classmethod
-    def _parse_file(cls, file, *, on_files_parsed=None):
+    def _parse_file(cls, file, *, on_files_parsed=None, file_manifest=None, input_file=None):
         """Parse stdout, optionally resolving inputs before finalization."""
         from .reader_registry import reader_registry
 
@@ -441,7 +442,9 @@ class TaskResult:
             os.path.dirname(filename),
             task_name=task,
         )
-        return reader.read_from_file(filename, on_files_parsed=on_files_parsed)
+        return reader.read_from_file(filename, on_files_parsed=on_files_parsed,
+                                     file_manifest=file_manifest, input_file=input_file,
+                                     imported_manifest=file_manifest is not None)
 
     @classmethod
     def from_run(cls, run, manager=None, *, allow_unparsed=False, restore_missing=True):
@@ -546,7 +549,7 @@ class KkrOutputReader:
         return result
 
     @maybeclassmethod
-    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, file_manifest=None, on_files_parsed=None):
+    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, file_manifest=None, on_files_parsed=None, imported_manifest=False):
         """Parse output of an already finished SPR-KKR calculation."""
         if self is None:
             self = cls(None, None, directory)
@@ -560,6 +563,7 @@ class KkrOutputReader:
             on_files_parsed = standalone_loader._prepare_input
         result = self.create_result(output, input_file)
         result.file_manifest = file_manifest
+        result._imported_manifest = imported_manifest
         if file_manifest is not None and input_file is None and self.input_parameters is None:
             # Do not read an original input not selected for this parse.
             result.input_parameters = None

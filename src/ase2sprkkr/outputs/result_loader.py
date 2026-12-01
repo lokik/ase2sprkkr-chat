@@ -478,6 +478,20 @@ class ResultLoader:
         self._outputs[path] = result
         return result
 
+    def load_captured_import(self, files):
+        """Inspect an existing external snapshot, without execution provenance."""
+        from kkrunner.runs.processing import read_captured_files
+
+        def read(input_file):
+            snapshot = self.observe_manifest_sources(files)
+            result = TaskResult._parse_file(
+                files.outputs.stdout.local_path, file_manifest=files, input_file=input_file,
+            )
+            result._source_snapshot = snapshot
+            return result
+
+        return read_captured_files(files, read, primary_only=True)
+
     @_file_batch
     def load_files(self, paths: Iterable[str | os.PathLike]):
         entries, failures = [], []

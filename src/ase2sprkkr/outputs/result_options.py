@@ -189,8 +189,10 @@ class OutputFileOption(OutputOption):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
             state = recorded.state()
             if recorded.available:
+                current = (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
+                    FileAttribution.VERIFIED, "run_manifest_digest", True)
                 return {
-                    FileState.CURRENT: (FileAttribution.VERIFIED, "run_manifest_digest", True),
+                    FileState.CURRENT: current,
                     FileState.OVERWRITTEN: (FileAttribution.NOT_THIS_RESULT,
                                             "recorded_version_changed", False),
                     FileState.MISSING: (FileAttribution.UNKNOWN, "recorded_file_missing", False),
@@ -205,7 +207,8 @@ class OutputFileOption(OutputOption):
                 return original, evidence, False
             if evidence == "scf_mtime_tie_or_unreadable":
                 return FileAttribution.UNKNOWN, evidence, False
-            return FileAttribution.LIKELY, evidence or "run_manifest_metadata_only", True
+            return FileAttribution.LIKELY, evidence or (
+                "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), True
 
         if historical:
             return FileAttribution.UNKNOWN, "not_in_manifest", False
