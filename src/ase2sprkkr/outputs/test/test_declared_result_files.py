@@ -73,7 +73,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     late.write_bytes(b"unrelated DOS")
     declaration = SimpleNamespace(
         pathname=str(tmp_path / "*.dos" if kind == "pattern" else late),
-        kind=kind, optional=True, type="dos",
+        kind=kind, optional=True, type="dos", collect=True,
     )
     monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: (declaration,))
     reader = parameters.output_reader(directory=str(tmp_path))

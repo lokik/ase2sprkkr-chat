@@ -964,3 +964,32 @@ def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, rol
     assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
     auxiliary.unlink()
     assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
+
+
+
+def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
+    from ase2sprkkr import InputParameters, ResultLoader
+    from ase2sprkkr.outputs.task_result import TaskResult
+    from kkrunner.files import availability
+
+    output = tmp_path / "run.out"
+    output.write_text("output")
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.DATASET = "Fe"
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    (tmp_path / "Fe_DOS.dos").write_text("DOS")
+    result = TaskResult(parameters, None, tmp_path, output_file=output, task_name="DOS")
+
+    actual = availability.observe_members
+    requests = []
+
+    def observe(batch, **kwargs):
+        requests.append(tuple(batch))
+        return actual(batch, **kwargs)
+
+    monkeypatch.setattr(availability, "observe_members", observe)
+    assert ResultLoader().associate_result(result) is result
+    assert len(requests) == 1
+    assert result.file_manifest.outputs.captured_at is not None
+    assert result.files["DOS"].is_current()
+    assert result.run_record is None
