@@ -231,3 +231,48 @@ def test_reader_files_parsed_hook_is_ephemeral_and_ordered(tmp_path, monkeypatch
     assert result.input_parameters.task_name == "DOS"
     assert "_on_files_parsed" not in vars(reader.parser)
     assert "_on_files_parsed" not in vars(result)
+
+
+def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path):
+    """The native FILES table is not authority for the original captured input."""
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from kkrunner.runs.base import ExecutionOutcome
+    from kkrunner import RunState
+    from ase2sprkkr.outputs.project_results import read_outcome
+    from ase2sprkkr.outputs.sprkkr_output_reader import SprKkrOutputParser
+
+    class HeaderParser(SprKkrOutputParser):
+        async def read_output(self, stdout, result):
+            await self.parse_files(stdout, result)
+            return None
+
+    class Reader(KkrOutputReader):
+        parser_class = HeaderParser
+        result_class = TaskResult
+
+    original = tmp_path / "original.inp"
+    replacement = tmp_path / "run.inp"
+    output = tmp_path / "run.out"
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "sample.pot"
+    original.write_text(parameters.to_string(validate=False))
+    replacement.write_text(parameters.to_string(validate=False))
+    original_version = FileVersion.capture(original, require_digest=True)
+    output.write_text("FILES:\n\ninput : run.inp\n\n")
+    files = FileManifest(
+        input_path=original, inputs_materialized=True,
+        inputs=(FileEntry(original, version=original_version),),
+        outputs=OutputFiles(
+            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
+            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+        ),
+    )
+    # A captured result may legitimately be inspected without the original
+    # input, even if a different same-stem input is present beside OUT.
+    original.unlink()
+    outcome = ExecutionOutcome(files=files, input_file=None,
+                               state=RunState.FINISHED, return_code=0)
+    result = read_outcome(Reader(None, None, str(tmp_path), task_name="DOS"), outcome)
+    assert result.input_parameters is None
+    assert result.path_to("input") == str(original)
+    assert result.input_parameters_file is None
