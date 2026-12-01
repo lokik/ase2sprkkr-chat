@@ -56,3 +56,21 @@ def test_result_values_deduplicates_parser_aliases_for_same_output(tmp_path):
     assert len(result.output_values) == 2
     assert len(result.result_values) == 1
     assert next(iter(result.result_values)) == "DOS"
+
+
+def test_recorded_cache_membership_does_not_reinterpret_task_declarations(tmp_path, monkeypatch):
+    from kkrunner.files import FileEntry, FileManifest, OutputFiles
+
+    result = _result(InputParameters.create("DOS"), tmp_path)
+    result.file_manifest = FileManifest(outputs=OutputFiles(declarations=None, caches=(
+        FileEntry(tmp_path / "cache.dat"), FileEntry(tmp_path / "typed.dos"),
+    )))
+    result.files.add_file("internal", "cache.dat")
+    result.files.add_file("typed", "typed.dos", "dos")
+    result.files.add_file("other", "other.dat")
+
+    def unexpected(*args):
+        raise AssertionError("Recorded cache membership must not depend on current task declarations")
+
+    monkeypatch.setattr(InputParameters, "cache_files", unexpected)
+    assert tuple(result.output_values) == ("typed", "other")

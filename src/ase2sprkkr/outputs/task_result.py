@@ -379,12 +379,16 @@ class TaskResult:
         """Put actual result files first; omit internal, untyped task caches."""
         from kkrunner.files.paths import declaration_matches
 
-        from .file_provenance import task_file_declarations
+        from .file_provenance import result_file_manifest, task_file_declarations
 
-        _parameters, declarations = task_file_declarations(self, kinds=("cache",))
-        cache_patterns = tuple(
-            (value.pathname, value.kind) for kind, value in declarations if kind == "cache"
-        )
+        manifest = result_file_manifest(self)
+        if manifest is not None:
+            cache_patterns = tuple((entry.local_path, entry.kind)
+                                   for entry in manifest.outputs.caches if entry.local_path is not None)
+        else:
+            _, declarations = task_file_declarations(self, kinds=("cache",))
+            cache_patterns = tuple((value.pathname, "tree" if value.kind == "directory" else value.kind)
+                                   for _, value in declarations)
         files = self.files.items()
         visible = {}
         for name, value in files.items():
@@ -394,7 +398,7 @@ class TaskResult:
             if name.casefold() in {"taudir", "tau_dir"}:
                 # Native TAUDIR is a calculation cache, not a result file.
                 continue
-            if any(declaration_matches(value.path(), name, pattern=kind == "pattern", directory=kind == "directory")
+            if any(declaration_matches(value.path(), name, pattern=kind == "pattern", directory=kind == "tree")
                    for name, kind in cache_patterns):
                 continue
             visible[name] = value
