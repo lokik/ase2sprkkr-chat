@@ -171,7 +171,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
             return result
 
     manager = Manager(record)
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda _record, input_file: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda _record, input_file, **kwargs: Reader())
     loaded = project_results.load_project_result(manager, record.id)
     assert loaded is result
     assert loaded.run_record is record
@@ -313,11 +313,11 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
                 (input_file if changed == "input" else output_file).write_text("replacement bytes")
             return TaskResult(None, None, tmp_path, output_file=filename, task_name="DOS")
 
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file: Reader())
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file, **kwargs: Reader())
     if changed is None:
         assert project_results.load_project_result(manager, record.id).run_record is record
-        # One initial snapshot and one post-parse lookup for both checks.
-        assert reads == [record.id] * 2
+        # Both checks use the originally selected immutable snapshot.
+        assert reads == [record.id]
     else:
         with pytest.raises(ProjectResultUnavailableError, match=f"historical {changed} .*changed during parsing"):
             project_results.load_project_result(manager, record.id)
@@ -329,3 +329,31 @@ def test_attach_rejects_files_only_finalization(tmp_path, file_state):
                      state=RunState.FINISHED, file_state=file_state)
     with pytest.raises(ProjectResultUnavailableError, match="use finish_project_files"):
         attach_project_run(_Manager(record), record.id)
+
+
+def test_historical_cache_observes_auxiliary_before_parser_runs(tmp_path, monkeypatch):
+    from ase2sprkkr.outputs import ResultLoader, project_results
+    from ase2sprkkr.outputs.task_result import TaskResult
+
+    output, auxiliary = tmp_path / "run.out", tmp_path / "run.dos"
+    output.write_text("original OUT")
+    auxiliary.write_text("original DOS")
+    record = replace(
+        _record(tmp_path, "DOS"),
+        state=RunState.FINISHED, file_state=RunFileState.DONE,
+        files=FileManifest(outputs=OutputFiles(
+            entries=(FileEntry(auxiliary, version=FileVersion.capture(auxiliary)),),
+            stdout=FileEntry(output, version=FileVersion.capture(output)),
+            materialized=True, captured_at="2026-11-16T00:00:00+00:00",
+        )),
+    )
+
+    class Reader:
+        def read_from_file(self, filename, **kwargs):
+            auxiliary.write_text("new DOS")
+            return TaskResult(None, None, tmp_path, output_file=filename, task_name="DOS")
+
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda *args, **kwargs: Reader())
+    result = project_results.load_project_result(_Manager(record), record.id)
+    assert result.files["output"].is_current()
+    assert not ResultLoader().sources_are_current(result)

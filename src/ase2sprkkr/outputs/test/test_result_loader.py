@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion, OutputFiles
 from ase2sprkkr.outputs import FileAttribution, ResultLoader
 from ase2sprkkr.outputs.task_result import TaskResult
 
@@ -112,8 +112,13 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         if Path(path) == old:
             result.run_record = SimpleNamespace(
-                files=FileManifest(captured_at="historical", outputs=(FileEntry(version.path, version=version),))
+                files=FileManifest(outputs=OutputFiles(
+                    entries=(FileEntry(version.path, version=version),),
+                    stdout=FileEntry(path, version=FileVersion.capture(path)),
+                    materialized=True, captured_at="historical",
+                ))
             )
+            result.files.add_file("converged", potential)
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
@@ -256,8 +261,13 @@ def test_historical_missing_file_is_unknown_not_wrong_result(tmp_path, monkeypat
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
-            captured_at="historical", outputs=(FileEntry(captured.path, version=captured),),
+            outputs=OutputFiles(
+                entries=(FileEntry(captured.path, version=captured),),
+                stdout=FileEntry(path, version=FileVersion.capture(path)),
+                materialized=True, captured_at="historical",
+            ),
         ))
+        result.files.add_file("converged", potential)
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
@@ -325,8 +335,13 @@ def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeyp
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
         result.run_record = SimpleNamespace(files=FileManifest(
-            captured_at="historical", outputs=(FileEntry(captured.path, version=captured),),
+            outputs=OutputFiles(
+                entries=(FileEntry(captured.path, version=captured),),
+                stdout=FileEntry(path, version=FileVersion.capture(path)),
+                materialized=True, captured_at="historical",
+            ),
         ))
+        result.files.add_file("converged", potential)
         return result
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     result = ResultLoader().load_file(output)
@@ -887,7 +902,8 @@ def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monke
     replacement.replace(output)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        stdout=FileEntry(output, version=recorded), captured_at="historical",
+        outputs=OutputFiles(stdout=FileEntry(output, version=recorded),
+                            materialized=True, captured_at="historical"),
     )
     loader = ResultLoader()
     loader.associate_result(result)
@@ -906,7 +922,10 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     (tmp_path / "calc.inp").write_text("unrelated input")
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        input=FileEntry(original), input_members=(FileEntry(original, version=captured),), captured_at="historical",
+        input_path=original, inputs=(FileEntry(original, version=captured),),
+        inputs_materialized=True,
+        outputs=OutputFiles(stdout=FileEntry(output, version=FileVersion.capture(output)),
+                            materialized=True, captured_at="historical"),
     )
     loader = ResultLoader()
     monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))
@@ -916,7 +935,7 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("role", ("cache", "input", "output", "registered"))
-def test_historical_cache_files_only_invalidate_when_used_by_result(tmp_path, role):
+def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, role):
     output = _output(tmp_path / "calc.out", scf=False)
     auxiliary = tmp_path / "auxiliary.dat"
     auxiliary.write_text("original")
@@ -924,11 +943,14 @@ def test_historical_cache_files_only_invalidate_when_used_by_result(tmp_path, ro
     recorded = FileVersion.capture(output, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     result.file_manifest = FileManifest(
-        stdout=FileEntry(output, version=recorded),
-        input_members=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
-        outputs=(FileEntry(auxiliary, version=captured),) if role == "output" else (),
-        caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
-        captured_at="historical",
+        inputs=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
+        inputs_materialized=True,
+        outputs=OutputFiles(
+            stdout=FileEntry(output, version=recorded),
+            entries=(FileEntry(auxiliary, version=captured),) if role == "output" else (),
+            caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
+            materialized=True, captured_at="historical",
+        ),
     )
     if role == "registered":
         result.files.add_file("auxiliary", str(auxiliary))
@@ -936,6 +958,6 @@ def test_historical_cache_files_only_invalidate_when_used_by_result(tmp_path, ro
     ResultLoader().associate_result(result)
     assert ResultLoader().sources_are_current(result)
     auxiliary.write_text("changed auxiliary data")
-    assert ResultLoader().sources_are_current(result) == (role == "cache")
+    assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
     auxiliary.unlink()
-    assert ResultLoader().sources_are_current(result) == (role == "cache")
+    assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})

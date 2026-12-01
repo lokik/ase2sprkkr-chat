@@ -404,7 +404,11 @@ class TaskResult:
         output_version=None,
         file_operations=None,
     ):
-        """Capture the files used or produced by this result as a KKRunner manifest."""
+        """Return the existing run manifest or explicitly snapshot an imported result.
+
+        An import snapshot records present bytes, not proof of their original
+        calculation provenance. It does not attach a run or mutate this result.
+        """
         from .file_provenance import capture_result_file_manifest
 
         return capture_result_file_manifest(
@@ -455,34 +459,6 @@ class TaskResult:
         return load_project_result(
             manager, run, allow_unparsed=allow_unparsed, restore_missing=restore_missing,
         )
-
-    @classmethod
-    def from_run_record(
-        cls, record, *, output_file=None, error_file=None, return_code=None
-    ):
-        """Parse a locally available run using its persisted task metadata.
-
-        File retrieval and fingerprint verification are handled by
-        :meth:`from_run` through the project run manager, not by this method.
-        """
-        files = record.files
-        if files is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output files")
-        stdout = files.outputs.stdout
-        output = (None if stdout is None else stdout.local_path) if output_file is None else output_file
-        if output is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output file")
-
-        from .project_results import _read_record_result
-        from kkrunner.files.versions import current_input_file
-
-        result = _read_record_result(
-            record, current_input_file(files), output, error_file,
-            record.return_code if return_code is None else return_code, files,
-        )
-        result.run_record = record
-        from .result_loader import ResultLoader
-        return ResultLoader().associate_result(result)
 
 
 class KkrOutputReader:
@@ -587,6 +563,11 @@ class KkrOutputReader:
             result.run_record = run_record
         else:
             result.file_manifest = file_manifest
+        if (file_manifest is not None or run_record is not None) and input_file is None:
+            # Do not let a file restored during this read become an input
+            # that was never selected and verified by the processing scope.
+            if self.input_parameters is None:
+                result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
 
         if on_files_parsed is not None:
@@ -599,6 +580,11 @@ class KkrOutputReader:
             if on_files_parsed is not None:
                 del self.parser._on_files_parsed
         result.complete(parsed_error, parsed_return_code)
+        if file_manifest is not None and file_manifest.input_path is not None:
+            # Register missing original input for inspection only, after the
+            # parser has finished using the selected input (or none).
+            if "input" not in result.files:
+                result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
             return standalone_loader.associate_result(result)
         return result

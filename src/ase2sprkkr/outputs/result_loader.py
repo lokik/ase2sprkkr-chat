@@ -19,7 +19,7 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import result_file_manifest, result_file_version
+from .file_provenance import result_file_manifest
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
@@ -233,10 +233,13 @@ class ResultLoader:
             # A tracked run has exactly one authoritative native input.
             # Do not search the directory when it is missing or overwritten.
             filename = manifest.input_path if manifest is not None else None
-            if filename is None:
-                return
-            if "input" not in result.files or result.path_to("input") != os.fspath(filename):
+            if filename is not None and (
+                    "input" not in result.files or result.path_to("input") != os.fspath(filename)):
                 result.files.add_file("input", filename)
+            # Captured result parameters are supplied or lazily resolved from
+            # the already selected input by the reader. Association must not
+            # start another native-input parse.
+            return
         if "input" in result.files:
             # A file named by the stdout or by the run is authoritative.
             filename = result.path_to("input")
@@ -328,21 +331,33 @@ class ResultLoader:
         if name not in result.files:
             result.files.add_file(name, potential)
 
+    def observe_manifest_sources(self, manifest):
+        """Cheap cache checkpoint, not a second source of run provenance."""
+        from itertools import chain
+
+        paths = {entry.local_path for entry in chain(manifest.inputs, manifest.outputs.collected())
+                 if entry.version is not None}
+        return _ResultSources(tuple(self._observe_source(path) for path in sorted(paths)))
+
     def _associate(self, result, output):
+        manifest = result_file_manifest(result)
+        if manifest is not None:
+            # Explicit association of an already parsed captured result needs
+            # no scientific discovery or copy of its recorded file versions.
+            self._discover_input(result)
+            result._source_snapshot = (
+                self.observe_manifest_sources(manifest)
+                if result.files["output"].is_current() else None
+            )
+            return
         self._expected_files(result)
-        historical = (result_file_manifest(result) is not None
-                      or result.run_record is not None)
         sources = {}
         for name, item in result.files.items().items():
             try:
                 path = Path(item.path()).expanduser().absolute()
             except (OSError, ValueError):
                 continue
-            recorded = (result_file_version(result, path, original_input=name.casefold() == "input")
-                        if historical else None)
             if name == "input" and item.observed_version is not None:
-                # The input parser has already established the identity of
-                # the actual bytes used to construct the parameters.
                 observed = item.observed_version
                 if not observed.is_current():
                     raise _FileChangedDuringReadError(f"Native input changed after parsing: {path}")
@@ -350,49 +365,21 @@ class ResultLoader:
                 observed = self._observe_source(path)
             sources[path] = observed
             if observed.fingerprint is None:
-                observed = None
-            if recorded is not None:
-                # Record evidence only; OutputFileOption evaluates its state
-                # once at the point where it is needed.
-                status = FileAttribution.UNKNOWN
-                evidence = "run_manifest_digest" if recorded.available else "run_manifest_metadata_only"
-            elif historical:
-                status, evidence = FileAttribution.UNKNOWN, "not_in_manifest"
-            elif observed is not None:
-                status, evidence = FileAttribution.LIKELY, "output_or_input_reference"
+                item.set_attribution(FileAttribution.UNKNOWN, evidence="missing")
             else:
-                status, evidence = FileAttribution.UNKNOWN, "missing"
-            item.set_attribution(status, recorded_version=recorded,
-                                 observed_version=observed, evidence=evidence)
+                item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
+                                     evidence="output_or_input_reference")
 
-        manifest = result_file_manifest(result)
-        if manifest is not None:
-            # A missing historical input/output may not have been registered
-            # by the parser. Its restoration matters, but execution caches
-            # alone are not result sources. Explicit result files (including
-            # e.g. SCF's SFN) are already observed above.
-            from itertools import chain
-            for entry in chain(manifest.inputs, manifest.outputs.collected()):
-                version = entry.version
-                if version is not None and version.path not in sources:
-                    sources[version.path] = self._observe_source(version.path)
         input_candidates = None
-        if not historical and "input" not in result.files and result._input_parameters is None:
+        if "input" not in result.files and result._input_parameters is None:
             input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
-        recorded_output = result.files["output"].recorded_version
-        # The recorded digest may require a full read after restoration.
-        # Establish historical identity here, never on a cache hit.
-        result._source_snapshot = (
-            _ResultSources(tuple(sources.values()), input_candidates)
-            if recorded_output is None or recorded_output.is_current() else None
-        )
-        if not historical:
-            attribution = self._scf_attribution(result, output)
-            if attribution is not None:
-                status, evidence, owner = attribution
-                item = result.files["converged"]
-                item.set_attribution(status, evidence=evidence, attributed_to=owner,
-                                     observed_version=item.observed_version)
+        result._source_snapshot = _ResultSources(tuple(sources.values()), input_candidates)
+        attribution = self._scf_attribution(result, output)
+        if attribution is not None:
+            status, evidence, owner = attribution
+            item = result.files["converged"]
+            item.set_attribution(status, evidence=evidence, attributed_to=owner,
+                                 observed_version=item.observed_version)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""
@@ -432,7 +419,8 @@ class ResultLoader:
         snapshot = result._source_snapshot
         if snapshot is None or "output" not in result.files:
             return False
-        if result.files["output"].observed_version is None:
+        if (result_file_manifest(result) is None
+                and result.files["output"].observed_version is None):
             return False
         try:
             for version in snapshot.files:

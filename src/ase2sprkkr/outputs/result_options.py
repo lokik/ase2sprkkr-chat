@@ -144,7 +144,7 @@ class OutputFileOption(OutputOption):
             super().__init__(option)
             self.attribution = option._file_attribution
             self.evidence = option._file_attribution_evidence
-            self.recorded = option.recorded_version
+            self.recorded = option._file_recorded_version
             self.observed = option.observed_version
             self.attributed_to = option.attributed_to
 
@@ -181,12 +181,9 @@ class OutputFileOption(OutputOption):
         # recorded version without adopting today's contents as new history.
         historical = False
         if owner is not None:
-            from .file_provenance import result_file_manifest, result_file_version
+            from .file_provenance import result_file_manifest
             historical = (result_file_manifest(owner) is not None
                           or owner.run_record is not None)
-            if historical and recorded is None:
-                recorded = result_file_version(owner, self.path(),
-                                               original_input=self.name.casefold() == "input")
 
         if recorded is not None:
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
@@ -254,7 +251,13 @@ class OutputFileOption(OutputOption):
 
     @property
     def recorded_version(self):
-        """Version recorded by the calculation, if any."""
+        """Resolve the authoritative version without copying it from a manifest."""
+        owner = self._container.result
+        if owner is not None:
+            from .file_provenance import result_file_manifest, result_file_version
+            if result_file_manifest(owner) is not None or owner.run_record is not None:
+                return result_file_version(owner, self.path(),
+                                           original_input=self.name.casefold() == "input")
         return self._file_recorded_version
 
     @property

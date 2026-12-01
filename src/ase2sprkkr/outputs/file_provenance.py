@@ -11,7 +11,7 @@ import glob
 import os
 import stat
 
-from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion, OutputFiles
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -245,9 +245,14 @@ def capture_result_file_manifest(
     Missing literal paths remain declarations; unmatched patterns do not
     become fictitious file paths.
 
-    This does not mutate result.files: a declaration does not prove that a
-    file was produced by this particular calculation.
+    This does not attach a manifest or mutate result.files: a declaration
+    does not prove that a file was produced by this particular calculation.
+    Existing run manifests are returned unchanged.
     """
+    existing = result_file_manifest(result)
+    if existing is not None:
+        # Never recapture current files as if they were the original run.
+        return existing
     operations = file_operations if file_operations is not None else FileOperations()
     directory = Path(result.directory).expanduser().absolute()
     source = output_path if output_path is not None else result.output_file
@@ -328,6 +333,13 @@ def capture_result_file_manifest(
                 "output" if str(result.task_name).casefold() == "scf" else "input",
             )
 
+    # A parsed import may already have rejected a reused potential or other
+    # pathname. Do not turn that rejected attribution into captured evidence.
+    excluded = {absolute(option.path()) for option in result.files.items().values()
+                if not option.is_current()}
+    observed_output = result.files["output"].observed_version if "output" in result.files else None
+    if observed_output is not None and not observed_output.is_current():
+        raise ValueError("Result OUT changed since parsing")
     known = {absolute(v.path): v for v in (result_files or {}).values()}
     for path in known:
         if path != output and path not in entries:
@@ -355,10 +367,16 @@ def capture_result_file_manifest(
             else:
                 status = "failed"
                 message = f"Required result file is missing: {path}"
-        version = (
-            known.get(path) or (FileVersion.capture(path, digest=kind == "output") if exists else None)
-            if kind != "cache" and file_kind == "file" else None
-        )
+        if path in excluded and exists and kind != "cache":
+            if kind == "output":
+                status = "skipped" if optional else "failed"
+                message = None if optional else f"Result file is not attributable: {path}"
+            version = None
+        else:
+            version = (
+                known.get(path) or (operations.capture_version(path, digest=kind == "output") if exists else None)
+                if kind != "cache" and file_kind == "file" else None
+            )
         return FileEntry(
             # Every imported pathname is literal, even if it contains glob syntax.
             local_path=str(path), optional=optional, kind=file_kind, version=version,
@@ -366,21 +384,28 @@ def capture_result_file_manifest(
         )
 
     inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
-    return FileManifest(
-        input=FileEntry(local_path=str(primary), optional=entries[primary][1]) if primary in inputs else None,
-        input_members=tuple(entry(path) for path in inputs),
-        outputs=tuple(entry(path) for path in outputs),
-        caches=tuple(entry(path) for path in caches),
-        stdout=FileEntry(
-            local_path=str(output),
-            version=output_version or known.get(output) or FileVersion.capture(output, require_digest=True),
-            availability_state="available" if operations.is_file(output) else "failed",
-            availability_message=(
-                None if operations.is_file(output) else f"Result OUT file is missing: {output}"
+    manifest = FileManifest(
+        input_path=str(primary) if primary in inputs else None,
+        inputs=tuple(entry(path) for path in inputs),
+        inputs_materialized=True,
+        outputs=OutputFiles(
+            entries=tuple(entry(path) for path in outputs),
+            caches=tuple(entry(path) for path in caches),
+            stdout=FileEntry(
+                local_path=str(output),
+                version=output_version or known.get(output) or operations.capture_version(output, require_digest=True),
+                availability_state="available" if operations.is_file(output) else "failed",
+                availability_message=(
+                    None if operations.is_file(output) else f"Result OUT file is missing: {output}"
+                ),
             ),
+            materialized=True,
+            captured_at=datetime.now(timezone.utc).isoformat(),
         ),
-        captured_at=datetime.now(timezone.utc).isoformat(),
     )
+    if observed_output is not None and not observed_output.is_current():
+        raise ValueError("Result OUT changed during manifest capture")
+    return manifest
 
 
 __all__ = ["capture_result_file_versions", "capture_result_file_manifest", "result_file_version"]
