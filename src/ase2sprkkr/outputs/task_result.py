@@ -576,6 +576,11 @@ class KkrOutputReader:
             if on_files_parsed is not None:
                 del self.parser._on_files_parsed
         result.complete(parsed_error, parsed_return_code)
+        if file_manifest is not None and file_manifest.input_path is not None:
+            # Register missing original input for inspection only, after the
+            # parser has finished using the selected input (or none).
+            if "input" not in result.files:
+                result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
             return standalone_loader.associate_result(result)
         return result

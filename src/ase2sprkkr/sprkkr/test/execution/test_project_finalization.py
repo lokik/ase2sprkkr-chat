@@ -349,8 +349,8 @@ def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, mo
     assert manager.store.get(failed.id).file_state == RunFileState.FAILED
 
 
-@pytest.mark.parametrize("change_during_association", [False, True])
-def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_during_association):
+@pytest.mark.parametrize("change_during_read", [False, True])
+def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_during_read):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     from ase2sprkkr.outputs import retry_project_postprocessing
@@ -385,17 +385,22 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
                 None, None, str(tmp_path), output_file=filename, task_name="DOS"),
         ),
     )
-    from ase2sprkkr.outputs.result_loader import ResultLoader
+    if change_during_read:
+        factory = project_output._reader_for_record
 
-    if change_during_association:
-        associate = ResultLoader.associate_result
+        def changed_reader(*args, **kwargs):
+            reader = factory(*args, **kwargs)
+            read = reader.read_from_file
 
-        def replace_output(loader, result):
-            associated = associate(loader, result)
-            output.write_text("replacement output")
-            return associated
+            def replace_output(*args, **kwargs):
+                result = read(*args, **kwargs)
+                output.write_text("replacement output")
+                return result
 
-        monkeypatch.setattr(ResultLoader, "associate_result", replace_output)
+            reader.read_from_file = replace_output
+            return reader
+
+        monkeypatch.setattr(project_output, "_reader_for_record", changed_reader)
         with pytest.raises(RuntimeError, match="files changed during postprocessing"):
             retry_project_postprocessing(manager, failed.id)
         current = manager.store.get(failed.id)
@@ -408,7 +413,8 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
     assert result.run_record.id == failed.id
     assert result.run_record.state == RunState.FINISHED
     assert result.file_manifest is None
-    assert ResultLoader().sources_are_current(result)
+    assert result.files["output"].is_current()
+    assert result._source_snapshot is None
 
 
 @pytest.mark.parametrize("parsed", [42, ("immutable", "tuple")])

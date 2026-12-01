@@ -24,29 +24,28 @@ def test_task_result_manifest_uses_native_files_section(tmp_path):
     manifest = result.to_file_manifest()
 
     assert isinstance(manifest, FileManifest)
-    assert manifest.stdout.local_path == str(tmp_path / "run.out")
+    assert manifest.outputs.stdout.local_path == str(tmp_path / "run.out")
     assert manifest.input.local_path == str(tmp_path / "run.inp")
-    assert not manifest.inputs
-    assert {Path(entry.local_path).name for entry in manifest.input_members} == {"run.inp", "start.pot"}
-    assert manifest.input_version(tmp_path / "run.inp").is_current()
-    assert manifest.stdout.version.is_current()
-    assert {Path(entry.local_path).name for entry in manifest.outputs} == {
+    assert {Path(entry.local_path).name for entry in manifest.inputs} == {"run.inp", "start.pot"}
+    assert manifest.input.version.is_current()
+    assert manifest.outputs.stdout.version.is_current()
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
         "start.pot_new", "run_DOS.dos",
     }
-    assert {version.path.name for version in manifest.output_versions} == {
+    assert {version.path.name for version in manifest.outputs.versions_by_path().values()} == {
         "run.out", "start.pot_new", "run_DOS.dos",
     }
-    assert manifest.state is FileState.CURRENT
+    assert manifest.outputs.state is FileState.CURRENT
 
 
 def test_manifest_keeps_missing_declarations_without_discovering_neighbor_files(tmp_path):
     result = _result(tmp_path)
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
     manifest = capture_result_file_manifest(result)
-    paths = {Path(entry.local_path).name for entry in (*manifest.input_entries, *manifest.outputs)}
+    paths = {Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)}
     assert paths == {"run.inp", "start.pot", "start.pot_new", "run_DOS.dos"}
-    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
-    assert manifest.state is FileState.CURRENT
+    assert tuple(version.path.name for version in manifest.outputs.versions_by_path().values()) == ("run.out",)
+    assert manifest.outputs.state is FileState.CURRENT
 
 
 def test_sfn_role_tracks_generation(tmp_path):
@@ -54,12 +53,12 @@ def test_sfn_role_tracks_generation(tmp_path):
     result.files.add_file("SFN", "structure.sfn", "sfn")
     result.sfn_generated = False
     previous = result.to_file_manifest()
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.input_entries}
-    assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs}
+    assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.inputs}
+    assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs.entries}
 
     result.sfn_generated = True
     generated = result.to_file_manifest()
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs}
+    assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs.entries}
 
 
 def test_provided_versions_are_reused(tmp_path):
@@ -69,10 +68,10 @@ def test_provided_versions_are_reused(tmp_path):
     out = tmp_path / "run.out"
     version = FileVersion.capture(out)
     manifest = result.to_file_manifest(output_version=version)
-    assert manifest.stdout.version is version
+    assert manifest.outputs.stdout.version is version
 
     out.write_text("overwritten", encoding="utf-8")
-    assert manifest.state is FileState.OVERWRITTEN
+    assert manifest.outputs.state is FileState.OVERWRITTEN
 
 
 def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
@@ -87,13 +86,13 @@ def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
     # The result parser observed no DOS file. The manifest must nevertheless
     # preserve the canonical file declaration from the effective task.
     manifest = result.to_file_manifest()
-    assert {Path(entry.local_path).name for entry in manifest.outputs} == {"Fe_DOS.dos"}
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {"Fe_DOS.dos"}
     assert "DOS" not in result.files
-    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
+    assert tuple(version.path.name for version in manifest.outputs.versions_by_path().values()) == ("run.out",)
 
     (tmp_path / "Fe_DOS.dos").write_text("actual data", encoding="utf-8")
     materialized = result.to_file_manifest()
-    assert {version.path.name for version in materialized.output_versions} == {
+    assert {version.path.name for version in materialized.outputs.versions_by_path().values()} == {
         "run.out", "Fe_DOS.dos",
     }
     assert "DOS" not in result.files
@@ -113,23 +112,23 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
 
     manifest = result.to_file_manifest()
-    assert {Path(cache.local_path).name for cache in manifest.caches} == {"Fe.sfn"}
-    assert all(cache.version is None for cache in manifest.caches)
-    assert {Path(entry.local_path).name for entry in manifest.outputs} == {
+    assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {"Fe.sfn"}
+    assert all(cache.version is None for cache in manifest.outputs.caches)
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
         "Fe.pot_new", "Fe_SCFSTART.dos",
     }
-    optional = next(entry for entry in manifest.outputs if entry.local_path.endswith("Fe_SCFSTART.dos"))
+    optional = next(entry for entry in manifest.outputs.entries if entry.local_path.endswith("Fe_SCFSTART.dos"))
     assert optional.optional
     assert optional.kind == "file"
     assert optional.version.is_current()
     assert "unrelated.dat" not in {
-        Path(entry.local_path).name for entry in (*manifest.input_entries, *manifest.outputs)
+        Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)
     }
     # A missing pattern does not become an unsafe literal pathname.
     (tmp_path / "Fe_SCFSTART.dos").unlink()
     absent = result.to_file_manifest()
-    assert all("*" not in entry.local_path for entry in absent.outputs)
-    assert {Path(entry.local_path).name for entry in absent.outputs} == {"Fe.pot_new"}
+    assert all("*" not in entry.local_path for entry in absent.outputs.entries)
+    assert {Path(entry.local_path).name for entry in absent.outputs.entries} == {"Fe.pot_new"}
 
 
 def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
@@ -145,13 +144,13 @@ def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
 
     result.sfn_generated = True
     generated = result.to_file_manifest()
-    assert {Path(entry.local_path).name for entry in generated.outputs} >= {"Fe.sfn"}
-    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in generated.caches)
+    assert {Path(entry.local_path).name for entry in generated.outputs.entries} >= {"Fe.sfn"}
+    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in generated.outputs.caches)
 
     result.sfn_generated = False
     reused = result.to_file_manifest()
-    assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.input_entries}
-    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in reused.caches)
+    assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.inputs}
+    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in reused.outputs.caches)
 
 def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     from ase2sprkkr import InputParameters
@@ -167,10 +166,10 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     # The old UI displayed and offered actions for every FILES entry.
     assert "TAUDIR" not in result.output_values
     manifest = result.to_file_manifest()
-    entry = next(item for item in manifest.caches if item.local_path == tau.as_posix())
+    entry = next(item for item in manifest.outputs.caches if item.local_path == tau.as_posix())
     assert entry.kind == "directory"
     assert entry.availability_state == "available"
-    assert tau.as_posix() not in {item.local_path for item in manifest.outputs}
+    assert tau.as_posix() not in {item.local_path for item in manifest.outputs.entries}
 
 
 def test_missing_mandatory_output_reported_but_remains_in_manifest(tmp_path):
@@ -182,7 +181,7 @@ def test_missing_mandatory_output_reported_but_remains_in_manifest(tmp_path):
     (tmp_path / "run.out").write_text("output", encoding="utf-8")
     result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
     manifest = result.to_file_manifest()
-    required = next(file for file in manifest.outputs if file.local_path.endswith("Fe_DOS.dos"))
+    required = next(file for file in manifest.outputs.entries if file.local_path.endswith("Fe_DOS.dos"))
     assert not required.optional
     assert required.availability_state == "failed"
     assert "missing" in required.availability_message
@@ -204,9 +203,9 @@ def test_manifest_does_not_promote_starting_potential_to_primary_input(tmp_path)
     result.files.add_file("potential", "start.pot")
     manifest = result.to_file_manifest()
     assert manifest.input is None
-    assert manifest.input_file is None
-    assert {Path(item.local_path).name for item in manifest.input_entries} == {"start.pot"}
-    assert {version.path.name for version in manifest.input_versions} == {"start.pot"}
+    assert manifest.input_path is None
+    assert {Path(item.local_path).name for item in manifest.inputs} == {"start.pot"}
+    assert {version.path.name for version in (item.version for item in manifest.inputs if item.version is not None)} == {"start.pot"}
 
 
 def test_imported_native_file_names_are_literal(tmp_path):
@@ -216,9 +215,18 @@ def test_imported_native_file_names_are_literal(tmp_path):
     (tmp_path / "spectrum1.dos").write_text("unrelated", encoding="utf-8")
     result.files.add_file("spectrum", literal.name, "dos")
     manifest = result.to_file_manifest()
-    entry = next(item for item in manifest.outputs if item.local_path == str(literal))
+    entry = next(item for item in manifest.outputs.entries if item.local_path == str(literal))
     assert entry.kind == "file"
     assert entry.version.is_current()
     assert entry.availability_state == "available"
-    assert literal in {version.path for version in manifest.output_versions}
-    assert all(item.local_path != str(tmp_path / "spectrum1.dos") for item in manifest.outputs)
+    assert literal in {version.path for version in manifest.outputs.versions_by_path().values()}
+    assert all(item.local_path != str(tmp_path / "spectrum1.dos") for item in manifest.outputs.entries)
+
+
+def test_export_existing_manifest_does_not_replace_recorded_identity(tmp_path):
+    result = _result(tmp_path)
+    manifest = result.to_file_manifest()
+    result.file_manifest = manifest
+    (tmp_path / "run.out").write_text("replacement")
+    assert result.to_file_manifest() is manifest
+    assert manifest.outputs.stdout.version.state() is FileState.OVERWRITTEN
