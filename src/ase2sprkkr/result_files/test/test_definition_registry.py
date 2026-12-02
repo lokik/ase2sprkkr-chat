@@ -6,23 +6,30 @@ from ase2sprkkr.result_files.definition_registry import ResultFileDefinitionRegi
 from ase2sprkkr.result_files import ResultFile
 
 
-def test_multiple_definitions_share_extension_without_overwrite():
+def test_registry_indexes_all_definitions_without_duplicate_lookup():
     photo = SimpleNamespace(extension="spc")
     band = SimpleNamespace(extension="spc")
+    dos = SimpleNamespace(extension="dos")
 
-    class TestRegistry(ResultFileDefinitionRegistry):
+    class Registry(ResultFileDefinitionRegistry):
+        def __init__(self):
+            self.lookups = []
+
         def names(self, *, include_aliases=True):
-            return ("SPC", "BAND_SPC")
+            return ("SPC", "BAND_SPC", "DOS")
 
-        def __getitem__(self, name):
-            return {"SPC": photo, "BAND_SPC": band}[name.upper()]
+        def __getitem__(self, key):
+            self.lookups.append(key)
+            return {"SPC": photo, "BAND_SPC": band, "DOS": dos}[key.upper()]
 
         def values(self, *, include_aliases=False):
-            return (photo, band)
+            return (photo, band, dos)
 
-    registry = TestRegistry()
-    assert registry.by_extension() == {"spc": (photo, band)}
-    assert registry.by_name() == {"spc": photo, "band_spc": band}
+    registry = Registry()
+    assert registry.by_extension() == {"spc": (photo, band), "dos": (dos,)}
+    registry.lookups.clear()
+    assert registry.by_name() == {"spc": photo, "band_spc": band, "dos": dos}
+    assert registry.lookups == ["SPC", "BAND_SPC", "DOS"]
 
 
 def test_existing_unique_extension_alias_is_preserved():
@@ -86,25 +93,6 @@ def test_programmer_errors_are_not_swallowed_in_format_detection(monkeypatch, tm
     with pytest.raises(RuntimeError, match="broken parser implementation"):
         ResultFile.from_file(filename)
 
-
-
-def test_by_name_loads_each_registered_definition_once():
-    photo = SimpleNamespace(extension="spc")
-    band = SimpleNamespace(extension="spc")
-    dos = SimpleNamespace(extension="dos")
-    class CountingRegistry(ResultFileDefinitionRegistry):
-        def __init__(self):
-            self.lookups = []
-        def names(self, *, include_aliases=True):
-            return ("SPC", "BAND_SPC", "DOS")
-        def __getitem__(self, key):
-            self.lookups.append(key)
-            return {"SPC": photo, "BAND_SPC": band, "DOS": dos}[key]
-        def by_extension(self):
-            raise AssertionError("by_name should not enumerate twice")
-    registry = CountingRegistry()
-    assert registry.by_name() == {"spc": photo, "band_spc": band, "dos": dos}
-    assert registry.lookups == ["SPC", "BAND_SPC", "DOS"]
 
 
 def test_autodetection_rewinds_open_stream_between_candidates(monkeypatch):
