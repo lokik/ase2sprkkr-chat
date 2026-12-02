@@ -77,8 +77,11 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert "converged" not in capture_result_file_versions(older)
     assert newer.files["converged"].attribution is FileAttribution.LIKELY
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
+    assert not older.file_is_current(potential)
     with pytest.raises(HistoricalFileMismatchError):
         older.require_current_file(potential)
+    with pytest.raises(HistoricalFileMismatchError):
+        older.files["converged"].require_current()
     assert loader.companion_scf(dos) is newer
     assert loader.load_file(second) is newer
     assert len(reads) == 3
@@ -98,8 +101,12 @@ def test_tied_scf_mtimes_are_unknown(tmp_path, monkeypatch):
     )
     results = ResultLoader.load_directory(tmp_path).results
     assert len(results) == 2
-    assert all(r.files["converged"].attribution is FileAttribution.UNKNOWN
-               for r in results)
+    for result in results:
+        option = result.files["converged"]
+        assert option.attribution is FileAttribution.UNKNOWN
+        assert not option.is_current()
+        with pytest.raises(HistoricalFileMismatchError):
+            result.require_current_file(tmp_path / "Fe.pot_new")
 
 
 def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
@@ -312,6 +319,7 @@ def test_reparse_after_potential_rewrite_drops_cached_task_result(tmp_path, monk
     assert first.file_is_current(potential)
     potential.write_text("after rewrite")
     assert option.attribution is FileAttribution.UNKNOWN
+    assert option.attribution_evidence == "observed_version_changed"
     assert not option.is_current()
     assert not first.file_is_current(potential)
     with pytest.raises(HistoricalFileMismatchError):

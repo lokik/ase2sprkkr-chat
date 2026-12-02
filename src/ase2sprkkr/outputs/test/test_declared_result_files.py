@@ -72,6 +72,13 @@ def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
     declared = next(x for x in manifest.outputs if x.local_path == str(expected))
     assert not declared.optional
     assert declared.availability_state == "failed"
+    assert "missing" in declared.availability_message
+    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
+
+    expected.write_bytes(b"DOS data")
+    materialized = result.to_file_manifest()
+    assert {version.path.name for version in materialized.output_versions} == {output.name, expected.name}
+    assert "DOS" not in result.files
 
 
 def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):

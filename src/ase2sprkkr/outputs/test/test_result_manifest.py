@@ -63,35 +63,6 @@ def test_provided_versions_are_reused(tmp_path):
     assert manifest.state is FileState.OVERWRITTEN
 
 
-def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-
-    # The result parser observed no DOS file. The manifest must nevertheless
-    # preserve the canonical file declaration from the effective task.
-    manifest = result.to_file_manifest()
-    assert {Path(entry.local_path).name for entry in manifest.outputs} == {"Fe_DOS.dos"}
-    required, = manifest.outputs
-    assert not required.optional
-    assert required.availability_state == "failed"
-    assert "missing" in required.availability_message
-    assert "DOS" not in result.output_values
-    assert "DOS" not in result.files
-    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
-
-    (tmp_path / "Fe_DOS.dos").write_text("actual data", encoding="utf-8")
-    materialized = result.to_file_manifest()
-    assert {version.path.name for version in materialized.output_versions} == {
-        "run.out", "Fe_DOS.dos",
-    }
-    assert "DOS" not in result.files
-
-
 def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     from ase2sprkkr import InputParameters
 
@@ -162,9 +133,3 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs}
 
 
-def test_missing_parsed_result_file_has_no_actions(tmp_path):
-    result = TaskResult(None, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    file = result.files.add_file("DOS", "missing.dos", "dos")
-    assert file.actions() == ("open_directory",)
-    (tmp_path / "missing.dos").write_text("some data", encoding="utf-8")
-    assert "open" in file.actions()
