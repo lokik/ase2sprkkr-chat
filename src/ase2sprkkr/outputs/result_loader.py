@@ -355,7 +355,7 @@ class ResultLoader:
         selection = materialize_local_manifest(
             import_declarations(result, parameters, declarations), require_outputs=required,
         )
-        register_declared_result_files(result, declarations, selection)
+        register_declared_result_files(result, declarations.get("output", ()), selection)
         sources = {}
         for name, item in result.files.items().items():
             try:

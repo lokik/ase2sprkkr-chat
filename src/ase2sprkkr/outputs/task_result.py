@@ -342,7 +342,7 @@ class TaskResult:
         else:
             _, declarations = task_file_declarations(self, kinds=("cache",))
             cache_patterns = tuple((value.pathname, "tree" if value.kind == "directory" else value.kind)
-                                   for _, value in declarations)
+                                   for value in declarations.get("cache", ()))
         files = self.files.items()
         visible = {}
         for name, value in files.items():
@@ -395,7 +395,7 @@ class TaskResult:
         self.file_manifest = manifest
         self._imported_manifest = True
         if task_declarations is not None:
-            register_declared_result_files(self, task_declarations[1], manifest)
+            register_declared_result_files(self, task_declarations[1].get("output", ()), manifest)
         return manifest
 
     @classmethod
@@ -530,5 +530,5 @@ class KkrOutputReader:
             from .file_provenance import register_declared_result_files, task_file_declarations
 
             _, declarations = task_file_declarations(result, kinds=("output",))
-            register_declared_result_files(result, declarations, file_manifest)
+            register_declared_result_files(result, declarations.get("output", ()), file_manifest)
         return result

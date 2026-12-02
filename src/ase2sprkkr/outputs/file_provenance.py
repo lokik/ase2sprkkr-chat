@@ -53,12 +53,12 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
     try:
         parameters = result.input_parameters
     except NATIVE_INPUT_ERRORS:
-        return None, ()
+        return None, {}
     if parameters is None:
-        return None, ()
+        return None, {}
 
     if not isinstance(parameters, InputParameters):
-        return None, ()
+        return None, {}
     # Historical results may retain an original input schema even when the
     # effective TASK value selects another task. That input is useful for
     # inspection, but its values cannot safely resolve the new task's file
@@ -66,14 +66,12 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
     try:
         parameters.task_definition_required()
     except TaskSchemaError:
-        return parameters, ()
+        return parameters, {}
     directory = str(result.directory)
-    declarations = tuple(
-        (kind, value)
+    return parameters, {
+        kind: getattr(parameters, f"{kind}_files")(directory)
         for kind in kinds
-        for value in getattr(parameters, f"{kind}_files")(directory)
-    )
-    return parameters, declarations
+    }
 
 
 
@@ -90,7 +88,7 @@ def register_declared_result_files(result, declarations, manifest):
     from .readers.arpes import ArpesResult
 
     spectral = isinstance(result, ArpesResult)
-    if not spectral and not any(role == "output" for role, _ in declarations):
+    if not spectral and not declarations:
         return
 
     directory = Path(result.directory).expanduser().absolute()
@@ -161,8 +159,8 @@ def register_declared_result_files(result, declarations, manifest):
                 register(path, "SPC" if index == 0 else f"SPC_{index + 1}",
                          file_type, scientific=True, spectrum=True)
 
-    for role, declaration in declarations:
-        if role != "output" or not declaration.collect:
+    for declaration in declarations:
+        if not declaration.collect:
             continue
         declared = local_path(declaration.pathname)
         found = [path for path in captured
@@ -190,70 +188,70 @@ def import_declarations(result, parameters, declarations, *, output_path=None, p
     output = absolute(source) if source is not None else None
     if result.output_file is not None and absolute(result.output_file) != output:
         raise ValueError("An imported manifest must refer to the parsed OUT")
-    entries = {}
+    from ..input_parameters.task_file import as_file_spec
 
-    def add(value, role, *, optional=False, kind="file", collect=True):
-        if value is None or not os.fspath(value):
-            return
-        path = absolute(value)
-        if path != output:
-            entries[path, kind] = role, FileSpec(path, optional=optional, kind=kind, collect=collect)
+    # Keep task declarations intact. KKRunner owns duplicate and role validation.
+    specs = {role: list(map(as_file_spec, declarations.get(role, ())))
+             for role in ("input", "output", "cache")}
 
     def covers(path, spec):
-        return declaration_matches(path, spec.pathname, pattern=spec.kind == "pattern",
-                                   directory=spec.kind == "directory")
+        return declaration_matches(path, absolute(spec.pathname),
+                                   pattern=spec.kind == "pattern", directory=spec.kind == "directory")
 
-    def role_for(path, default):
-        exact = entries.get((path, "file"))
-        if exact is not None:
-            return exact[0]
-        return next((role for role, spec in entries.values() if covers(path, spec)), default)
+    def add_reference(value, role, *, explicit=False, kind="file", optional=False):
+        if not value:
+            return
+        path = absolute(value)
+        if path == output and not explicit:
+            return
+        declared = specs[role] if explicit else (spec for group in specs.values() for spec in group)
+        if not any(covers(path, spec) for spec in declared):
+            specs[role].append(FileSpec(path, kind=kind, optional=optional))
 
-    for role, declaration in declarations:
-        add(declaration.pathname, role, optional=declaration.optional,
-            kind=declaration.kind, collect=declaration.collect)
     if parameters is not None:
-        add(parameters.CONTROL.POTFIL(), "input")
+        add_reference(parameters.CONTROL.POTFIL(), "input", explicit=True)
     else:
         from .readers.arpes import ArpesResult
 
         if isinstance(result, ArpesResult):
             for filename in result._inferred_spectrum_names():
-                add(filename, "output", optional=True)
+                add_reference(filename, "output", optional=True)
 
     primary = None if result.input_file is None else absolute(result.input_file)
     for name, option in result.files.items().items():
         name = str(name).casefold()
+        path = absolute(option.path())
         if name == "output":
             continue
-        path = absolute(option.path())
-        if name in {"input", "potential", "start_potential"}:
-            role = "input"
-            if name == "input" and primary is None:
+        if name == "input":
+            if primary is None:
                 primary = path
-        elif name == "sfn":
-            role = ("output" if result.sfn_generated is True else "input"
-                    if result.sfn_generated is False else role_for(path, "input"))
+            if path == primary:
+                continue  # The named primary is already a declaration.
+        if name in {"input", "potential", "start_potential", "cluster_potential"}:
+            add_reference(path, "input", explicit=True)
+        elif name == "sfn" and result.sfn_generated is not None:
+            # Native evidence refines the task's provisional SFN cache role.
+            # Do not silently override other explicit task declarations.
+            cache = [spec for spec in specs["cache"]
+                     if spec.kind == "file" and absolute(spec.pathname) == path]
+            if len(cache) == 1:
+                specs["cache"].remove(cache[0])
+            add_reference(path, "output" if result.sfn_generated else "input", explicit=True)
         elif name in {"taudir", "tau_dir"}:
-            role = "cache"
-        else:
-            role = role_for(path, "output")
-        if not any(existing_role == role and covers(path, spec)
-                   for existing_role, spec in entries.values()):
-            add(path, role, kind="directory" if name in {"taudir", "tau_dir"} else "file")
-    if primary is not None:
-        entries.pop((primary, "file"), None)
-    if potential_path is not None and not any(
-            covers(absolute(potential_path), spec) for _, spec in entries.values()):
-        add(potential_path, "output" if str(result.task_name).casefold() == "scf" else "input")
+            # TAUDIR may be a required input rather than a reusable cache.
+            add_reference(path, "cache", kind="directory")
+        elif path != primary:
+            add_reference(path, "input" if name == "sfn" else "output")
+
+    if potential_path is not None:
+        add_reference(potential_path, "output" if result.task_name == "scf" else "input")
     for path in extra_paths:
-        if absolute(path) != primary and not any(covers(absolute(path), spec) for _, spec in entries.values()):
-            add(path, "output")
+        if absolute(path) != primary:
+            add_reference(path, "output")
     return FileManifest.from_declarations(
         directory=directory, input_file=primary, output_file=output,
-        input_files=tuple(spec for role, spec in entries.values() if role == "input"),
-        output_files=tuple(spec for role, spec in entries.values() if role == "output"),
-        cache_files=tuple(spec for role, spec in entries.values() if role == "cache"),
+        input_files=specs["input"], output_files=specs["output"], cache_files=specs["cache"],
     )
 
 

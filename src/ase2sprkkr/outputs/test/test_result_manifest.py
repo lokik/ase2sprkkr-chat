@@ -1,6 +1,8 @@
 """Build manifests from parsed SPR-KKR file roles without a live execution."""
 from pathlib import Path
 
+import pytest
+
 from kkrunner.files import FileManifest, FileState
 
 from ase2sprkkr.outputs import TaskResult, capture_result_file_manifest
@@ -296,3 +298,49 @@ def test_captured_import_preserves_membership_and_non_execution_attribution(tmp_
     assert restored.run_record is None
     assert restored.files["output"].attribution is FileAttribution.LIKELY
     assert not restored.files["curve"].is_current()
+
+@pytest.mark.parametrize("role, second", [
+    ("output", "output"),
+    ("input", "output"),
+    ("output", "cache"),
+])
+def test_import_does_not_hide_conflicting_task_declarations(tmp_path, monkeypatch, role, second):
+    from ase2sprkkr import InputParameters
+    from ase2sprkkr.input_parameters.task_file import TaskFile
+
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    declarations = {"input": [], "cache": [], "output": []}
+    for kind in (role, second):
+        declarations[kind].append(TaskFile(str(tmp_path / "duplicate.dat")))
+    for kind, files in declarations.items():
+        monkeypatch.setattr(InputParameters, f"{kind}_files",
+                            lambda self, directory, files=files: tuple(files))
+    result = TaskResult(parameters, None, tmp_path, task_name="DOS")
+
+    with pytest.raises(ValueError, match="Duplicate file declaration"):
+        capture_result_file_manifest(result)
+
+
+def test_import_keeps_task_write_policy_and_required_tau_input(tmp_path, monkeypatch):
+    from ase2sprkkr import InputParameters
+    from ase2sprkkr.input_parameters.task_file import TaskFile
+
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    tau = tmp_path / "tau.dir"
+    tau.mkdir()
+    generated = tmp_path / "generated.inp"
+    generated.write_text("preprocessed input")
+    monkeypatch.setattr(InputParameters, "input_files", lambda self, directory: (
+        TaskFile(str(tau), kind="directory"), TaskFile(str(generated), write=True),
+    ))
+    monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: ())
+    monkeypatch.setattr(InputParameters, "cache_files", lambda self, directory: ())
+    result = TaskResult(parameters, None, tmp_path, task_name="DOS")
+    result.files.add_file("TAUDIR", tau)
+
+    manifest = capture_result_file_manifest(result)
+    assert any(entry.local_path == str(tau) for entry in manifest.inputs)
+    assert not manifest.outputs.caches
+    assert next(entry for entry in manifest.inputs if entry.local_path == str(generated)).write
