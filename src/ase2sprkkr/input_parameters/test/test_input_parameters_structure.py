@@ -25,6 +25,10 @@ def compact(value):
     return re.sub(r"\s+", " ", value).strip()
 
 
+def _copy_validator(_item, _values, _why):
+    return None
+
+
 def length_is_optional(option):
     """Require an input count whenever any of its source fields has a value."""
     return all(
@@ -179,7 +183,7 @@ def test_length():
                 V(
                     "NK", Length("K1", "K2"),
                     is_optional=length_is_optional, is_required=False,
-                ),
+                ).copy(validators=(_copy_validator,)),
                 V("K1", gt.Array(int), is_optional=True),
                 V("K2", gt.Array(int), is_optional=True),
             ]

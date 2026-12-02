@@ -83,6 +83,8 @@ def test_project_persists_native_identity_and_provenance(tmp_path, monkeypatch, 
     parameters = _parameters(monkeypatch, task)
     if task != expected:
         parameters.change_task(expected)
+        parameters.CONTROL.DATASET = "sample"
+        parameters.CONTROL.POTFIL = "sample.pot"
     _use_python_as_test_executable(monkeypatch)
     manager = _manager(tmp_path)
     data = {"guy4ase": {"profile_name": "cluster"}} if profile_name else None

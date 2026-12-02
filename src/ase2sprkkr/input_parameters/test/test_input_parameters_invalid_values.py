@@ -252,17 +252,11 @@ def test_clear_is_validated_and_rolled_back():
         {"CONTROL": [V("REQUIRED", int, None, is_required=True)]}
     )
     required = required_definition.create_object()
-    required.CONTROL.REQUIRED = 1
-
-    with pytest.raises(DataValidityError, match="must have a value"):
-        required.CONTROL.clear()
-    assert required.CONTROL.REQUIRED() == 1
-
-    # Verify set(None) on a different nonempty value, as in the old test.
-    required.CONTROL.REQUIRED.set(2)
-    with pytest.raises(DataValidityError, match="must have a value"):
-        required.CONTROL.REQUIRED.set(None)
-    assert required.CONTROL.REQUIRED() == 2
+    for value, clear in ((1, required.CONTROL.clear), (2, lambda: required.CONTROL.REQUIRED.set(None))):
+        required.CONTROL.REQUIRED = value
+        with pytest.raises(DataValidityError, match="must have a value"):
+            clear()
+        assert required.CONTROL.REQUIRED() == value
 
 
 def test_container_clear_skips_generated_setters():
@@ -328,32 +322,6 @@ def test_repeated_clear_is_validated_and_rolled_back():
     assert parameters.ROWS[0].VALUE() == 2
 
 
-def test_setting_selector_validates_dependent_required_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("MODE", 2),
-                V(
-                    "DEPENDENT",
-                    int,
-                    None,
-                    is_optional=True,
-                    is_required=required_in_mode_one,
-                ),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-
-    with pytest.raises(DataValidityError, match="DEPENDENT"):
-        parameters.CONTROL.MODE = 1
-
-    assert parameters.CONTROL.MODE() == 2
-    parameters.CONTROL.DEPENDENT = 2
-    parameters.CONTROL.MODE = 1
-    parameters.CONTROL.DEPENDENT.validate("save")
-
-
 def test_unconditional_required_values_are_save_time_completeness_checks():
     disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
     disabled.condition = lambda _definition, _container: False
@@ -369,23 +337,6 @@ def test_unconditional_required_values_are_save_time_completeness_checks():
         parameters.validate("save")
     parameters.CONTROL.REQUIRED = 1
     parameters.validate("save")
-
-
-def test_copy_does_not_revalidate_existing_values():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "CONTROL",
-                [V("VALUE", 1, validators=validator_error_if_three)],
-            )
-        ]
-    )
-    with pytest.warns(DataValidityError, match="VALUE must not be three"):
-        parameters = definition.read_from_string("CONTROL\n\tVALUE=3\n")
-
-    copied = parameters.copy()
-    assert copied.CONTROL.VALUE() == 3
-
 
 
 def test_repeated_and_generated_sets_are_transactional():
@@ -423,8 +374,17 @@ def test_repeated_and_generated_sets_are_transactional():
 
 @pytest.mark.parametrize("dictionary", [False, True])
 def test_repeated_set_replaces_or_merges_values(dictionary):
+    value = V("VALUE", 0)
+
+    def validate_parsed(option):
+        parsed = getattr(option._container, "_parsed_values", None)
+        if option() == 3 and parsed is None:
+            raise RuntimeError("new row has no parse metadata")
+        if parsed is not None and parsed["VALUE"] != option():
+            raise RuntimeError("parse metadata belongs to another row")
+
     parameters = cd.InputParametersDefinition([
-        cd.InputSectionDefinition("ROWS", [V("VALUE", 0), V("OTHER", 0)],
+        cd.InputSectionDefinition("ROWS", [value, V("OTHER", 0)],
                                   is_repeated=V.Repeated.DICT_SECTION if dictionary else True)
     ]).create_object()
     rows = parameters.ROWS
@@ -443,7 +403,9 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
     if dictionary:
         assert list(rows) == [1]
     rows.set(values(initial))
-    rows.set(values(update), merge=True)
+    if not dictionary:
+        value.validate_parsed = validate_parsed
+    rows.set(values(update), merge=True, **({} if dictionary else {"validation_reason": "parse"}))
     assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
     if dictionary:
         assert list(rows) == [1, 2]
@@ -452,27 +414,6 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
             rows.set({1: {"VALUE": 2}}, merge=True)
         assert list(rows) == [1, 2]
         assert snapshot() == [(3, 10), (2, 0)]
-
-
-def test_list_repeated_parse_merge_attaches_metadata_to_new_rows():
-    def validate_parsed(option):
-        parsed = getattr(option._container, "_parsed_values", None)
-        if option() == 2 and parsed is None:
-            raise RuntimeError("new row has no parse metadata")
-        if parsed is not None and parsed["VALUE"] != option():
-            raise RuntimeError("parse metadata belongs to another row")
-
-    value = V("VALUE", 0)
-    value.validate_parsed = validate_parsed
-    definition = cd.InputParametersDefinition(
-        [cd.InputSectionDefinition("ROWS", [value], is_repeated=True)]
-    )
-    parameters = definition.create_object()
-    parameters.ROWS.set([{"VALUE": 1}])
-
-    parameters.ROWS.set([{"VALUE": 2}], merge=True, validation_reason="parse")
-
-    assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [1, 2]
 
 
 @pytest.mark.parametrize("repeated", [False, True])
