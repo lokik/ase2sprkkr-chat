@@ -160,9 +160,16 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
     # Another [sprkkr] section at a higher priority wins, even when it
     # supplies only one setting and inherits command from the first file.
     second.write_text("[sprkkr]\nmpi = 4\n")
+    import configparser
+    parser = configparser.ConfigParser()
+    parser.read([first, second])
+    assert parser["sprkkr"]["command"] == "/updated/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
     assert storage.ase_config_target() == second
     storage.write_ase_sprkkr({"command": "/second/kkrscf"})
-    assert "command = /second/kkrscf" in second.read_text()
+    parser.read([first, second])
+    assert parser["sprkkr"]["command"] == "/second/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
     assert "command = /updated/kkrscf" in first.read_text()
     assert third.read_text() == "[other]\nsetting = value\n"
 
@@ -217,56 +224,25 @@ def test_existing_ini_sections_comments_and_permissions_preserved(tmp_path, monk
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
-def test_failed_replace_preserves_original(tmp_path, monkeypatch):
+@pytest.mark.parametrize("invalid", (False, True))
+def test_failed_ini_update_preserves_original_and_leaves_no_temporary_file(tmp_path, monkeypatch, invalid):
     target = tmp_path / "ase.ini"
-    original = "[sprkkr]\ncommand = kkrscf\n"
+    original = "[sprkkr\ncommand = invalid\n" if invalid else "[sprkkr]\ncommand = kkrscf\n"
     target.write_text(original)
     monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
 
     def fail_replace(*args):
         raise OSError("simulated rename failure")
 
-    monkeypatch.setattr(storage.os, "replace", fail_replace)
-    with pytest.raises(OSError, match="simulated"):
+    if not invalid:
+        monkeypatch.setattr(storage.os, "replace", fail_replace)
+    with pytest.raises(Exception if invalid else OSError, match=None if invalid else "simulated"):
         storage.write_ase_sprkkr({"command": "kkrscf_v9"})
     assert target.read_text() == original
     assert list(tmp_path.iterdir()) == [target]
-
-
-def test_invalid_existing_ini_is_not_overwritten(tmp_path, monkeypatch):
-    target = tmp_path / "ase.ini"
-    original = "[sprkkr\ncommand = invalid\n"
-    target.write_text(original)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
-    with pytest.raises(Exception):
-        storage.write_ase_sprkkr({"command": "kkrscf"})
-    assert target.read_text() == original
 
 
 def test_append_missing_option_after_unterminated_line():
     original = "[sprkkr]\ncommand = kkrscf"
     updated = storage._rewrite_section(original, {"mpi": "4"})
     assert "command = kkrscf\nmpi = 4" in updated
-
-def test_multiple_ase_files_merge_and_later_values_win(tmp_path, monkeypatch):
-    import configparser
-    earlier = tmp_path / "first.ini"
-    later = tmp_path / "second.ini"
-    earlier.write_text(
-        "[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n"
-        "[espresso]\ncommand = pw.x\n"
-    )
-    later.write_text("[sprkkr]\nmpi = 4\n")
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(earlier) + ":" + str(later))
-
-    parser = configparser.ConfigParser()
-    parser.read([earlier, later])
-    assert parser["sprkkr"]["command"] == "/first/kkrscf"
-    assert parser["sprkkr"]["mpi"] == "4"
-    assert storage.ase_config_target() == later
-    storage.write_ase_sprkkr({"command": "/updated/kkrscf"})
-    parser = configparser.ConfigParser()
-    parser.read([earlier, later])
-    assert parser["sprkkr"]["command"] == "/updated/kkrscf"
-    assert parser["sprkkr"]["mpi"] == "4"
-    assert "[espresso]" in earlier.read_text()
