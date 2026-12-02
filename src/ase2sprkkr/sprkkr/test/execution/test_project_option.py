@@ -73,41 +73,36 @@ def _runner(parameters, tmp_path, manager, *, metadata=None, profile=None):
     )
 
 
-def _project_record(parameters, tmp_path, monkeypatch):
+@pytest.mark.parametrize("task,expected,schema,profile_name", [
+    ("DOS", "DOS", "DOS", None),
+    ("ARPES", "SPLEED", "SPLEED", None),
+    ("BSFEK", "BSFEK", "BSF", None),
+    ("DOS", "DOS", "DOS", "cluster"),
+])
+def test_project_persists_native_identity_and_provenance(tmp_path, monkeypatch, task, expected, schema, profile_name):
+    parameters = _parameters(monkeypatch, task)
+    if task != expected:
+        parameters.change_task(expected)
     _use_python_as_test_executable(monkeypatch)
     manager = _manager(tmp_path)
-    runner = _runner(parameters, tmp_path, manager)
+    data = {"guy4ase": {"profile_name": "cluster"}} if profile_name else None
+    runner = _runner(parameters, tmp_path, manager, metadata=data,
+                     profile=SPRKKRProfile(name=profile_name, mpi=False))
     assert runner.id
     runner.run()
     record = manager.store.get(runner.id)
-    assert record.project_id == manager.project_id
-    return record
-
-
-def test_project_persists_task_and_dataset(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch)
-    record = _project_record(parameters, tmp_path, monkeypatch)
-    assert record.metadata["ase2sprkkr"]["task"] == parameters.task_name
-    assert record.metadata["ase2sprkkr"]["input_definition"] == parameters.definition_name.upper()
-    assert record.metadata["ase2sprkkr"]["dataset"] == "sample"
-    assert record.metadata["ase2sprkkr"]["profile"] is None
+    assert record.project_id == manager.project_id and record.project_id is not None
     assert record.state == RunState.FINISHED
-    assert record.project_id is not None
-
-
-def test_project_preserves_native_task_identity(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch, "ARPES")
-    parameters.change_task("SPLEED")
-    record = _project_record(parameters, tmp_path, monkeypatch)
-    assert record.metadata["ase2sprkkr"]["task"] == "SPLEED"
-
-
-def test_distinct_task_identity_with_shared_schema(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch, "BSFEK")
-    record = _project_record(parameters, tmp_path, monkeypatch)
-    assert parameters.TASK.TASK() == "BSF"
-    assert record.metadata["ase2sprkkr"]["task"] == "BSFEK"
-    assert record.metadata["ase2sprkkr"]["input_definition"] == "BSF"
+    metadata = record.metadata["ase2sprkkr"]
+    assert metadata["task"] == parameters.task_name == expected
+    assert metadata["input_definition"] == parameters.definition_name.upper() == schema
+    assert metadata["dataset"] == "sample"
+    assert metadata["profile"] == profile_name
+    if task == "BSFEK":
+        assert parameters.TASK.TASK() == "BSF"
+    if profile_name:
+        assert record.metadata["guy4ase"] == {"profile_name": "cluster"}
+        assert data == {"guy4ase": {"profile_name": "cluster"}}
 
 
 def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
@@ -130,24 +125,6 @@ def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
     calculator.create_run(profile=profile)
     assert captured["profile"] is profile
     assert captured["executor"] is None
-
-
-def test_project_persists_selected_profile_provenance(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch)
-    _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
-    data = {"guy4ase": {"profile_name": "cluster"}}
-    runner = _runner(
-        parameters, tmp_path, manager, metadata=data,
-        profile=SPRKKRProfile(name="cluster", mpi=False),
-    )
-    runner.run()
-
-    record = manager.store.get(runner.id)
-    assert record.metadata["ase2sprkkr"]["profile"] == "cluster"
-    assert record.metadata["ase2sprkkr"]["task"] == "DOS"
-    assert record.metadata["guy4ase"] == {"profile_name": "cluster"}
-    assert data == {"guy4ase": {"profile_name": "cluster"}}
 
 
 def test_project_rejects_overriding_core_run_metadata(tmp_path, monkeypatch):

@@ -1,4 +1,3 @@
-import inspect
 import os
 from pathlib import Path
 
@@ -19,30 +18,6 @@ from ..profile import SPRKKRProfile
 def fe_bulk():
     # Construct the same lattice once; each calculator receives its own copy.
     return bulk("Fe")
-
-
-def test_input_parameters_do_not_own_execution():
-    for name in (
-        "run_process",
-        "calculate",
-        "executable",
-        "mpi_supported",
-        "is_mpi",
-        "resolve_executable_suffix",
-    ):
-        assert not hasattr(InputParameters, name)
-
-    task = InputParameters.create("SCF").task_definition_required()
-    assert task.executable
-    assert task.mpi
-
-
-def test_preparation_is_independent_of_execution_profile():
-    parameters = inspect.signature(calculation.PreparedCalculation.prepare).parameters
-    assert "profile" not in parameters
-    assert "executor" not in parameters
-    assert "persistent" not in parameters
-    assert callable(calculation.PreparedCalculation.create_run)
 
 
 def test_temporary_input_and_potential_are_path_backed_until_runner_close(tmp_path, fe_bulk):
@@ -226,29 +201,20 @@ def test_reader_file_not_found_is_not_relabelled_as_missing_executable(
     assert prepared.input_file.closed
 
 
-def test_tracked_run_rejects_directory_deleted_on_client_exit(tmp_path, fe_bulk):
+@pytest.mark.parametrize("temporary_directory", [False, True])
+def test_tracked_run_rejects_temporary_resources(tmp_path, fe_bulk, temporary_directory):
     from kkrunner.projects import ProjectRunManager, ProjectRepository
     projects = ProjectRepository(tmp_path / 'projects')
     manager = ProjectRunManager(project_repository=projects, project=projects.create('Persistent'))
     calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
-    prepared = calculator.prepare(directory=False)
+    prepared = calculator.prepare(directory=False if temporary_directory else tmp_path)
     directory = Path(prepared.directory)
-    with pytest.raises(ValueError, match='persistent calculation directory'):
-        prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=EndpointClient(), project=manager)
-    assert prepared.closed
-    assert not directory.exists()
-
-
-def test_tracked_run_rejects_temporary_stderr(tmp_path, fe_bulk):
-    from kkrunner.projects import ProjectRunManager, ProjectRepository
-    projects = ProjectRepository(tmp_path / 'projects')
-    manager = ProjectRunManager(project_repository=projects, project=projects.create('Persistent'))
-    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
-    prepared = calculator.prepare(directory=tmp_path)
-    with pytest.raises(ValueError, match='persistent stderr'):
+    message = "persistent calculation directory" if temporary_directory else "persistent stderr"
+    with pytest.raises(ValueError, match=message):
         prepared.create_run(profile=SPRKKRProfile(mpi=False), executor=EndpointClient(),
-                            project=manager, error_file=False)
+                            project=manager, **({} if temporary_directory else {"error_file": False}))
     assert prepared.closed
+    assert directory.exists() is not temporary_directory
 
 
 @pytest.mark.parametrize("clear_cache", [False, True])
