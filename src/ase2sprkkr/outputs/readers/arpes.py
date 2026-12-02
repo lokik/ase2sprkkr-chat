@@ -24,9 +24,8 @@ class ArpesResult(TaskResult):
             if manifest.outputs.captured_at is None:
                 return ()
             return tuple(sorted({
-                entry.local_path for entry in manifest.outputs.collected()
+                entry.local_path for entry in manifest.outputs.entries
                 if entry.version is not None and entry.local_path.endswith(".spc")
-                and os.path.isfile(entry.local_path)
             }))
         parameters = self.input_parameters
         if parameters is not None:

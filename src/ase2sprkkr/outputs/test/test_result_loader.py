@@ -963,6 +963,7 @@ def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, rol
     ResultLoader().associate_result(result)
     assert ResultLoader().sources_are_current(result)
     auxiliary.write_text("changed auxiliary data")
+    ResultLoader().associate_result(result)
     assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
     auxiliary.unlink()
     assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})

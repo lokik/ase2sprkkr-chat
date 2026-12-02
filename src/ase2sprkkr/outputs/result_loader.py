@@ -19,7 +19,7 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import (result_file_manifest, capture_result_file_manifest, import_declarations,
+from .file_provenance import (result_file_manifest, import_declarations,
                               register_declared_result_files, task_file_declarations)
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
@@ -260,7 +260,7 @@ class ResultLoader:
                     )
                     return True
             return
-        if result._input_parameters is not None:
+        if result._input_parameters is not None or result.output_file is None:
             return
         try:
             candidates = self._directory(Path(result.directory)).inputs
@@ -340,10 +340,11 @@ class ResultLoader:
             # Explicit association of an already parsed captured result needs
             # no scientific discovery or copy of its recorded file versions.
             self._discover_input(result)
-            result._source_snapshot = (
-                self.observe_manifest_sources(manifest)
-                if "output" not in result.files or result.files["output"].is_current() else None
-            )
+            if result._source_snapshot is None:
+                result._source_snapshot = (
+                    self.observe_manifest_sources(manifest)
+                    if "output" not in result.files or result.files["output"].is_current() else None
+                )
             return
         self._expected_files(result)
         from kkrunner.files.availability import materialize_local_manifest
@@ -374,7 +375,7 @@ class ResultLoader:
                                      evidence="output_or_input_reference")
 
         input_candidates = None
-        if "input" not in result.files and result._input_parameters is None:
+        if output is not None and "input" not in result.files and result._input_parameters is None:
             input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
         attribution = self._scf_attribution(result, output) if output is not None else None
         if attribution is not None:
@@ -384,10 +385,7 @@ class ResultLoader:
                                  observed_version=item.observed_version)
         # Seal the selected external members after scientific attribution.
         # Neither the loader nor the result constructs a synthetic RunRecord.
-        result.file_manifest = capture_result_file_manifest(
-            result, selection=selection, output_version=output_version,
-        )
-        result._imported_manifest = True
+        result.to_file_manifest(selection=selection, output_version=output_version)
         for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.entries):
             if entry.version is not None:
                 sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
