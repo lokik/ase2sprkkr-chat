@@ -118,7 +118,8 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     assert expected.native_result_version is None
     completed = replace(completed, state=RunState.CANCELLED, return_code=None)
     expected._bind_run_record(completed)
-    assert expected.native_result_version is not None
+    from ase2sprkkr.outputs.task_result import run_result_version
+    assert expected.native_result_version == run_result_version(replace(completed, state=RunState.FINISHED))
     from ase2sprkkr import ResultLoader
     assert ResultLoader().sources_are_current(expected)
     output.write_text("changed")

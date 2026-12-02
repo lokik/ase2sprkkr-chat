@@ -27,17 +27,8 @@ class OutputMatch(Enum):
 
 
 def run_result_version(record):
-    """Result identity and captured file membership, not transfer diagnostics."""
-    files = record.files
-    def members(entries):
-        return tuple((entry.local_path, entry.kind, entry.version) for entry in entries)
-
-    return (record.id, record.created_at, record.state, record.return_code,
-            record.failure_phase, record.file_state, record.file_failure_phase,
-            record.execution.directory.local, record.metadata.get("ase2sprkkr", {}).get("task"),
-            files.input_path, files.input_declarations is None, members(files.input_members),
-            files.outputs.captured_at is not None, files.outputs.stdout_index,
-            members(files.outputs.entries))
+    """Identify the immutable capture, independently of lifecycle and availability."""
+    return record.key, record.created_at, record.files.outputs.captured_at, record.return_code
 
 
 class TaskResult:
