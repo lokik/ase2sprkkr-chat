@@ -521,8 +521,8 @@ class CalculationPlan:
             raise RuntimeError("Calculation plan was already materialized or closed")
         try:
             version = self.resolved_input.source_version
-            if version is not None and not version.is_current(self.resolved_input.input_file):
-                raise ValueError(f"Input parameters changed after planning: {self.resolved_input.input_file}")
+            if version is not None and not version.is_current(self.input_plan.path):
+                raise ValueError(f"Input parameters changed after planning: {self.input_plan.path}")
             # A path-only potential may have changed since planning. Validate
             # the geometry under reservation, before opening any write target.
             preparation.validate_task_system(
