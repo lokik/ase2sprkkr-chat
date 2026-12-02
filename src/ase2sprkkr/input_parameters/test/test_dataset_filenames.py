@@ -79,19 +79,12 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     assert str(tmp_path / (prefix + suffix)) in files
     if task in ("BSFEK", "BSFKK"):
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (".bsf", "_spol.bsf"))
-
-
-@pytest.mark.parametrize("task, suffix", [
-    ("JALF", "_JALF.dat"), ("JORB", "_JORB.dat"),
-    ("PLOTPOT", "_V_*.agr"), ("PLOTRHO", "_RHO_*.agr"),
-    ("PLOTSFN", "_SFN_M*.agr"), ("PLOTPRS", "_SFN_M*.agr"),
-])
-def test_native_datset0_outputs_ignore_adsi(tmp_path, task, suffix):
-    parameters = InputParameters.create(task)
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.ADSI = "CUSTOM"
-    assert str(tmp_path / ("Fe" + suffix)) in tuple(map(str, parameters.output_files(tmp_path)))
-    assert parameters.CONTROL.SFNFIL() == "Fe.sfn"
+    elif task == "DOS":
+        from ...outputs.readers.dos import DosResult
+        result = DosResult(parameters, None, tmp_path)
+        assert result.dos_filename == str(tmp_path / (prefix + ".dos"))
+        assert files == (result.dos_filename,)
+        assert parameters.output_files(tmp_path)[0].type == "DOS"
 
 
 @pytest.mark.parametrize("task", ["SCF", "DOS", "BSFEK", "TDOBS", "ARPES"])
@@ -129,18 +122,3 @@ def test_spec_polarized_output_names(tmp_path, npol, adsi, prefix):
     )
     # The native DOS side effect reserves its name, but is not collected.
     assert tuple(file.collect for file in declared) == (True, True, True, False)
-
-
-@pytest.mark.parametrize("adsi, filename", [(None, "Fe_DOS.dos"), ("", "Fe.dos"), ("CUSTOM", "Fe_CUSTOM.dos")])
-def test_dos_result_filename_matches_manifest(tmp_path, adsi, filename):
-    from ...outputs.readers.dos import DosResult
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    if adsi is not None:
-        parameters.CONTROL.ADSI = adsi
-    result = DosResult(parameters, None, tmp_path)
-    assert result.dos_filename == str(tmp_path / filename)
-    declared = parameters.output_files(tmp_path)
-    assert tuple(map(str, declared)) == (result.dos_filename,)
-    assert declared[0].type == "DOS"

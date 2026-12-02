@@ -14,8 +14,11 @@ from ...result_files import ResultFile
 from ...potentials.potentials import Potential
 from ..readers.bsf import BsfResult
 from ..readers.dos import DosResult
-from ..readers.jxc import JxcOutputReader
-from ..readers.scf import ScfResult
+from ..readers.jxc import (
+    JxcCurieTemperatureInfo, JxcOutputFileInfo, JxcOutputReader, JxcPairCountInfo,
+    JxcProgressParser,
+)
+from ..readers.scf import ScfProgressParser, ScfResult
 from ..task_result import TaskResult
 
 
@@ -87,6 +90,12 @@ class TestOutput:
             assert len(atom["dipole moment"]()[1]) == 3
         assert result.iterations[0].converged() is False
         assert result.iterations[-1].converged() is True
+        latest = ScfProgressParser.latest_from_file(EXAMPLES / "scf.out")
+        last = result.last_iteration
+        assert latest["iteration"] == last.iteration()
+        assert latest["error"] == last.error()
+        assert latest["moment"]["spin"] == last.moment.spin()
+        assert latest["converged"] == last.converged()
         values = result.output_values
         assert isinstance(values["Converged"], Option)
         assert values["Converged"]._definition.is_generated
@@ -227,7 +236,22 @@ class TestOutput:
             with open(filename, "rb") as output:
                 result = JxcOutputReader.read_from_file(output, directory=directory)
         else:
-            result = JxcOutputReader.read_from_file("Fe_jxc.out", directory=directory)
+            events = []
+            reader = JxcOutputReader(None, None, directory, on_info=lambda **event: events.append(event))
+            result = reader.read_from_file("Fe_jxc.out")
+            live = []
+            parser = JxcProgressParser(on_info=lambda **event: live.append(event))
+            parser.feed(Path(filename).read_text())
+            parser.finish()
+            kinds = {"jxc_pair_count", "jxc_result_file", "jxc_curie_temperature"}
+            assert [e for e in live if e["kind"] in kinds] == [e for e in events if e["kind"] in kinds]
+            assert result.tau_pair_count == 89
+            assert JxcPairCountInfo(89) in [e["data"] for e in events if e["kind"] == "jxc_pair_count"]
+            assert JxcCurieTemperatureInfo(763.4) in [e["data"] for e in events if e["kind"] == "jxc_curie_temperature"]
+            produced = [e["data"] for e in events if e["kind"] == "jxc_result_file"]
+            for kind, name in (("jxc", "XCPLTEN_Jij"), ("dij", "XCPLTEN_Dij"), ("dmi", "DMIVEC_Dij")):
+                assert JxcOutputFileInfo(kind, f"Fe_JXC_{name}.dat") in produced
+            assert reader.parser.format_info("jxc_pair_count", JxcPairCountInfo(89)) == "Calculating 89 TAU(I,J) pairs"
         assert result.path_to("output") == result.files["output"].path() == filename
         assert result.file_manifest.outputs.stdout.local_path == filename
         assert result.files["output"].recorded_version is result.file_manifest.outputs.stdout.version

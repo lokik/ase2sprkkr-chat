@@ -111,6 +111,9 @@ def test_input_parameters_factory_entry_points():
     assert from_task.requested_task_name == "SCF"
     assert InputParameters.create("SCF").requested_task_name == "SCF"
 
+    with pytest.raises(ValueError):
+        InputParameters.create("DOES_NOT_EXIST")
+
     # The schema and task namespaces are deliberately different.
     with pytest.raises(RegistryEntryNotFound):
         InputParameters.for_task("BSF")

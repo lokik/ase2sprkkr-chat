@@ -7,21 +7,10 @@ import pytest
 from ase2sprkkr.outputs.readers.scf import (
     ScfOutputParser, ScfProgressParser, ScfIterationInfo, ScfToleranceInfo, ScfResult
 )
-from ase2sprkkr.outputs.task_result import TaskResult
 from ase2sprkkr.common.formats import fortran_format
 
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "scf.out"
-
-
-def test_latest_scf_iteration_matches_complete_parser():
-    result = TaskResult.from_file(EXAMPLE)
-    latest = ScfProgressParser.latest_from_file(EXAMPLE)
-    last = result.last_iteration
-    assert latest["iteration"] == last.iteration()
-    assert latest["error"] == last.error()
-    assert latest["moment"]["spin"] == last.moment.spin()
-    assert latest["converged"] == last.converged()
 
 
 def test_scf_progress_ignores_incomplete_iteration(tmp_path):
