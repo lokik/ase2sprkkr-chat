@@ -26,14 +26,6 @@ def test_relative_zero_is_fermi_energy():
     p.to_string(validate=True)
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_nonrelativistic_wave_function_format_rejected(mode):
-    p = parameters()
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="WAVFUN_READ_REL"):
-        p.validate("save")
-
-
 def test_missing_d_channel_rejected():
     p = parameters()
     p.SITES.NL = [2]

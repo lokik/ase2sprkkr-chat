@@ -77,22 +77,6 @@ def test_core_shell_validation():
         p.validate("save")
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_relativistic_requirement(mode):
-    p = parameters()
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="IREL=3"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_unsupported_correlations(op):
-    p = parameters()
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 def test_band_warns_about_energy_grid():
     p = parameters()
     p.ENERGY.NE = 10

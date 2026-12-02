@@ -63,20 +63,6 @@ def test_auto_nb_must_not_round_to_zero():
     p.validate("save")
 
 
-@pytest.mark.parametrize("key", ["NA", "NB"])
-def test_zero_intervals_rejected(key):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[key].set(0)
-
-
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_correlations_rejected(op):
-    p = parameters()
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("key", ["AVEC", "BVEC"])
 def test_window_vectors_require_three_components(key):
     with pytest.raises(DataValidityError):

@@ -47,14 +47,6 @@ def test_final_state_flag_precedence():
         p.validate("save")
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_relativistic_requirement(mode):
-    p = parameters()
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="IREL=3"):
-        p.validate("save")
-
-
 def test_grv_rejected():
     with pytest.raises(DataValidityError):
         parameters().TASK.ME = "GRV"

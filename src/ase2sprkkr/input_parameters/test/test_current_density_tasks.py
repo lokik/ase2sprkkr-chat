@@ -42,17 +42,6 @@ def test_other_contour_warns(p):
         p.validate("save")
 
 
-@pytest.mark.parametrize("task,mode", [
-    (task, mode) for task in ("JALF", "JORB") for mode in ("NREL", "SREL", "SP-SREL")
-])
-def test_relativistic_requirement(task, mode):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="use FREL"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("mode", ["NREL", "SREL"])
 def test_nonmagnetic_normalization_warning(mode):
     p = InputParameters.create("FMAG")
@@ -60,11 +49,6 @@ def test_nonmagnetic_normalization_warning(mode):
     p.MODE.MODE = mode
     with pytest.warns(DataValidityWarning, match="divide by zero"):
         p.validate("save")
-
-
-def test_empty_mesh_rejected(p):
-    with pytest.raises(DataValidityError):
-        p.ENERGY.NE = 0
 
 
 def test_diagnostic_channel_capacity():

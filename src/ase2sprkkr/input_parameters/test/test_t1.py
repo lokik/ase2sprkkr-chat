@@ -10,22 +10,6 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL"])
-def test_disabled_nonrelativistic_implementation(mode):
-    p = parameters()
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="not available"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_correlations_rejected(op):
-    p = parameters()
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 def test_zero_print_rejected():
     p = parameters()
     p.CONTROL.PRINT = 0

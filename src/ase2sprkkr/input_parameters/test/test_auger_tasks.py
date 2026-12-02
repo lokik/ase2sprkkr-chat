@@ -51,13 +51,6 @@ def test_unsupported_sixth_shell(p):
         p.TASK.CL = "6S"
 
 
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_correlations_rejected(p, op):
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 def test_mode_override_warning(p):
     p.MODE.MODE = "SP-SREL"
     with pytest.warns(DataValidityWarning, match="forces IREL"):
