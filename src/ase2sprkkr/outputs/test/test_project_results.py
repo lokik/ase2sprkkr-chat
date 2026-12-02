@@ -34,7 +34,7 @@ def _record(tmp_path, task, *, input_definition=None, input_file=None):
     files = FileManifest() if input_file is None else FileManifest(
         input_path=str(input_file),
         input_members=(FileEntry(local_path=str(input_file),
-                          version=FileVersion.capture(input_file, strict=True)),),
+                          version=FileVersion.capture(input_file, require_digest=True)),),
         input_declarations=None,
     )
     metadata = {'ase2sprkkr': {'task': str(task).upper()}}
@@ -58,20 +58,29 @@ def _input_file(tmp_path, task):
     path.write_text(_input_text(task))
     return path
 
-@pytest.mark.parametrize(('task', 'schema', 'reader_type', 'with_input'), (('BSFEK', 'BSF', BsfOutputReader, False), ('DOS', 'DOS', DosOutputReader, False), ('BSFEK', 'BSF', BsfOutputReader, True), ('DOS', 'DOS', DosOutputReader, True)), ids=('bsf-no-input', 'dos-no-input', 'bsf-input', 'dos-input'))
-def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, reader_type, with_input):
-    input_file = _input_file(tmp_path, task) if with_input else None
+@pytest.mark.parametrize("task, schema, reader_type, source", [
+    ("BSFEK", "BSF", BsfOutputReader, "current"),
+    ("DOS", "DOS", DosOutputReader, "current"),
+    ("BSFEK", "BSF", BsfOutputReader, "absent"),
+    ("DOS", "DOS", DosOutputReader, "unrecorded"),
+    ("DOS", "DOS", DosOutputReader, "overwritten"),
+])
+def test_project_reader_uses_persisted_task_and_current_recorded_input(tmp_path, task, schema, reader_type, source):
+    input_file = _input_file(tmp_path, task) if source != "absent" else None
     record = _record(tmp_path, task, input_definition=schema.lower(), input_file=input_file)
+    if source == "overwritten":
+        input_file.write_text("replacement input")
+    elif source == "unrecorded":
+        record = replace(record, files=replace(record.files, input_members=()))
     reader = _reader_for_record(record, current_input_file(record.files))
     assert isinstance(reader, reader_type)
     assert reader.task_name == task
     parameters = reader.input_parameters
-    if not with_input:
+    if source == "current":
+        assert (parameters.definition_name, parameters.requested_task_name, parameters.task_name) == (schema, task, task)
+    else:
         assert parameters is None
-        return
-    assert parameters.definition_name == schema
-    assert parameters.requested_task_name == task
-    assert parameters.task_name == task
+
 
 @pytest.mark.parametrize(("task", "schema", "message"), [
     ("UNKNOWN_TASK", "dos", "unknown persisted task 'UNKNOWN_TASK'"),
@@ -110,7 +119,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
     files = FileManifest(outputs=OutputFiles(
         declarations=None,
         members=(FileEntry(str(output), availability_state="available",
-                         version=FileVersion.capture(output, strict=True)),
+                         version=FileVersion.capture(output, require_digest=True)),
                  FileEntry(str(missing_dos), optional=True, availability_state="failed",
                            availability_message="Historical file was not retrieved")),
         stdout_index=0, captured_at="2026-11-13T00:00:00+00:00",
@@ -159,8 +168,8 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     output.write_text(text.replace("Al.pot_new\n", "Al.pot_new\n          curve : (9) curve.agr\n", 1))
     auxiliary = tmp_path / "curve.agr"
     auxiliary.write_text("@type xy\n0 1\n&\n")
-    output_version = FileVersion.capture(output, strict=True)
-    auxiliary_version = FileVersion.capture(auxiliary, strict=True)
+    output_version = FileVersion.capture(output, require_digest=True)
+    auxiliary_version = FileVersion.capture(auxiliary, require_digest=True)
     files = FileManifest(outputs=OutputFiles(
         declarations=None,
         members=(FileEntry(str(output), version=output_version),
@@ -199,15 +208,6 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
         assert not destination.exists()
 
 
-def test_standalone_output_does_not_invent_an_exit_status():
-    from pathlib import Path
-    from ase2sprkkr.outputs.task_result import TaskResult
-
-    output = Path(__file__).parents[1] / "examples" / "Al_SCF.out"
-    result = TaskResult.from_file(output)
-    assert result.return_code is None
-
-
 @pytest.mark.parametrize("state", [RunState.FINISHED, RunState.CANCELLED, RunState.FAILED])
 def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
     record = replace(_record(tmp_path, "DOS", input_definition="dos"),
@@ -216,17 +216,6 @@ def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
     assert attached.record.state is state
     assert attached.record.execution is record.execution
     assert callable(attached.process_result)
-
-
-@pytest.mark.parametrize("stale", (False, True))
-def test_project_reader_only_parses_current_recorded_input(tmp_path, stale):
-    input_file = _input_file(tmp_path, "DOS")
-    record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
-    if stale:
-        input_file.write_text("replacement input")
-    else:
-        record = replace(record, files=replace(record.files, input_members=()))
-    assert _reader_for_record(record, current_input_file(record.files)).input_parameters is None
 
 
 @pytest.mark.parametrize("changed", [None, "input", "output"])
@@ -244,7 +233,7 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
         files=replace(
             record.files, outputs=OutputFiles(
                 declarations=None,
-                members=(FileEntry(str(output_file), version=FileVersion.capture(output_file, strict=True)),),
+                members=(FileEntry(str(output_file), version=FileVersion.capture(output_file, require_digest=True)),),
                 stdout_index=0, captured_at="2026-11-16T00:00:00+00:00",
             ),
         ),

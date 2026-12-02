@@ -49,54 +49,36 @@ def application_metadata(record):
 
 
 def _task_definition_for_record(record):
+    task = application_metadata(record)["task"]
     try:
-        return InputParameters.task_registry[application_metadata(record)["task"]]
+        return InputParameters.task_registry[task]
     except RegistryEntryNotFound:
-        raise UnrecoverableProjectResultError(
-            record, f"unknown persisted task {application_metadata(record)['task']!r}"
-        ) from None
-
-
-def _input_parameters_for_record(record, task_definition, input_file):
-    if input_file is None:
-        return None
-    if application_metadata(record).get("input_definition") is None:
-        return None
-
-    input_registry = InputParameters.input_parameters_registry
-    try:
-        definition = input_registry[application_metadata(record).get("input_definition")]
-    except RegistryEntryNotFound:
-        raise UnrecoverableProjectResultError(
-            record,
-            f"unknown persisted input definition {application_metadata(record).get('input_definition')!r}",
-        ) from None
-
-    try:
-        return input_registry.read_for_task(
-            task_definition,
-            input_file,
-            input_definition=definition,
-        )
-    except TaskMismatchError as exc:
-        raise UnrecoverableProjectResultError(
-            record,
-            "persisted task does not match historical input "
-            f"({application_metadata(record)['task']!r} != {exc.task_name!r})",
-        ) from exc
+        raise UnrecoverableProjectResultError(record, f"unknown persisted task {task!r}") from None
 
 
 def _reader_for_record(record, input_file, *, task_definition=None):
     """Create a reader using only the already verified original input."""
     if task_definition is None:
         task_definition = _task_definition_for_record(record)
-    parameters = _input_parameters_for_record(record, task_definition, input_file)
-    reader_class = reader_registry.class_for_task(task_definition)
-    return reader_class(
-        parameters,
-        None,
-        record.execution.directory.local,
-        task_name=application_metadata(record)["task"],
+    metadata = application_metadata(record)
+    task, schema = metadata["task"], metadata.get("input_definition")
+    parameters = None
+    if input_file is not None and schema is not None:
+        registry = InputParameters.input_parameters_registry
+        try:
+            definition = registry[schema]
+        except RegistryEntryNotFound:
+            raise UnrecoverableProjectResultError(
+                record, f"unknown persisted input definition {schema!r}"
+            ) from None
+        try:
+            parameters = registry.read_for_task(task_definition, input_file, input_definition=definition)
+        except TaskMismatchError as exc:
+            raise UnrecoverableProjectResultError(
+                record, f"persisted task does not match historical input ({task!r} != {exc.task_name!r})"
+            ) from exc
+    return reader_registry.class_for_task(task_definition)(
+        parameters, None, record.execution.directory.local, task_name=task,
     )
 
 
