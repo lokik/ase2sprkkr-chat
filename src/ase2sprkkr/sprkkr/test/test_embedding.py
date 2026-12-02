@@ -130,29 +130,26 @@ def test_repeat_creates_distinct_sites_and_preserves_displacement():
     assert result.sites[2].site_type is result.sites[0].site_type
 
 
-def test_incommensurate_repeat_raises_before_mutation():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe")])
-    atoms.cell[0, 0] = 2.3
-    before = atoms.positions.copy()
-    with pytest.raises(ValueError, match="commensurate"):
-        atoms *= (2, 1, 1)
-    assert len(atoms) == 1
-    np.testing.assert_array_equal(atoms.positions, before)
-
-
-def test_extend_refuses_mixed_embedding():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe")])
-    with pytest.raises(ValueError, match="non-embedded"):
-        atoms.extend(SPRKKRAtoms("Cu"))
-
-
-def test_embedded_zero_repeat_retains_empty_embedding_array():
+@pytest.mark.parametrize("operation, error", [
+    ("repeat", "commensurate"), ("extend", "non-embedded"), ("empty", None),
+])
+def test_embedded_operations_preserve_valid_state(operation, error):
     atoms = SPRKKRAtoms.from_embedding(host(), [(0, (0, 0, 0), "Fe")])
-    result = atoms.repeat((0, 1, 1))
-    assert len(result) == 0
-    assert result.arrays[EMBEDDING_ARRAY].shape == (0, 6)
+    if operation == "repeat":
+        atoms.cell[0, 0] = 2.3
+    before = atoms.positions.copy()
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
+            if operation == "repeat":
+                atoms *= (2, 1, 1)
+            else:
+                atoms.extend(SPRKKRAtoms("Cu"))
+        assert len(atoms) == 1
+        np.testing.assert_array_equal(atoms.positions, before)
+    else:
+        result = atoms.repeat((0, 1, 1))
+        assert len(result) == 0
+        assert result.arrays[EMBEDDING_ARRAY].shape == (0, 6)
 
 
 def test_zero_dimensional_atoms_without_host_cannot_make_potential():
