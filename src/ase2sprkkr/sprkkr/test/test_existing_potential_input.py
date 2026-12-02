@@ -23,11 +23,16 @@ def embedded_potential_files(tmp_path):
     return host, cluster
 
 
-def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_potential_files):
-    params = InputParameters.for_task("DOS")
+def embedded_parameters(task="DOS"):
+    params = InputParameters.for_task(task)
     params.CONTROL.CLUTYPE = "embedded"
     params.CONTROL.POTFIL = "host.pot"
     params.CONTROL.POTFIL_CLU = "cluster.pot"
+    return params
+
+
+def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_potential_files):
+    params = embedded_parameters()
     params.CONTROL.SFNFIL = "shape.dat"
     shape = tmp_path / "shape.dat"
     shape.write_text("existing shape input")
@@ -52,10 +57,7 @@ def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_po
 
 
 def test_existing_input_requires_both_embedded_files(tmp_path):
-    params = InputParameters.for_task("SCF")
-    params.CONTROL.CLUTYPE = "embedded"
-    params.CONTROL.POTFIL = "host.pot"
-    params.CONTROL.POTFIL_CLU = "cluster.pot"
+    params = embedded_parameters("SCF")
     (tmp_path / "host.pot").write_text("unimportant")
     with pytest.raises(ValueError, match="POTFIL_CLU"):
         existing_potential_files(params, tmp_path)
@@ -74,10 +76,7 @@ def test_existing_source_loading_is_not_task_applicability_validation(tmp_path, 
     """Reading a valid host/CLUPOT is distinct from launching a supported task."""
     from ase2sprkkr import SPRKKR
 
-    parameters = InputParameters.for_task("CHILANDAU")
-    parameters.CONTROL.CLUTYPE = "embedded"
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.POTFIL_CLU = "cluster.pot"
+    parameters = embedded_parameters("CHILANDAU")
 
     source = load_existing_potential_input(parameters, tmp_path)
     assert source.potential.atoms.embedding_host is not None
@@ -98,10 +97,7 @@ def test_source_loading_rejects_potential_changed_during_parse(
     from ase2sprkkr.potentials.potential_base import PotentialFileChanged
 
     host, _cluster = embedded_potential_files
-    parameters = InputParameters.for_task("DOS")
-    parameters.CONTROL.CLUTYPE = "embedded"
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.POTFIL_CLU = "cluster.pot"
+    parameters = embedded_parameters()
 
     parse = EmbeddedPotential.from_file
     replacement = host.with_suffix(".replacement")
