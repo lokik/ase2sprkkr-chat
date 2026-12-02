@@ -77,21 +77,19 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 
-def register_declared_result_files(result, declarations, manifest, *, warn_missing=True):
+def register_declared_result_files(result, declarations, manifest):
     """Add existing task-declared outputs to the parsed result file registry.
 
     The native OUT FILES table is authoritative for observed names and types.
     A task declaration fills gaps but never overrides a file already registered
-    by the parser. Absent files are not registered; required ones can warn.
+    by the parser. Availability and missing-output diagnostics belong to the manifest.
     This must run after the calculation's outputs have been made available
     locally (for persistent/remote runs, after result-file retrieval).
     """
-    import warnings
-
     from ..result_files import ResultFile
 
     if not any(role == "output" for role, _ in declarations):
-        return ()
+        return
 
     directory = Path(result.directory).expanduser().absolute()
 
@@ -107,8 +105,6 @@ def register_declared_result_files(result, declarations, manifest, *, warn_missi
     }
     known_formats = ResultFile.definitions
     task = result.task_name.upper()
-    registered_now = []
-    missing_required = set()
 
     def result_key(path):
         """Retain the historical accessors for recognized structured outputs."""
@@ -141,12 +137,9 @@ def register_declared_result_files(result, declarations, manifest, *, warn_missi
         if role != "output" or not declaration.collect:
             continue
         declared = local_path(declaration.pathname)
-        pattern = os.fspath(declared)
         found = [path for path in captured
                  if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
                                         directory=declaration.kind == "directory")]
-        if not found and not declaration.optional:
-            missing_required.add(pattern)
 
         hint = declaration.type
         file_type = hint.lower() if hint and hint.lower() in known_formats else None
@@ -171,16 +164,7 @@ def register_declared_result_files(result, declarations, manifest, *, warn_missi
 
             result.files.add_file(key, str(path), file_type)
             registered[path] = key
-            registered_now.append(key)
 
-    if warn_missing and missing_required:
-        warnings.warn(
-            f"{task} result is missing required output file(s): "
-            + ", ".join(sorted(missing_required)),
-            RuntimeWarning,
-            stacklevel=2,
-        )
-    return tuple(registered_now)
 
 
 def import_declarations(result, parameters, declarations, *, output_path=None, potential_path=None, extra_paths=()):
