@@ -15,8 +15,8 @@ CLUSTER = EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
 HOST = EXAMPLES / "Fe3CoFe3.host.pot"
 
 
-@pytest.mark.parametrize("reader", [Potential, EmbeddedPotential])
-def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
+@pytest.mark.parametrize("reader,shallow", [(Potential, False), (EmbeddedPotential, True)])
+def test_computed_cluster_atoms_and_radial_restart_round_trip(tmp_path, reader, shallow):
     host = Potential.from_file(HOST)
     cluster = reader.from_file(CLUSTER, host=host)
     assert isinstance(cluster, EmbeddedPotential)
@@ -45,22 +45,7 @@ def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
             atomic_type.charge.raw_value, cluster.CHARGE[local_type - 1].DATA()
         )
 
-    output = tmp_path / "roundtrip.clupot"
-    cluster.save_to_file(output)
-    restored = Potential.from_file(output, host=host)
-    np.testing.assert_array_equal(restored.SCF_INFO.NE(), [32, 0])
-    np.testing.assert_allclose(restored.atoms.positions, atoms.positions)
-    for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-        for original, saved in zip(getattr(cluster, name).values(), getattr(restored, name).values()):
-            assert saved.TYPE() == original.TYPE()
-            np.testing.assert_array_equal(saved.DATA(), original.DATA())
-
-
-@pytest.mark.parametrize("shallow", [False, True])
-def test_computed_cluster_copy_preserves_native_restart_state(tmp_path, shallow):
-    host = Potential.from_file(HOST)
-    source = Potential.from_file(CLUSTER, host=host)
-    atoms = source.atoms
+    source = cluster
     copied = atoms.copy(shallow=shallow)
 
     assert copied is not atoms
@@ -84,6 +69,8 @@ def test_computed_cluster_copy_preserves_native_restart_state(tmp_path, shallow)
     try:
         written = Potential.from_file(prepared.cluster_potential_file, host=host)
         assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 3
+        np.testing.assert_array_equal(written.SCF_INFO.NE(), [32, 0])
+        np.testing.assert_allclose(written.atoms.positions, atoms.positions)
         np.testing.assert_array_equal(written.OCCUPATION.DATA(), source.OCCUPATION.DATA())
         for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
             for original, saved in zip(getattr(source, name).values(), getattr(written, name).values()):

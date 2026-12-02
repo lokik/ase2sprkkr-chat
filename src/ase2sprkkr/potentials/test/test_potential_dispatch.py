@@ -53,8 +53,14 @@ def test_specific_potential_classes_reject_opposite_format():
 
 
 
-def test_common_reader_consumes_nonseekable_stream_once():
+def test_common_reader_consumes_nonseekable_stream_once(tmp_path):
+    from io import StringIO
     contents = CLUPOT.read_text(encoding="utf-8")
+    stream = StringIO(contents)
+    assert Potential.is_cluster_file(stream) and stream.tell() == 0
+    assert not Potential.is_cluster_file(StringIO("TITLE 'NQCLU 2'\nGLOBAL SYSTEM PARAMETER\nNQ 2\n"))
+    assert Potential.is_cluster_file(CLUPOT)
+    assert not Potential.is_cluster_file(tmp_path / "missing.pot")
 
     class Stream:
         def __init__(self, data):
