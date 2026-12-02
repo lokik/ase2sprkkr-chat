@@ -180,25 +180,29 @@ class TestDefinitions:
     def test_bsf_native_mode_contract(self, name):
         definition = InputParameters.definition("BSF")
         ip = InputParameters.create(name)
-        ip.CONTROL.POTFIL = "x"
         ek = name == "BSFEK"
-        with pytest.raises(DataValidityError, match=(
-            "TASK.KPATH or TASK.KA" if ek else "TASK.NK1 is required"
-        )):
-            ip.validate("save")
+        missing = ("KA", "KE") if ek else ("NK1", "NK2", "K1", "K2")
+        for why in ("setup", "save"):
+            paths = {issue.path for issue in ip.validate(why, report_invalid="ignore")
+                     if isinstance(issue, DataValidityError)}
+            assert {("TASK", item) for item in missing} <= paths
         if ek:
             ip.TASK.KPATH = 1
         else:
-            self.set_bsfkk_grid(ip)
-            ip.TASK.KA = [[0., 0., 0.]]
+            ip.TASK.set({"NK1": 10, "NK2": 10, "KA": [[2., 2., 0.]],
+                         "K1": [3., 2., 0.], "K2": [2., 3., 0.]})
             assert ip.ENERGY.GRID().tolist() == ["0"]
             assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
+        ip.validate("setup")
+        with pytest.raises(DataValidityError, match="POTFIL"):
+            ip.validate("save")
+        ip.CONTROL.POTFIL = "x"
         text = ip.to_string(validate=True)
         assert f"\tNE={{{200 if ek else 1}}}" in text
         if ek:
             assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
         else:
-            assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
+            assert "\n\tKA={2.0,2.0,0.0}" in text and "\n\tKA1=" not in text
         parsed = definition.read_from_string(text)
         assert parsed.name == ip.name == "bsf"
         assert parsed.task_name == name
@@ -206,6 +210,10 @@ class TestDefinitions:
             assert parsed.TASK.KPATH() == "1"
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
         assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
+        if not ek:
+            parsed.TASK.K2.set([4., 2., 0.])
+            with pytest.raises(DataValidityError, match="nondegenerate plane"):
+                parsed.validate("setup")
 
         from ..task_definition import TaskMismatchError
         from io import StringIO
@@ -257,7 +265,9 @@ class TestDefinitions:
         with catch_warnings_of(DataValidityWarning) as found:
             bsfkk.ENERGY.NE = 3
             bsfkk.CONTROL.DATASET = "Fe"
-            bsfkk.validate("set")
+            bsfkk.TASK.KPATH = 1
+            bsfkk.validate("setup")
+            bsfkk.TASK.KPATH.clear()
             bsfkk.ENERGY.NE = 1
         assert not found
         assert bsfkk.task_name == "BSFKK"
@@ -279,6 +289,10 @@ class TestDefinitions:
         assert bsfek.ENERGY.NE().tolist() == [1]
         assert bsfek.task_name == "BSFKK"
         assert bsfek.requested_task_name == "BSFEK"
+        self.set_bsfkk_grid(bsfek)
+        with catch_warnings_of(DataValidityWarning) as found:
+            bsfek.validate("setup")
+        assert not found
 
         # Without an explicit requested task, NE may select either mode
         # without a mismatch warning.

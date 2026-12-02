@@ -8,6 +8,7 @@ from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.definitions._sections import ENERGY, TASK
 from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
 from ase2sprkkr.common.warnings import DataValidityError
+from ase2sprkkr.common.dangerous_values import DangerousValue
 
 
 @pytest.mark.parametrize("native, defaults", [(False, (-6., 4.)), (True, (-8., 5.))])
@@ -127,5 +128,8 @@ def test_optional_absolute_bounds_do_not_disable_relative_pair_validation():
     p.ENERGY.SPLITSS = True
     assert {error.path for error in p.validate("setup", report_invalid="ignore")
             if isinstance(error, DataValidityError)} == {("ENERGY", "GRID", 1), ("ENERGY", "NE", 1)}
-    p.ENERGY.set({"GRID": [3, 3], "NE": [32, 32]})
+    p.ENERGY.NE.set([32, 32])
+    p.ENERGY.GRID.set(DangerousValue(3, validate=False))
+    p.ENERGY.validate("setup")
+    p.ENERGY.GRID.set([3, 3])
     p.validate("setup")
