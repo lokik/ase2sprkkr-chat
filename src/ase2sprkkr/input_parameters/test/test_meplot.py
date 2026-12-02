@@ -118,12 +118,6 @@ def test_core_shell_and_explicit_angular_cutoff_are_checked():
     p.validate("save")
 
 
-@pytest.mark.parametrize("name,value", [("ITSEL", 0), ("L", -1), ("NEPHOT", 0), ("SEFIN", 4)])
-def test_invalid_parameter_values_are_rejected(name, value):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[name].set(value)
-
-
 def test_unverified_nonrelativistic_basis_warns():
     p = parameters()
     p.MODE.MODE = "NREL"

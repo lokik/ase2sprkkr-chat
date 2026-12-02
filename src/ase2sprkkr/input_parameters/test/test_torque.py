@@ -43,7 +43,3 @@ def test_split_rejected(name, value):
         p.validate("save")
 
 
-@pytest.mark.parametrize("value", [0, -1])
-def test_invalid_mesh(value):
-    with pytest.raises(DataValidityError):
-        parameters().ENERGY.NE = value

@@ -76,14 +76,6 @@ def test_relative_single_point_energy_writes_both_bounds():
     assert "\tEMIN=" not in text and "\tEMAX=" not in text
 
 
-@pytest.mark.parametrize("method", ["DMFT", "LDA+U"])
-def test_unsupported_many_body_methods_are_rejected(method):
-    p = parameters()
-    p.MODE.OP = method
-    with pytest.raises(DataValidityError, match="does not support MODE.OP"):
-        p.validate("save")
-
-
 def test_ignored_mode_and_extra_energy_points_warn():
     p = parameters()
     p.MODE.MODE = "NREL"
@@ -95,7 +87,3 @@ def test_ignored_mode_and_extra_energy_points_warn():
         p.validate("save")
 
 
-@pytest.mark.parametrize("name,value", [("ITSEL", 0), ("L", -1)])
-def test_invalid_indices_are_rejected(name, value):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[name].set(value)

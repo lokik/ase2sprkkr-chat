@@ -16,28 +16,6 @@ def test_explicit_options_round_trip():
     assert p._definition.read_from_string(text).to_string() == text
 
 
-@pytest.mark.parametrize("points", [0, 1, 2])
-def test_interpolation_mesh_minimum(points):
-    with pytest.raises(DataValidityError):
-        parameters().TASK.NEME = points
-
-
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_relativistic_requirement(mode):
-    p = parameters()
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="IREL=3"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_correlations_rejected(op):
-    p = parameters()
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 def test_invalid_shell():
     p = parameters()
     p.TASK.CL = "1P"

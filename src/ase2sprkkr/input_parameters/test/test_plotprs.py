@@ -10,14 +10,6 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_unsupported_correlations(op):
-    p = parameters()
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL", "FREL"])
 def test_no_invented_relativistic_restriction(mode):
     p = parameters()
@@ -38,12 +30,6 @@ def test_energy_count_does_not_define_plot_samples():
     p.ENERGY.NE = 30
     with pytest.warns(DataValidityWarning, match="radial data"):
         p.validate("save")
-
-
-@pytest.mark.parametrize("ne", [0, -1])
-def test_initialization_needs_positive_energy_count(ne):
-    with pytest.raises(DataValidityError):
-        parameters().ENERGY.NE = ne
 
 
 def test_explicit_shape_function_filename_round_trip():

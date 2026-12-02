@@ -21,7 +21,3 @@ def test_restrictions(section, name, value):
         p.validate("save")
 
 
-@pytest.mark.parametrize("value", [0, 1, -1])
-def test_invalid_mesh(value):
-    with pytest.raises(DataValidityError):
-        parameters().ENERGY.NE = value

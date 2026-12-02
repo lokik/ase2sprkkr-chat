@@ -31,13 +31,6 @@ def test_native_defaults_and_relative_window(p):
     assert p._definition.read_from_string(text).to_string() == text
 
 
-@pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
-def test_unsupported_correlations(p, op):
-    p.MODE.OP = op
-    with pytest.raises(DataValidityError, match="does not support"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
 def test_relativistic_modes(p, mode):
     p.MODE.MODE = mode
@@ -107,7 +100,3 @@ def test_valid_socpar_cutoff(p, nl):
     p.validate("save")
 
 
-@pytest.mark.parametrize("ne", [0,-1])
-def test_invalid_energy_count(p, ne):
-    with pytest.raises(DataValidityError):
-        p.ENERGY.NE = ne

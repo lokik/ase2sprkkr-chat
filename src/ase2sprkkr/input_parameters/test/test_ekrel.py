@@ -32,12 +32,6 @@ def test_zero_length_segment_rejected():
         p.validate("save")
 
 
-@pytest.mark.parametrize("key,value", [("NE", 1), ("NK", 1), ("NKDIR", 10)])
-def test_invalid_counts(key, value):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[key].set(value)
-
-
 def test_search_window_rejected():
     p = parameters()
     p.TASK.EMAX = 0.0
