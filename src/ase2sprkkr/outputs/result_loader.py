@@ -394,15 +394,8 @@ class ResultLoader:
         Uncaptured imports additionally track discovered sources and missing
         candidates, which may change the next import.
         """
-        manifest = result_file_manifest(result)
-        if manifest is not None:
-            from kkrunner.files.versions import current_input_file
-            from .output_only_result import OutputOnlyResult
-
-            return ("output" in result.files and result.files["output"].is_current()
-                    and (isinstance(result, OutputOnlyResult) or
-                         current_input_file(manifest) == (None if result.input_file is None
-                                                          else os.fspath(result.input_file))))
+        if result_file_manifest(result) is not None:
+            return result.captured_sources_are_current()
         if "output" not in result.files or result.files["output"].observed_version is None:
             return False
         try:

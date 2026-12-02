@@ -101,6 +101,18 @@ class TaskResult:
         if record is not None and self.return_code == record.return_code:
             return run_result_version(record)
 
+    def captured_sources_are_current(self):
+        """Check only the recorded OUT and the input actually selected for parsing."""
+        from .file_provenance import result_file_manifest
+        from .output_only_result import OutputOnlyResult
+        from kkrunner.files.versions import current_input_file
+
+        manifest = result_file_manifest(self)
+        return (manifest is not None and "output" in self.files and self.files["output"].is_current()
+                and (isinstance(self, OutputOnlyResult) or
+                     current_input_file(manifest) == (None if self.input_file is None
+                                                      else os.fspath(self.input_file))))
+
     def _own_workspace(self, workspace):
         """Keep application-owned temporary files until this result is released."""
         from weakref import finalize
