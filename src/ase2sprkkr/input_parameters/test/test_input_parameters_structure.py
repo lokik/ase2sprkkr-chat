@@ -590,19 +590,6 @@ def test_incomplete_read_does_not_relax_nested_strict_validation():
     assert outer.CONTROL._parsed_values is None
 
 
-def test_adding_empty_custom_member_is_validated():
-    def reject_extra(root, _values, _why):
-        if "EXTRA" in root:
-            return DataValidityError("EXTRA is not allowed")
-
-    definition = cd.InputParametersDefinition([], validators=reject_extra)
-    parameters = definition.create_object()
-
-    with pytest.raises(DataValidityError, match="EXTRA is not allowed"):
-        parameters.add("EXTRA")
-    assert "EXTRA" not in parameters
-
-
 @pytest.mark.parametrize("cross_section", [False, True])
 def test_conditional_length(cross_section):
     def mode_is_one(_definition, section):

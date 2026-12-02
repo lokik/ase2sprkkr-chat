@@ -38,7 +38,7 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
     assert config.running.mpi_warning() is True
     assert "legacy" not in config.profiles
 
-    with pytest.warns(FutureWarning):
+    with pytest.warns(FutureWarning, match="config.executables.dir is deprecated"):
         config.running.mpi.set(8)
 
     assert "legacy" in config.profiles
