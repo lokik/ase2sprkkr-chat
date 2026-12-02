@@ -86,34 +86,32 @@ def test_unknown_runtime_executor_is_rejected():
         SPRKKRProfile(executor="custom").target
 
 
-def test_auto_mpi_preserves_optional_fallback(tmp_path):
-    path = tmp_path / "test.inp"
-    path.write_text("data")
-    spec = SPRKKRProfile(mpi="auto").create_execution(
-        "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=True
+@pytest.mark.smoke
+@pytest.mark.parametrize("mpi,supported,expected", [
+    ("auto", True, MpiSpec.from_value("auto")),
+    (8, True, MpiSpec.from_value(8)),
+    (8, False, MpiSpec()),
+    (False, True, MpiSpec()),
+    (["mpirun", "-np", "4"], True, MpiSpec(required=True, launcher=("mpirun", "-np", "4"))),
+])
+def test_execution_declares_serial_and_mpi_commands(tmp_path, mpi, supported, expected):
+    input_file = SimpleNamespace(name=str(tmp_path / "Fe.inp"))
+    output_file = SimpleNamespace(name=str(tmp_path / "Fe.out"))
+    profile = SPRKKRProfile(executable_dir="/opt/sprkkr", executable_suffix="_v97", mpi=mpi)
+    spec = profile.create_execution(
+        "kkrscf", input_file, output_file, tmp_path,
+        input_files=(input_file, str(tmp_path / "Fe.pot")),
+        output_files=(str(tmp_path / "Fe_DOS.dos"),), mpi_supported=supported,
     )
-    assert spec.mpi == MpiSpec.from_value("auto")
-    assert spec.mpi_argv == ("kkrscfMPI", path.name)
-    assert spec.argv == ("kkrscf",)
-    assert spec.mpi_uses_stdin is False
-
-
-def test_explicit_mpi_process_count_and_serial_selection(tmp_path):
-    path = tmp_path / "test.inp"
-    path.write_text("data")
-    mpi = SPRKKRProfile(mpi=8).create_execution(
-        "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=True
-    )
-    assert mpi.mpi.process_count == 8
-    assert mpi.mpi.required
-    for profile, supported in ((SPRKKRProfile(mpi=8), False), (SPRKKRProfile(mpi=False), True)):
-        serial = profile.create_execution(
-            "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=supported,
-        )
-        assert serial.mpi == MpiSpec()
-        assert serial.mpi_argv is None
-        assert serial.argv == ("kkrscf",)
-        assert serial.files.stdin.local_path == str(path)
+    assert spec.argv == ("/opt/sprkkr/kkrscf_v97",)
+    assert spec.mpi == expected
+    assert spec.mpi_argv == (None if expected == MpiSpec() else ("/opt/sprkkr/kkrscf_v97MPI", "Fe.inp"))
+    assert not spec.mpi_uses_stdin
+    assert spec.stdin is input_file and spec.stdout is output_file
+    assert spec.files.input_path == input_file.name
+    assert spec.files.stdin.local_path == input_file.name
+    assert tuple(entry.local_path for entry in spec.files.inputs) == (input_file.name, str(tmp_path / "Fe.pot"))
+    assert tuple(entry.local_path for entry in spec.files.outputs.entries) == (output_file.name, str(tmp_path / "Fe_DOS.dos"))
 
 
 def test_mpi_command_uses_same_input_path_on_local_and_ssh_targets(tmp_path):

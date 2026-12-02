@@ -53,103 +53,39 @@ class _ReadData(dict):
         self.updated.append(atoms)
 
 
-def test_empty_atoms_are_not_treated_as_missing_by_calculator(monkeypatch):
+def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, tmp_path):
     atoms = Atoms()
-    calculator = SPRKKR(atoms=atoms)
-    seen = []
-    generated = object()
-
-    def from_atoms(value):
-        seen.append(value)
-        return generated
-
-    monkeypatch.setattr(Potential, "from_atoms", staticmethod(from_atoms))
-    calculator._potential = None
-
-    assert calculator.atoms is not None
-    assert len(calculator.atoms) == 0
-    assert calculator.potential is generated
-    assert seen == [calculator.atoms]
-
-
-def test_empty_atoms_are_explicit_when_potential_is_also_supplied():
-    with pytest.raises(ValueError, match="both atoms and potential"):
-        SPRKKR(atoms=Atoms(), potential=_PotentialLike(bulk("Fe")))
-
-
-def test_potential_with_empty_atoms_replaces_calculator_atoms():
-    calculator = SPRKKR(atoms=bulk("Fe"))
-    atoms = Atoms()
-    potential = _PotentialLike(atoms)
-
-    calculator.potential = potential
-
-    assert calculator.atoms is atoms
-
-
-def test_explicit_empty_atoms_override_default_atoms(monkeypatch, tmp_path):
-    explicit_atoms = Atoms()
     default_atoms = bulk("Fe")
-    generated = object()
+    with pytest.raises(ValueError, match="both atoms and potential"):
+        SPRKKR(atoms=atoms, potential=_PotentialLike(default_atoms))
+
+    calculator = SPRKKR(atoms=default_atoms)
+    calculator.potential = _PotentialLike(atoms)
+    assert calculator.atoms is atoms
     seen = []
-
-    def from_atoms(value):
-        seen.append(value)
-        return generated
-
-    monkeypatch.setattr(Potential, "from_atoms", staticmethod(from_atoms))
-
+    generated = object()
+    monkeypatch.setattr(Potential, "from_atoms", staticmethod(lambda value: seen.append(value) or generated))
+    calculator._potential = None
+    assert calculator.potential is generated
     resolved = preparation.resolve_potential_and_atoms(
-        potential=None,
-        atoms=explicit_atoms,
-        potential_file=None,
-        default_potential=None,
-        default_atoms=default_atoms,
-        restart_scf=False,
-        directory=tmp_path,
+        potential=None, atoms=atoms, potential_file=None,
+        default_potential=None, default_atoms=default_atoms,
+        restart_scf=False, directory=tmp_path,
     )
-
-    assert resolved.potential is generated
-    assert resolved.atoms is explicit_atoms
+    assert resolved.potential is generated and resolved.atoms is atoms
     assert resolved.filename is None
-    assert seen == [explicit_atoms]
+    assert seen == [atoms, atoms]
 
-
-def test_empty_atoms_are_not_skipped_by_empty_sphere_policy(monkeypatch):
-    atoms = Atoms()
     calls = []
-
-    monkeypatch.setattr(
-        preparation,
-        "add_empty_spheres",
-        lambda value, **kwargs: calls.append((value, kwargs)),
-    )
-
-    preparation.resolve_empty_spheres(
-        input_parameters=None,
-        atoms=atoms,
-        empty_spheres=True,
-        default_empty_spheres=False,
-    )
-
+    monkeypatch.setattr(preparation, "add_empty_spheres", lambda value, **kw: calls.append((value, kw)))
+    preparation.resolve_empty_spheres(input_parameters=None, atoms=resolved.atoms,
+                                      empty_spheres=True, default_empty_spheres=False)
     assert calls == [(atoms, {})]
-
-
-def test_empty_atoms_are_used_for_filename_symbols(monkeypatch):
-    atoms = Atoms()
     monkeypatch.setattr(preparation, "filename_from_symbols", lambda symbols: "empty")
-
-    assert (
-        preparation.symbols_for_filenames(
-            atoms,
-            input_parameters=None,
-            input_file=None,
-            potential_file=None,
-            default_input_file=None,
-            default_potential_file=None,
-        )
-        == "empty"
-    )
+    assert preparation.symbols_for_filenames(
+        atoms, input_parameters=None, input_file=None, potential_file=None,
+        default_input_file=None, default_potential_file=None,
+    ) == "empty"
 
 
 def test_configuration_trait_preserves_empty_atoms_and_explicit_io_data():

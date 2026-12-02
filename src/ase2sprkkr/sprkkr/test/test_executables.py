@@ -111,22 +111,25 @@ def test_only_explicitly_enabled_tasks_resolve_embedded_executable(task, native_
     from ase2sprkkr import InputParameters
 
     parameters = InputParameters.create(task)
-    parameters.CONTROL.CLUTYPE = "embedded"
     definition = parameters.task_definition
+    assert resolve_task_executable(definition, parameters) == definition.executable
+    parameters.CONTROL.CLUTYPE = "embedded"
     assert ("embedded" in definition.supports) == (native_name is not None)
     if native_name is None:
         with pytest.raises(ValueError, match="not enabled for embedded-cluster"):
             resolve_task_executable(definition, parameters)
     else:
-        assert resolve_task_executable(definition, parameters) == native_name
+        from types import SimpleNamespace
+        from ..profile import SPRKKRProfile
 
-
-def test_normal_task_resolution_does_not_use_embedding_gate():
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-    parameters = InputParameters.create("TORQUE")
-    assert "embedded" not in parameters.task_definition.supports
-    assert resolve_task_executable(parameters.task_definition, parameters) == "kkrgen"
+        executable = resolve_task_executable(definition, parameters)
+        assert executable == native_name
+        spec = SPRKKRProfile(executable_dir="/opt/sprkkr", mpi=2).create_execution(
+            executable, SimpleNamespace(name="/tmp/cluster.inp"), "/tmp/Fe.out", "/tmp",
+            mpi_supported=True,
+        )
+        assert spec.argv == (f"/opt/sprkkr/{native_name}",)
+        assert spec.mpi_argv == (f"/opt/sprkkr/{native_name}MPI", "cluster.inp")
 
 
 @pytest.mark.parametrize("source", ["potential", "path", "input"])

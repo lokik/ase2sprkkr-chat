@@ -25,6 +25,11 @@ def test_profile_shell_strings_round_trip_to_runtime_argv(tmp_path):
     configured.host.set("cluster")
     configured.backend.set("direct")
     configured.detached.set(True)
+    configured.shared_filesystem.set(True)
+    configured.local_root.set("/mnt/work")
+    configured.remote_root.set("/scratch/work")
+    configured.input_sync.set("always")
+    configured.output_sync.set("changed")
     config.profiles.add("single").mpi.set(["srun"])
 
     save_configuration_yaml(config, path)
@@ -38,6 +43,11 @@ def test_profile_shell_strings_round_trip_to_runtime_argv(tmp_path):
     load_configuration_yaml(loaded, path)
     profile = resolve_sprkkr_profile("cluster", configuration=loaded)
 
+    assert not SPRKKRProfile().shared_filesystem
+    assert profile.shared_filesystem and profile.launch_parameters.shared_filesystem
+    spec = profile.create_execution("kkrscf", "/mnt/work/run.inp", "/mnt/work/run.out", "/mnt/work")
+    assert spec.mapping.shared_filesystem
+    assert spec.files.input_sync == spec.files.output_sync == "never"
     assert profile.name == "cluster"
     assert profile.mpi == ("srun", "-n", "8")
     assert profile.ssh_options == ("-p", "2222", "-i", "/tmp/key file")
@@ -117,22 +127,3 @@ def test_invalid_profile_object_is_not_silently_treated_as_local():
 
     with pytest.raises(TypeError, match="Expected a profile"):
         resolve_sprkkr_profile(SimpleNamespace(executr="ssh"))
-
-
-def test_shared_filesystem_profile_round_trip(tmp_path):
-    path = tmp_path / "config.yaml"
-    config = definition.create_object()
-    config.profiles.set({"cluster": {
-        "executor": "ssh", "host": "cluster", "shared_filesystem": True,
-        "local_root": "/mnt/work", "remote_root": "/scratch/work",
-        "input_sync": "always", "output_sync": "changed",
-    }})
-    save_configuration_yaml(config, path)
-    restored = definition.create_object()
-    load_configuration_yaml(restored, path)
-    profile = resolve_sprkkr_profile("cluster", configuration=restored)
-    assert not SPRKKRProfile().shared_filesystem
-    assert profile.shared_filesystem and profile.launch_parameters.shared_filesystem
-    spec = profile.create_execution("kkrscf", "/mnt/work/run.inp", "/mnt/work/run.out", "/mnt/work")
-    assert spec.mapping.shared_filesystem
-    assert spec.files.input_sync == spec.files.output_sync == "never"
