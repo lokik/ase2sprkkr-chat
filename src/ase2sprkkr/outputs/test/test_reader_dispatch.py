@@ -113,6 +113,8 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
     # Historical reads may only use their selected original input.
     assert reader_registry.detect(output, input_candidates=()) == "DOS"
     assert reader_registry.detect(output, input_candidates=(inp,)) == "SPLEED"
+    output.write_bytes(b"TASK = NONE\nunrecognized legacy output\n")
+    assert reader_registry.detect(output) == "SPLEED"
 
     # A definite native fingerprint wins even if the paired INP disagrees.
     output.write_bytes(
@@ -137,25 +139,14 @@ def test_only_explicitly_task_marked_matching_input_is_considered(tmp_path):
 
     # Invalid or task-less INP cannot silently become an SCF match.
     matched = tmp_path / "run.inp"
-    matched.write_text("CONTROL\n  DATASET = example\n")
-    assert reader_registry.detect(output) == "DOS"
-    matched.write_text("not a valid SPR-KKR input")
-    assert reader_registry.detect(output) == "DOS"
+    for text in ("CONTROL\n  DATASET = example\n", "not a valid SPR-KKR input"):
+        matched.write_text(text)
+        assert reader_registry.detect(output) == "DOS"
 
     # Both suffixes existing is ambiguous even when one looks plausible.
     matched.write_text(InputParameters.create("SPLEED").to_string(validate=False))
     (tmp_path / "run.in").write_text(InputParameters.create("SCF").to_string(validate=False))
     assert reader_registry.detect(output) == "DOS"
-
-
-def test_task_from_paired_input_when_stdout_has_no_fingerprint(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    output = tmp_path / "spectroscopy.out"
-    inp = tmp_path / "spectroscopy.inp"
-    inp.write_text(InputParameters.create("SPLEED").to_string(validate=False))
-    output.write_bytes(b"TASK = NONE\nunrecognized legacy output\n")
-    assert reader_registry.detect(output) == "SPLEED"
 
 
 def test_builtin_legacy_output_fingerprints(tmp_path):
