@@ -46,6 +46,8 @@ def test_calculator_uses_configured_default_profile(monkeypatch):
     local = SPRKKR(profile="local").profile
     assert local.name == "local" and local.executable_dir == "/local"
     assert local.mpi == "auto" and local.mpi_warning is True
+    assert local.with_overrides(mpi=2).name == "local"
+    assert calculator.profile.with_overrides(mpi=4).name == "cluster"
 
 
 def test_calculator_init_overrides_copy_explicit_profile(monkeypatch):
@@ -53,7 +55,7 @@ def test_calculator_init_overrides_copy_explicit_profile(monkeypatch):
     profile = SPRKKRProfile(
         executable_dir="/old",
         executable_suffix=".old",
-        mpi=2,
+        mpi=2, name="created-by-caller",
     )
 
     calculator = SPRKKR(
@@ -66,10 +68,10 @@ def test_calculator_init_overrides_copy_explicit_profile(monkeypatch):
     assert calculator.profile == SPRKKRProfile(
         executable_dir="/new",
         executable_suffix=".new",
-        mpi=6,
+        mpi=6, name="created-by-caller",
     )
     assert calculator.profile is not profile
-    assert profile == SPRKKRProfile("/old", ".old", 2)
+    assert profile == SPRKKRProfile("/old", ".old", 2, name="created-by-caller")
 
 
 def test_calculate_temporary_override_preserves_calculator_profile(monkeypatch):
