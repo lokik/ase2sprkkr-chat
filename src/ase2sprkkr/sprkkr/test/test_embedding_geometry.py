@@ -43,16 +43,17 @@ def test_cubic_orbit_and_unique_bulk_sites():
     assert symmetry.equivalent_sites(HostSite(0, (0, 0, 0))) == (HostSite(0, (0, 0, 0)),)
 
 
-@pytest.mark.parametrize("host,center,site,expected", [
-    (Atoms("Cu2", scaled_positions=[[.25, 0, 0], [.75, 0, 0]], cell=[2, 3, 4], pbc=True),
-     (0., 0., 0.), HostSite(0, (0, 0, 0)), HostSite(1, (-1, 0, 0))),
-    (Atoms("CsCl", scaled_positions=[[0, 0, 0], [.5, .5, .5]], cell=[2, 2, 2], pbc=True),
-     HostSite(0, (0, 0, 0)), HostSite(1, (1, 0, 0)), HostSite(1, (-2, -1, -1))),
+@pytest.mark.parametrize("symbols, positions, cell, center, source, expected", [
+    ("Cu2", [[.25, 0, 0], [.75, 0, 0]], [2, 3, 4], (0., 0., 0.),
+     HostSite(0, (0, 0, 0)), HostSite(1, (-1, 0, 0))),
+    ("CsCl", [[0, 0, 0], [.5, .5, .5]], [2, 2, 2], HostSite(0, (0, 0, 0)),
+     HostSite(1, (1, 0, 0)), HostSite(1, (-2, -1, -1))),
 ])
-def test_inversion_maps_basis_site_and_cell_image(host, center, site, expected):
+def test_inversion_maps_basis_site_and_cell(symbols, positions, cell, center, source, expected):
+    host = Atoms(symbols, scaled_positions=positions, cell=cell, pbc=True)
     symmetry = EmbeddingSymmetry(host, center)
     inversion = next(op for op in symmetry.operations if np.allclose(op.rotation, -np.eye(3)))
-    assert symmetry.map_site(site, inversion) == expected
+    assert symmetry.map_site(source, inversion) == expected
 
 
 def test_cartesian_centre_must_be_fixed_in_real_space():
@@ -76,30 +77,21 @@ def test_displacement_rotates_and_is_not_made_periodic():
         symmetry.transform_displacement(shift, object())
 
 
-def test_2d_symmetry_only_repeats_in_plane_and_preserves_normal():
-    host = Atoms("Cu2", positions=[[0, 0, 0], [0, 0, 2]],
-                 cell=[2, 2, 10], pbc=(True, True, False))
+@pytest.mark.parametrize("flat", (False, True))
+def test_2d_symmetry_only_repeats_in_plane_and_preserves_normal(flat):
+    host = Atoms("Cu" if flat else "Cu2",
+                 positions=[[0, 0, 0]] if flat else [[0, 0, 0], [0, 0, 2]],
+                 cell=[2, 2, 0 if flat else 10], pbc=(True, True, False))
     symmetry = EmbeddingSymmetry(host, HostSite(0, (0, 0)))
     assert len(symmetry.operations) >= 4
-    assert all(np.allclose([0, 0, 1] @ op.rotation, [0, 0, 1])
-               for op in symmetry.operations)
+    assert all(np.allclose([0, 0, 1] @ op.rotation, [0, 0, 1]) for op in symmetry.operations)
     orbit = set(symmetry.equivalent_sites(HostSite(0, (1, 0))))
-    assert orbit == {
-        HostSite(0, (1, 0)), HostSite(0, (-1, 0)),
-        HostSite(0, (0, 1)), HostSite(0, (0, -1)),
-    }
-    # Unusual native N5VEC coefficients are not silently dropped.
-    native = HostSite(0, (1, 0, 0, 0, 2))
-    images = symmetry.equivalent_sites(native)
-    assert len(images) == 4
-    assert all(s.translations(host)[4] == 2 for s in images)
-
-
-def test_2d_flat_cell_with_zero_third_lattice_vector():
-    host = Atoms("Cu", positions=[[0, 0, 0]],
-                 cell=[[2, 0, 0], [0, 2, 0], [0, 0, 0]], pbc=(True, True, False))
-    symmetry = EmbeddingSymmetry(host, HostSite(0, (0, 0)))
-    assert len(symmetry.equivalent_sites(HostSite(0, (1, 0)))) == 4
+    assert orbit == {HostSite(0, index) for index in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+    if not flat:
+        native = HostSite(0, (1, 0, 0, 0, 2))
+        images = symmetry.equivalent_sites(native)
+        assert len(images) == 4
+        assert all(s.translations(host)[4] == 2 for s in images)
 
 
 def test_radius_and_coordination_shells_for_cubic_host():
@@ -123,16 +115,15 @@ def test_2d_radius_never_enumerates_third_dimension():
     assert all(len(s.cell_index) == 2 for s in result)
 
 
-def test_empty_or_invalid_region_and_duplicates():
-    host = cubic()
-    with pytest.raises(ValueError, match="radius"):
-        embedding_sites_within_radius(host, (0, 0, 0), -1)
-    with pytest.raises(ValueError, match="shells"):
-        embedding_sites_within_shells(host, (0, 0, 0), -1)
-    with pytest.raises(ValueError, match="too large"):
-        embedding_sites_within_radius(host, (0, 0, 0), 20, max_candidates=10)
-    with pytest.raises(ValueError, match="center"):
-        embedding_sites_within_radius(host, [], 2)
+@pytest.mark.parametrize("search, center, extent, kwargs, error", [
+    (embedding_sites_within_radius, (0, 0, 0), -1, {}, "radius"),
+    (embedding_sites_within_shells, (0, 0, 0), -1, {}, "shells"),
+    (embedding_sites_within_radius, (0, 0, 0), 20, {"max_candidates": 10}, "too large"),
+    (embedding_sites_within_radius, [], 2, {}, "center"),
+])
+def test_invalid_region_search(search, center, extent, kwargs, error):
+    with pytest.raises(ValueError, match=error):
+        search(cubic(), center, extent, **kwargs)
 
 
 def test_inherit_fractional_host_occupation_without_sharing_mutable_sites():

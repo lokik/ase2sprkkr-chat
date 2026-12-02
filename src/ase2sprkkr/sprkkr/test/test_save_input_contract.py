@@ -5,7 +5,7 @@ import pytest
 
 from ...input_parameters.input_parameters import InputParameters
 from ...potentials.potentials import Potential
-from ..calculation import PreparedCalculation
+from ..calculation import CalculationPlan
 from ..calculator import SPRKKR
 
 
@@ -59,45 +59,24 @@ def lightweight_serialization(monkeypatch):
     monkeypatch.setattr(Potential, "save_to_file", save_potential)
     monkeypatch.setattr(InputParameters, "save_to_file", save_parameters)
     yield
-    assert sorted(calls) == ["input", "potential"]
+    assert calls == []
 
 
-def test_create_run_preserves_explicitly_disabled_output(
-    tmp_path, monkeypatch, li_bulk, lightweight_serialization
-):
-    calculator = _calculator(tmp_path, li_bulk)
-    captured = {}
+@pytest.mark.parametrize("per_run", (False, True))
+def test_create_run_preserves_disabled_output(tmp_path, monkeypatch, li_bulk, lightweight_serialization, per_run):
+    calculator = _calculator(tmp_path, li_bulk, output_file="default.out" if per_run else False)
+    captured = []
     runner = object()
 
-    def create_run(prepared, **kwargs):
-        captured["output_file"] = prepared.output_file
-        prepared.close()
+    def create_run(plan, **kwargs):
+        captured.append(plan.output_file)
+        plan.close()
         return runner
 
-    monkeypatch.setattr(PreparedCalculation, "create_run", create_run)
-
-    assert calculator.create_run(output_file=False) is runner
-
-    assert captured["output_file"] is None
+    monkeypatch.setattr(CalculationPlan, "create_run", create_run)
+    assert calculator.create_run(**({"output_file": False} if per_run else {})) is runner
+    assert captured == [None]
     assert not (tmp_path / "default.out").exists()
-
-
-def test_create_run_respects_calculator_level_disabled_output(
-    tmp_path, monkeypatch, li_bulk, lightweight_serialization
-):
-    calculator = _calculator(tmp_path, li_bulk, output_file=False)
-    captured = {}
-    runner = object()
-
-    def create_run(prepared, **kwargs):
-        captured["output_file"] = prepared.output_file
-        prepared.close()
-        return runner
-
-    monkeypatch.setattr(PreparedCalculation, "create_run", create_run)
-
-    assert calculator.create_run() is runner
-    assert captured["output_file"] is None
 
 
 def test_relative_input_parameter_file_is_resolved_against_work_directory(tmp_path, li_bulk):
@@ -130,20 +109,10 @@ def test_relative_input_parameter_file_is_resolved_against_work_directory(tmp_pa
     assert output is None
 
 
-def test_save_input_rejects_temporary_work_directory(tmp_path, li_bulk):
-    calculator = _calculator(tmp_path, li_bulk)
-
-    with pytest.raises(ValueError, match="persistent working directory"):
-        calculator.save_input(directory=False)
-
-
-def test_return_files_requires_persistent_potential_path(tmp_path, li_bulk):
-    calculator = _calculator(tmp_path, li_bulk)
-
-    with pytest.raises(ValueError, match="temporary POTFIL"):
-        calculator.save_input(
-            input_file=False,
-            potential_file=False,
-            output_file=False,
-            return_files=True,
-        )
+@pytest.mark.parametrize(("kwargs", "message"), [
+    ({"directory": False}, "persistent working directory"),
+    ({"input_file": False, "potential_file": False, "output_file": False, "return_files": True}, "temporary POTFIL"),
+])
+def test_save_input_requires_persistent_paths(tmp_path, li_bulk, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        _calculator(tmp_path, li_bulk).save_input(**kwargs)

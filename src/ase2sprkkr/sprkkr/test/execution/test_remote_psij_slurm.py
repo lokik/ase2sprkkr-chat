@@ -112,8 +112,8 @@ def test_remote_executor_runs_psij_slurm_over_ssh(docker_execution_image):
             profile = SPRKKRProfile(executable_dir='/opt/sprkkr', executable_suffix='', mpi=False, executor='ssh', host='tester@127.0.0.1', local_root=str(tmp), remote_root='/home/tester/ase2sprkkr-runs', ssh_options=ssh_options, remote_python=('/opt/venv/bin/python3',), backend='psij', psij_backend='slurm')
             calculator = SPRKKR(atoms=bulk('Al'), directory=workdir, profile=profile, empty_spheres=False, print_output=False)
             runner = calculator.create_run(options={'NITER': 2, 'NKTAB': 5, 'NE': 5})
-            assert runner.client.backend.name == 'psij'
-            assert runner.client.backend.options == {'executor_name': 'slurm', 'url': None}
+            assert runner.record.execution.backend.name == 'psij'
+            assert dict(runner.record.execution.backend.options) == {'executor_name': 'slurm', 'url': None}
             try:
                 runner.submit()
             except SubmissionNotStarted as exc:
@@ -121,9 +121,9 @@ def test_remote_executor_runs_psij_slurm_over_ssh(docker_execution_image):
                     _remote_error(exc.__cause__)
                 raise
             assert runner.backend_id is not None
-            assert dict(runner.execution.backend.options)['executor_name'] == 'slurm'
-            assert runner.execution.transport.host == 'tester@127.0.0.1'
-            assert runner.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
+            assert dict(runner.record.execution.backend.options)['executor_name'] == 'slurm'
+            assert runner.record.execution.target.host == 'tester@127.0.0.1'
+            assert runner.record.execution.directory.target == '/home/tester/ase2sprkkr-runs/calculation'
             try:
                 result = runner.wait()
             except Exception as exc:

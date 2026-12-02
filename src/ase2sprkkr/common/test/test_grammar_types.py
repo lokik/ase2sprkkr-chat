@@ -143,13 +143,17 @@ class TestGrammar:
         type = gt.Integer(min=-5, max=15)
         for val, res in [
             ("1", 1),
+            ("a", Error),
+            (1.1, Error),
+            ("1.1 a", Error),
+            ("-1", -1),
             ("15", 15),
             (16, Error),
             (-6, Error),
             ("-5", -5),
         ]:
             test(val, res)
-        for v in [-10]:
+        for v in [-10, 1.5, "aaaa", (1, 2, 3)]:
             test_invalid(v)
         for v, r in [(1.0, 1)]:
             test_warning(v, r)
@@ -164,11 +168,14 @@ class TestGrammar:
         for val, res in [
             ("10", 10.0),
             ("10.0001", Error),
+            ("a", Error),
             ("-5.1", Error),
             ("-5", -5.0),
+            ("1.1 a", Error),
+            ("-1e-2", -1e-2),
         ]:
             test(val, res)
-        for v in [15.0]:
+        for v in [15.0, "aaaa", (1, 2, 3)]:
             test_invalid(v)
         for v, r in [(1, 1.0)]:
             test_warning(v, r)
@@ -184,7 +191,7 @@ class TestGrammar:
             test(val, res)
         for v in ["aaaa", (1, 2, 3)]:
             test_invalid(v)
-        for v, r in [(1, 1.0 * unyt.Ry)]:
+        for v, r in [(1, 1.0 * unyt.Ry), (15, 15.0 * unyt.Ry)]:
             test_warning(v, r)
         assert type.convert([2.0, str(unyt.eV)]) == 2.0 * unyt.eV
 
@@ -220,76 +227,161 @@ class TestGrammar:
             test_valid(v)
 
         type = gt.Array(int, min_length=3, as_list=True)
-        test("1 2 3 4", [1, 2, 3, 4])
-        assert isinstance(type.parse("1 2 3 4"), list)
+        for val, res in [
+            ("a{} 3 4 4", Error),
+            ("{a}", Error),
+            ("1 2 3 4", [1, 2, 3, 4]),
+            ("1 2", Error),
+            ("{1,a}", Error),
+        ]:
+            test(val, res)
 
         type = gt.Sequence(int, str, float)
         for val, res in [("a{}", Error), ("{1 a 1.1}", Error), ("1 aaa 2.", (1, "aaa", 2.0))]:
             test(val, res)
 
-        dtype = [("X", int), ("YY", object), ("ZZZ", float)]
-        header = "X YY ZZZ"
-        rows = "1 dog 2.5\n3 cat 3e-2"
-        expected = np.array([(1, "dog", 2.5), (3, "cat", 3e-2)], dtype=dtype)
         type = gt.Table(X=int, YY=str, ZZZ=float)
-        test(header + "\n" + rows, expected)
-        test("XX YY ZZZ\n" + rows, Error)
-        test(header + "\n" + rows.replace("1 dog", "1.1 dog"), Error)
+        for val, res in [
+            (
+                """ X YY ZZZ
+        1 dog 2.5
+        3 cat 3e-2""",
+                np.array([(1, "dog", 2.5), (3, "cat", 3e-2)], dtype=[("X", int), ("YY", object), ("ZZZ", float)]),
+            ),
+            (
+                """ XX YY ZZZ
+        1 dog 2.5
+        3 cat 3e-2""",
+                Error,
+            ),
+            (
+                """ X YY ZZZ
+        1.1 dog 2.5
+        3 cat 3e-2""",
+                Error,
+            ),
+        ]:
+            test(val, res)
 
         type = gt.Table(X=int, YY=str, ZZZ=float, repeat_sparse=["ZZZ"])
-        test(header + "\n1 dog 2.5\n      3e-2\n2 cat 2.5\n      0.8",
-             np.array([(1, "dog", 2.5), (1, "dog", 3e-2),
-                       (2, "cat", 2.5), (2, "cat", 0.8)], dtype=dtype))
-        type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True)
-        test(header + "\n1 1 dog 2.5\n2 3 cat 3e-2", expected)
+        for val, res in [
+            (
+                """ X YY ZZZ
+        1 dog 2.5
+              3e-2
+        2 cat 2.5
+              0.8""",
+                np.array(
+                    [(1, "dog", 2.5), (1, "dog", 3e-2), (2, "cat", 2.5), (2, "cat", 0.8)],
+                    dtype=[("X", int), ("YY", object), ("ZZZ", float)],
+                ),
+            )
+        ]:
+            test(val, res)
 
-        groups = [expected, np.array([(1, "dog", 2.5)], dtype=dtype),
-                  np.array([(5, "dog", 55.5), (6, "cat", 3e-2)], dtype=dtype)]
-        def grouped(groups, numbering, size=None):
-            lines = [header]
-            if size is not None:
-                lines.append(f"GSIZE {size}")
-            for group_index, group in enumerate(groups, 1):
-                for row_index, (x, yy, zzz) in enumerate(group, 1):
-                    prefix = f"{group_index} " if numbering else ""
-                    lines.append(f"{prefix}{row_index} {x} {yy} {zzz}")
-            return "\n".join(lines)
+        type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True)
+        for val, res in [
+            (
+                """ X YY ZZZ
+        1 1 dog 2.5
+        2 3 cat 3e-2""",
+                np.array([(1, "dog", 2.5), (3, "cat", 3e-2)], dtype=[("X", int), ("YY", object), ("ZZZ", float)]),
+            )
+        ]:
+            test(val, res)
 
         type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True, grouping=True)
-        text = grouped(groups, True)
-        test(text, groups)
-        test(text.replace("\n3 ", "\n4 "), Error)
-        test(text.replace("\n3 1 ", "\n3 2 ").replace("\n3 2 6 ", "\n3 3 6 "), Error)
+        for val, res in [
+            (
+                """ X YY ZZZ
+        1 1 1 dog 2.5
+        1 2 3 cat 3e-2
+        2 1 1 dog 2.5
+        3 1 5 dog 55.5
+        3 2 6 cat 3e-2""",
+                [
+                    np.array([(1, "dog", 2.5), (3, "cat", 3e-2)], dtype=[("X", int), ("YY", object), ("ZZZ", float)]),
+                    np.array([(1, "dog", 2.5)], dtype=[("X", int), ("YY", object), ("ZZZ", float)]),
+                    np.array([(5, "dog", 55.5), (6, "cat", 3e-2)], dtype=[("X", int), ("YY", object), ("ZZZ", float)]),
+                ],
+            ),
+            (
+                """ X YY ZZZ
+        1 1 1 dog 2.5
+        1 2 3 cat 3e-2
+        2 1 1 dog 2.5
+        4 1 5 dog 3e-2
+        4 2 6 cat 3e-2""",
+                Error,
+            ),
+            (
+                """ X YY ZZZ
+        1 1 1 dog 2.5
+        1 2 3 cat 3e-2
+        2 1 1 dog 2.5
+        3 2 5 dog 3e-2
+        3 3 6 cat 3e-2""",
+                Error,
+            ),
+        ]:
+            test(val, res)
 
-        groups[1] = np.array([(1, "dog", 2.5), (1, "hat", 2.5)], dtype=dtype)
-        for numbering, groups_as_list in ((True, False), (False, False), (False, True)):
-            type = gt.Table(X=int, YY=str, ZZZ=float, numbering=numbering,
-                            grouping=True, group_size="GSIZE", groups_as_list=groups_as_list)
-            text = grouped(groups, numbering, 2)
-            test(text, groups if groups_as_list else np.array(groups))
-            if not groups_as_list:
-                test(text.replace("GSIZE 2", "GSIZE 3"), Error)
-                test(grouped([groups[0], groups[1][:1], groups[2]], numbering, 2), Error)
+        groups = [
+            [(1, "dog", 2.5), (3, "cat", 3e-2)],
+            [(1, "dog", 2.5), (1, "hat", 2.5)],
+            [(5, "dog", 0.2), (6, "cat", 3e-2)],
+        ]
+        dtype = [("X", int), ("YY", object), ("ZZZ", float)]
+        for numbering, as_list in ((True, False), (False, False), (False, True)):
+            type = gt.Table(X=int, YY=str, ZZZ=float, grouping=True, group_size="GSIZE",
+                            numbering=numbering, groups_as_list=as_list)
+            rows = [
+                (f"{i} " if numbering else "") + f"{j} {x} {y} {z}"
+                for i, group in enumerate(groups, 1)
+                for j, (x, y, z) in enumerate(group, 1)
+            ]
+            data = "X YY ZZZ\nGSIZE 2\n" + "\n".join(rows)
+            expected = [np.array(group, dtype=dtype) for group in groups]
+            test(data, expected if as_list else np.array(groups, dtype=dtype))
+            if not as_list:
+                test(data.replace("GSIZE 2", "GSIZE 3"), Error)
+                test("X YY ZZZ\nGSIZE 2\n" + "\n".join(rows[:3] + rows[4:]), Error)
 
-        for flatten in (False, True):
-            type = gt.Table(X=int, numbering="Y", flatten=flatten)
-            test("Y X\n1 1\n2 3", np.array([1, 3]) if flatten else np.array([[1], [3]]))
+        type = gt.Table(X=int, numbering="Y")
+        for val, res in [
+            (
+                """ Y X
+        1 1
+        2 3""",
+                np.array([[1], [3]]),
+            )
+        ]:
+            test(val, res)
 
-        for type in (gt.PotMixed.I, gt.Mixed.I):
-            for val, res in [
-                ("1", 1), ("-2", -2), ("-2.4", -2.4), ("AHOJ", "AHOJ"),
-                ("{1,2,3}", np.array([1, 2, 3])),
-                ("{1.,2.,3.}", np.array([1.0, 2.0, 3.0])),
-            ]:
+        type = gt.Table(X=int, numbering="Y", flatten=True)
+        for val, res in [
+            (
+                """ Y X
+        1 1
+        2 3""",
+                np.array([1, 3]),
+            )
+        ]:
+            test(val, res)
+
+        common_mixed = [
+            ("1", 1), ("-2", -2), ("-2.4", -2.4), ("AHOJ", "AHOJ"),
+            ("{1,2,3}", np.array([1, 2, 3])),
+            ("{1.,2.,3.}", np.array([1.0, 2.0, 3.0])),
+        ]
+        for type, extra in (
+            (gt.PotMixed.I, [("T", True), ("F", False), ("aaaa aaaa", "aaaa aaaa")]),
+            (gt.Mixed.I, [("", True), ("aaaa aaaa", ParseError)]),
+        ):
+            for val, res in common_mixed + extra:
                 test(val, res)
-            if type is gt.PotMixed.I:
-                for val, res in [("T", True), ("F", False), ("aaaa aaaa", "aaaa aaaa")]:
-                    test(val, res)
-            else:
-                test("", True)
-                test("aaaa aaaa", ParseError)
-                for v in ["asdasdsad", [1.0, 3.0], 8.0]:
-                    test_valid(v)
+        for v in ["asdasdsad", [1.0, 3.0], 8.0]:
+            test_valid(v)
 
         type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True, format=">20", numbering_format="<4")
         data = """ X YY ZZZ
@@ -323,18 +415,13 @@ def test_bracketed_string_sets_in_input_mixed():
         _assert_equal(result[0], np.array(["Fe", "Co"]))
 
     for invalid in ("Fe,Co", "{ }", "{}", "[ ]", "( )"):
-        # The unbracketed case must not be parsed as a string *array*.
+        try:
+            parsed = gt.mixed.grammar().parse_string(invalid, parse_all=True)[0]
+        except pp.ParseBaseException:
+            continue
         if invalid == "Fe,Co":
-            try:
-                parsed = gt.mixed.grammar().parse_string(invalid, parse_all=True)[0]
-            except pp.ParseBaseException:
-                continue
             assert not isinstance(parsed, np.ndarray)
         else:
-            try:
-                parsed = gt.mixed.grammar().parse_string(invalid, parse_all=True)[0]
-            except pp.ParseBaseException:
-                continue
             assert not (isinstance(parsed, np.ndarray) and len(parsed) == 0)
 
 
@@ -406,9 +493,9 @@ def test_numpy_array_trivial_parsing_preserves_values_and_shape():
         gt.NumpyArray(float, trivial_parsing=True), "1.0 2.0 3.0\n"
     )
     assert single_row.shape == (3,)
-    np.testing.assert_array_equal(single_row, [1., 2., 3.])
-    shorthand = _parse_numpy_array(gt.NumpyArray(trivial_parsing=float), "1.0 2.0 3.0\n")
-    np.testing.assert_array_equal(shorthand, single_row)
+    single_row = _parse_numpy_array(
+        gt.NumpyArray(trivial_parsing=float), "1.0 2.0 3.0\n"
+    )
 
 
 

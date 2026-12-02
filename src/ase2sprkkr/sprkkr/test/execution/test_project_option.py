@@ -1,4 +1,4 @@
-"""Project-scoped SPR-KKR runs using the KKRunner EndpointClient/Run lifecycle."""
+"""Project-scoped SPR-KKR runs using the KKRunner Run lifecycle."""
 
 from contextlib import ExitStack
 from dataclasses import replace
@@ -6,9 +6,9 @@ import pytest
 from types import SimpleNamespace
 import sys
 
-from kkrunner import RunState
+from kkrunner import RunManager, RunState
 from kkrunner.execution import MpiSpec
-from kkrunner.projects import ProjectRunManager, ProjectRepository
+from kkrunner.projects import ProjectRepository
 
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.task_definition import TaskDefinition
@@ -36,7 +36,7 @@ def _parameters(monkeypatch, task="DOS"):
 def _manager(tmp_path):
     projects = ProjectRepository(tmp_path / "projects")
     project = projects.create("Calculation project")
-    return ProjectRunManager(project_repository=projects).for_project(project)
+    return RunManager(project_repository=projects), project
 
 
 def _use_python_as_test_executable(monkeypatch):
@@ -53,7 +53,7 @@ def _use_python_as_test_executable(monkeypatch):
     monkeypatch.setattr(SPRKKRProfile, "create_execution", create_execution)
 
 
-def _runner(parameters, tmp_path, manager, *, metadata=None, profile=None):
+def _runner(parameters, tmp_path, manager, project, *, metadata=None, profile=None):
     input_file = (tmp_path / "test.inp").open("w+")
     input_file.write("input")
     input_file.flush()
@@ -68,19 +68,19 @@ def _runner(parameters, tmp_path, manager, *, metadata=None, profile=None):
     return prepared.create_run(
         result_context=SimpleNamespace(directory=str(tmp_path)),
         profile=SPRKKRProfile(mpi=False) if profile is None else profile,
-        project=manager,
+        project=project, execution_manager=manager,
         metadata=metadata,
     )
 
 
-def _project_record(parameters, tmp_path, monkeypatch):
+def _project_record(parameters, tmp_path, monkeypatch, **kwargs):
     _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
-    runner = _runner(parameters, tmp_path, manager)
-    assert runner.id
+    manager, project = _manager(tmp_path)
+    runner = _runner(parameters, tmp_path, manager, project, **kwargs)
     runner.run()
     record = manager.store.get(runner.id)
-    assert record.project_id == manager.project_id
+    assert record.project_id == project.id
+    assert record.state == RunState.FINISHED
     return record
 
 
@@ -91,8 +91,6 @@ def test_project_persists_task_and_dataset(tmp_path, monkeypatch):
     assert record.metadata["ase2sprkkr"]["input_definition"] == parameters.definition_name.upper()
     assert record.metadata["ase2sprkkr"]["dataset"] == "sample"
     assert record.metadata["ase2sprkkr"]["profile"] is None
-    assert record.state == RunState.FINISHED
-    assert record.project_id is not None
 
 
 def test_project_preserves_native_task_identity(tmp_path, monkeypatch):
@@ -111,10 +109,9 @@ def test_distinct_task_identity_with_shared_schema(tmp_path, monkeypatch):
 
 
 def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
-    manager = _manager(tmp_path)
-    client = object()
-    calculator = SPRKKR(directory=tmp_path, executor=client, project=manager)
-    assert calculator.project is manager
+    manager, project = _manager(tmp_path)
+    target = object()
+    calculator = SPRKKR(directory=tmp_path, target=target, project=project, execution_manager=manager)
     captured = {}
 
     class Prepared:
@@ -122,16 +119,17 @@ def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
             captured.update(kwargs)
             return object()
 
-    monkeypatch.setattr(calculator, "prepare", lambda **kwargs: Prepared())
+    monkeypatch.setattr(calculator, "plan", lambda **kwargs: Prepared())
     calculator.create_run()
-    assert captured["project"] is manager
-    assert captured["executor"] is client
+    assert captured["project"] is project
+    assert captured["execution_manager"] is manager
+    assert captured["target"] is target
 
 
-def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, monkeypatch):
-    calculator_client = object()
+def test_explicit_run_profile_selects_target_over_calculator_target(tmp_path, monkeypatch):
+    calculator_target = object()
     profile = SPRKKRProfile(executor="ssh", host="cluster")
-    calculator = SPRKKR(directory=tmp_path, executor=calculator_client)
+    calculator = SPRKKR(directory=tmp_path, target=calculator_target)
     captured = {}
 
     class Prepared:
@@ -139,33 +137,27 @@ def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, mo
             captured.update(kwargs)
             return object()
 
-    monkeypatch.setattr(calculator, "prepare", lambda **kwargs: Prepared())
+    monkeypatch.setattr(calculator, "plan", lambda **kwargs: Prepared())
     calculator.create_run(profile=profile)
     assert captured["profile"] is profile
-    assert captured["executor"] is None
+    assert captured["target"] is None
 
 
-def test_project_persists_selected_profile_provenance(tmp_path, monkeypatch):
+
+def test_project_persists_application_run_metadata(tmp_path, monkeypatch):
     parameters = _parameters(monkeypatch)
-    _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
     data = {"guy4ase": {"profile_name": "cluster"}}
-    runner = _runner(
-        parameters, tmp_path, manager, metadata=data,
-        profile=SPRKKRProfile(name="cluster", mpi=False),
-    )
-    runner.run()
-
-    record = manager.store.get(runner.id)
+    record = _project_record(parameters, tmp_path, monkeypatch, metadata=data,
+                             profile=SPRKKRProfile(name="cluster", mpi=False))
     assert record.metadata["ase2sprkkr"]["profile"] == "cluster"
-    assert record.metadata["ase2sprkkr"]["task"] == "DOS"
     assert record.metadata["guy4ase"] == {"profile_name": "cluster"}
+    assert record.metadata["ase2sprkkr"]["task"] == "DOS"
     assert data == {"guy4ase": {"profile_name": "cluster"}}
 
 
 def test_project_rejects_overriding_core_run_metadata(tmp_path, monkeypatch):
     parameters = _parameters(monkeypatch)
     _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
+    manager, project = _manager(tmp_path)
     with pytest.raises(ValueError, match="reserved"):
-        _runner(parameters, tmp_path, manager, metadata={"ase2sprkkr": {}})
+        _runner(parameters, tmp_path, manager, project, metadata={"ase2sprkkr": {}})

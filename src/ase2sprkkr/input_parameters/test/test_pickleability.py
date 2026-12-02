@@ -139,6 +139,41 @@ class TestDefinitionCallbacks:
 
 
 class TestInputParametersPickle:
+    def test_root_validators_survive_copy(self):
+        # Only the schema is under test; constructing the complete
+        # InputParameters instance would initialize all its runtime options.
+        definition = _schema_for("SCF").copy(
+            validators=(_copy_validator,)
+        )
+        copied = definition.copy()
+
+        assert copied.validators == (_copy_validator,)
+
+    @pytest.mark.parametrize("copy_definition", (False, True))
+    def test_length_modifier_and_behavior_survive_pickle(self, copy_definition):
+        length = InputValueDefinition(
+            "NVALUES", Length("VALUES", **({"default_values": 0} if copy_definition else {}))
+        )
+        restored = pickle.loads(pickle.dumps(length.copy() if copy_definition else length))
+        assert restored.name == "NVALUES"
+        assert restored._length_of == ("VALUES",)
+        assert restored._base_classes == (Length, InputValueDefinition)
+        assert restored.__class__.__bases__ == restored._base_classes
+        assert len(restored._modifiers) == 1
+        assert isinstance(restored._modifiers[0], Length)
+        if copy_definition:
+            assert restored._length_has_default_values
+            assert restored._length_defaults == (0,)
+        else:
+            definition = InputParametersDefinition([
+                InputSectionDefinition("CONTROL", [length, InputValueDefinition("VALUES", Array(int))])
+            ])
+            parameters = pickle.loads(pickle.dumps(definition)).create_object()
+            parameters.CONTROL.VALUES.set([1, 2])
+            assert parameters.CONTROL.NVALUES() == 2
+            with pytest.raises(DataValidityError):
+                parameters.CONTROL.NVALUES.set(3)
+
     def test_length_copy_with_validators_keeps_length_validation(self):
         length = InputValueDefinition(
             "NVALUES", Length("FIRST", "SECOND")

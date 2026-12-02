@@ -10,13 +10,13 @@ from ase2sprkkr.configuration_migration import (
 )
 
 
-@pytest.mark.parametrize("config_import", [
-    "from ase2sprkkr import config",
-    "from ase2sprkkr.configuration import config",
-    "import ase2sprkkr; config = ase2sprkkr.config",
+@pytest.mark.parametrize("config_import, fails", [
+    ("from ase2sprkkr import config", False),
+    ("from ase2sprkkr.configuration import config", False),
+    ("import ase2sprkkr; config = ase2sprkkr.config", False),
+    ("from ase2sprkkr import config", True),
 ])
-@pytest.mark.parametrize("fail", [False, True])
-def test_migration_isolates_all_public_config_imports(tmp_path, config_import, fail):
+def test_migration_isolates_public_config_imports_even_on_failure(tmp_path, config_import, fails):
     before = configuration.config.running.print_output()
     requested = before is False
     source = tmp_path / "__init__.py"
@@ -24,10 +24,9 @@ def test_migration_isolates_all_public_config_imports(tmp_path, config_import, f
         f"{config_import}\n"
         f"import os; assert os.getpid() != {os.getpid()}\n"
         f"config.running.print_output = {requested!r}\n"
-        + ("raise ValueError('injected hook failure')\n" if fail else "")
+        + ("raise ValueError('injected hook failure')\n" if fails else "")
     )
-
-    if fail:
+    if fails:
         with pytest.raises(RuntimeError, match="injected hook failure"):
             load_legacy_configuration(source, definition)
     else:
@@ -93,5 +92,3 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
         "# config.running.print_output = 'info'\n"
         "\n"
     )
-
-

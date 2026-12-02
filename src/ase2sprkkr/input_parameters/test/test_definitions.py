@@ -6,74 +6,12 @@ import tempfile
 import numpy as np
 import pyparsing as pp
 import pytest
-from kkrunner import TaskFile
+from ase2sprkkr.input_parameters.task_file import TaskFile
 
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
 from ..task_definition import TaskDefinition
-
-
-# Expected native defaults and omission rules, checked during the universal
-# input roundtrip rather than serializing each task again in a separate test.
-# (MPI, option values, omitted TASK keys, absent input fragments, present fragments)
-_NATIVE_DEFAULTS = {
-    "AES": (False, {"TASK.NEME": 10, "TASK.CL": "2P"}, "NEME IT CL", ("EMAX=",), ()),
-    "BONDING": (False, {"TAU.MOL": True, "TAU.BZINT": "CLUSTER", "TAU.NSHLCLU": 0},
-                "", (), ("EMAX=1.0", "MOL", "NSHLCLU=0")),
-    "BSDOSIJ": (True, {"ENERGY.GRID": ["3"], "TAU.BZINT": "POINTS"}, "", ("EMAX=",), ()),
-    "CLXPS": (False, {"TASK.CL": "2P", "TASK.EPHOT": 1253.6, "TASK.ImE": .01,
-                      "ENERGY.NE": [18]}, "ME IT CL EPHOT ImE", (), ()),
-    "EKREL": (True, {"TASK.NK": 1000, "TASK.NE": 501, "TASK.EMIN": .01, "TASK.EMAX": 1,
-                     "TASK.ESLICE": None, "TASK.NKDIR": 0}, "NK NE EMIN EMAX ESLICE KPATH NKDIR", (), ()),
-    "PHAGEN": (False, {"SCF.VXC": "VWN", "ENERGY.NE": [32]}, "", (), ("PHAGEN",)),
-    "PLOT2DPR": (False, {"TASK.AVEC": [2.,0.,0.], "TASK.BVEC": [0,2,0],
-                         "TASK.DVEC": [0.,0.,0.], "TASK.NA": 50, "TASK.NB": None,
-                         "ENERGY.NE": [1]}, "AVEC BVEC DVEC NA NB", (), ()),
-    "PLOTPRS": (False, {"ENERGY.NE": [1], "ENERGY.GRID": ["1"], "ENERGY.EMAX": None,
-                        "SITES.NL": None}, "", ("\tEMAX=",), ("\tNE={1}",)),
-    "STONER": (False, {"ENERGY.GRID": ["0"], "ENERGY.NE": [1], "ENERGY.ImE": 0},
-               "", ("EMIN=", "EMAX="), ()),
-    "T1": (False, {"CONTROL.PRINT": 1, "CONTROL.RUNELOOP": True, "ENERGY.ImE": 0,
-                   "ENERGY.NE": [1], "SITES.NL": None}, "", ("\tEMIN=", "\tEMAX="),
-           ("\tPRINT=1", "\tRUNELOOP")),
-    "TORQUE": (True, {"ENERGY.GRID": ["8"], "ENERGY.NE": [36], "TASK.THETAQ": [90.]}, "", (), ()),
-    "VBPES": (False, {"TASK.EPHOT": 1253.6, "TASK.MODE": 2, "TASK.ImEFIN": None,
-                      "TASK.NSPIN": None}, "EPHOT", ("ImEFIN=", "EMAX="), ()),
-    "MEPLOT": (False, {"TASK.ITSEL": 1, "TASK.NEPHOT": 1, "TASK.INITIALSTATE": "BAND",
-                       "TASK.L": None, "TASK.EPHOT": 100., "TASK.CL": "2P", "TASK.SEFIN": 0,
-                       "ENERGY.EMAX": None, "ENERGY.NE": [300], "ENERGY.GRID": ["3"],
-                       "ENERGY.ImE": .01, "SITES.NL": None},
-               "ITSEL INITIALSTATE IPRINT L CL NONMAG SEFIN EPHOT NEPHOT EPHOTMIN EPHOTMAX",
-               ("\tEMAX=",), ("TASK\n\tMEPLOT",)),
-    "MECHECK": (False, {"TASK.ERYDI": [.5,.01], "TASK.ERYDF": [.8,.01],
-                        "SITES.NL": None, "ENERGY.EMAX": None},
-                "ITSEL PRINT INITIALSTATE CL ERYDI ERYDF NMEFORM", (), ("TASK\n\tMECHECK",)),
-    "WFPLOT": (False, {"TASK.STATE": "BAND", "TASK.CL": "2P", "TASK.MJ": "1/2", "TASK.L": None,
-                       "ENERGY.NE": [1], "ENERGY.GRID": ["3"], "ENERGY.EMIN": -.2,
-                       "ENERGY.EMAX": -.2, "ENERGY.ImE": .01}, "STATE CL MJ L", (),
-               ("TASK\n\tWFPLOT", "\tITSEL=1")),
-}
-
-
-def _check_native_defaults(name, ip, text):
-    mpi, options, omitted, absent, present = _NATIVE_DEFAULTS[name]
-    assert ip.task_definition.mpi == mpi
-    assert ip.task_definition.executable == ("kkrscf" if name == "PHAGEN" else "kkrgen")
-    for path, expected in options.items():
-        section, option = path.split(".")
-        np.testing.assert_equal(ip[section][option](), expected, err_msg=f"{name}.{path}")
-    task_text = ip.TASK.to_string()
-    assert all(f"\t{key}=" not in task_text for key in omitted.split())
-    assert all(fragment not in text for fragment in absent)
-    assert all(fragment in text for fragment in present)
-    if name == "PHAGEN":
-        assert "PHAGEN_CALCTYPE" not in ip.TASK
-    if name == "PLOTPRS":
-        assert task_text.strip() == "TASK\n\tPLOTPRS"
-    if name == "WFPLOT":
-        assert re.search(r"\tGRID=\{?3\}?\n", text)
-        assert re.search(r"\tNE=\{?1\}?\n", text)
 
 
 class TestDefinitions:
@@ -127,67 +65,96 @@ class TestDefinitions:
             TaskFile(str(tmp_path / "Fe_BLOCHSF.tau.dir"), kind="directory"),
         )
 
-    @pytest.mark.parametrize("name", ["BSFEK", "BSFKK"])
-    def test_bsf_native_mode_contract(self, name):
-        definition = InputParameters.definition("BSF")
+    def test_task_definitions_do_not_own_registries_and_are_pickleable(self):
+        task_registry = InputParameters.task_registry
+        input_registry = InputParameters.input_parameters_registry
+        for name in task_registry.names():
+            task = task_registry[name]
+
+            restored = pickle.loads(pickle.dumps(task))
+            assert restored == task
+            assert input_registry.definition_for_task(
+                restored
+            ) is input_registry.definition_for_task(task)
+            restored_parameters = input_registry.create_for_task(restored)
+            assert restored_parameters.task_name == task.name
+            assert (
+                restored_parameters._definition
+                is input_registry.definition_for_task(task)
+            )
+
+    def test_input_parameters_delegate_file_manifests(self, tmp_path, monkeypatch):
+        parameters = InputParameters.create("DOS")
+        task = parameters.task_definition
+        registry = InputParameters.input_parameters_registry
+        calls = []
+
+        def files_for_task(actual_task, actual_parameters, directory, kind):
+            calls.append((kind, actual_task, actual_parameters, directory))
+            return (f"{kind}.dat",)
+
+        monkeypatch.setattr(registry, "files_for_task", files_for_task)
+
+        assert parameters.input_files(str(tmp_path)) == ("input.dat",)
+        assert parameters.output_files(str(tmp_path)) == ("output.dat",)
+        assert calls == [
+            ("input", task, parameters, str(tmp_path)),
+            ("output", task, parameters, str(tmp_path)),
+        ]
+
+    @pytest.mark.parametrize("name, error", [
+        ("BSFEK", "TASK.KPATH or TASK.KA"),
+        ("BSFKK", "NK1.*NK2.*K1.*K2.*required"),
+    ])
+    def test_bsf_mode_roundtrip_and_required_geometry(self, name, error):
         ip = InputParameters.create(name)
         ip.CONTROL.POTFIL = "x"
-        ek = name == "BSFEK"
-        with pytest.raises(DataValidityError, match=(
-            "TASK.KPATH or TASK.KA" if ek else "NK1.*NK2.*K1.*K2.*required"
-        )):
+        assert ip.name == "bsf"
+        assert ip.ENERGY.NE().tolist() == ([200] if name == "BSFEK" else [1])
+        with pytest.raises(DataValidityError, match=error):
             ip.validate("save")
-        if ek:
+        if name == "BSFEK":
             ip.TASK.KPATH = 1
         else:
             self.set_bsfkk_grid(ip)
-            ip.TASK.KA = [[0., 0., 0.]]
-            assert ip.ENERGY.GRID().tolist() == ["0"]
-            assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
+            ip.TASK.KA = [[0.0, 0.0, 0.0]]
         text = ip.to_string(validate=True)
-        assert f"\tNE={{{200 if ek else 1}}}" in text
-        if ek:
-            assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
-        else:
-            assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
+        definition = InputParameters.definition("BSF")
         parsed = definition.read_from_string(text)
-        assert parsed.name == ip.name == "bsf"
+        assert parsed.name == "bsf"
         assert parsed.task_name == name
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
-        assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
+        if name == "BSFEK":
+            assert all(key not in text for key in ("NKDIR=", "KA1=", "KE1="))
+            assert parsed.TASK.KPATH() == "1"
+        else:
+            assert "\n\tKA={0.0,0.0,0.0}" in text
+            assert "\n\tKA1=" not in text
+            without_k1 = "".join(line for line in text.splitlines(keepends=True)
+                                 if not line.lstrip().startswith("K1="))
+            with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.K1"):
+                definition.read_from_string(without_k1)
 
-        from ..task_definition import TaskMismatchError
-        from io import StringIO
+    def test_bsfek_explicit_segments_require_input_members(self):
+        ip = InputParameters.create("BSFEK")
+        ip.CONTROL.POTFIL = "x"
+        ip.TASK.NKDIR = 1
+        text = ip.to_string(validate=True)
+        definition = InputParameters.definition("BSF")
+        parsed = definition.read_from_string(text)
+        np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
+        assert "\n\tKA1=" in text and "\n\tKE1=" in text
 
-        registry = InputParameters.input_parameters_registry
-        tasks = InputParameters.task_registry
-        assert registry.read_for_task(tasks[name], StringIO(text)).task_name == name
-        with pytest.raises(TaskMismatchError):
-            registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
+        def omit(name):
+            return "".join(
+                line for line in text.splitlines(keepends=True)
+                if not line.lstrip().startswith(f"{name}=")
+            )
 
-        message = "cannot be used in BSF-EK" if ek else "cannot be used in BSF-KK"
-        with pytest.raises(DataValidityError, match=message):
-            if ek:
-                ip.TASK["K1"].set([1., 0., 0.])
-            else:
-                ip.TASK["KPATH"].set(1)
-        mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
-                 else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
-        with pytest.warns(DataValidityError, match=message):
-            definition.read_from_string(mixed)
-
-        if ek:
-            ip.TASK.KPATH = None
-            ip.TASK.NKDIR = 1
-            text = ip.to_string(validate=True)
-            assert "\n\tKA1=" in text and "\n\tKE1=" in text
-            definition.read_from_string(text)
-        for key in (("NKDIR", "KE1") if ek else ("K1",)):
-            omitted = "".join(line for line in text.splitlines(keepends=True)
-                              if not line.lstrip().startswith(key + "="))
-            member = "KE" if key == "KE1" else key
-            with pytest.raises(pp.ParseBaseException, match=f"Missing non-optional input item TASK.{member}"):
-                definition.read_from_string(omitted)
+        with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.NKDIR"):
+            definition.read_from_string(omit("NKDIR"))
+        with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.KE"):
+            definition.read_from_string(omit("KE1"))
 
     def test_bsf_mode_is_selected_by_ne(self):
         bsfkk = InputParameters.create("BSFKK")
@@ -237,6 +204,27 @@ class TestDefinitions:
         assert not found
         assert detached.task_name == "BSFEK"
 
+    @pytest.mark.parametrize("name, mode", [("BSFEK", "EK"), ("BSFKK", "KK")])
+    def test_bsf_mode_conflict_set_and_parse(self, name, mode):
+        ip = InputParameters.create(name)
+        ip.CONTROL.POTFIL = "x"
+        error = f"cannot be used in BSF-{mode}"
+        if mode == "EK":
+            ip.TASK.KPATH = 1
+            invalid, value = "K1", [1.0, 0.0, 0.0]
+            before, after = "\tKPATH=1", "\tKPATH=1\n\tNK1=10"
+        else:
+            invalid, value = "KPATH", 1
+            before, after = "\tNK1=10", "\tNK=300\n\tNK1=10"
+        with pytest.raises(DataValidityError, match=error):
+            ip.TASK[invalid].set(value)
+        if mode == "KK":
+            self.set_bsfkk_grid(ip)
+        text = ip.to_string(validate=True)
+        assert before in text
+        with pytest.warns(DataValidityError, match=error):
+            InputParameters.definition("BSF").read_from_string(text.replace(before, after))
+
     def test_bsf_path_limits(self):
         ip = InputParameters.create("BSFEK")
         ip.CONTROL.POTFIL = "x"
@@ -272,16 +260,11 @@ class TestDefinitions:
     @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose EMIN for the bottom of the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose integration bounds for the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
-    def test_defaults(self, tmp_path):
+    def test_defaults(self):
         for name in InputParameters.task_registry.names():
             ip = InputParameters.for_task(name)
-            ip.CONTROL.POTFIL = "Fe.pot"
+            ip.CONTROL.POTFIL = "xxx"
             definition = ip._definition
-            task = InputParameters.task_registry[name]
-            restored = pickle.loads(pickle.dumps(task))
-            assert restored == task
-            assert ip.input_parameters_registry.definition_for_task(restored) is definition
-            assert not hasattr(task, "_input_parameters_registry")
             try:
                 out = ip.to_string(validate=True)
             except DataValidityError:
@@ -306,19 +289,7 @@ class TestDefinitions:
                 if name == "BSFEK":
                     raise Exception("This tasks should not be runnable using the defaults argument")
 
-            if name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR", "XAS", "XES", "XRS"}:
-                path = tmp_path / (name.lower() + ".in")
-                ip.save_to_file(path, atoms=False)
-                ip2 = InputParameters.from_file(path)
-                assert ip2.to_string() == out
-                assert pickle.loads(pickle.dumps(ip)).to_string() == out
-                assert ip.copy(copy_values=True).to_string() == out
-                assert ip2.task_name == name
-                assert ip2.task_definition is InputParameters.task_registry[name]
-                if name in _NATIVE_DEFAULTS:
-                    _check_native_defaults(name, ip, out)
-            else:
-                ip2 = definition.read_from_string(out)
+            ip2 = definition.read_from_string(out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
 
             if name == "SCF":

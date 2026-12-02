@@ -23,13 +23,13 @@ def _dos():
     )
 
 
-@pytest.mark.parametrize("operation,expected", [
-    (lambda dos: dos / 2., [1., 2., 3.]),
-    (lambda dos: dos / DOS(dos.energy, np.array([2., 2., 3.])), [1., 2., 2.]),
-    (lambda dos: 3 * dos, [6., 12., 18.]),
-    (lambda dos: dos + 1, [3., 5., 7.]),
-    (lambda dos: dos - 1, [1., 3., 5.]),
-    (lambda dos: dos * np.array([2., 3., 4.]), [4., 12., 24.]),
+@pytest.mark.parametrize("operation, expected", [
+    (lambda x: x / 2., [1., 2., 3.]),
+    (lambda x: x / DOS(x.energy, np.array([2., 2., 3.])), [1., 2., 2.]),
+    (lambda x: 3 * x, [6., 12., 18.]),
+    (lambda x: x + 1, [3., 5., 7.]),
+    (lambda x: x - 1, [1., 3., 5.]),
+    (lambda x: x * np.array([2., 3., 4.]), [4., 12., 24.]),
 ])
 def test_dos_arithmetic_returns_independent_values(operation, expected):
     original = _dos()
@@ -39,19 +39,19 @@ def test_dos_arithmetic_returns_independent_values(operation, expected):
     assert not np.shares_memory(result.dos, original.dos)
 
 
-def test_dos_in_place_arithmetic_updates_values():
+@pytest.mark.parametrize("operation, expected", [
+    (lambda x: x.__itruediv__(2.), [1., 2., 3.]),
+    (lambda x: x.__imul__(np.array([2., 3., 4.])), [4., 12., 24.]),
+])
+def test_dos_in_place_arithmetic_updates_values(operation, expected):
     original = _dos()
     values = original.dos
-    original /= 2.
+    assert operation(original) is original
     assert original.dos is values
-    np.testing.assert_array_equal(original.dos, [1., 2., 3.])
-    original *= np.array([2., 3., 4.])
-    np.testing.assert_array_equal(original.dos, [2., 6., 12.])
+    np.testing.assert_array_equal(original.dos, expected)
 
 
 def test_dos_rejects_different_energy_grids_for_all_binary_ops():
-    import pytest
-
     left = _dos()
     right = DOS(left.energy + 0.25, left.dos.copy())
     for operation in (
@@ -64,21 +64,14 @@ def test_dos_rejects_different_energy_grids_for_all_binary_ops():
     ):
         with pytest.raises(ValueError, match="energy grids"):
             operation()
-    with pytest.raises(TypeError, match="Cannot combine"):
-        left * "invalid"
     np.testing.assert_array_equal(left.dos, [2.0, 4.0, 6.0])
 
 
 def test_dos_rejects_mismatched_shapes():
-    import pytest
-
     left = _dos()
     right = DOS(left.energy, np.ones((2, 3)))
     with pytest.raises(ValueError, match="different shapes"):
         left * right
-    with pytest.raises(ValueError, match="different shapes"):
-        left *= np.ones((2, 3))
-    np.testing.assert_array_equal(left.dos, [2., 4., 6.])
 
 
 def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
@@ -97,28 +90,28 @@ def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
     shifted["EMIN"].set(file.EMIN() + 0.01)
     with pytest.raises(ValueError, match="BSF E grids"):
         file * shifted
-    spol = ResultFile.from_file(str(EXAMPLES / "SnTe_BLOCHSF_spol.bsf"), unknown=False)
-    with pytest.raises(ValueError, match="BSF KEYWORD"):
-        file + spol
     np.testing.assert_array_equal(file.RAW_DATA(), original)
 
 
-def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
-    from pathlib import Path
-    import pytest
-    from .. import ResultFile
+def test_bsf_rejects_different_spin_channels(bsf_result):
+    normal = bsf_result
+    spol = ResultFile.from_file(str(EXAMPLES / "SnTe_BLOCHSF_spol.bsf"), unknown=False)
+    with pytest.raises(ValueError, match="BSF KEYWORD"):
+        normal + spol
 
-    examples = Path(__file__).resolve().parents[1] / "examples"
-    file = ResultFile.from_file(
-        str(examples / "Mo2Se4_ARPES_ARPES_data.spc"), unknown=False,
-    )
+
+@pytest.mark.parametrize("filename", ("Mo2Se4_ARPES_ARPES_data.spc", "WSe2_ARPES.spc"))
+def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization(filename):
+    file = ResultFile.from_file(str(EXAMPLES / filename), unknown=False)
     original = file.RAW_DATA().copy()
 
-    for scaled in (2 * file, file * 2, file / 2, file + file):
-        # The intensity channels change, but the original geometry does not.
-        np.testing.assert_array_equal(scaled.ENERGY(), file.ENERGY())
-        np.testing.assert_array_equal(scaled.THETA(), file.THETA())
-        np.testing.assert_array_equal(scaled.K(), file.K())
+    for operation, factor in ((lambda x: 2 * x, 2), (lambda x: x * 2, 2),
+                              (lambda x: x / 2, .5), (lambda x: x + x, 2)):
+        scaled = operation(file)
+        for option in ("ENERGY", "THETA", "K", "DETERMINANT"):
+            np.testing.assert_array_equal(scaled[option](), file[option]())
+        for option in ("TOTAL", "UP", "DOWN"):
+            np.testing.assert_allclose(scaled[option](), factor * file[option]())
         up, down = scaled.UP(), scaled.DOWN()
         expected = np.divide(
             up - down, up + down, out=np.zeros_like(up), where=(up + down) != 0,
@@ -132,6 +125,34 @@ def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
         file * shifted
     np.testing.assert_array_equal(file.RAW_DATA(), original)
 
+
+def test_dos_validation_has_single_override_for_scalar_array_and_grid():
+    left = _dos()
+    assert left._check_arithmetic(2) is None
+    assert left._check_arithmetic(np.array([1.0, 1.0, 1.0])) is None
+    assert left._check_arithmetic(_dos()) is None
+    with pytest.raises(TypeError, match="Cannot combine"):
+        left._check_arithmetic("invalid")
+    with pytest.raises(ValueError, match="energy grids"):
+        left._check_arithmetic(DOS(left.energy + 1, left.dos.copy()))
+
+
+def test_result_arithmetic_does_not_use_legacy_assert_hook():
+    from ..result_files import Arithmetic
+
+    assert "_assert_arithmetic" not in Arithmetic.__dict__
+
+
+def test_dos_rejects_array_broadcasting():
+    dos = _dos()
+    with pytest.raises(ValueError, match="different shapes"):
+        dos *= np.ones((2, 3))
+    np.testing.assert_array_equal(dos.dos, [2.0, 4.0, 6.0])
+
+
+def test_bsf_grid_check_does_not_expect_nonexistent_shape_field(bsf_result):
+    bsf = bsf_result
+    assert bsf._check_arithmetic(bsf.copy(copy_values=True)) is None
 
 def test_bsf_const_e_origin_is_part_of_arithmetic_grid():
     import pytest

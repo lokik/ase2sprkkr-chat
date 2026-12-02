@@ -16,23 +16,23 @@ def fresh_config():
     return definition.create_object()
 
 
-@pytest.mark.parametrize("phase", ["serialization", "replace"])
-def test_failed_yaml_save_preserves_original(tmp_path, monkeypatch, phase):
+@pytest.mark.parametrize("stage", ("write", "replace"))
+def test_yaml_failed_save_preserves_original_and_cleans_temporary(tmp_path, monkeypatch, stage):
     from ase2sprkkr import configuration_yaml
 
     path = tmp_path / "config.yaml"
     original = "running:\n  print_output: false\n"
     path.write_text(original)
 
+    def fail_replace(*args):
+        raise OSError("injected failure")
+
     class BrokenYaml:
         def dump(self, data, stream):
             stream.write("partial")
             raise OSError("injected failure")
 
-    def fail_replace(*args):
-        raise OSError("injected failure")
-
-    if phase == "serialization":
+    if stage == "write":
         monkeypatch.setattr(configuration_yaml, "_yaml", BrokenYaml)
     else:
         monkeypatch.setattr(configuration_yaml.os, "replace", fail_replace)
@@ -58,39 +58,30 @@ def test_yaml_atomic_save_preserves_symlink_and_existing_permissions(tmp_path):
         assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
-def test_yaml_round_trip_named_profiles(tmp_path, monkeypatch):
-    import configparser
-    from types import SimpleNamespace
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
-    parser = configparser.ConfigParser()
-    parser["sprkkr"] = {"command": "sprkkr"}
-    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config",
-                        staticmethod(lambda: SimpleNamespace(parser=parser)))
+@pytest.mark.parametrize("explicit", (False, True))
+def test_yaml_round_trip_named_profiles(tmp_path, explicit):
     path = tmp_path / "config.yaml"
     config = fresh_config()
     profile = config.profiles.add("local")
-    assert profile.mpi() == "auto" and profile.mpi_warning() is True
-    save_configuration_yaml(config, path)
-    document = load_yaml_document(path)
-    assert "ase" in config.profiles
-    assert "ase" not in (document.get("profiles") or {})
-    stored = (document.get("profiles") or {}).get("local", {})
-    assert "mpi" not in stored and "mpi_warning" not in stored
-    profile.mpi.set(4)
-    profile.mpi_warning.set(False)
-    profile.executable_dir.set("/opt/sprkkr")
+    if explicit:
+        profile.mpi.set(4)
+        profile.mpi_warning.set(False)
+        profile.executable_dir.set("/opt/sprkkr")
     config.default_profile.set("local")
-
     save_configuration_yaml(config, path)
-
+    stored = load_yaml_document(path)["profiles"]["local"]
     loaded = fresh_config()
     load_configuration_yaml(loaded, path)
-
     assert loaded.default_profile() == "local"
-    assert loaded.profiles["local"].mpi() == 4
-    assert loaded.profiles["local"].mpi_warning() is False
-    assert loaded.profiles["local"].executable_dir() == "/opt/sprkkr"
+    profile = loaded.profiles["local"]
+    if explicit:
+        assert profile.mpi() == 4
+        assert profile.mpi_warning() is False
+        assert profile.executable_dir() == "/opt/sprkkr"
+    else:
+        assert profile.mpi() == "auto"
+        assert profile.mpi_warning() is True
+        assert "mpi" not in stored and "mpi_warning" not in stored
 
 
 def test_yaml_persists_legacy_backing_profile(tmp_path):
@@ -125,22 +116,46 @@ def test_yaml_persists_legacy_backing_profile(tmp_path):
         loaded.profiles["legacy"].mpi.set(2)
 
 
-def test_set_permanent_writes_typed_yaml(tmp_path, monkeypatch):
+def test_set_permanent_writes_typed_yaml_and_preserves_comments(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
-    monkeypatch.setattr(configuration, "user_preferences_file", lambda: str(path))
     path.write_text("# keep me\nnomad:\n  token: old  # token comment\n", encoding="utf8")
+    monkeypatch.setattr(configuration, "user_preferences_file", lambda: str(path))
     config = fresh_config()
     load_configuration_yaml(config, path)
-
     with pytest.warns(FutureWarning, match="config.executables.dir is deprecated"):
         config.running.mpi.set_permanent(6)
-    config.nomad.token.set_permanent("secret")
-    assert "# keep me" in path.read_text() and "# token comment" in path.read_text()
-
+    config.nomad.token.set_permanent("new")
     data = load_yaml_document(path)
     assert data["profiles"]["legacy"]["mpi"] == 6
     assert isinstance(data["profiles"]["legacy"]["mpi"], int)
-    assert data["nomad"]["token"] == "secret"
+    assert data["nomad"]["token"] == "new"
+    text = path.read_text(encoding="utf8")
+    assert "# keep me" in text and "# token comment" in text
+
+
+def test_yaml_save_preserves_comments(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "# User configuration\n"
+        "default_profile: local  # preferred machine\n"
+        "profiles:\n"
+        "  local:\n"
+        "    # executable installation\n"
+        "    executable_dir: /old/path\n",
+        encoding="utf8",
+    )
+
+    document = load_yaml_document(path)
+    config = fresh_config()
+    load_configuration_yaml(config, path)
+    config.profiles["local"].executable_dir.set("/new/path")
+    save_configuration_yaml(config, path, document)
+
+    text = path.read_text(encoding="utf8")
+    assert "# User configuration" in text
+    assert "# preferred machine" in text
+    assert "# executable installation" in text
+    assert "executable_dir: /new/path" in text
 
 
 def test_yaml_requires_mapping_root(tmp_path):
@@ -149,6 +164,22 @@ def test_yaml_requires_mapping_root(tmp_path):
 
     with pytest.raises(ValueError, match="must contain a mapping"):
         load_yaml_document(path)
+
+
+def test_yaml_reports_unknown_configuration_keys(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "unknown_option: value\n"
+        "nomad:\n"
+        "  token: still-loaded\n",
+        encoding="utf8",
+    )
+    config = fresh_config()
+
+    with pytest.warns(YamlConfigurationWarning, match="unknown_option"):
+        load_configuration_yaml(config, path)
+
+    assert config.nomad.token() == "still-loaded"
 
 
 def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monkeypatch):
@@ -186,42 +217,15 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
     }
 
 
-def test_clean_legacy_configuration_removes_top_level_assignments(tmp_path):
+@pytest.mark.parametrize("dynamic", (False, True))
+def test_clean_legacy_configuration_removes_only_top_level_assignments(tmp_path, dynamic):
     path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "\n"
-        "# MPI configuration\n"
-        "config.running.mpi = [\n"
-        "    'mpirun',\n"
-        "    '-n',\n"
-        "    '4',\n"
-        "]\n"
-        "\n"
-        "value = 42\n",
-        encoding="utf8",
-    )
-
+    prefix = "from ase2sprkkr.configuration import config\n"
+    body = "if enabled:\n    config.running.mpi = 8\n" if dynamic else "value = 42\n"
+    path.write_text(prefix + "\n# MPI configuration\nconfig.running.mpi = [\n    'mpirun', '-n', '4',\n]\n\n" + body)
     assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.running.mpi" not in text
+    text = path.read_text()
+    assert "config.running.mpi = [" not in text
     assert "# MPI configuration" not in text
-    assert "from ase2sprkkr.configuration import config" not in text
-    assert "value = 42" in text
-
-
-def test_clean_legacy_configuration_keeps_dynamic_config_use(tmp_path):
-    path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "config.executables.dir = '/opt/sprkkr'\n"
-        "if enabled:\n"
-        "    config.running.mpi = 8\n",
-        encoding="utf8",
-    )
-
-    assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.executables.dir" not in text
-    assert "from ase2sprkkr.configuration import config" in text
-    assert "config.running.mpi = 8" in text
+    assert (prefix in text) is dynamic
+    assert body in text

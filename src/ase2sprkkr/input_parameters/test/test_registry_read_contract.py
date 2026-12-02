@@ -14,6 +14,37 @@ from ..task_definition import TaskMismatchError, TaskRegistry
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
 
+def _reader_setting(values):
+    def read_from_file(self, _file, *, allow_dangerous=False, allow_incomplete=False,
+                       report_invalid=None):
+        self.set(values, retain_invalid="all", report_invalid="ignore")
+
+    return read_from_file
+
+
+@pytest.mark.parametrize(
+    ("requested", "values", "task_name"),
+    (
+        ("ARPES", {"TASK": {"TASK": "SPLEED"}}, "SPLEED"),
+        ("SPLEED", {"TASK": {"TASK": "ARPES"}}, "ARPES"),
+        ("BSFEK", {"ENERGY": {"NE": [1]}}, "BSFKK"),
+        ("BSFKK", {"ENERGY": {"NE": [200]}}, "BSFEK"),
+    ),
+)
+def test_read_for_task_rejects_mismatched_task(
+    monkeypatch, requested, values, task_name
+):
+    registry = InputParameters.input_parameters_registry
+    task = InputParameters.task_registry[requested]
+    monkeypatch.setattr(InputParameters, "read_from_file", _reader_setting(values))
+
+    with pytest.raises(
+        TaskMismatchError,
+        match=rf"read for task '{requested}'.*task '{task_name}'",
+    ):
+        registry.read_for_task(task, "ignored.inp")
+
+
 def test_task_name_is_schema_derived_without_task_registry_lookup(monkeypatch):
     scf = InputParameters.create("SCF")
     bsf = InputParameters.create("BSFEK")
@@ -83,20 +114,26 @@ def test_read_for_task_accepts_explicit_unregistered_schema(monkeypatch):
     )
 
 
-@pytest.mark.parametrize("correct,wrong,filename", [
-    ("ARPES", "SPLEED", "arpes.in"), ("BSFEK", "BSFKK", "bsf.inp"),
+@pytest.mark.parametrize("requested, filename, actual", [
+    ("SPLEED", "arpes.in", "ARPES"),
+    ("BSFKK", "bsf.inp", "BSFEK"),
+    ("SCF", "scf.in", "SCF"),
+    ("ARPES", "arpes.in", "ARPES"),
+    ("BSFEK", "bsf.inp", "BSFEK"),
 ])
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
-def test_read_for_task_checks_native_identity(correct, wrong, filename):
+def test_read_for_task_checks_native_identity(requested, filename, actual):
     registry = InputParameters.input_parameters_registry
-    tasks = InputParameters.task_registry
-    parsed = registry.read_for_task(tasks[correct], EXAMPLES / filename)
-    assert parsed.task_name == parsed.task_definition.name == parsed.requested_task_name == correct
-    with pytest.raises(TaskMismatchError, match=rf"read for task '{wrong}'.*task '{correct}'"):
-        registry.read_for_task(tasks[wrong], EXAMPLES / filename)
+    task = InputParameters.task_registry[requested]
+    if requested != actual:
+        with pytest.raises(TaskMismatchError, match=rf"read for task '{requested}'.*task '{actual}'"):
+            registry.read_for_task(task, EXAMPLES / filename)
+    else:
+        parameters = registry.read_for_task(task, EXAMPLES / filename)
+        assert parameters.task_name == parameters.task_definition.name == parameters.requested_task_name == requested
 
 
 def test_expected_task_does_not_supply_missing_bsf_mode():
@@ -108,20 +145,26 @@ def test_expected_task_does_not_supply_missing_bsf_mode():
         registry.read_for_task(task, StringIO(text))
 
 
-@pytest.mark.parametrize("requested", ("ARPES", "AIPES", "SPLEED", "BAND"))
-def test_shared_task_default_is_materialized_when_writing(requested):
+@pytest.mark.parametrize("requested, ne", [
+    ("ARPES", None), ("AIPES", None), ("SPLEED", None), ("BAND", None),
+    ("BSFEK", 200), ("BSFKK", 1),
+])
+@pytest.mark.filterwarnings("ignore:^K1 and K2 are endpoints relative to KA:ase2sprkkr.common.warnings.DataValidityError")
+def test_task_default_is_materialized_when_writing(requested, ne):
     parameters = InputParameters.create(requested)
     parameters.CONTROL.POTFIL = "case.pot"
-
+    if requested == "BSFEK":
+        parameters.TASK.KPATH = 3
+    elif requested == "BSFKK":
+        parameters.TASK.NK1 = 10
+        parameters.TASK.NK2 = 10
+        parameters.TASK.K1 = [0.0, 0.0, 0.0]
+        parameters.TASK.K2 = [1.0, 1.0, 0.0]
     text = parameters.to_string(validate=False)
-
-    assert re.search(rf"(?m)^TASK\s+{requested}\s*$", text)
-
+    if ne is None:
+        assert re.search(rf"(?m)^TASK\s+{requested}\s*$", text)
+    else:
+        assert f"\tNE={{{ne}}}" in text
     task = InputParameters.task_registry[requested]
-    parsed = InputParameters.input_parameters_registry.read_for_task(
-        task, StringIO(text)
-    )
+    parsed = InputParameters.input_parameters_registry.read_for_task(task, StringIO(text))
     assert parsed.task_name == requested
-    if requested == "SPLEED":
-        with pytest.raises(TaskMismatchError):
-            InputParameters.input_parameters_registry.read_for_task(InputParameters.task_registry["ARPES"], StringIO(text))

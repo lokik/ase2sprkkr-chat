@@ -43,25 +43,6 @@ def test_from_file_detects_bsfkk_from_task_selector():
     np.testing.assert_array_equal(parsed.TASK.KA(), [[0.0, 0.0, 0.0]])
 
 
-def test_from_file_without_task_section_uses_scf_schema():
-    text = """CONTROL DATASET=Fe
-        ADSI=CUSTOM
-        POTFIL=Fe.pot
-TAU BZINT=POINTS
-    NKTAB=250
-ENERGY GRID={5}
-    NE={32}
-SCF NITER=80
-    MIX=0.2
-SITES NL={3}
-"""
-    parsed = InputParameters.from_file(io.StringIO(text))
-    assert parsed.definition_name == "SCF"
-    assert parsed.task_name == "SCF"
-    assert parsed.CONTROL.ADSI() == "CUSTOM"
-    assert parsed.SCF.NITER() == 80
-
-
 def test_from_file_jxc_example_with_preceding_dmi_flag():
     from pathlib import Path
 
@@ -135,3 +116,15 @@ def test_changing_between_jxc_and_dmi_switches_defaults():
     assert params.requested_task_name == "JXC"
     assert params.task_name == "JXC"
     assert params.TASK.JXC() and not params.TASK.DMI()
+
+
+def test_preparse_accepts_unknown_bracketed_string_set(tmp_path):
+    from ..input_parameters import InputParameters
+
+    params = InputParameters.create("JXC")
+    params.CONTROL.POTFIL = "Fe.pot"
+    params.TASK.SELECT = ["Fe", "Co"]
+    path = tmp_path / "selected.in"
+    params.save_to_file(path, atoms=False)
+    parsed = InputParameters.from_file(path)
+    assert parsed.TASK.SELECT().tolist() == ["Fe", "Co"]

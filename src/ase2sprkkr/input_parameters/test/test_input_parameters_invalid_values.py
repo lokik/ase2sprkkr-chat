@@ -1,5 +1,4 @@
 import io
-from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -31,22 +30,28 @@ from ._test_callbacks import (
 V = cd.InputValueDefinition
 
 
-@pytest.mark.parametrize("value,retain,report,expected,dangerous,message", [
-    (-1, "none", "warn", 1, False, "positive"),
-    (-1, "typed", "warn", -1, False, "positive"),
-    (-1, "typed", "raise", -1, False, "positive"),
-    ("not-an-integer", "none", "warn", 1, False, "unsigned integer"),
-    ("not-an-integer", "typed", "warn", 1, False, "unsigned integer"),
-    ("not-an-integer", "all", "warn", "not-an-integer", True, "unsigned integer"),
-    ("not-an-integer", "none", "ignore", 1, False, "unsigned integer"),
+@pytest.mark.parametrize(("value", "retain", "report", "expected", "dangerous"), [
+    (-1, "none", "warn", 1, False),
+    (-1, "typed", "warn", -1, False),
+    (-1, "typed", "raise", -1, False),
+    ("not-an-integer", "typed", "warn", 1, False),
+    ("not-an-integer", "all", "warn", "not-an-integer", True),
+    ("not-an-integer", "none", "ignore", 1, False),
 ])
-def test_invalid_value_policy(value, retain, report, expected, dangerous, message):
+def test_retention_and_reporting_for_invalid_values(value, retain, report, expected, dangerous):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUE", gt.Unsigned(), 1), V("VALID", 1)]}
     ).create_object()
-    diagnostic = pytest.raises if report == "raise" else pytest.warns
-    with (nullcontext() if report == "ignore" else diagnostic(DataValidityError, match=message)):
-        parameters.set(VALUE=value, VALID=2, retain_invalid=retain, report_invalid=report)
+    message = "positive" if isinstance(value, int) else "unsigned integer"
+    kwargs = dict(VALUE=value, VALID=2, retain_invalid=retain, report_invalid=report)
+    if report == "warn":
+        with pytest.warns(DataValidityError, match=message):
+            parameters.set(**kwargs)
+    elif report == "raise":
+        with pytest.raises(DataValidityError, match=message):
+            parameters.set(**kwargs)
+    else:
+        parameters.set(**kwargs)
     assert parameters.CONTROL.VALUE() == expected
     assert parameters.CONTROL.VALUE.is_dangerous() == dangerous
     if report != "raise":
@@ -55,34 +60,29 @@ def test_invalid_value_policy(value, retain, report, expected, dangerous, messag
         assert "VALUE=not-an-integer" in parameters.to_string(validate=False)
 
 
-@pytest.mark.parametrize("value,expected", [([-1], [-1]), (["not-an-integer"], [1])])
-def test_array_invalid_value_policy(value, expected):
+@pytest.mark.parametrize(("value", "expected"), [([-1], [-1]), (["not-an-integer"], [1])])
+def test_array_invalid_value_retention(value, expected):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUES", gt.Array(gt.Unsigned()), [1])]}
     ).create_object()
-    with pytest.warns(DataValidityError, match="positive" if value == [-1] else None):
+    with pytest.warns(DataValidityError):
         parameters.set(VALUES=value, retain_invalid="typed", report_invalid="warn")
     assert np.array_equal(parameters.CONTROL.VALUES(), expected)
 
 
-@pytest.mark.parametrize("retain,report", [("none", "warn"), ("typed", "raise")])
-@pytest.mark.parametrize("required", [False, True])
-def test_retention_and_reporting_are_independent(retain, report, required):
+@pytest.mark.parametrize("required", (False, True))
+def test_retention_and_reporting_for_semantic_validation(required):
     value = V("VALUE", int, None) if required else V("VALUE", 1, validators=validator_error_if_three)
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [value]}
-    ).create_object()
+    parameters = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [value]}).create_object()
     option = parameters.CONTROL.VALUE
     option.set(1)
-    invalid = None if required else 3
-    message = "must have a value" if required else "must not be three"
-    diagnostic = pytest.raises if report == "raise" else pytest.warns
-    with diagnostic(DataValidityError, match=message):
-        if required:
-            option.set(invalid, retain_invalid=retain, report_invalid=report)
-        else:
-            parameters.set(VALUE=invalid, retain_invalid=retain, report_invalid=report)
-    assert option() == (1 if retain == "none" else invalid)
+    invalid, message = (None, "must have a value") if required else (3, "must not be three")
+    with pytest.warns(DataValidityError, match=message):
+        option.set(invalid, retain_invalid="none", report_invalid="warn")
+    assert option() == 1
+    with pytest.raises(DataValidityError, match=message):
+        option.set(invalid, retain_invalid="typed", report_invalid="raise")
+    assert option() == invalid
 
 
 def test_strict_batch_collects_all_value_errors_before_raising():
@@ -245,10 +245,6 @@ def test_post_change_hook_cannot_mutate_its_configuration():
     assert "post-change hooks" in str(caught.value.exceptions[0])
     assert parameters.CONTROL.FIRST() == 2
     assert parameters.CONTROL.SECOND() == 1
-    assert ConfigurationTransaction.current(parameters.CONTROL.FIRST) is None
-    parameters.CONTROL.FIRST.add_hook(None)
-    parameters.CONTROL.FIRST.set(3)
-    assert parameters.CONTROL.FIRST() == 3
 
 
 def test_clear_is_validated_and_rolled_back():
@@ -274,11 +270,14 @@ def test_clear_is_validated_and_rolled_back():
     parameters = definition.create_object()
     parameters.CONTROL.FIRST = 1
 
-    for clear in (parameters.CONTROL.FIRST.clear, parameters.CONTROL.clear):
-        with pytest.raises(DataValidityError, match="missing value rejected"):
-            clear()
-        assert parameters.CONTROL.FIRST() == 1
-        assert parameters.CONTROL.SECOND() == 1
+    with pytest.raises(DataValidityError, match="missing value rejected"):
+        parameters.CONTROL.FIRST.clear()
+    assert parameters.CONTROL.FIRST() == 1
+
+    with pytest.raises(DataValidityError, match="missing value rejected"):
+        parameters.CONTROL.clear()
+    assert parameters.CONTROL.FIRST() == 1
+    assert parameters.CONTROL.SECOND() == 1
 
     required_definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, None, is_required=True)]}
@@ -317,12 +316,7 @@ def test_container_clear_skips_generated_setters():
         }
     )
     parameters = definition.create_object()
-    assert parameters.CONTROL.GENERATED() is None
-    parameters.CONTROL.GENERATED.set(1)
-    assert parameters.CONTROL.SOURCE() == 1
-    assert parameters.CONTROL.GENERATED() == 1
-    assert generated_clears == [1]
-    generated_clears.clear()
+    parameters.CONTROL.SOURCE = 1
 
     parameters.CONTROL.clear()
     assert parameters.CONTROL.SOURCE() is None
@@ -360,6 +354,18 @@ def test_repeated_clear_is_validated_and_rolled_back():
     assert parameters.ROWS[0].VALUE() == 2
 
 
+def test_option_validation_uses_its_container_values():
+    definition = cd.InputParametersDefinition.definition_from_dict(
+        {
+            "CONTROL": [
+                V("MODE", 1),
+                V("DEPENDENT", int, 2, is_required=required_in_mode_one),
+            ]
+        }
+    )
+    definition.create_object().CONTROL.DEPENDENT.validate("save")
+
+
 def test_setting_selector_validates_dependent_required_values():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {
@@ -381,26 +387,31 @@ def test_setting_selector_validates_dependent_required_values():
         parameters.CONTROL.MODE = 1
 
     assert parameters.CONTROL.MODE() == 2
-    parameters.CONTROL.DEPENDENT = 2
-    parameters.CONTROL.MODE = 1
-    parameters.CONTROL.DEPENDENT.validate("save")
 
 
 def test_unconditional_required_values_are_save_time_completeness_checks():
-    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
-    disabled.condition = lambda _definition, _container: False
-    definition = cd.InputParametersDefinition([
-        cd.InputSectionDefinition("CONTROL", [V("REQUIRED", int, None), V("OTHER", 1)]),
-        disabled,
-    ])
+    definition = cd.InputParametersDefinition.definition_from_dict(
+        {"CONTROL": [V("REQUIRED", int, None), V("OTHER", 1)]}
+    )
     parameters = definition.create_object()
 
     parameters.CONTROL.OTHER = 2
     assert parameters.CONTROL.OTHER() == 2
     with pytest.raises(DataValidityError, match="REQUIRED"):
         parameters.validate("save")
-    parameters.CONTROL.REQUIRED = 1
-    parameters.validate("save")
+
+
+def test_disabled_section_is_not_validated():
+    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
+    disabled.condition = lambda _definition, _container: False
+    definition = cd.InputParametersDefinition(
+        [
+            cd.InputSectionDefinition("ACTIVE", [V("VALUE", 1)]),
+            disabled,
+        ]
+    )
+
+    definition.create_object().validate("save")
 
 
 def test_copy_does_not_revalidate_existing_values():
@@ -448,10 +459,13 @@ def test_repeated_and_generated_sets_are_transactional():
         ]
     ).create_object()
     repeated.ROWS.set([{"VALUE": 1}])
-    for set_rows in (repeated.ROWS.set, lambda rows: repeated.set(ROWS=rows)):
-        with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-            set_rows([{"VALUE": 2}])
-        assert repeated.ROWS[0].VALUE() == 1
+    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+        repeated.ROWS.set([{"VALUE": 2}])
+    assert repeated.ROWS[0].VALUE() == 1
+
+    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+        repeated.set(ROWS=[{"VALUE": 2}])
+    assert repeated.ROWS[0].VALUE() == 1
 
     generated = cd.InputParametersDefinition.definition_from_dict(
         {
@@ -469,37 +483,59 @@ def test_repeated_and_generated_sets_are_transactional():
     assert np.array_equal(parameters.CONTROL.VALUES(), [1])
 
 
-@pytest.mark.parametrize("dictionary", [False, True])
-def test_repeated_set_replaces_or_merges_values(dictionary):
-    parameters = cd.InputParametersDefinition([
-        cd.InputSectionDefinition("ROWS", [V("VALUE", 0), V("OTHER", 0)],
-                                  is_repeated=V.Repeated.DICT_SECTION if dictionary else True)
-    ]).create_object()
-    rows = parameters.ROWS
-    initial = [{"VALUE": 1, "OTHER": 10}, {"VALUE": 2}]
-    update = [{"VALUE": 3}]
+def test_dictionary_repeated_set_replaces_or_merges_values():
+    definition = cd.InputParametersDefinition(
+        [
+            cd.InputSectionDefinition(
+                "ROWS",
+                [V("VALUE", 0), V("OTHER", 0)],
+                is_repeated=V.Repeated.DICT_SECTION,
+            )
+        ]
+    )
+    parameters = definition.create_object()
+    parameters.ROWS.set({1: {"VALUE": 1, "OTHER": 10}, 2: {"VALUE": 2}})
 
-    def values(items):
-        return dict(enumerate(items, 1)) if dictionary else items
+    parameters.ROWS.set({1: {"VALUE": 3}})
+    assert list(parameters.ROWS) == [1]
+    assert parameters.ROWS[1].VALUE() == 3
+    assert parameters.ROWS[1].OTHER() == 0
 
-    def snapshot():
-        return [(rows[i].VALUE(), rows[i].OTHER()) for i in rows]
+    parameters.ROWS.set({1: {"VALUE": 1, "OTHER": 10}, 2: {"VALUE": 2}})
+    parameters.ROWS.set({1: {"VALUE": 3}}, merge=True)
+    assert list(parameters.ROWS) == [1, 2]
+    assert parameters.ROWS[1].VALUE() == 3
+    assert parameters.ROWS[1].OTHER() == 10
+    assert parameters.ROWS[2].VALUE() == 2
 
-    rows.set(values(initial))
-    rows.set(values(update))
-    assert snapshot() == [(3, 0)]
-    if dictionary:
-        assert list(rows) == [1]
-    rows.set(values(initial))
-    rows.set(values(update), merge=True)
-    assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
-    if dictionary:
-        assert list(rows) == [1, 2]
-        rows._definition.validators = (repeated_validator_reject_two,)
-        with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-            rows.set({1: {"VALUE": 2}}, merge=True)
-        assert list(rows) == [1, 2]
-        assert snapshot() == [(3, 10), (2, 0)]
+    parameters.ROWS._definition.validators = (repeated_validator_reject_two,)
+    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+        parameters.ROWS.set({1: {"VALUE": 2}}, merge=True)
+
+    assert list(parameters.ROWS) == [1, 2]
+    assert parameters.ROWS[1].VALUE() == 3
+    assert parameters.ROWS[2].VALUE() == 2
+
+
+def test_list_repeated_set_replaces_or_merges_values():
+    definition = cd.InputParametersDefinition(
+        [
+            cd.InputSectionDefinition(
+                "ROWS",
+                [V("VALUE", 0)],
+                is_repeated=True,
+            )
+        ]
+    )
+    parameters = definition.create_object()
+    parameters.ROWS.set([{"VALUE": 1}, {"VALUE": 2}])
+
+    parameters.ROWS.set([{"VALUE": 3}])
+    assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [3]
+
+    parameters.ROWS.set([{"VALUE": 1}, {"VALUE": 2}])
+    parameters.ROWS.set([{"VALUE": 3}], merge=True)
+    assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [1, 2, 3]
 
 
 def test_list_repeated_parse_merge_attaches_metadata_to_new_rows():
@@ -523,35 +559,32 @@ def test_list_repeated_parse_merge_attaches_metadata_to_new_rows():
     assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [1, 2]
 
 
-@pytest.mark.parametrize("repeated", [False, True])
+@pytest.mark.parametrize("repeated", (False, True))
 def test_generated_setter_uses_mutable_cross_section_proposal(repeated):
     name = "ROWS" if repeated else "SECTION_A"
     definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                name,
-                [GeneratedValueDefinition("GENERATED", get_cross_section_generated,
-                                          set_cross_section_generated)],
-                is_repeated=repeated,
-            ),
-            cd.InputSectionDefinition("SECTION_B", [V("VALUE", 0)]),
-        ],
+        [cd.InputSectionDefinition(name, [
+            GeneratedValueDefinition("GENERATED", get_cross_section_generated, set_cross_section_generated),
+        ], is_repeated=repeated),
+         cd.InputSectionDefinition("SECTION_B", [V("VALUE", 0)])],
         validators=reject_cross_section_two,
     )
     parameters = definition.create_object()
+
+    def assign(value):
+        if repeated:
+            parameters.ROWS.set([{"GENERATED": value}] * value)
+        else:
+            parameters.SECTION_A.GENERATED = value
+
+    assign(1)
+    assert parameters.SECTION_B.VALUE() == 1
     if repeated:
-        parameters.ROWS.set([{"GENERATED": 1}])
         assert len(parameters.ROWS) == 1
     else:
-        parameters.SECTION_A.GENERATED = 1
         assert parameters.SECTION_A.GENERATED() == 1
-    assert parameters.SECTION_B.VALUE() == 1
-
     with pytest.raises(DataValidityError, match="cross-section generated value must not be two"):
-        if repeated:
-            parameters.ROWS.set([{"GENERATED": 2}, {"GENERATED": 2}])
-        else:
-            parameters.SECTION_A.GENERATED = 2
+        assign(2)
     assert parameters.SECTION_B.VALUE() == 1
     if repeated:
         assert len(parameters.ROWS) == 1

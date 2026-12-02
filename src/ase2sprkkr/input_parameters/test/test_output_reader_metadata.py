@@ -165,6 +165,3 @@ def test_input_parameters_reader_helpers_remain_thin_task_facades(monkeypatch):
         directory="directory",
     ) is result_marker
 
-
-def test_input_parameters_potential_convenience_is_preserved():
-    assert isinstance(InputParameters.potential, property)

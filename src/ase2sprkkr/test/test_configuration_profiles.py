@@ -30,23 +30,22 @@ def ase_config(command="kkrscf", **values):
     return SimpleNamespace(parser=parser)
 
 
-def test_named_profile_creation_and_updates_are_persistent():
+def test_named_profile_creation_and_mpi_policy_defaults():
     config = fresh_config()
     profile = config.profiles.add("local")
-
-    explicit = config.as_dict(only_changed="explicit", generated=False)
-    assert explicit["profiles"] == {"local": {}}
-    assert profile.mpi() == "auto" and profile.mpi_warning() is True
+    assert profile.mpi() == "auto"
+    assert profile.mpi_warning() is True
+    assert config.as_dict(only_changed="explicit", generated=False)["profiles"] == {"local": {}}
     profile.mpi_warning.set(False)
-    assert profile.mpi() == "auto" and profile.mpi_warning() is False
+    assert profile.mpi() == "auto"
     assert config.as_dict(only_changed="explicit", generated=False)["profiles"]["local"] == {"mpi_warning": False}
     profile.mpi.set(4)
     profile.executable_dir.set("/opt/sprkkr/bin")
-
     assert list(config.profiles) == ["local"]
     assert config.profiles["local"] is profile
     assert profile.mpi() == 4
     assert config.as_dict()["profiles"]["local"]["mpi"] == 4
+
 
 def test_legacy_profile_is_created_backed_and_removed_on_clear():
     config = fresh_config()
@@ -103,29 +102,30 @@ def test_suffix_environment_default_does_not_create_legacy(monkeypatch):
     assert config.profiles["legacy"].executable_suffix() == "_custom"
 
 
-def test_legacy_write_warning_points_to_external_caller(tmp_path):
+def test_legacy_write_warning_is_emitted_once_at_external_caller(tmp_path):
     config = fresh_config()
-    source = ("config.executables.dir.set('/opt/sprkkr')\n"
-              "config.running.mpi.set(8)\n"
-              "config.running.mpi_warning.set(False)\n"
-              "config.executables.suffix.set('_v8')\n")
+    source = (
+        "config.executables.dir.set('/opt/sprkkr')\n"
+        "config.running.mpi.set(8)\n"
+        "config.running.mpi_warning.set(False)\n"
+        "config.executables.suffix.set('_v8')\n"
+    )
     config_file = tmp_path / "legacy_config.py"
     config_file.write_text(source)
-
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", FutureWarning)
         exec(compile(source, str(config_file), "exec"), {"config": config})
-
     assert len(caught) == 1
     assert caught[0].filename == str(config_file)
     assert caught[0].lineno == 1
     message = str(caught[0].message)
-    for fragment in ("config.executables.dir is deprecated", "config.running.mpi_warning",
-                     "ase2sprkkr config --migrate", "[sprkkr]",
-                     "command = /opt/sprkkr/kkrscf_v8", "mpi = 8",
-                     "ase2sprkkr config --set profiles.local",
-                     "ase2sprkkr config --set default_profile local"):
-        assert fragment in message
+    for expected in (
+        "config.executables.dir is deprecated", "config.running.mpi_warning",
+        "ase2sprkkr config --migrate", "[sprkkr]", "command = /opt/sprkkr/kkrscf_v8",
+        "mpi = 8", "ase2sprkkr config --set profiles.local",
+        "ase2sprkkr config --set default_profile local",
+    ):
+        assert expected in message
 
 
 def test_reserved_virtual_profile_names_cannot_be_added():
@@ -137,7 +137,8 @@ def test_reserved_virtual_profile_names_cannot_be_added():
         config.profiles.add("ase")
 
 
-def test_ase_profile_uses_common_profile_schema(monkeypatch):
+def test_ase_profile_uses_common_profile_schema(monkeypatch, tmp_path):
+    from ase2sprkkr.configuration_yaml import save_configuration_yaml, load_yaml_document
     external = ase_config(
         "/opt/sprkkr/kkrscf.mpi",
         mpi=8,
@@ -172,28 +173,24 @@ def test_ase_profile_uses_common_profile_schema(monkeypatch):
     assert profile.read_only is False
 
     assert "ase" not in (config.as_dict().get("profiles") or {})
+    path = tmp_path / "config.yaml"
+    save_configuration_yaml(config, path)
+    assert "ase" not in (load_yaml_document(path).get("profiles") or {})
 
 
-@pytest.mark.parametrize(
-    "command",
-    (
-        "mpirun -n 8 /opt/sprkkr/kkrscf",
-        "srun /opt/sprkkr/kkrscf",
-        "/opt/sprkkr/kkrspec",
-        "/opt/sprkkr/{}.mpi",
-    ),
-)
-def test_ase_profile_rejects_noncanonical_command(monkeypatch, command):
+@pytest.mark.parametrize("command", (
+    "mpirun -n 8 /opt/sprkkr/kkrscf", "srun /opt/sprkkr/kkrscf",
+    "/opt/sprkkr/kkrspec", "/opt/sprkkr/{}.mpi",
+))
+def test_ase_command_rejected_by_both_profile_entry_points(monkeypatch, command):
+    from ase2sprkkr.sprkkr.profile import profile_from_ase_command
+
     external = ase_config(command)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = fresh_config()
-
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config", staticmethod(lambda: external))
     with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
-        config.profiles["ase"].configuration_profile()
+        fresh_config().profiles["ase"].configuration_profile()
+    with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
+        profile_from_ase_command(command)
 
 
 def test_ase_profile_reuses_common_validation(monkeypatch):
@@ -245,7 +242,12 @@ def test_profile_resolution_precedence(monkeypatch):
     assert config.profiles.resolve() is local
 
     assert config.profiles.resolve("legacy").source == "legacy"
+
+
+def test_unknown_explicit_default_profile_is_reported():
+    config = fresh_config()
     config.default_profile.set("missing")
+
     with pytest.raises(KeyError, match="Unknown execution profile"):
         config.profiles.resolve()
 
