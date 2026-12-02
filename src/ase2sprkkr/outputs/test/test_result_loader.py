@@ -73,6 +73,8 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     older, newer, dos = batch.results
     assert older.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
     assert older.files["converged"].attributed_to == second.resolve()
+    from ase2sprkkr.outputs import capture_result_file_versions
+    assert "converged" not in capture_result_file_versions(older)
     assert newer.files["converged"].attribution is FileAttribution.LIKELY
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
     with pytest.raises(HistoricalFileMismatchError):
@@ -123,6 +125,10 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     option = old_result.files["converged"]
     assert option.attribution is FileAttribution.VERIFIED
     assert option.recorded_version == version
+    potential.unlink()
+    assert option.attribution is FileAttribution.UNKNOWN
+    assert option.attribution_evidence == "recorded_file_missing"
+    assert not option.is_current()
     potential.write_text("overwritten")
     # Querying the existing result must not keep claiming VERIFIED bytes.
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
@@ -248,33 +254,6 @@ def test_companion_rejects_disagreement_between_registered_file_and_result(tmp_p
     assert loader.companion_scf(loader.load_file(consumer)) is None
 
 
-def test_historical_missing_file_is_unknown_not_wrong_result(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("original")
-    output = _output(tmp_path / "scf.out")
-    captured = FileVersion.capture(potential, require_digest=True)
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-        result.run_record = SimpleNamespace(files=FileManifest(
-            captured_at="historical", output_versions=(captured,),
-        ))
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    result = ResultLoader().load_file(output)
-    entry = result.files["converged"]
-    assert entry.attribution is FileAttribution.VERIFIED
-
-    potential.unlink()
-    assert entry.attribution is FileAttribution.UNKNOWN
-    assert entry.attribution_evidence == "recorded_file_missing"
-    assert not entry.is_current()
-
-    potential.write_text("overwritten")
-    assert entry.attribution is FileAttribution.NOT_THIS_RESULT
-
-
 def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monkeypatch):
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("at import")
@@ -295,25 +274,6 @@ def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monk
     assert not result.file_is_current(potential)
     with pytest.raises(HistoricalFileMismatchError):
         result.require_current_file(potential)
-
-
-def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import capture_result_file_versions
-
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("current")
-    older = _output(tmp_path / "old.out")
-    newer = _output(tmp_path / "new.out")
-    os.utime(older, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(newer, ns=(2_000_000_000, 2_000_000_000))
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
-    )
-    old_result = ResultLoader().load_file(older)
-    assert old_result.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
-    assert "converged" not in capture_result_file_versions(old_result)
 
 
 def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeypatch):

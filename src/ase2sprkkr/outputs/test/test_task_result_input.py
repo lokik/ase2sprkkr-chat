@@ -114,28 +114,6 @@ def test_historical_input_autodetect_accepts_in_suffix(tmp_path):
     assert result.input_parameters.task_name == "ARPES"
 
 
-def test_invalid_guessed_input_is_nonfatal_but_explicit_input_error_propagates(
-    tmp_path, monkeypatch
-):
-    import pytest
-
-    path = tmp_path / "legacy.inp"
-    path.write_text("invalid input")
-
-    def invalid_input(_cls, filename):
-        raise NativeInputError("invalid historical input")
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(invalid_input))
-    guessed = TaskResult(None, None, str(tmp_path), output_file="legacy.out", task_name="SCF")
-    ResultLoader().associate_result(guessed)
-    assert guessed.input_parameters is None
-    assert guessed.input_parameters_file is None
-
-    explicit = TaskResult(None, None, str(tmp_path), input_file=str(path))
-    with pytest.raises(NativeInputError, match="invalid historical input"):
-        _ = explicit.input_parameters
-
-
 def test_loader_input_cache_parses_once_and_returns_detached_parameters(
     tmp_path, monkeypatch,
 ):
@@ -202,6 +180,7 @@ def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
         guessed = TaskResult(None, None, str(tmp_path), output_file=f"guess-{index}.out", task_name="SCF")
         loader.associate_result(guessed)
         assert guessed.input_parameters is None
+        assert guessed.input_parameters_file is None
     # Repeated speculative guesses reuse the one cached parse failure.
     assert len(calls) == 1
 
