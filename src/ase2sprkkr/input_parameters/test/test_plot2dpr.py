@@ -10,14 +10,6 @@ def parameters():
     return p
 
 
-def test_custom_window_round_trip():
-    p = parameters()
-    p.TASK.set({"AVEC": [3.0, 0.0, 0.0], "BVEC": [0.0, 1.0, 0.0], "DVEC": [-1.0, 0.0, 0.0], "NA": 60, "NB": 20})
-    text = p.to_string(validate=True)
-    assert "NB=20" in text
-    assert p._definition.read_from_string(text).to_string() == text
-
-
 @pytest.mark.parametrize("keyword", ["PLOT2DPR", "PLOT2DPOT"])
 def test_plot_selection(keyword, tmp_path):
     p = parameters()

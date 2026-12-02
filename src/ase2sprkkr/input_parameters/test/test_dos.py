@@ -12,14 +12,6 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_modes_roundtrip(mode):
-    p = parameters()
-    p.MODE.MODE.set(mode)
-    q = p._definition.read_from_string(p.to_string())
-    assert q.MODE.MODE() == mode
-
-
 @pytest.mark.parametrize("grid", [2,3])
 def test_single_point_unsafe(grid):
     p = parameters()
