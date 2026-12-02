@@ -181,17 +181,12 @@ class OutputFileOption(OutputOption):
         """
         original = self._file_attribution
         evidence = self._file_attribution_evidence
-        recorded = self.recorded_version
         observed = self.observed_version
         owner = self._container.result
+        from .file_provenance import result_file_manifest
 
-        # Historical outputs may be used without a ResultLoader. Find their
-        # recorded version without adopting today's contents as new history.
-        historical = False
-        if owner is not None:
-            from .file_provenance import result_file_manifest
-            historical = (result_file_manifest(owner) is not None
-                          or owner.run_record is not None)
+        manifest = result_file_manifest(owner) if owner is not None else None
+        recorded = self._version_from_manifest(manifest)
 
         if recorded is not None:
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
@@ -217,7 +212,7 @@ class OutputFileOption(OutputOption):
 
         if rejected := self._rejected_attribution():
             return (*rejected, False)
-        if historical:
+        if manifest is not None or (owner is not None and owner.run_record is not None):
             return FileAttribution.UNKNOWN, "not_in_manifest", False
 
         if (observed is not None and observed.fingerprint is not None
@@ -257,13 +252,17 @@ class OutputFileOption(OutputOption):
     @property
     def recorded_version(self):
         """Resolve the authoritative version without copying it from a manifest."""
+        from .file_provenance import result_file_manifest
+
         owner = self._container.result
-        if owner is not None:
-            from .file_provenance import result_file_manifest, result_file_version
-            if result_file_manifest(owner) is not None or owner.run_record is not None:
-                return result_file_version(owner, self.path(),
-                                           original_input=self.name.casefold() == "input")
-        return None
+        return self._version_from_manifest(result_file_manifest(owner)) if owner is not None else None
+
+    def _version_from_manifest(self, manifest):
+        if manifest is not None:
+            from .file_provenance import manifest_file_version
+
+            return manifest_file_version(manifest, self.path(),
+                                         original_input=self.name.casefold() == "input")
 
     @property
     def observed_version(self):
@@ -302,8 +301,7 @@ class OutputFileOption(OutputOption):
         return self.path()
 
     def path(self):
-        owner = self._container.result
-        return owner.path_to(self.name) if owner is not None else os.fspath(self())
+        return os.fspath(self())
 
     @property
     def file_type(self):
@@ -331,7 +329,7 @@ class OutputFileOption(OutputOption):
         path = self.path()
         directory_action = (
             ["open_directory"]
-            if os.path.isdir(os.path.dirname(os.path.abspath(path)))
+            if os.path.isdir(os.path.dirname(path))
             else []
         )
         # Opening, copying and scientific processing must only use verified
@@ -340,10 +338,11 @@ class OutputFileOption(OutputOption):
         if not usable:
             return tuple(directory_action), reason or "not_attributed"
         out = ["open", *directory_action, "copy_to"]
-        if self.file_type == "agr":
+        file_type = self.file_type
+        if file_type == "agr":
             out.append("plot")
-        elif self.file_type:
-            result_class = self.definition().result_class
+        elif file_type:
+            result_class = ResultFile.definitions[file_type].result_class
             if result_class.can_be_plotted():
                 out.append("plot")
             if result_class.additional_actions:
@@ -370,9 +369,8 @@ class OutputFileOption(OutputOption):
         owner = self._container.result
         if owner is not None:
             return owner.parse_result_file(self, potential=potential)
-        self.require_current()
         return read_plottable_file(
-            self.path(),
+            self.require_current(),
             try_only=self.file_type,
             potential=potential,
         )
@@ -420,7 +418,7 @@ class OutputFileOption(OutputOption):
 
     def open_directory(self):
         """Open the containing folder, even if the historical file has changed."""
-        directory = os.path.dirname(os.path.abspath(self.path()))
+        directory = os.path.dirname(self.path())
         if not os.path.isdir(directory):
             raise FileNotFoundError(directory)
         _open_system_path(directory)
