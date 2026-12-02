@@ -82,6 +82,8 @@ XSITES NR=3 FLAG
 
     assert_equal(parameters["ENERGY"].NE(), np.array((300, 200)))
     copied = parameters.copy(copy_values=True)
+    assert type(copied.XSITES) is type(parameters.XSITES)
+    assert type(copied.XSITES.NR) is type(parameters.XSITES.NR)
     copied.ENERGY.NE[0] = 100
     assert_equal(parameters["ENERGY"].NE(), np.array((300, 200)))
     shared = copied.copy()

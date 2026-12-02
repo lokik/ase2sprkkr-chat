@@ -55,17 +55,6 @@ def test_gather():
 
 
 def test_numpy_array():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("B", 2),
-                V("C", gt.NumpyArray(lines=3), name_in_grammar=False),
-                V("D", gt.NumpyArray(lines=2), name_in_grammar=False),
-                V("E", 3),
-            ]
-        }
-    )
     data = """ENERGY A=3 B=2
     1 1
     2 2
@@ -73,36 +62,18 @@ def test_numpy_array():
     4 5 6
     5 9 8
     E=77"""
-    expected = {
-        "ENERGY": {
-            "A": 3,
-            "B": 2,
-            "C": as_array([1.0, 1, 2, 2, 3, 3]).reshape(3, 2),
-            "D": as_array([4.0, 5, 6, 5, 9, 8]).reshape((2, 3)),
-            "E": 77,
-        }
-    }
-    assert_parse(data, expected, definition.grammar())
-    definition["ENERGY"].force_order = True
-    definition["ENERGY"].clear_grammar_cache()
-    assert_parse(data, expected, definition.grammar())
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("B", 2),
-                V("C", gt.NumpyArray(lines="A"), name_in_grammar=False),
-                V(
-                    "D",
-                    gt.NumpyArray(lines=lambda B: int(B)),
-                    name_in_grammar=False,
-                ),
-                V("E", 3),
-            ]
-        }
-    )
-    assert_parse(data, expected, definition.grammar())
+    expected = {"ENERGY": {
+        "A": 3, "B": 2, "C": np.array([[1., 1], [2, 2], [3, 3]]),
+        "D": np.array([[4., 5, 6], [5, 9, 8]]), "E": 77,
+    }}
+    for lines_c, lines_d, force_order in ((3, 2, False), (3, 2, True), ("A", lambda B: int(B), False)):
+        definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+            V("A", 1), V("B", 2),
+            V("C", gt.NumpyArray(lines=lines_c), name_in_grammar=False),
+            V("D", gt.NumpyArray(lines=lines_d), name_in_grammar=False), V("E", 3),
+        ]})
+        definition["ENERGY"].force_order = force_order
+        assert_parse(data, expected, definition.grammar())
 
     def check(array_type, value, expected_text):
         assert array_type.string(value) == expected_text
@@ -493,77 +464,48 @@ def test_dangerous_values_without_native_mixed_grammar():
     assert output.getvalue() == '"invalid integer"'
 
 
-def test_grammar_hook_changes_invalidate_compiled_ancestors():
+def test_cached_grammar_invalidation_and_pickle():
     definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("MODE", int)]}
+        {"CONTROL": [V("REQUIRED", int, is_optional=True), V("MODE", 1)]}
     )
-    before = definition.grammar()
+    section = definition["CONTROL"]
+    original = definition.grammar()
     hits = []
 
     def record(grammar):
         grammar.add_parse_action(lambda *_args: hits.append(True))
 
-    option = definition["CONTROL"]["MODE"]
+    option = section["MODE"]
     option.add_grammar_hook(record)
     with_hook = definition.grammar()
-    assert with_hook is not before
+    assert with_hook is not original
     definition.parse("CONTROL MODE=2")
     assert hits
     observed = len(hits)
-
     option.remove_grammar_hook(record)
     without_hook = definition.grammar()
     assert without_hook is not with_hook
-    definition.parse("CONTROL MODE=3")
+    assert definition.parse("CONTROL MODE=3").to_dict() == {"CONTROL": {"MODE": 3}}
     assert len(hits) == observed
 
-
-def test_pickle_omits_cached_grammars_on_nested_definitions():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("MODE", int)]}
-    )
-    original_root = definition.grammar()
-    original_section = definition["CONTROL"].grammar()
-    assert definition.parse("CONTROL MODE=2").to_dict() == {"CONTROL": {"MODE": 2}}
-    original_section.parse_string("CONTROL MODE=2", parse_all=True)
-    assert "_grammar_cache" in definition.__dict__
-    assert "_grammar_cache" in definition["CONTROL"].__dict__
-
+    section_grammar = section.grammar()
+    section_grammar.parse_string("CONTROL MODE=2", parse_all=True)
+    assert "_grammar_cache" in definition.__dict__ and "_grammar_cache" in section.__dict__
     restored = pickle.loads(pickle.dumps(definition))
     assert "_grammar_cache" not in restored.__dict__
     assert "_grammar_cache" not in restored["CONTROL"].__dict__
+    new_root, new_section = restored.grammar(), restored["CONTROL"].grammar()
+    assert new_root is restored.grammar() and new_root is not without_hook
+    assert new_section is restored["CONTROL"].grammar() and new_section is not section_grammar
+    assert restored.parse("CONTROL MODE=2").to_dict() == {"CONTROL": {"MODE": 2}}
 
-    new_root = restored.grammar()
-    new_section = restored["CONTROL"].grammar()
-    assert new_root is restored.grammar()
-    assert new_section is restored["CONTROL"].grammar()
-    assert new_root is not original_root
-    assert new_section is not original_section
-    assert restored.parse("CONTROL MODE=2").to_dict() == {
-        "CONTROL": {"MODE": 2}
-    }
-
-
-def test_clear_grammar_cache_after_schema_edit():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, is_optional=True), V("MODE", 1)]}
-    )
-    root_grammar = definition.grammar()
-    section_grammar = definition["CONTROL"].grammar()
-    leaf = definition["CONTROL"]["REQUIRED"]
+    leaf = section["REQUIRED"]
     leaf_grammar = leaf.grammar()
-    assert definition.parse("CONTROL MODE=2").to_dict() == {
-        "CONTROL": {"MODE": 2}
-    }
-
-    # Structural changes are explicit: the cached parser remains unchanged
-    # until the caller invalidates it.
-    definition["CONTROL"]["REQUIRED"].is_optional = False
-    assert definition.grammar() is root_grammar
+    leaf.is_optional = False
+    assert definition.grammar() is without_hook
     definition.clear_grammar_cache()
-
-    assert definition.grammar() is not root_grammar
-    assert definition["CONTROL"].grammar() is not section_grammar
+    assert definition.grammar() is not without_hook
+    assert section.grammar() is not section_grammar
     assert leaf.grammar() is not leaf_grammar
     with pytest.raises(pp.ParseBaseException):
         definition.parse("CONTROL MODE=2")
