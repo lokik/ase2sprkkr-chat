@@ -3,12 +3,13 @@ from pathlib import Path
 
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.outputs.task_result import TaskResult
+from ase2sprkkr.outputs import ResultLoader
 
 
 def _assemble(result):
     for option in result.files.items().values():
         Path(option.path()).touch()
-    result.to_file_manifest()
+    ResultLoader().associate_result(result)
 
 
 def _result(parameters, directory):
@@ -88,9 +89,10 @@ def test_recorded_cache_membership_does_not_reinterpret_task_declarations(tmp_pa
     result.files.add_file("internal", "cache.dat")
     result.files.add_file("typed", "typed.dos", "dos")
     result.files.add_file("other", "other.dat")
+    result.files.add_file("late", "cache-other.dat")
 
     def unexpected(*args):
         raise AssertionError("Recorded cache membership must not depend on current task declarations")
 
     monkeypatch.setattr(InputParameters, "cache_files", unexpected)
-    assert tuple(result.output_values) == ("typed", "other")
+    assert tuple(result.output_values) == ("typed", "other", "late")
