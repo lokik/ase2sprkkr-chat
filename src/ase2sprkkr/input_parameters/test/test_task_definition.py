@@ -24,6 +24,7 @@ def test_copy_preserves_task_binding(copy_values):
     assert copied.task_name == "BSFEK"
     assert copied.requested_task_name == "BSFEK"
     assert copied.definition_name == "BSF"
+    assert copied.TASK.TASK() == "BSF"
     assert copied._definition is _schema_for(copied.task_definition)
     np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
     assert not copied.ENERGY.NE.is_set()
