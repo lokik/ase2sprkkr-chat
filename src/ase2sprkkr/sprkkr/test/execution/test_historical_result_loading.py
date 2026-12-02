@@ -64,7 +64,7 @@ def _patch_reader(monkeypatch, parsed):
     class Reader:
         input_parameters = object()
 
-        def read_from_file(self, output, **kwargs):
+        def read_from_file(self, output, error=None, **kwargs):
             parsed.append((output, kwargs))
             result = TaskResult(None, None, Path(output).parent, output_file=output, task_name='DOS')
             result.return_code = kwargs['return_code']
@@ -102,6 +102,16 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert result.run_record.files.state == FileState.CURRENT
     assert result.run_record.files.availability_state == ArtifactAvailabilityState.AVAILABLE
 
+    # Both reconstruction entry points use the same reader and committed record.
+    direct = TaskResult.from_run_record(result.run_record)
+    assert direct.run_record == result.run_record
+    assert [call[0] for call in parsed] == [str(output_path), str(output_path)]
+
+    output_path.write_text("overwritten")
+    with pytest.raises(ProjectResultUnavailableError, match="overwritten"):
+        load_project_result(manager, record.id)
+    assert len(parsed) == 2
+
 
 def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path)
@@ -133,8 +143,11 @@ def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
     record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
     record = manager.store.save(record)
     record = manager.complete(record, state=RunState.FINISHED, return_code=0, artifacts_available=False)
-    with pytest.raises(ProjectResultUnavailableError, match='unavailable'):
-        load_project_result(manager, record.id)
+    for later_output in (False, True):
+        if later_output:
+            (tmp_path / "run.out").write_text("output from a later calculation")
+        with pytest.raises(ProjectResultUnavailableError, match="unavailable"):
+            load_project_result(manager, record.id)
 
 
 def test_failed_history_without_return_code_is_not_parsed_as_success(tmp_path, monkeypatch):
