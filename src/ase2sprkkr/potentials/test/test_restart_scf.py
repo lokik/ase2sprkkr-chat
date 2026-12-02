@@ -1,6 +1,8 @@
 import io
 import os
 
+import pytest
+
 from ...common.temporary import temporary_option_value
 from ..potentials import Potential
 
@@ -10,40 +12,21 @@ def _converged_potential():
     return Potential.from_file(path)
 
 
-def test_restart_and_normal_save_preserve_status_and_electronic_data():
+@pytest.mark.parametrize("status", ("CONVERGED", "START", "ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"))
+def test_restart_and_normal_save_preserve_status_and_electronic_data(status):
     potential = _converged_potential()
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
-
-    counts = {
-        name: len(getattr(potential, name))
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS")
-    }
-
-    def serialize(*, restart_scf):
+    potential.SCF_INFO.SCFSTATUS = status
+    names = ("POTENTIAL", "CHARGE", "MOMENTS")
+    counts = [len(getattr(potential, name)) for name in names]
+    for restart in (False, True):
         output = io.StringIO()
-        potential.save_to_file(output, restart_scf=restart_scf)
+        potential.save_to_file(output, restart_scf=restart)
         output.seek(0)
         saved = Potential.from_file(output)
-        for name, expected in counts.items():
-            assert len(getattr(potential, name)) == expected
-            assert len(getattr(saved, name)) == expected
-        return saved.SCF_INFO.SCFSTATUS()
-
-    # restart_scf affects only the written file, not the converged input.
-    assert serialize(restart_scf=True) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
-
-    # A normal write respects an explicit START state.
-    potential.SCF_INFO.SCFSTATUS = "START"
-    assert serialize(restart_scf=False) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "START"
-
-    # The same contract holds for a non-converged 2D intermediate state.
-    potential.SCF_INFO.SCFSTATUS = "ITR-L-BULK"
-    assert serialize(restart_scf=True) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
-    assert serialize(restart_scf=False) == "ITR-L-BULK"
-    assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
+        assert [len(getattr(saved, name)) for name in names] == counts
+        assert [len(getattr(potential, name)) for name in names] == counts
+        assert saved.SCF_INFO.SCFSTATUS() == ("START" if restart else status)
+        assert potential.SCF_INFO.SCFSTATUS() == status
 
 
 def test_set_from_atoms_does_not_infer_scf_status():
@@ -130,8 +113,6 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
 
 
 def test_fullpot_save_rejects_incomplete_nonspherical_data():
-    import pytest
-
     potential = _converged_potential()
     potential.SCF_INFO.FULLPOT = True
     with pytest.raises(ValueError, match="FULLPOT"):
