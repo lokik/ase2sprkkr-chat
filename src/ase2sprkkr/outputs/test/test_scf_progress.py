@@ -97,8 +97,10 @@ def test_native_scf_all_three_iteration_footers_and_qmvec_branch():
     events = []
     parser = ScfProgressParser(on_info=lambda **e: events.append(e))
     parser.feed(" SCF-tol : 0.0000100000\n")
-    for header, footer in zip(headers, footers):
+    for index, (header, footer) in enumerate(zip(headers, footers), 1):
         parser.feed(header + footer)
+        assert parser.last_iteration["iteration"] == index
+        assert parser.last_iteration["converged"] is (index == 3)
     parser.feed(" 1 # QMVEC ETOT MSPIN SPIRAL\n")
     cycles = [e["data"] for e in events if e["kind"] == "scf_iteration"]
     assert len(cycles) == 3
