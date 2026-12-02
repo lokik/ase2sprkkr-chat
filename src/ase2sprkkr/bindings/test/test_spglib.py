@@ -27,27 +27,21 @@ def test_dataset_and_transformation_use_tag_classes():
     assert set(transformed.tags) == set(tags)
 
 
-def test_site_tags_respect_initialized_site_types():
+def test_site_tags_respect_initialized_types_regions_and_partial_sites():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
     _ = atoms.sites
     strict = site_equivalence_tags(atoms)
     relaxed = site_equivalence_tags(atoms, equivalence="occupation")
     assert strict[0] != strict[1]
     assert relaxed[0] == relaxed[1]
-
-
-def test_region_wrapped_arrays_and_partial_sites():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
-    _ = atoms.sites
     region = AtomsRegion("bulk", slice(None), atoms.cell.array, [True, True, True], atoms=atoms)
     assert len(site_equivalence_tags(region)) == len(atoms)
     sites = atoms.sites.copy()
     sites[1] = 0
     atoms.set_array("sprkkr_sites_data", sites)
-    assert len(site_equivalence_tags(atoms)) == len(atoms)
-    assert symmetry_dataset(
-        atoms.cell, atoms.get_scaled_positions(), site_equivalence_tags(atoms)
-    )
+    tags = site_equivalence_tags(atoms)
+    assert len(tags) == len(atoms)
+    assert symmetry_dataset(atoms.cell, atoms.get_scaled_positions(), tags)
 
 
 def test_idealize_tetragonal_metric_preserves_distinct_c():
@@ -136,17 +130,6 @@ def test_ase_kinds_resolve_composition_without_splitting_equal_sites(equivalence
     assert tags[0] != tags[1]
 
 
-def test_previously_assigned_region_sites_refine_explicit_kinds():
-    atoms = SPRKKRAtoms(
-        bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False,
-    )
-    sites = atoms.sites
-    tags = site_equivalence_tags(
-        atoms, atomic_kinds=[7, 7], assigned_sites=sites,
-    )
-    assert tags[0] != tags[1]
-
-
 @pytest.mark.parametrize("basis_change", (False, True))
 def test_primitive_correspondence_retains_origin(basis_change):
     cell = np.diag([2., 3., 4.])
@@ -189,15 +172,17 @@ def test_strict_initial_magmoms_are_part_of_site_classification():
     assert occupation[0] == occupation[1]
 
 
-@pytest.mark.parametrize("regions", (False, True))
-def test_assigned_sites_are_partitioned_by_site_type_and_region(regions):
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True))
+@pytest.mark.parametrize("partition", ("shared", "region", "site_type"))
+def test_assigned_sites_are_partitioned_by_site_type_and_region(partition):
+    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=partition != "site_type")
     sites = atoms.sites
     assert sites[0] is not sites[1]
-    assert sites[0].site_type is sites[1].site_type
-    kwargs = {"region_memberships": [("regionA",), ("regionB",)]} if regions else {}
+    assert (sites[0].site_type is sites[1].site_type) == (partition != "site_type")
+    kwargs = {"region_memberships": [("regionA",), ("regionB",)]} if partition == "region" else {}
+    if partition == "site_type":
+        kwargs["atomic_kinds"] = [7, 7]
     tags = site_equivalence_tags(atoms, assigned_sites=sites, **kwargs)
-    assert bool(tags[0] != tags[1]) == regions
+    assert bool(tags[0] != tags[1]) == (partition != "shared")
 
 
 @pytest.mark.parametrize(("material", "kinds", "expected"), [
@@ -212,11 +197,11 @@ def test_explicit_kinds_override_automatic_species_partition(material, kinds, ex
     assert UniqueValuesMapping(dataset.equivalent_atoms).is_equivalent_to(expected)
 
 
-def test_legacy_dict_dataset_supports_attribute_access(monkeypatch):
-    """spglib before 2.5 returns a dict; no minimum spglib version required."""
+@pytest.mark.parametrize("legacy", (False, True))
+def test_symmetry_dataset_normalizes_only_legacy_dicts(monkeypatch, legacy):
     import spglib
 
-    sample = {
+    fields = {
         "number": 229,
         "equivalent_atoms": np.array([0, 0]),
         "mapping_to_primitive": np.array([0, 0]),
@@ -226,21 +211,15 @@ def test_legacy_dict_dataset_supports_attribute_access(monkeypatch):
         "rotations": np.eye(3, dtype=int)[None, :, :],
         "translations": np.zeros((1, 3)),
     }
+    sample = fields if legacy else SimpleNamespace(**fields)
     monkeypatch.setattr(spglib, "get_symmetry_dataset", lambda *args, **kw: sample)
     result = symmetry_dataset(np.eye(3), np.zeros((2, 3)), [1, 1])
     assert result.number == 229
     np.testing.assert_array_equal(result.mapping_to_primitive, [0, 0])
     with pytest.raises(AttributeError):
         _ = result.non_existent_value
-
-
-def test_modern_object_dataset_is_not_wrapped(monkeypatch):
-    """Preserve spglib's native dataset when it already has attributes."""
-    import spglib
-
-    result = SimpleNamespace(number=225, equivalent_atoms=np.array([0, 1]))
-    monkeypatch.setattr(spglib, "get_symmetry_dataset", lambda *args, **kw: result)
-    assert symmetry_dataset(np.eye(3), np.zeros((2, 3)), [1, 2]) is result
+    if not legacy:
+        assert result is sample
 
 
 @pytest.mark.parametrize("api", ["get_symmetry_dataset", "standardize_cell"])
