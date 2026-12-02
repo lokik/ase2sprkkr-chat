@@ -23,17 +23,6 @@ def _system_and_user_paths(tmp_path, monkeypatch):
     return system_file, user_file
 
 
-def test_linux_system_sprkkr_is_not_modified_by_default(tmp_path, monkeypatch):
-    system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
-    original = "[sprkkr]\ncommand = /system/kkrscf\n"
-    system_file.write_text(original)
-    assert storage.ase_config_target() == user_file
-
-    storage.write_ase_sprkkr({"command": "/user/kkrscf"})
-    assert system_file.read_text() == original
-    assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
-
-
 @pytest.mark.parametrize("only_system", [False, True])
 def test_linux_system_config_opt_in(tmp_path, monkeypatch, only_system):
     system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
@@ -47,11 +36,19 @@ def test_linux_system_config_opt_in(tmp_path, monkeypatch, only_system):
             storage.write_ase_sprkkr({"command": "/unsafe/kkrscf"})
         assert system_file.read_text() == original
         assert not user_file.exists()
+    else:
+        assert storage.ase_config_target() == user_file
+        storage.write_ase_sprkkr({"command": "/user/kkrscf"})
+        assert system_file.read_text() == original
+        assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
 
     assert storage.ase_config_target(system=True) == system_file
     storage.write_ase_sprkkr({"command": "/updated/kkrscf"}, system=True)
     assert "command = /updated/kkrscf" in system_file.read_text()
-    assert not user_file.exists()
+    if only_system:
+        assert not user_file.exists()
+    else:
+        assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
 
 
 def test_linux_user_symlink_into_system_config_is_rejected(tmp_path, monkeypatch):

@@ -65,6 +65,13 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear():
         legacy.set({"mpi": 4})
     with pytest.raises(KeyError):
         config.find("profiles.legacy.mpi")
+    with pytest.raises(KeyError):
+        config.profiles.get_member("legacy.mpi", unknown="fail")
+    config.profiles.add("old").mpi.set(2)
+    config.profiles.set({"new": {"mpi": 3}}, unknown="fail")
+    assert list(config.profiles) == ["new", "legacy"]
+    assert config.profiles["new"].mpi() == 3 and config.profiles["legacy"].mpi() == 8
+    config.profiles.remove("new")
     assert config.as_dict(only_changed="explicit")["profiles"]["legacy"]["mpi"] == 8
 
     config.running.mpi.set(None)
@@ -108,15 +115,6 @@ def test_legacy_write_warning_points_to_external_caller(tmp_path):
                      "ase2sprkkr config --set profiles.local",
                      "ase2sprkkr config --set default_profile local"):
         assert fragment in message
-
-
-def test_reserved_virtual_profile_names_cannot_be_added():
-    config = fresh_config()
-
-    with pytest.raises(ValueError, match="reserved profile name"):
-        config.profiles.add("legacy")
-    with pytest.raises(ValueError, match="reserved profile name"):
-        config.profiles.add("ase")
 
 
 def test_ase_profile_uses_common_profile_schema(monkeypatch):
@@ -219,7 +217,24 @@ def test_profile_resolution_precedence_and_removal(monkeypatch):
     local = config.profiles["local"]
     assert config.profiles.resolve_name() == "ase"
     assert config.profiles.resolve("legacy").source == "legacy"
+    assert config.profiles["default"].name == "ase"
+    names = list(config.profiles)
+    items = dict(config.profiles.items())
+    assert names == ["cluster", "local", "legacy", "ase"]
+    assert list(items) == names and len(config.profiles) == len(names)
+    assert list(config.profiles.values()) == list(items.values())
+    assert items["local"] is local and not local.read_only
+    assert items["legacy"].read_only and not items["ase"].read_only
+    assert items["ase"].source == "ase"
 
+    for name in ("legacy", "ase", "default"):
+        with pytest.raises(ValueError, match="reserved profile"):
+            config.profiles.add(name)
+    for name in ("legacy", "ase"):
+        with pytest.raises(ValueError, match="read-only"):
+            config.profiles.set({name: {"mpi": 8}}, unknown="fail", merge=True)
+        with pytest.raises(ValueError, match="read-only"):
+            config.set({"profiles": {name: {"mpi": 8}}}, unknown="fail")
     with pytest.raises(ValueError, match="reserved profile name"):
         config.profiles.remove("legacy")
     config.default_profile.set("cluster")

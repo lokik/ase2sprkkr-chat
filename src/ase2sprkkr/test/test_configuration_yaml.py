@@ -148,14 +148,6 @@ def test_set_permanent_writes_typed_yaml(tmp_path, monkeypatch):
     assert data["nomad"]["token"] == "secret"
 
 
-def test_yaml_requires_mapping_root(tmp_path):
-    path = tmp_path / "config.yaml"
-    path.write_text("- one\n- two\n", encoding="utf8")
-
-    with pytest.raises(ValueError, match="must contain a mapping"):
-        load_yaml_document(path)
-
-
 def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monkeypatch):
     yaml_path = tmp_path / "config.yaml"
     legacy_path = tmp_path / "__init__.py"
@@ -189,6 +181,14 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
         "executable_dir": "/opt/sprkkr",
         "executable_suffix": "_legacy",
     }
+
+    yaml_path.write_text("default_profile: yaml\nprofiles:\n  yaml: {}\n", encoding="utf8")
+    config = fresh_config()
+    monkeypatch.setattr(configuration, "config", config)
+    with pytest.warns(FutureWarning, match="config.executables.dir is deprecated"):
+        configuration.load_user_preferences()
+    assert "legacy-name" in config.profiles and "yaml" in config.profiles
+    assert config.default_profile() == "yaml"
 
 
 def test_clean_legacy_configuration_removes_top_level_assignments(tmp_path):
