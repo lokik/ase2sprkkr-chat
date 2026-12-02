@@ -125,32 +125,3 @@ def test_shared_task_default_is_materialized_when_writing(requested):
     if requested == "SPLEED":
         with pytest.raises(TaskMismatchError):
             InputParameters.input_parameters_registry.read_for_task(InputParameters.task_registry["ARPES"], StringIO(text))
-
-
-@pytest.mark.parametrize(
-    ("requested", "ne"), (("BSFEK", 200), ("BSFKK", 1))
-)
-@pytest.mark.filterwarnings("ignore:^K1 and K2 are endpoints relative to KA:ase2sprkkr.common.warnings.DataValidityError")
-def test_bsf_task_default_is_materialized_when_writing(requested, ne):
-    parameters = InputParameters.create(requested)
-    parameters.CONTROL.POTFIL = "case.pot"
-    if requested == "BSFEK":
-        parameters.TASK.KPATH = 3
-    else:
-        parameters.TASK.NK1 = 10
-        parameters.TASK.NK2 = 10
-        parameters.TASK.K1 = [0.0, 0.0, 0.0]
-        parameters.TASK.K2 = [1.0, 1.0, 0.0]
-
-    text = parameters.to_string(validate=False)
-
-    assert f"\tNE={{{ne}}}" in text
-
-    task = InputParameters.task_registry[requested]
-    parsed = InputParameters.input_parameters_registry.read_for_task(
-        task, StringIO(text)
-    )
-    assert parsed.task_name == requested
-    wrong = "BSFKK" if requested == "BSFEK" else "BSFEK"
-    with pytest.raises(TaskMismatchError):
-        InputParameters.input_parameters_registry.read_for_task(InputParameters.task_registry[wrong], StringIO(text))

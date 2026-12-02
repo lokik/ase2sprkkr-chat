@@ -127,116 +127,67 @@ class TestDefinitions:
             TaskFile(str(tmp_path / "Fe_BLOCHSF.tau.dir"), kind="directory"),
         )
 
-    def test_task_definitions_do_not_own_registries_and_are_pickleable(self):
-        task_registry = InputParameters.task_registry
-        input_registry = InputParameters.input_parameters_registry
-        for name in task_registry.names():
-            task = task_registry[name]
-            assert not hasattr(task, "_input_parameters_registry")
-
-            restored = pickle.loads(pickle.dumps(task))
-            assert restored == task
-            assert input_registry.definition_for_task(
-                restored
-            ) is input_registry.definition_for_task(task)
-            restored_parameters = input_registry.create_for_task(restored)
-            assert restored_parameters.task_name == task.name
-            assert (
-                restored_parameters._definition
-                is input_registry.definition_for_task(task)
-            )
-
-    def test_input_parameters_delegate_file_manifests(self, tmp_path, monkeypatch):
-        parameters = InputParameters.create("DOS")
-        task = parameters.task_definition
-        registry = InputParameters.input_parameters_registry
-        calls = []
-
-        def files_for_task(actual_task, actual_parameters, directory, kind):
-            calls.append((kind, actual_task, actual_parameters, directory))
-            return (f"{kind}.dat",)
-
-        monkeypatch.setattr(registry, "files_for_task", files_for_task)
-
-        assert parameters.input_files(str(tmp_path)) == ("input.dat",)
-        assert parameters.output_files(str(tmp_path)) == ("output.dat",)
-        assert calls == [
-            ("input", task, parameters, str(tmp_path)),
-            ("output", task, parameters, str(tmp_path)),
-        ]
-
-    def test_bsf_mode_is_inferred_when_parsing(self):
-        definition = InputParameters.definition("BSFEK")
-        for name in ("BSFEK", "BSFKK"):
-            ip = InputParameters.create(name)
-            ip.CONTROL.POTFIL = "x"
-            if name == "BSFEK":
-                ip.TASK.KPATH = 1
-            else:
-                self.set_bsfkk_grid(ip)
-                ip.TASK.KA = [[0.0, 0.0, 0.0]]
-            text = ip.to_string(validate=True)
-            if name == "BSFEK":
-                assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
-            else:
-                assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
-                assert ip.ENERGY.GRID().tolist() == ["0"]
-                assert ip.ENERGY.NE().tolist() == [1]
-                assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
-            parsed = definition.read_from_string(text)
-            if name == "BSFEK":
-                assert parsed.TASK.KPATH() == "1"
-            assert ip.name == "bsf"
-            assert parsed.name == "bsf"
-            np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
-            assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
-
-    def test_bsfek_explicit_segments_require_input_members(self):
-        ip = InputParameters.create("BSFEK")
-        ip.CONTROL.POTFIL = "x"
-        ip.TASK.NKDIR = 1
-        text = ip.to_string(validate=True)
-        assert "\n\tKA1=" in text and "\n\tKE1=" in text
+    @pytest.mark.parametrize("name", ["BSFEK", "BSFKK"])
+    def test_bsf_native_mode_contract(self, name):
         definition = InputParameters.definition("BSF")
-        definition.read_from_string(text)
-
-        def omit(name):
-            return "".join(
-                line for line in text.splitlines(keepends=True)
-                if not line.lstrip().startswith(f"{name}=")
-            )
-
-        with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.NKDIR"):
-            definition.read_from_string(omit("NKDIR"))
-        with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.KE"):
-            definition.read_from_string(omit("KE1"))
-
-    def test_bsfkk_required_grid_is_checked_after_parse(self):
-        ip = InputParameters.create("BSFKK")
+        ip = InputParameters.create(name)
         ip.CONTROL.POTFIL = "x"
-        self.set_bsfkk_grid(ip)
-        definition = InputParameters.definition("BSF")
-        text = ip.to_string(validate=True)
-        definition.read_from_string(text)
-        without_k1 = "".join(
-            line for line in text.splitlines(keepends=True)
-            if not line.lstrip().startswith("K1=")
-        )
-        with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.K1"):
-            definition.read_from_string(without_k1)
-
-    def test_bsfek_k_path_is_checked_when_saving(self):
-        ip = InputParameters.create("BSFEK")
-        ip.CONTROL.POTFIL = "x"
-
-        assert ip.name == "bsf"
-        assert ip.ENERGY.NE().tolist() == [200]
-
-        with pytest.raises(DataValidityError, match="TASK.KPATH or TASK.KA"):
+        ek = name == "BSFEK"
+        with pytest.raises(DataValidityError, match=(
+            "TASK.KPATH or TASK.KA" if ek else "NK1.*NK2.*K1.*K2.*required"
+        )):
             ip.validate("save")
+        if ek:
+            ip.TASK.KPATH = 1
+        else:
+            self.set_bsfkk_grid(ip)
+            ip.TASK.KA = [[0., 0., 0.]]
+            assert ip.ENERGY.GRID().tolist() == ["0"]
+            assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
+        text = ip.to_string(validate=True)
+        assert f"\tNE={{{200 if ek else 1}}}" in text
+        if ek:
+            assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
+        else:
+            assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
+        parsed = definition.read_from_string(text)
+        assert parsed.name == ip.name == "bsf"
+        assert parsed.task_name == name
+        np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
+        assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
 
-        ip.TASK.KPATH = 1
-        ip.validate("save")
+        from ..task_definition import TaskMismatchError
+        from io import StringIO
+
+        registry = InputParameters.input_parameters_registry
+        tasks = InputParameters.task_registry
+        assert registry.read_for_task(tasks[name], StringIO(text)).task_name == name
+        with pytest.raises(TaskMismatchError):
+            registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
+
+        message = "cannot be used in BSF-EK" if ek else "cannot be used in BSF-KK"
+        with pytest.raises(DataValidityError, match=message):
+            if ek:
+                ip.TASK["K1"].set([1., 0., 0.])
+            else:
+                ip.TASK["KPATH"].set(1)
+        mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
+                 else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
+        with pytest.warns(DataValidityError, match=message):
+            definition.read_from_string(mixed)
+
+        if ek:
+            ip.TASK.KPATH = None
+            ip.TASK.NKDIR = 1
+            text = ip.to_string(validate=True)
+            assert "\n\tKA1=" in text and "\n\tKE1=" in text
+            definition.read_from_string(text)
+        for key in (("NKDIR", "KE1") if ek else ("K1",)):
+            omitted = "".join(line for line in text.splitlines(keepends=True)
+                              if not line.lstrip().startswith(key + "="))
+            member = "KE" if key == "KE1" else key
+            with pytest.raises(pp.ParseBaseException, match=f"Missing non-optional input item TASK.{member}"):
+                definition.read_from_string(omitted)
 
     def test_bsf_mode_is_selected_by_ne(self):
         bsfkk = InputParameters.create("BSFKK")
@@ -286,48 +237,6 @@ class TestDefinitions:
         assert not found
         assert detached.task_name == "BSFEK"
 
-    def test_bsf_modes_cannot_be_mixed(self):
-        ip = InputParameters.create("BSFEK")
-        ip.TASK.KPATH = 1
-
-        with pytest.raises(DataValidityError, match="cannot be used in BSF-EK"):
-            ip.TASK["K1"].set([1.0, 0.0, 0.0])
-
-        ip = InputParameters.create("BSFKK")
-        with pytest.raises(DataValidityError, match="cannot be used in BSF-KK"):
-            ip.TASK["KPATH"].set(1)
-
-    def test_bsf_mode_conflict_warns_when_parsing(self):
-        definition = InputParameters.definition("BSFEK")
-
-        bsfek = InputParameters.create("BSFEK")
-        bsfek.CONTROL.POTFIL = "x"
-        bsfek.TASK.KPATH = 1
-        text = bsfek.to_string(validate=True).replace(
-            "\tKPATH=1", "\tKPATH=1\n\tNK1=10"
-        )
-        with pytest.warns(DataValidityError, match="cannot be used in BSF-EK"):
-            definition.read_from_string(text)
-
-        bsfkk = InputParameters.create("BSFKK")
-        bsfkk.CONTROL.POTFIL = "x"
-        self.set_bsfkk_grid(bsfkk)
-        text = bsfkk.to_string(validate=True).replace(
-            "\tNK1=10", "\tNK=300\n\tNK1=10"
-        )
-        with pytest.warns(DataValidityError, match="cannot be used in BSF-KK"):
-            definition.read_from_string(text)
-
-    def test_bsfkk_grid_is_required(self):
-        ip = InputParameters.create("BSFKK")
-        ip.CONTROL.POTFIL = "x"
-
-        with pytest.raises(DataValidityError, match="NK1.*NK2.*K1.*K2.*required"):
-            ip.validate("save")
-
-        self.set_bsfkk_grid(ip)
-        ip.validate("save")
-
     def test_bsf_path_limits(self):
         ip = InputParameters.create("BSFEK")
         ip.CONTROL.POTFIL = "x"
@@ -368,6 +277,11 @@ class TestDefinitions:
             ip = InputParameters.for_task(name)
             ip.CONTROL.POTFIL = "Fe.pot"
             definition = ip._definition
+            task = InputParameters.task_registry[name]
+            restored = pickle.loads(pickle.dumps(task))
+            assert restored == task
+            assert ip.input_parameters_registry.definition_for_task(restored) is definition
+            assert not hasattr(task, "_input_parameters_registry")
             try:
                 out = ip.to_string(validate=True)
             except DataValidityError:

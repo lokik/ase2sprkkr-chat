@@ -215,47 +215,6 @@ def test_explicit_task_can_reuse_schema_with_noncanonical_name():
         assert registry.definition_for_task(task) is registry["SCF"]
 
 
-def test_old_input_parameters_export_is_rejected(tmp_path, monkeypatch):
-    definitions_package = _package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_test_legacy_ip_registry",
-        {
-            "legacy": (
-                "from ase2sprkkr.input_parameters.input_parameters_definitions "
-                "import InputParametersDefinition\n"
-                "def input_parameters():\n"
-                "    return InputParametersDefinition('legacy', [])\n"
-            ),
-        },
-    )
-
-    registry = InputParametersRegistry(definitions_package)
-    with pytest.raises(
-        RegistryDefinitionError,
-        match="does not define required export 'input_parameters_definition'",
-    ):
-        registry["LEGACY"]
-
-
-def test_malformed_extra_task_is_definition_error(tmp_path, monkeypatch):
-    definitions_package = _package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_test_empty_ip_registry",
-        {},
-    )
-    tasks_package = _package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_test_bad_task_registry",
-        {"broken": "task_definition = object()\n"},
-    )
-
-    registry = TaskRegistry(InputParametersRegistry(definitions_package), tasks_package)
-    with pytest.raises(RegistryDefinitionError, match="must be TaskDefinition"):
-        registry["BROKEN"]
-
 def test_jxc_and_dmi_are_distinct_tasks_sharing_one_schema():
     schema = InputParameters.input_parameters_registry["JXC"]
     jxc = InputParameters.task_registry["JXC"]

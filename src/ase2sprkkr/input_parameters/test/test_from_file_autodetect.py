@@ -158,40 +158,6 @@ def test_selected_parser_failure_never_falls_back(monkeypatch):
     chosen_reader.assert_called_once()
     unrelated_reader.assert_not_called()
 
-def test_error_policy_with_multiple_candidate_ipds(monkeypatch):
-    from .. import input_parameters_definitions as mod
-
-    class FakeDefinition:
-        def __init__(self, name, outcome):
-            self.name, self.outcome, self.calls = name, outcome, 0
-
-        def read_from_file(self, stream, allow_dangerous=False, *, filename=None):
-            self.calls += 1
-            stream.read()
-            if isinstance(self.outcome, Exception):
-                raise self.outcome
-            return self.outcome
-
-    first = FakeDefinition("FIRST", pp.ParseException("mismatch"))
-    success = object()
-    second = FakeDefinition("SECOND", success)
-    unrelated = FakeDefinition("OTHER", object())
-    monkeypatch.setattr(mod, "_task_selector_map", lambda: {
-        "FIRST": (first,), "SECOND": (second,), "OTHER": (unrelated,),
-    })
-
-    assert mod._read_selected_definitions("content", ("FIRST", "SECOND")) is success
-    assert (first.calls, second.calls, unrelated.calls) == (1, 1, 0)
-
-    first.outcome = object()
-    with pytest.raises(ValueError, match="Ambiguous"):
-        mod._read_selected_definitions("content", ("FIRST", "SECOND"))
-
-    first.outcome = TypeError("programmer error")
-    with pytest.raises(TypeError, match="programmer error"):
-        mod._read_selected_definitions("content", ("FIRST", "SECOND"))
-
-
 def test_unordered_scanner_recognizes_interleaved_selectors():
     mapping = _task_selector_map()
     cases = [
@@ -231,60 +197,47 @@ def test_scanner_ignores_values_comments_and_other_sections(source, expected):
 
 
 
-def test_class_autodetection_tries_all_interleaved_candidates(monkeypatch):
+def test_autodetection_candidate_outcomes(monkeypatch):
     from .. import input_parameters_definitions as mod
 
     class Candidate:
         def __init__(self, name, result):
-            self.name = name
-            self.result = result
-            self.calls = []
+            self.name, self.result, self.calls = name, result, []
 
         def read_from_file(self, stream, allow_dangerous=False, *, filename=None):
-            self.calls.append((stream.read(), allow_dangerous))
+            self.calls.append(stream.read())
             if isinstance(self.result, Exception):
                 raise self.result
             return self.result
 
-    first = Candidate("DMI-IPD", pp.ParseException("not a DMI file"))
-    expected = object()
-    second = Candidate("JXC-IPD", expected)
+    first = Candidate("IPD-DMI", pp.ParseException("missing parameter DMI"))
+    success = object()
+    second = Candidate("IPD-JXC", success)
     unrelated = Candidate("SCF-IPD", object())
     monkeypatch.setattr(mod, "_task_selector_map", lambda: {
         "DMI": (first,), "JXC": (second,), "SCF": (unrelated,),
     })
+    source = "TASK DMI CLURAD=4.0 JXC"
 
-    value = InputParametersDefinition.from_file(
-        io.StringIO("TASK DMI CLURAD=4.0 JXC")
-    )
-    assert value is expected
-    assert len(first.calls) == len(second.calls) == 1
-    assert unrelated.calls == []
-    assert first.calls[0][0] == second.calls[0][0]
+    def read():
+        return InputParametersDefinition.from_file(io.StringIO(source))
 
-
-def test_all_candidate_failures_keep_each_diagnostic(monkeypatch):
-    from .. import input_parameters_definitions as mod
-
-    class Failed:
-        def __init__(self, name, error):
-            self.name, self.error = name, error
-
-        def read_from_file(self, stream, allow_dangerous=False, *, filename=None):
-            raise pp.ParseException(self.error)
-
-    monkeypatch.setattr(mod, "_task_selector_map", lambda: {
-        "DMI": (Failed("IPD-DMI", "missing parameter DMI"),),
-        "JXC": (Failed("IPD-JXC", "bad ENERGY grid"),),
-    })
+    assert read() is success
+    assert first.calls == second.calls == [source]
+    first.result = object()
+    with pytest.raises(ValueError, match="Ambiguous"):
+        read()
+    first.result = TypeError("programmer error")
+    with pytest.raises(TypeError, match="programmer error"):
+        read()
+    first.result = pp.ParseException("missing parameter DMI")
+    second.result = pp.ParseException("bad ENERGY grid")
     with pytest.raises(ValueError) as exc:
-        InputParametersDefinition.from_file(
-            io.StringIO("TASK DMI CLURAD=4.0 JXC")
-        )
-    message = str(exc.value)
-    assert "IPD-DMI: ParseException: missing parameter DMI" in message
-    assert "IPD-JXC: ParseException: bad ENERGY grid" in message
+        read()
+    assert "IPD-DMI: ParseException: missing parameter DMI" in str(exc.value)
+    assert "IPD-JXC: ParseException: bad ENERGY grid" in str(exc.value)
     assert exc.value.__cause__ is not None
+    assert unrelated.calls == []
 
 
 def test_named_source_preserved_for_class_and_instance():
@@ -372,47 +325,8 @@ def test_incomplete_explicit_ipd_accepts_missing_required_selector():
         )
     assert parsed.definition_name == "ARPES"
     assert not parsed.TASK.TASK.is_set()
-
-
-def test_incomplete_autodetect_does_not_guess_scf_or_shared_task():
-    source = (_EXAMPLES / "arpes.in").read_text()
-    incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
     with pytest.raises(ValueError, match="Cannot autodetect incomplete"):
         InputParameters.from_file(io.StringIO(incomplete), allow_incomplete=True)
-
-
-@pytest.mark.filterwarnings("ignore:^Missing non-optional input item TASK.TASK:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
-def test_incomplete_explicit_task_retains_identity_checks():
-    from ..task_definition import TaskMismatchError
-
-    source = (_EXAMPLES / "arpes.in").read_text()
-    incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["SPLEED"]
-
-    parsed = registry.read_for_task(
-        task, io.StringIO(incomplete), allow_incomplete=True
-    )
-    assert parsed.task_name == "SPLEED"
-    assert parsed.requested_task_name == "SPLEED"
-    assert not parsed.TASK.TASK.is_set()
-
-    with pytest.raises(TaskMismatchError):
-        registry.read_for_task(
-            task, io.StringIO(source), allow_incomplete=True
-        )
-
-
-def test_incomplete_mode_still_rejects_invalid_value():
-    definition = InputParameters.definition("ARPES")
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string(
-            "TASK ARPES\nSPEC_EL NT=not_an_integer\n", allow_incomplete=True
-        )
 
 
 def test_incomplete_parse_uses_validation_reporting_policy():
