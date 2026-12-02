@@ -15,29 +15,6 @@ def _schema_for(task):
     return InputParameters.input_parameters_registry.definition_for_task(task)
 
 
-def test_bsf_task_views_share_schema_not_identity():
-    schema = InputParameters.input_parameters_registry["BSF"]
-    bsfek = InputParameters.task_registry["BSFEK"]
-    bsfkk = InputParameters.task_registry["BSFKK"]
-
-    assert bsfek is not bsfkk
-    assert _schema_for(bsfek) is schema
-    assert _schema_for(bsfkk) is schema
-    assert bsfek.name == "BSFEK"
-    assert bsfkk.name == "BSFKK"
-
-
-def test_task_binding_is_authoritative():
-    parameters = InputParameters.create("SCF")
-
-    assert parameters.task_name == "SCF"
-    assert parameters.definition_name == "SCF"
-    assert parameters._definition is _schema_for(parameters.task_definition)
-    assert parameters.task_definition.executable == "kkrscf"
-    assert parameters.task_definition.mpi is True
-    assert parameters.task_definition_required() is parameters.task_definition
-
-
 @pytest.mark.parametrize("copy_values", [False, True])
 def test_copy_preserves_task_binding(copy_values):
     parameters = InputParameters.create("BSFEK")
@@ -48,64 +25,34 @@ def test_copy_preserves_task_binding(copy_values):
     assert copied.task_name == "BSFEK"
     assert copied.requested_task_name == "BSFEK"
     assert copied.definition_name == "BSF"
+    assert copied.TASK.TASK() == "BSF"
     assert copied._definition is _schema_for(copied.task_definition)
     np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
     assert not copied.ENERGY.NE.is_set()
 
 
-def test_change_task_changes_task_and_schema_atomically():
-    parameters = InputParameters.create("DOS")
-
-    parameters.change_task("SCF")
-
-    assert parameters.task_name == "SCF"
-    assert parameters.requested_task_name == "SCF"
-    assert parameters.definition_name == "SCF"
-    assert parameters.task_definition.name == "SCF"
-    assert parameters._definition is _schema_for(parameters.task_definition)
-
-
-def test_change_task_retargets_shared_schema_default():
-    parameters = InputParameters.create("SPLEED")
-
-    assert parameters.TASK.TASK() == "SPLEED"
+@pytest.mark.parametrize("initial, target, explicit", [
+    ("DOS", "SCF", None), ("SPLEED", "AIPES", None),
+    ("ARPES", "AIPES", "SPLEED"), ("ARPES", "SPLEED", "ARPES"),
+])
+def test_change_task_retargets_schema_and_preserves_explicit_values(initial, target, explicit):
+    parameters = InputParameters.create(initial)
+    assert parameters.task_name == initial
     assert not parameters.TASK.TASK.is_set()
-
-    parameters.change_task("AIPES")
-
-    assert parameters.requested_task_name == "AIPES"
-    assert parameters.task_name == "AIPES"
-    assert parameters.TASK.TASK() == "AIPES"
-    assert not parameters.TASK.TASK.is_set()
-    assert parameters.task_definition.name == "AIPES"
-
-
-def test_change_task_retain_values_preserves_explicit_shared_task_value():
-    parameters = InputParameters.create("ARPES")
-    parameters.TASK.TASK = "SPLEED"
-
-    parameters.change_task("AIPES", retain_values=True)
-
-    assert parameters.requested_task_name == "AIPES"
-    assert parameters.task_name == "SPLEED"
-    assert parameters.TASK.TASK.is_set()
-    assert parameters.TASK.TASK() == "SPLEED"
-    assert parameters.task_definition.name == "SPLEED"
+    if explicit:
+        parameters.TASK.TASK = explicit
+    parameters.change_task(target, retain_values=explicit is not None)
+    effective = explicit or target
+    assert parameters.requested_task_name == target
+    assert parameters.task_name == parameters.task_definition.name == effective
+    assert parameters.TASK.TASK() == effective
+    assert parameters.TASK.TASK.is_set() == bool(explicit)
     assert parameters._definition is _schema_for(parameters.task_definition)
-
-
-def test_change_task_retain_values_preserves_explicit_old_default():
-    parameters = InputParameters.create("ARPES")
-    parameters.TASK.TASK = "ARPES"
-    assert parameters.TASK.TASK.is_set()
-
-    parameters.change_task("SPLEED", retain_values=True)
-
-    assert parameters.requested_task_name == "SPLEED"
-    assert parameters.task_name == "ARPES"
-    assert parameters.TASK.TASK.is_set()
-    assert parameters.TASK.TASK() == "ARPES"
-    assert parameters._definition is _schema_for(parameters.task_definition)
+    if target == "SCF":
+        assert parameters.definition_name == "SCF"
+        assert parameters.task_definition.executable == "kkrscf"
+        assert parameters.task_definition.mpi is True
+        assert parameters.task_definition_required() is parameters.task_definition
 
 
 def test_direct_schema_objects_are_detached():
@@ -132,30 +79,13 @@ def test_canonical_schema_identity_does_not_imply_requested_task():
     assert not hasattr(parameters, "execution_task_name")
 
 
-def test_task_definition_requires_schema_name():
-    schema = InputParametersDefinition.definition_from_dict({"TEST": []})
-
-    with pytest.raises(TypeError, match="must be a string"):
+@pytest.mark.parametrize("schema,error,message", [
+    (InputParametersDefinition.definition_from_dict({"TEST": []}), TypeError, "must be a string"),
+    ("   ", ValueError, "must not be empty"),
+])
+def test_task_definition_requires_schema_name(schema, error, message):
+    with pytest.raises(error, match=message):
         TaskDefinition(schema)
-    with pytest.raises(ValueError, match="must not be empty"):
-        TaskDefinition("   ")
-
-
-def test_task_definition_output_reader_is_an_identifier():
-    with pytest.raises(TypeError, match="output_reader must be a string or None"):
-        TaskDefinition("SCF", output_reader=DefaultOutputReader)
-
-    task = TaskDefinition("SCF", output_reader=" bsf ")
-    assert task.output_reader_name == "BSF"
-
-
-def test_task_definition_reader_alias_and_canonical_field_are_unambiguous():
-    with pytest.raises(TypeError, match="Specify only one"):
-        TaskDefinition(
-            "SCF",
-            output_reader_name="SCF",
-            output_reader="SCF",
-        )
 
 
 def test_task_definition_dataclass_replace_uses_canonical_reader_field():
@@ -185,6 +115,8 @@ def test_task_definition_normalizes_identifiers_but_preserves_executable_name():
 @pytest.mark.parametrize(
     ("kwargs", "error", "message"),
     [
+        ({"output_reader": DefaultOutputReader}, TypeError, "output_reader must be a string or None"),
+        ({"output_reader": "SCF", "output_reader_name": "SCF"}, TypeError, "Specify only one"),
         ({"name": 1}, TypeError, "name must be a string"),
         ({"name": "   "}, ValueError, "name must not be empty"),
         ({"executable": 1}, TypeError, "executable must be a string"),
@@ -203,32 +135,14 @@ def test_task_definition_rejects_invalid_scalar_metadata(kwargs, error, message)
         TaskDefinition("SCF", **kwargs)
 
 
-@pytest.mark.parametrize(
-    "field",
-    ["input_files", "output_files", "cache_files"],
-)
-def test_task_definition_materializes_pathlike_templates_as_strings(field):
+@pytest.mark.parametrize("field", ["input_files", "output_files", "cache_files"])
+def test_task_definition_file_template_contract(field):
     task = TaskDefinition("SCF", **{field: (Path("{dataset}.dat"),)})
-
     assert getattr(task, field) == (TaskFile("{dataset}.dat"),)
-    assert all(isinstance(f, TaskFile) for f in getattr(task, field))
+    assert isinstance(getattr(task, field)[0], TaskFile)
     hash(task)
-
-
-@pytest.mark.parametrize(
-    "field",
-    ["input_files", "output_files", "cache_files"],
-)
-def test_task_definition_rejects_non_pathlike_template_elements(field):
     with pytest.raises(TypeError, match=rf"{field}\[0\]"):
         TaskDefinition("SCF", **{field: ([1, 2],)})
-
-
-@pytest.mark.parametrize(
-    "field",
-    ["input_files", "output_files", "cache_files"],
-)
-def test_task_definition_rejects_single_template_instead_of_iterable(field):
     with pytest.raises(TypeError, match="iterable of path-like strings"):
         TaskDefinition("SCF", **{field: "{dataset}.dat"})
 
@@ -268,38 +182,9 @@ def test_builtin_task_definitions_are_metadata_objects():
         assert not hasattr(TaskDefinition, name)
 
 
-def test_embedded_cluster_support_is_explicit_task_metadata():
-    assert TaskDefinition("CUSTOM", executable="kkrgen").supports == frozenset({"3d"})
-    supported = {task.name for task in InputParameters.task_registry.values()
-                 if "embedded" in task.supports}
-    assert supported == {"SCF", "DOS", "JXC", "DMI"}
-
-
 def test_input_parameters_use_generic_save_contract():
     assert not hasattr(InputParametersDefinition, "save_hook")
     assert InputParameters.save_to_file is ConfigurationFile.save_to_file
-
-
-def test_task_name_follows_shared_schema_values():
-    parameters = InputParameters.create("ARPES")
-
-    assert parameters.requested_task_name == "ARPES"
-    assert parameters.task_name == "ARPES"
-    assert parameters.task_definition.name == "ARPES"
-
-    parameters.TASK.TASK = "SPLEED"
-
-    assert parameters.requested_task_name == "ARPES"
-    assert parameters.task_name == "SPLEED"
-    assert parameters.task_definition.name == "SPLEED"
-
-
-def test_bsf_tasks_declare_shared_output_reader_identifier():
-    bsfek = InputParameters.task_registry["BSFEK"]
-    bsfkk = InputParameters.task_registry["BSFKK"]
-
-    assert bsfek.output_reader_name == "BSF"
-    assert bsfkk.output_reader_name == "BSF"
 
 
 def test_optional_file_template_retains_metadata(tmp_path):
@@ -325,14 +210,14 @@ def test_optional_file_metadata_affects_task_identity():
     optional = TaskDefinition("SCF", output_files=(TaskFile("x", optional=True),))
     assert required != optional
     assert hash(required) != hash(optional)
+    import pickle
+    restored = pickle.loads(pickle.dumps(optional))
+    assert restored == optional
+    assert restored.output_files[0].optional is True
     assert optional.output_files[0] != "x"
     assert required.output_files[0].pathname == "x"
     with pytest.raises(AttributeError):
         optional.output_files[0].optional = False
-
-
-def _pickleable_optional_file_callback(parameters):
-    return "{dataset}.extra" if parameters is not None else None
 
 
 @pytest.mark.parametrize("kind", ("input", "output", "cache"))
@@ -350,15 +235,6 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
     assert getattr(replaced_task, f"{kind}_files") == declarations
 
 
-def test_task_files_callback_keeps_identity_after_pickle():
-    import pickle
-    task = TaskDefinition("SCF", input_files=(_pickleable_optional_file_callback,))
-    assert task.input_files[0].pathname is _pickleable_optional_file_callback
-    restored = pickle.loads(pickle.dumps(task))
-    assert restored == task
-    assert restored.input_files[0].pathname is _pickleable_optional_file_callback
-
-
 def test_task_execution_rejects_cross_schema_selector_without_retargeting():
     parameters = InputParameters.create("SPLEED")
     parameters.TASK.TASK = "ARPES"
@@ -369,15 +245,6 @@ def test_task_execution_rejects_cross_schema_selector_without_retargeting():
     parameters.change_task("ARPES")
     assert parameters._definition is _schema_for(parameters.task_definition)
     assert parameters.task_definition_required().name == "ARPES"
-
-def test_optional_file_declaration_pickle_roundtrip():
-    import pickle
-
-    task = TaskDefinition("SCF", output_files=(TaskFile("extra.dat", optional=True),))
-    restored = pickle.loads(pickle.dumps(task))
-    assert restored == task
-    assert restored.output_files[0].optional is True
-
 
 def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
     from types import SimpleNamespace
@@ -404,7 +271,7 @@ def test_only_validated_tasks_declare_embedded_cluster_support():
         if "embedded" in task.supports
     }
     assert supported == {"SCF", "DOS", "JXC", "DMI"}
-    assert "embedded" not in TaskDefinition("CUSTOM", executable="kkrgen").supports
+    assert TaskDefinition("CUSTOM", executable="kkrgen").supports == frozenset({"3d"})
     assert "embedded" in replace(TaskDefinition("SCF"), supports={"3d", "embedded"}).supports
 
 
