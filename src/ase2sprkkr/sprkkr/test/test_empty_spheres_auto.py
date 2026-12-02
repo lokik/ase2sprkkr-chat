@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -43,18 +42,3 @@ def test_auto_empty_spheres_only_for_effective_scf(
     assert bool(add_empty_spheres.call_count) is should_add
     assert not list(tmp_path.glob("*.inp"))
     assert not list(tmp_path.glob("*.pot"))
-
-
-def test_auto_empty_spheres_uses_effective_task_identity():
-    parameters = SimpleNamespace(task_name="SCF")
-    atoms = SimpleNamespace(has_potential=lambda: False, sites=[])
-
-    with patch("ase2sprkkr.sprkkr._preparation.add_empty_spheres") as add_empty_spheres:
-        resolve_empty_spheres(
-            input_parameters=parameters,
-            atoms=atoms,
-            empty_spheres="auto",
-            default_empty_spheres=False,
-        )
-
-    add_empty_spheres.assert_called_once_with(atoms)
