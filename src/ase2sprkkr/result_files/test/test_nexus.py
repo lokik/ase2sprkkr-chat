@@ -131,33 +131,26 @@ def test_explicit_invalid_input_raises(tmp_path):
     assert not (tmp_path/"no.nxs").exists()
 
 
-def test_companion_autodetection(tmp_path,monkeypatch):
+def test_companion_autodetection(tmp_path, monkeypatch):
     from ase2sprkkr.input_parameters.input_parameters import InputParameters
-    p=tmp_path/"Run_ARPES_data.spc"
+    p = tmp_path / "Run_ARPES_data.spc"
     p.touch()
-    inp=tmp_path/"Run.inp"
+    inp = tmp_path / "Run.inp"
     inp.write_text("TASK ARPES\n")
-    spc=SPC()
-    spc._filename=str(p)
+    spc = SPC()
+    spc._filename = str(p)
     class Parameters:
-        def to_string(self,*,validate): return "TASK ARPES"
-    monkeypatch.setattr(InputParameters,"from_file",classmethod(
-        lambda cls,f: Parameters()))
-    out=tmp_path/"detected.nxs"
-    write_arpes_nexus(spc,out)
+        def to_string(self, *, validate): return "TASK ARPES"
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(lambda cls, f: Parameters()))
+    out = tmp_path / "detected.nxs"
+    write_arpes_nexus(spc, out)
     with h5py.File(out) as f:
-        assert f["entry/calculation/parameters/source_file"].asstr()[()]==str(inp)
+        assert f["entry/calculation/parameters/source_file"].asstr()[()] == str(inp)
 
-
-def test_ambiguous_input_not_guessed(tmp_path):
-    p=tmp_path/"Run_ARPES_data.spc"
-    p.touch()
-    for suffix in [".in",".inp"]:
-        (tmp_path/("Run"+suffix)).touch()
-    spc=SPC()
-    spc._filename=str(p)
-    with pytest.warns(UserWarning,match="No SPR-KKR input"):
-        write_arpes_nexus(spc,tmp_path/"out.nxs")
+    # A second candidate must disable guessing, even after a successful export.
+    (tmp_path / "Run.in").touch()
+    with pytest.warns(UserWarning, match="No SPR-KKR input"):
+        write_arpes_nexus(spc, tmp_path / "ambiguous.nxs")
 
 
 def test_atomic_output_on_failure(tmp_path):
