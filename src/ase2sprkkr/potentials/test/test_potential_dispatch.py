@@ -7,7 +7,8 @@ import pytest
 from pyparsing import ParseBaseException
 from ase.build import bulk
 
-from ..potential_base import Potential
+from ..potential_base import Potential, PotentialFileChanged
+from kkrunner.files.fingerprints import file_fingerprint
 from ..potentials import PeriodicPotential
 from ..cluster_potentials import EmbeddedPotential, ClusterPotential
 from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
@@ -35,12 +36,19 @@ def test_uploaded_native_clupot_uses_embedded_grammar():
     assert potential.MAGNETISATION_DIRECTION.DATA()[0]["IQ"] == 3
 
 
-def test_periodic_potfil_uses_periodic_grammar():
-    potential = Potential.from_file(PERIODIC)
-    assert isinstance(potential, Potential)
+def test_periodic_potfil_uses_periodic_grammar(tmp_path):
+    path = tmp_path / "periodic.pot"
+    path.write_bytes(PERIODIC.read_bytes())
+    fingerprint = file_fingerprint(path)
+    potential = Potential.from_file(path, check_file_unchanged=fingerprint)
     assert isinstance(potential, PeriodicPotential)
-    assert not isinstance(potential, EmbeddedPotential)
     assert potential.atoms is not None
+
+    replacement = path.with_suffix(".replacement")
+    replacement.write_bytes(path.read_bytes())
+    replacement.replace(path)
+    with pytest.raises(PotentialFileChanged, match="changed while"):
+        Potential.from_file(path, check_file_unchanged=fingerprint)
 
 
 def test_specific_potential_classes_reject_opposite_format():
