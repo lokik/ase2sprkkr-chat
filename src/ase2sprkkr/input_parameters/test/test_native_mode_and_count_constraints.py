@@ -2,7 +2,7 @@
 
 import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
 
 
 @pytest.mark.parametrize("task,option,value,message", [
@@ -41,6 +41,16 @@ def test_native_mode_restriction(task, option, value, message):
     *(("PLOT2DPR","TASK",key,0) for key in ("NA","NB")),
     *((task,"TASK",key,value) for task in ("MEPLOT","WFPLOT") for key,value in (("ITSEL",0),("L",-1))),
     ("MEPLOT","TASK","NEPHOT",0), ("MEPLOT","TASK","SEFIN",4),
+    *(("TORQUE","TASK",key,[]) for key in ("THETAQ","PHIQ")),
+    *((task,"TASK",key,value) for task in ("XAS","XES","XRS")
+      for key,value in (("IT",0),("CL","6S"))),
+    *((task,"TASK","DIPOL",2) for task in ("XAS","XES")),
+    ("XRS","TASK","NE3",0), ("XRS","TASK","TSELECT",3),
+    ("XES","ENERGY","NE",0), ("XES","ENERGY","NE",1),
+    *((task,"TASK","ME","GRV") for task in ("CLXPS","VBPES")),
+    *(("PLOT2DPR","TASK",key,[1.,2.]) for key in ("AVEC","BVEC")),
+    *(("MECHECK","TASK",key,[0.5]) for key in ("ERYDI","ERYDF")),
+    *(("WFPLOT","TASK","MJ",value) for value in (0.5,"0.5","2/2","63/2","1/3")),
 ])
 def test_invalid_native_count(task, section, option, value):
     p = InputParameters.create(task)
@@ -76,6 +86,17 @@ def test_invalid_native_count(task, section, option, value):
         ("JALF", [5, 3], [30, 10]), ("JORB", [5, 3], [30, 10]),
         ("FMAG", [5, 3], [30, 10]), ("TORQUE", [8, 3], [36, 10]),
     ] for n, v in [("SPLITSS", True), ("GRID", grid), ("NE", ne)]),
+    *((task, section, key, value) for task in ("XAS","XES","XRS")
+      for section,key,value in [("MODE","MODE","NREL"),("MODE","MODE","SREL"),
+                               ("MODE","MODE","SP-SREL"),("ENERGY","SPLITSS",True),("TASK","CL","1P")]),
+    *((task, "ENERGY", key, value) for task, grid, ne in [
+        ("XAS",[6,3],[180,30]), ("XES",[3,5],[300,30]), ("XRS",[6,3],[180,30]),
+    ] for key,value in [("GRID",grid),("NE",ne)]),
+    ("XAS","TASK","FRAMEGAM",float("inf")),
+    *((task,"TASK","TAUCORE",[-.1]) for task in ("XES","XRS")),
+    *(("XRS","TASK","EMAX3",value) for value in (4.,float("inf"))),
+    ("TORQUE","TASK","THETAQ",[float("nan")]),
+    ("TORQUE","TASK","PHIQ",[float("inf")]),
 ])
 def test_native_save_restriction(task, section, option, value):
     p = InputParameters.create(task)
@@ -225,10 +246,38 @@ def test_native_input_domain(task, option, value, message):
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
     *((task, "TASK", "CL", "1P", "l < n") for task in ("AES", "APS", "NRAES")),
     *((task, "ENERGY", "NE", 1, "two DOS energies") for task in ("APS", "NRAES")),
+    *(("JXC","ENERGY",key,value,"one GRID=5") for key,value in
+      [("GRID",3),("GRID",[5,3]),("NE",[32,10]),("SPLITSS",True)]),
+    *(("JXC","TAU","BZINT",value,"BZINT=POINTS") for value in ("WEYL","CLUSTER")),
+    ("JXC","TASK","JXC",False,"At least one of TASK.JXC or TASK.DMI"),
+    *(("VBPES","TASK",key,[0.,0.,0.],"nonzero") for key in ("QVEC","QVECPH","NSPIN")),
+    ("CLXPS","TASK","ANGQ1",[0.,0.],"requires ANGQ1"),
 ])
 def test_native_save_diagnostic(task, section, option, value, message):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "Fe.pot"
     p[section][option].set(value)
     with pytest.raises(DataValidityError, match=message):
+        p.validate("save")
+
+
+
+@pytest.mark.parametrize("task,section,option,value,message", [
+    *((task,"ENERGY","GRID",3,"GRID=5") for task in ("JALF","JORB","FMAG")),
+    *(("FMAG","MODE","MODE",mode,"divide by zero") for mode in ("NREL","SREL")),
+    *((task,"MODE","MODE","SP-SREL","forces IREL") for task in ("APS","NRAES")),
+    ("APS","TASK","GAMMA",0.,"disables"),
+    ("CLXPS","TASK","ImE",0.,"replaces near-zero"),
+    *((task,"TASK","ME","NAB","forces DIPOL") for task in ("XAS","XES")),
+    ("PLOTPRS","TASK","HFF",True,"hyperfine"),
+    ("PLOTPRS","ENERGY","NE",30,"radial data"),
+    ("MEPLOT","MODE","MODE","NREL","relativistic kappa"),
+    ("PLOT2DPR","TASK","BVEC",[1.,2.,0.],"orthogonalizes"),
+    ("DOS","ENERGY","ImE",0.,"real axis"),
+])
+def test_native_save_warning(task, section, option, value, message):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = "Fe.pot"
+    p[section][option].set(value)
+    with pytest.warns(DataValidityWarning, match=message):
         p.validate("save")

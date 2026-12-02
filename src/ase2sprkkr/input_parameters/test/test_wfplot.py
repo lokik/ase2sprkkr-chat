@@ -38,12 +38,6 @@ def test_mj_uses_fortran_fraction_syntax(value):
     assert parsed.TASK.MJ() == value
 
 
-@pytest.mark.parametrize("value", [0.5, "0.5", "2/2", "63/2", "1/3"])
-def test_invalid_mj_is_rejected(value):
-    with pytest.raises(DataValidityError):
-        parameters().TASK.MJ = value
-
-
 def test_core_selection_and_source_mj_clamping():
     p = parameters()
     p.TASK.set({"STATE": "CORE", "CL": "1S", "MJ": "3/2", "ITSEL": 2})

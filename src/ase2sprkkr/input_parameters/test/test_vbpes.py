@@ -28,21 +28,8 @@ def test_custom_vector_geometry():
     p.validate("save")
 
 
-@pytest.mark.parametrize("name", ["QVEC", "QVECPH", "NSPIN"])
-def test_zero_vector_rejected(name):
-    p = parameters()
-    p.TASK[name].set([0.0, 0.0, 0.0])
-    with pytest.raises(DataValidityError, match="nonzero"):
-        p.validate("save")
-
-
 def test_final_state_flag_precedence():
     p = parameters()
     p.TASK.set({"USETFIN": True, "USETAUNN": True})
     with pytest.warns(DataValidityWarning, match="disables USETAUNN"):
         p.validate("save")
-
-
-def test_grv_rejected():
-    with pytest.raises(DataValidityError):
-        parameters().TASK.ME = "GRV"

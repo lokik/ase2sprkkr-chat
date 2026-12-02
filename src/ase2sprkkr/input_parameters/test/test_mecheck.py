@@ -31,12 +31,6 @@ def test_complex_energies_and_print():
 
 
 @pytest.mark.parametrize("key", ["ERYDI", "ERYDF"])
-def test_complex_energy_requires_two_components(key):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[key].set([0.5])
-
-
-@pytest.mark.parametrize("key", ["ERYDI", "ERYDF"])
 def test_zero_energy_warns(key):
     p = parameters()
     p.TASK[key].set([0.0, 0.0])
