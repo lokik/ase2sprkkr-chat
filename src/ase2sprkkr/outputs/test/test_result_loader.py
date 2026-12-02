@@ -323,7 +323,9 @@ def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, m
                     _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
     )
     old_result = ResultLoader().load_file(older)
-    assert old_result.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
+    option = old_result.files["converged"]
+    assert option.attribution_details() == (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout")
+    assert not option.is_current()
     assert manifest_file_version(old_result.to_file_manifest(), potential) is None
 
 
