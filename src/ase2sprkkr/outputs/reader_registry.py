@@ -117,15 +117,9 @@ class OutputReaderRegistry(ModuleRegistry):
         if directory is None and calculator is not None:
             directory = getattr(calculator, "directory", None)
         self._validate_directory(directory)
-        reader = self.class_for_task(task)(
-            input_parameters,
-            calculator,
-            directory,
-            print_info,
+        return self.class_for_task(task)(
+            input_parameters, calculator, directory, print_info, task_name=task.name,
         )
-        if reader.task_name is None:
-            reader.task_name = task.name
-        return reader
 
     def read_for_task(
         self,
@@ -155,10 +149,7 @@ class OutputReaderRegistry(ModuleRegistry):
         No result or input-parameter cache is retained by this detection.
         """
         from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-        from ..input_parameters.input_parameters_definitions import (
-            _read_input_text, _scan_task_selectors, _read_selected_definitions,
-            _task_selector_map,
-        )
+        from ..input_parameters.input_parameters_definitions import InputParametersDefinition
 
         path = Path(os.fspath(file))
         try:
@@ -169,13 +160,7 @@ class OutputReaderRegistry(ModuleRegistry):
                 return None
             candidate = candidates[0]
             snapshot = candidate.stat()
-            text = _read_input_text(candidate)
-            # Native INP without TASK defaults to SCF in the input parser.
-            # That default is not evidence that this stdout belongs to SCF.
-            selectors = _scan_task_selectors(text, _task_selector_map())
-            if not selectors:
-                return None
-            parameters = _read_selected_definitions(text, selectors, filename=str(candidate))
+            parameters = InputParametersDefinition.from_file(candidate, require_task_selector=True)
             # A rewritten INP cannot be trusted as evidence of stdout type.
             current = candidate.stat()
             if (snapshot.st_size, snapshot.st_mtime_ns, snapshot.st_ctime_ns) != (
@@ -246,13 +231,11 @@ class OutputReaderRegistry(ModuleRegistry):
             return input_task
 
         # Ties between the remaining possible matches are still ambiguous.
-        detected = possible
-        if len(detected) > 1:
+        if len(possible) > 1:
             raise RegistryDefinitionError(
-                "Output matches multiple task-specific readers: "
-                + ", ".join(detected)
+                "Output matches multiple task-specific readers: " + ", ".join(possible)
             )
-        return detected[0] if detected else None
+        return possible[0] if possible else None
 
 
 reader_registry = OutputReaderRegistry()

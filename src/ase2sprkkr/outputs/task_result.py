@@ -411,14 +411,10 @@ class KkrOutputReader:
         self.input_parameters = input_parameters
         self.calculator = calculator
         self.directory = directory
-        task = input_parameters.task_definition if input_parameters is not None else None
-        self.task_name = (
-            task_name
-            if task_name is not None
-            else task.name
-            if task is not None
-            else None
-        )
+        if task_name is None and input_parameters is not None:
+            task = input_parameters.task_definition
+            task_name = task.name if task is not None else None
+        self.task_name = task_name
         self.parser = self.parser_class(print_info=print_info, on_info=on_info)
 
     @classmethod
