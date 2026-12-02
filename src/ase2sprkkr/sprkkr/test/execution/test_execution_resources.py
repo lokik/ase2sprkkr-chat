@@ -92,15 +92,26 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
     assert prepared.output_file.closed
 
 
-def test_completion_releases_files_in_the_caller(prepared):
+@pytest.mark.parametrize("tracked", (False, True))
+def test_completion_releases_resources_and_attaches_provenance(prepared, tracked):
     completed = []
-    runner = _create_run(prepared, callback=completed.append)
+    manager = RunManager(MemoryRunStore()) if tracked else None
+    runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
+    if not tracked:
+        assert runner.manager is None
+        assert runner.record.store is None
     result = runner.run()
     assert completed == [result]
     assert runner.state is RunState.FINISHED
     assert prepared.closed
     assert prepared.input_file.closed
     assert prepared.output_file.closed
+    if tracked:
+        assert result.run_record == manager.store.get(runner.id)
+        assert result.run_record.store is manager.store
+    else:
+        assert result.file_manifest is runner.record.files
+        assert runner.record.store is None
 
 
 def test_unstarted_runner_never_acquires_prepared_files(prepared):
@@ -154,27 +165,6 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
             assert path.read_text() == "original"
     finally:
         prepared.close()
-
-
-def test_session_result_retains_its_authoritative_run_record(prepared):
-    manager = RunManager(MemoryRunStore())
-    runner = prepared.create_run(
-        profile=SPRKKRProfile(mpi=False), execution_manager=manager,
-    )
-    result = runner.run()
-    record = manager.store.get(runner.id)
-    assert result.run_record == record
-    assert result.run_record.store is manager.store
-    assert record.state is RunState.FINISHED
-
-
-def test_default_prepared_run_does_not_create_history(prepared):
-    runner = _create_run(prepared)
-    assert runner.manager is None
-    assert runner.record.store is None
-    result = runner.run()
-    assert result.file_manifest is runner.record.files
-    assert runner.record.store is None
 
 
 @pytest.mark.parametrize("tracked", [False, True])
