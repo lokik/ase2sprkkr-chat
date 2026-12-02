@@ -53,7 +53,8 @@ def _input_file(tmp_path, task):
 def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, reader_type, with_input):
     input_file = _input_file(tmp_path, task) if with_input else None
     record = _record(tmp_path, task, input_definition=schema.lower(), input_file=input_file)
-    reader = _reader_for_record(_Manager(record), record)
+    manager = _Manager(record)
+    reader = _reader_for_record(manager, record)
     assert isinstance(reader, reader_type)
     assert reader.task_name == task
     parameters = reader.input_parameters
@@ -64,13 +65,10 @@ def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, r
     assert parameters.definition_name == schema
     assert parameters.requested_task_name == task
     assert parameters.task_name == task
-
-def test_project_attach_does_not_parse_stale_input(tmp_path):
-    input_file = tmp_path / 'run.inp'
-    input_file.write_text('not valid SPR-KKR input')
-    record = _record(tmp_path, 'DOS', input_definition='dos', input_file=input_file)
-    reader = _reader_for_record(_Manager(record, input_current=False), record)
-    assert isinstance(reader, DosOutputReader)
+    input_file.write_text("not valid SPR-KKR input")
+    manager.input_current = False
+    reader = _reader_for_record(manager, record)
+    assert isinstance(reader, reader_type)
     assert reader.input_parameters is None
 
 @pytest.mark.parametrize("task,schema,with_input,message", [
