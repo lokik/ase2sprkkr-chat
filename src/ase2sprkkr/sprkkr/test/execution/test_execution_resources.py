@@ -8,7 +8,6 @@ import pytest
 
 from kkrunner import ExecutionOutcome, MemoryRunStore, RunManager, RunState
 from kkrunner.backends.contracts import SubmissionNotStarted
-from kkrunner.client import ExecutionClient
 from kkrunner.runs import Run
 
 from ase2sprkkr import InputParameters
@@ -52,26 +51,23 @@ def prepared(tmp_path, monkeypatch):
             calculation.close()
 
 
-def _create_run(prepared, *, executor=None, callback=None, execution_manager=None):
+def _create_run(prepared, *, callback=None, execution_manager=None):
     return prepared.create_run(
         result_context=None,
         profile=SPRKKRProfile(mpi=False),
-        executor=executor or ExecutionClient(),
         callback=callback,
         execution_manager=execution_manager,
     )
 
 
 def test_prepared_files_remain_owned_by_caller_when_runner_creation_fails(prepared, monkeypatch):
-    executor = ExecutionClient()
-
     def fail_factory(*args, **kwargs):
         raise RuntimeError("factory failed")
 
-    monkeypatch.setattr(executor, "create_run", fail_factory)
+    monkeypatch.setattr(Run, "create", staticmethod(fail_factory))
     try:
         with pytest.raises(RuntimeError, match="factory failed"):
-            _create_run(prepared, executor=executor)
+            _create_run(prepared)
         assert not prepared.closed
         assert not prepared.input_file.closed
         assert not prepared.output_file.closed
@@ -84,10 +80,10 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
     assert isinstance(runner, Run)
     assert not prepared.closed
 
-    async def fail_submission(*args, **kwargs):
+    def fail_submission(*args, **kwargs):
         raise SubmissionNotStarted("staging failed")
 
-    monkeypatch.setattr(runner._binding, "submit", fail_submission)
+    monkeypatch.setattr(runner, "_submit_native", fail_submission)
     with pytest.raises(SubmissionNotStarted, match="staging failed"):
         runner.run()
     assert runner.state is RunState.FAILED
@@ -96,15 +92,37 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
     assert prepared.output_file.closed
 
 
-def test_completion_releases_files_in_the_caller(prepared):
+@pytest.mark.parametrize("tracked", (False, True))
+def test_completion_releases_resources_and_attaches_provenance(prepared, tracked, monkeypatch):
     completed = []
-    runner = _create_run(prepared, callback=completed.append)
+    manager = RunManager(MemoryRunStore()) if tracked else None
+    runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
+    if not tracked:
+        assert runner.manager is None
+        assert runner.record.store is None
+    finalized = runner.callback
+    delivered = []
+
+    def complete(record, result):
+        delivered.append(record)
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "record", property(lambda _: pytest.fail("Use delivered record")))
+            finalized(record, result)
+
+    runner.callback = complete
     result = runner.run()
     assert completed == [result]
     assert runner.state is RunState.FINISHED
     assert prepared.closed
     assert prepared.input_file.closed
     assert prepared.output_file.closed
+    if tracked:
+        assert result.run_record is delivered[0]
+        assert result.run_record == manager.store.get(runner.id)
+        assert result.run_record.store is manager.store
+    else:
+        assert result.file_manifest is runner.record.files
+        assert runner.record.store is None
 
 
 def test_unstarted_runner_never_acquires_prepared_files(prepared):
@@ -133,7 +151,7 @@ def test_prepared_input_handle_is_flushed_under_reservation(tmp_path, prepared):
 
 @pytest.mark.parametrize("role", ["input_file", "output_file"])
 def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared, role):
-    from kkrunner import ExecutionSpec
+    from kkrunner.files import FileManifest
     from kkrunner.runs import DuplicateSubmissionError
 
     getattr(prepared, role).close()
@@ -145,10 +163,10 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
     manager = RunManager(MemoryRunStore())
     try:
         with manager.preprocessing_reservation(
-            ExecutionSpec(argv=(), directory=tmp_path, input_file=path)
+            FileManifest.from_declarations(directory=tmp_path, input_file=path)
         ):
             runner = prepared.create_run(
-                profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), execution_manager=manager,
+                profile=SPRKKRProfile(mpi=False), execution_manager=manager,
             )
             with pytest.raises(DuplicateSubmissionError):
                 runner.run()
@@ -158,38 +176,6 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
             assert path.read_text() == "original"
     finally:
         prepared.close()
-
-
-def test_session_result_retains_its_authoritative_run_record(prepared, monkeypatch):
-    manager = RunManager(MemoryRunStore())
-    runner = prepared.create_run(
-        profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), execution_manager=manager,
-    )
-    finalized = runner.callback
-    delivered = []
-
-    def complete(record, result):
-        delivered.append(record)
-        with monkeypatch.context() as patch:
-            patch.setattr(Run, "record", property(lambda _: pytest.fail("Completion must use its delivered record")))
-            finalized(record, result)
-
-    runner.callback = complete
-    result = runner.run()
-    record = manager.store.get(runner.id)
-    assert result.run_record is delivered[0]
-    assert result.run_record == record
-    assert result.run_record.store is manager.store
-    assert record.state is RunState.FINISHED
-
-
-def test_default_prepared_run_does_not_create_history(prepared):
-    runner = _create_run(prepared)
-    assert runner.manager is None
-    assert runner.record.store is None
-    result = runner.run()
-    assert result.file_manifest is runner.record.files
-    assert runner.record.store is None
 
 
 @pytest.mark.parametrize("tracked", [False, True])

@@ -149,50 +149,30 @@ class TestInputParametersPickle:
 
         assert copied.validators == (_copy_validator,)
 
-    def test_length_definition_pickle(self):
-        definition = InputValueDefinition("NVALUES", Length("VALUES"))
-
-        restored = pickle.loads(pickle.dumps(definition))
-
+    @pytest.mark.parametrize("copy_definition", (False, True))
+    def test_length_modifier_and_behavior_survive_pickle(self, copy_definition):
+        length = InputValueDefinition(
+            "NVALUES", Length("VALUES", **({"default_values": 0} if copy_definition else {}))
+        )
+        restored = pickle.loads(pickle.dumps(length.copy() if copy_definition else length))
         assert restored.name == "NVALUES"
         assert restored._length_of == ("VALUES",)
-        assert len(restored._modifiers) == 1
-        assert isinstance(restored._modifiers[0], Length)
-
-    def test_length_behavior_survives_pickle(self):
-        definition = InputParametersDefinition(
-            [
-                InputSectionDefinition(
-                    "CONTROL",
-                    [
-                        InputValueDefinition("NVALUES", Length("VALUES")),
-                        InputValueDefinition("VALUES", Array(int)),
-                    ],
-                )
-            ]
-        )
-
-        restored = pickle.loads(pickle.dumps(definition)).create_object()
-        restored.CONTROL.VALUES.set([1, 2])
-
-        assert restored.CONTROL.NVALUES() == 2
-        with pytest.raises(DataValidityError):
-            restored.CONTROL.NVALUES.set(3)
-
-    def test_length_modifier_survives_copy_and_pickle(self):
-        definition = InputValueDefinition(
-            "NVALUES", Length("VALUES", default_values=0)
-        )
-
-        copied = definition.copy()
-        restored = pickle.loads(pickle.dumps(copied))
-
         assert restored._base_classes == (Length, InputValueDefinition)
         assert restored.__class__.__bases__ == restored._base_classes
         assert len(restored._modifiers) == 1
         assert isinstance(restored._modifiers[0], Length)
-        assert restored._length_has_default_values
-        assert restored._length_defaults == (0,)
+        if copy_definition:
+            assert restored._length_has_default_values
+            assert restored._length_defaults == (0,)
+        else:
+            definition = InputParametersDefinition([
+                InputSectionDefinition("CONTROL", [length, InputValueDefinition("VALUES", Array(int))])
+            ])
+            parameters = pickle.loads(pickle.dumps(definition)).create_object()
+            parameters.CONTROL.VALUES.set([1, 2])
+            assert parameters.CONTROL.NVALUES() == 2
+            with pytest.raises(DataValidityError):
+                parameters.CONTROL.NVALUES.set(3)
 
     def test_length_copy_with_validators_keeps_length_validation(self):
         length = InputValueDefinition(

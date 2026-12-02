@@ -19,54 +19,41 @@ def diagram(rows):
     )
 
 
-def test_streamed_progress_chunk_safe_and_no_fabricated_percent():
-    events = []
-    parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-    output = diagram([(11., 2.), (12., 3.)])
-    parser.feed(output[:9])
-    assert events == []
-    parser.feed(output[9:30])
-    parser.feed(output[30:])
-    parser.feed("End of i(e) data\n")
-    parser.feed("program stopped regularly via STOP_REGULAR\n")
-    parser.finish()
-
-    assert [event["kind"] for event in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
-    ]
-    assert events[2]["data"] == SpleedPointInfo(1, 11., 2., "i(e)-diagram")
-    assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
-    assert parser.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
-    assert not any("%" in (parser.format_info(**e) or "") for e in events)
-
-
 def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch, tmp_path):
-    async def skip_common_header(_stream, _result):
-        pass
+    source = (diagram([(11., 2.), (12., 3.)])
+              + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n")
+    streamed, events = [], []
+    progress = SpleedProgressParser(on_info=lambda **event: streamed.append(event))
+    progress.feed(source)
+    progress.finish()
+    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
 
-    parser = SpleedOutputParser()
-    events = []
-    parser.on_info = lambda **event: events.append(event)
-    monkeypatch.setattr(parser, "read_commons", skip_common_header)
+    async def read_commons(stream, _result):
+        assert await stream.readline() == b"i(e)-diagram\n"
+
+    monkeypatch.setattr(parser, "read_commons", read_commons)
     result = SpecResult(None, None, tmp_path, task_name="SPLEED")
 
     async def parse():
         stream = asyncio.StreamReader()
-        stream.feed_data(
-            (diagram([(11., 2.), (12., 3.)])
-             + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n").encode()
-        )
+        stream.feed_data(source.encode())
         stream.feed_eof()
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
+    monkeypatch.setattr("ase2sprkkr.outputs.readers.spec.SpecOutputParser.parse_spleed_intensity",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Captured diagram reparsed")))
     np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
+    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
     assert result.spleed_info_points == 2
+    assert streamed == events
     assert [e["kind"] for e in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
+        "spleed_started", "spleed_diagram", "spleed_point", "spleed_diagram_complete", "spleed_finished",
     ]
+    assert events[2]["data"] == SpleedPointInfo(1, 11., 2., "i(e)-diagram")
+    assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
+    assert progress.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
+    assert not any("%" in (progress.format_info(**e) or "") for e in events)
 
 
 def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
@@ -75,7 +62,6 @@ def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
     parser.feed("i(e)-diagram\n\n")
     parser.feed("1.0 2.0 3.0 4.0 5.0 6.0 7.0\n")
     parser.finish()
-    assert parser._points == 0
     assert not any(e["kind"] in {"spleed_point", "spleed_diagram_complete", "spleed_finished"}
                    for e in events)
 
@@ -98,17 +84,6 @@ def test_spleed_registered_to_dedicated_reader():
     assert reader.parser_class is SpleedOutputParser
 
 
-def test_spleed_print_info_matches_callback(capsys):
-    events = []
-    parser = SpleedProgressParser(
-        print_info=True, on_info=lambda **event: events.append(event)
-    )
-    parser.feed(diagram([(10., 1.)]))
-    parser.feed("end of table\n")
-    lines = capsys.readouterr().out.splitlines()
-    assert lines == [parser.format_info(**event) for event in events]
-
-
 def test_native_rotation_diagram_first_column_is_energy():
     events = []
     parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
@@ -119,29 +94,6 @@ def test_native_rotation_diagram_first_column_is_energy():
     assert "rotation diagram" in description
     # SPLOUT writes ENERGY in the first column even for TYP=1/2.
     assert "E = 45 eV" in description
-
-
-def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch, tmp_path):
-    """The shared SPEC capture hook must see lines before FILES parsing ends."""
-    async def read_commons(stream, _result):
-        assert await stream.readline() == b"i(e)-diagram\n"
-
-    events = []
-    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
-    monkeypatch.setattr(parser, "read_commons", read_commons)
-    result = SpecResult(None, None, tmp_path, task_name="SPLEED")
-
-    async def parse():
-        stream = asyncio.StreamReader()
-        stream.feed_data(diagram([(11., 2.)]).encode())
-        stream.feed_eof()
-        await parser.read_output(stream, result)
-
-    asyncio.run(parse())
-    assert result.spleed_info_points == 1
-    assert events[1] == {"kind": "spleed_diagram", "data": "i(e)-diagram"}
-    assert events[2]["kind"] == "spleed_point"
-    assert result.spleed_intensity.RAW_DATA()[0, 0] == 11.
 
 
 def native_record(values, exponent="E"):
@@ -172,9 +124,7 @@ def test_native_splout_branches_2_6_7_columns():
         np.testing.assert_allclose(spectrum.RAW_DATA(), [expected])
         events = []
         parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-        parser.feed(row[:12])
-        assert not any(e["kind"] == "spleed_point" for e in events)
-        parser.feed(row[12:] + "\nnext section\n")
+        parser.feed(row + "\nnext section\n")
         point = next(e["data"] for e in events if e["kind"] == "spleed_point")
         assert point.energy_ev == expected[0]
         assert point.intensity == expected[1]

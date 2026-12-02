@@ -14,18 +14,19 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 
 from ..input_parameters.task_file import TaskFile, as_file_spec
-from kkrunner import FileSpec
+from kkrunner import FileSpec, Run
+from kkrunner.backends import configured_backend
 
 from ..common.file_utils import Directory
 from ..common.output_printing import output_listeners
 from .projects import project_execution_manager, resolve_run_tracking
-from kkrunner import ExecutionSpec
+from kkrunner import FileManifest
 from kkrunner.execution import RunFileState
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.cluster_potentials import ClusterPotential
 from . import _preparation as preparation
 from ._preparation import FilenameTemplator as FilenameTemplator
-from .profile import SPRKKRProfile, executor_from_profile
+from .profile import SPRKKRProfile
 from .executables import resolve_task_executable
 
 
@@ -95,7 +96,8 @@ class PreparedCalculation:
         *,
         result_context=None,
         profile: SPRKKRProfile,
-        executor=None,
+        target=None,
+        backend=None,
         project=None,
         execution_manager=None,
         print_output=False,
@@ -130,7 +132,8 @@ class PreparedCalculation:
             self,
             result_context=result_context,
             profile=profile,
-            executor=executor,
+            target=target,
+            backend=backend,
             project=project,
             execution_manager=execution_manager,
             print_output=print_output,
@@ -479,12 +482,12 @@ class CalculationPlan:
     def reservation(self, *, run_manager=None):
         """Reserve standalone preparation without starting a native backend."""
         primary, inputs = self.input_declarations
-        spec = ExecutionSpec(
-            argv=(), directory=self.directory,
-            input_file=primary, input_files=inputs, output_file=self.output_file,
+        files = FileManifest.from_declarations(
+            directory=self.directory, input_file=primary, input_files=inputs,
+            output_file=self.output_file,
         )
         manager = project_execution_manager() if run_manager is None else run_manager
-        return manager.preprocessing_reservation(spec)
+        return manager.preprocessing_reservation(files)
 
     def prepare(self, *, run_manager=None):
         """Materialize standalone input files while protecting their namespace."""
@@ -518,8 +521,8 @@ class CalculationPlan:
             raise RuntimeError("Calculation plan was already materialized or closed")
         try:
             version = self.resolved_input.source_version
-            if version is not None and not version.is_current():
-                raise ValueError(f"Input parameters changed after planning: {version.path}")
+            if version is not None and not version.is_current(self.resolved_input.input_file):
+                raise ValueError(f"Input parameters changed after planning: {self.resolved_input.input_file}")
             # A path-only potential may have changed since planning. Validate
             # the geometry under reservation, before opening any write target.
             preparation.validate_task_system(
@@ -649,7 +652,8 @@ def _create_sprkkr_run(
     result_context=None,
     profile: SPRKKRProfile,
     materialize=None,
-    executor=None,
+    target=None,
+    backend=None,
     project=None,
     execution_manager=None,
     print_output=False,
@@ -686,16 +690,16 @@ def _create_sprkkr_run(
             print_info=print_info,
             directory=calculation.directory,
         )
-        if executor is None:
-            executor = executor_from_profile(profile)
+        target = profile.target if target is None else target
+        backend = profile.backend_config if backend is None else configured_backend(backend)
         manager, project_id = resolve_run_tracking(project, execution_manager)
         durable = manager is not None and manager.store.durable
         if metadata is not None and manager is None:
             raise ValueError("Run metadata requires a tracked run")
         if metadata is not None and "ase2sprkkr" in metadata:
             raise ValueError("The 'ase2sprkkr' run metadata namespace is reserved")
-        detached = True if profile.detached and executor.backend.name == "direct" else None
-        if durable or detached or executor.default_detached:
+        detached = True if profile.detached and backend.name == "direct" else None
+        if durable or detached or backend.implementation.default_detached:
             if calculation.temporary_directory:
                 raise ValueError("Recoverable runs require a persistent calculation directory; pass directory=path")
             if temporary_error:
@@ -798,8 +802,8 @@ def _create_sprkkr_run(
                 "profile": profile.name,
             },
         }}
-        runner = executor.create_run(
-            spec,
+        runner = Run.create(
+            spec, target=target, backend=backend,
             tracked=manager if manager is not None else False,
             project_id=project_id,
             detached=detached,

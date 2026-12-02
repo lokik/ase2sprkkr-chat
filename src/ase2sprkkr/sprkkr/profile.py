@@ -15,8 +15,7 @@ from typing import Any
 from ..configuration import config, ExecutionProfile
 from kkrunner import ExecutionSpec
 from kkrunner.backends.config import BackendConfig
-from kkrunner.client import ExecutionClient
-from kkrunner.client.staging import StagingSpec
+from kkrunner.files import FileMapping
 from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
 from ..profiles import ASEProfile, LegacyProfile, ase_command_profile_values
@@ -161,11 +160,9 @@ class SPRKKRProfile:
         mpi = MpiSpec.from_value(self.mpi) if mpi_supported else MpiSpec()
         if mpi_supported:
             mpi = replace(mpi, warning=self.mpi_warning)
-        staging = StagingSpec(
+        mapping = FileMapping(
             local_root=self.local_root,
             remote_root=self.remote_root,
-            input_sync=self.input_sync,
-            output_sync=self.output_sync,
             filesystem_id=self.filesystem_id,
             shared_filesystem=self.shared_filesystem,
         )
@@ -198,7 +195,7 @@ class SPRKKRProfile:
             print(f"run <{input_name}")
             argv = ["gdb", executable]
 
-        return ExecutionSpec(
+        return ExecutionSpec.from_declarations(
             argv=tuple(argv),
             input_file=input_file,
             output_file=output_file,
@@ -210,7 +207,9 @@ class SPRKKRProfile:
             cache_files=tuple(map(as_file_spec, cache_files)),
             mpi_argv=None if mpi_argv is None else tuple(mpi_argv),
             mpi=mpi,
-            staging=staging,
+            mapping=mapping,
+            input_sync=self.input_sync,
+            output_sync=self.output_sync,
             mpi_uses_stdin=False if mpi_argv is not None else True,
         )
 
@@ -342,20 +341,6 @@ def _configured_profile(profile, configuration):
         mpi_warning=mpi_warning,
         detached=bool(profile.detached()),
     )
-
-
-def create_client_from_profile(profile: SPRKKRProfile):
-    """Create a client combining independent transport and backend configuration."""
-    return ExecutionClient.from_config(profile.target, profile.backend_config)
-
-
-client_from_profile = create_client_from_profile
-
-
-# Retain the calculator's existing executor= argument and import paths while
-# treating its value as a KKRunner ExecutionClient from now on.
-create_executor_from_profile = create_client_from_profile
-executor_from_profile = client_from_profile
 
 
 def resolve_sprkkr_profile(profile=None, *, configuration=None):

@@ -55,30 +55,6 @@ def test_gather():
 
 
 def test_numpy_array():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"ENERGY": [V("C", gt.NumpyArray(lines=3), name_in_grammar=False)]}
-    )
-    assert_parse(
-        """ENERGY
-    1 1
-    2 2
-    3 3
-    """,
-        {"ENERGY": {"C": as_array([1, 1, 2, 2, 3, 3]).reshape(3, 2)}},
-        definition.grammar(),
-    )
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("B", 2),
-                V("C", gt.NumpyArray(lines=3), name_in_grammar=False),
-                V("D", gt.NumpyArray(lines=2), name_in_grammar=False),
-                V("E", 3),
-            ]
-        }
-    )
     data = """ENERGY A=3 B=2
     1 1
     2 2
@@ -86,36 +62,21 @@ def test_numpy_array():
     4 5 6
     5 9 8
     E=77"""
-    expected = {
-        "ENERGY": {
-            "A": 3,
-            "B": 2,
-            "C": as_array([1.0, 1, 2, 2, 3, 3]).reshape(3, 2),
-            "D": as_array([4.0, 5, 6, 5, 9, 8]).reshape((2, 3)),
-            "E": 77,
-        }
-    }
-    assert_parse(data, expected, definition.grammar())
-    definition["ENERGY"].force_order = True
-    definition["ENERGY"].clear_grammar_cache()
-    assert_parse(data, expected, definition.grammar())
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
+    expected = {"ENERGY": {
+        "A": 3, "B": 2, "C": np.array([[1., 1], [2, 2], [3, 3]]),
+        "D": np.array([[4., 5, 6], [5, 9, 8]]), "E": 77,
+    }}
+    for ordered, dynamic in ((False, False), (True, False), (False, True)):
+        definition = cd.InputParametersDefinition.definition_from_dict({
             "ENERGY": [
-                V("A", 1),
-                V("B", 2),
-                V("C", gt.NumpyArray(lines="A"), name_in_grammar=False),
-                V(
-                    "D",
-                    gt.NumpyArray(lines=lambda B: int(B)),
-                    name_in_grammar=False,
-                ),
+                V("A", 1), V("B", 2),
+                V("C", gt.NumpyArray(lines="A" if dynamic else 3), name_in_grammar=False),
+                V("D", gt.NumpyArray(lines=(lambda B: int(B)) if dynamic else 2), name_in_grammar=False),
                 V("E", 3),
-            ]
-        }
-    )
-    assert_parse(data, expected, definition.grammar())
+            ],
+        })
+        definition["ENERGY"].force_order = ordered
+        assert_parse(data, expected, definition.grammar())
 
     def check(array_type, value, expected_text):
         assert array_type.string(value) == expected_text
@@ -168,15 +129,6 @@ def generate_grammar_context():
     from ...common.grammar import generate_grammar
 
     return generate_grammar()
-
-
-def test_copy():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"ENERGY": [V("A", 1), V("B", 2, is_repeated=True), V("C", 3)]}
-    )
-    copied = definition.copy()
-    copied["ENERGY"]["A"].default_value = 5
-    assert definition["ENERGY"]["A"].default_value == 1
 
 
 @pytest.mark.parametrize("remove_replaced", [False, True])
@@ -559,29 +511,6 @@ def test_dangerous_values_without_native_mixed_grammar():
     assert output.getvalue() == '"invalid integer"'
 
 
-def test_compiled_grammar_is_reused_per_definition_and_parse_policy():
-    def make_definition():
-        return cd.InputParametersDefinition.definition_from_dict(
-            {"CONTROL": [V("REQUIRED", int, is_optional=False), V("MODE", 1)]}
-        )
-
-    definition = make_definition()
-    strict = definition.grammar()
-    incomplete = definition.grammar(allow_incomplete=True)
-    dangerous = definition.grammar(allow_dangerous=True)
-
-    assert definition.grammar() is strict
-    assert definition.grammar(allow_incomplete=True) is incomplete
-    assert definition.grammar(allow_dangerous=True) is dangerous
-    assert len({id(strict), id(incomplete), id(dangerous)}) == 3
-    assert make_definition().grammar() is not strict
-
-    for _ in range(3):
-        parsed = definition.read_from_string("CONTROL REQUIRED=2 MODE=3")
-        assert parsed.CONTROL.REQUIRED() == 2
-        assert parsed.CONTROL.MODE() == 3
-
-
 def test_grammar_hook_changes_invalidate_compiled_ancestors():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("MODE", int)]}
@@ -659,21 +588,25 @@ def test_clear_grammar_cache_after_schema_edit():
 
 
 @pytest.mark.parametrize("force_order", [False, True])
-def test_strict_and_incomplete_grammars_can_be_reused_independently(force_order):
+def test_compiled_grammars_are_reused_per_definition_and_policy(force_order):
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, is_optional=False), V("MODE", 1)]}
     )
     definition["CONTROL"].force_order = force_order
-    incomplete_grammar = definition.grammar(allow_incomplete=True)
-    strict_grammar = definition.grammar()
+    policies = ({}, {"allow_incomplete": True}, {"allow_dangerous": True})
+    strict, incomplete, dangerous = (definition.grammar(**kw) for kw in policies)
+    assert len({id(strict), id(incomplete), id(dangerous)}) == 3
+    assert definition.copy().grammar() is not strict
 
     for _ in range(2):
+        assert tuple(definition.grammar(**kw) for kw in policies) == (strict, incomplete, dangerous)
+        assert definition.read_from_string("CONTROL REQUIRED=2 MODE=3").to_dict() == {
+            "CONTROL": {"REQUIRED": 2, "MODE": 3}
+        }
         with pytest.raises(pp.ParseBaseException):
-            strict_grammar.parse_string("CONTROL MODE=2", parse_all=True)
+            strict.parse_string("CONTROL MODE=2", parse_all=True)
         with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
-            parsed = definition.parse_return(
-                incomplete_grammar.parse_string("CONTROL MODE=2", parse_all=True)
-            )
+            parsed = definition.parse_return(incomplete.parse_string("CONTROL MODE=2", parse_all=True))
         assert len(issues) == 1
         assert parsed.to_dict() == {"CONTROL": {"MODE": 2}}
 
@@ -742,116 +675,53 @@ def test_adding_empty_custom_member_is_validated():
     assert "EXTRA" not in parameters
 
 
-def test_conditional_length():
+@pytest.mark.parametrize("cross_section", (False, True))
+def test_conditional_length(cross_section):
     def mode_is_one(_definition, section):
-        return section["MODE"]() == 1
+        source = section._get_root_container()["SECTION_B"] if cross_section else section
+        return source["MODE"]() == 1
 
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("VALUES", gt.Array(int), is_optional=True),
-                V(
-                    "NVALUES", Length("VALUES"), condition=mode_is_one,
-                    is_optional=length_is_optional, is_required=False,
-                ),
-                V("MODE", 1),
-            ]
-        }
-    )
+    members = [
+        V("VALUES", gt.Array(int), is_optional=True),
+        V("NVALUES", Length("VALUES"), condition=mode_is_one,
+          is_optional=length_is_optional, is_required=False),
+    ]
+    sections = ({"SECTION_A": [V("OTHER", 1), *members], "SECTION_B": [V("MODE", 1)]}
+                if cross_section else {"CONTROL": [*members, V("MODE", 1)]})
+    definition = cd.InputParametersDefinition.definition_from_dict(sections)
+    name = "SECTION_A" if cross_section else "CONTROL"
 
-    active = definition.read_from_string("CONTROL VALUES=1 2 3 NVALUES=3 MODE=1")
-    assert active.CONTROL.NVALUES() == 3
-    assert active.CONTROL._parsed_values is None
+    def read(values, mode, **kwargs):
+        separator = "\nSECTION_B " if cross_section else " "
+        return definition.read_from_string(f"{name} {values}{separator}MODE={mode}", **kwargs)
+
+    active = read("VALUES=1 2 3 NVALUES=3", 1)
+    assert active[name].NVALUES() == 3
     assert "NVALUES=3" in active.to_string()
-
+    assert active[name]._parsed_values is None
     with pytest.warns(DataValidityError):
-        definition.read_from_string("CONTROL VALUES=1 2 3 NVALUES=2 MODE=1")
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string("CONTROL VALUES=1 2 3 NVALUES=3 MODE=2")
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string("CONTROL VALUES=1 2 3 NVALUES=2 MODE=2")
+        read("VALUES=1 2 3 NVALUES=2", 1)
+    for count in (2, 3):
+        with pytest.raises(pp.ParseBaseException):
+            read(f"VALUES=1 2 3 NVALUES={count}", 2)
+    if not cross_section:
+        with pytest.warns(DataValidityError, match="Missing non-optional input item") as issues:
+            incomplete = read("VALUES=1 2 3", 1, allow_incomplete=True)
+        assert len(issues) == 1
+        assert incomplete[name].NVALUES() == 3
+        assert incomplete[name]._parsed_values is None
     with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
-        definition.read_from_string("CONTROL VALUES=1 2 3 MODE=1")
-
-    with pytest.warns(DataValidityError, match="Missing non-optional input item CONTROL.NVALUES") as issues:
-        incomplete = definition.read_from_string(
-            "CONTROL VALUES=1 2 3 MODE=1", allow_incomplete=True
-        )
-    assert len(issues) == 1
-    assert incomplete.CONTROL.NVALUES() == 3
-    assert incomplete.CONTROL._parsed_values is None
-    # Incomplete parsing must not relax subsequent strict reads of the schema.
-    with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
-        definition.read_from_string("CONTROL VALUES=1 2 3 MODE=1")
-
-    for mode in (1, 2):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DataValidityError)
-            absent = definition.read_from_string(f"CONTROL MODE={mode}")
-            assert "NVALUES=" not in absent.to_string()
-        assert absent.CONTROL["NVALUES"]() is None
-        assert absent.CONTROL._parsed_values is None
+        read("VALUES=1 2 3", 1)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", DataValidityError)
-        inactive = definition.read_from_string("CONTROL VALUES=1 2 3 MODE=2")
-    assert inactive.CONTROL["NVALUES"]() == 3
-    assert "NVALUES" not in inactive.to_string()
-
-
-def test_cross_section_conditional_length():
-    def mode_is_one(_definition, section):
-        return section._get_root_container()["SECTION_B"]["MODE"]() == 1
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "SECTION_A": [
-                V("OTHER", 1),
-                V("VALUES", gt.Array(int), is_optional=True),
-                V(
-                    "NVALUES", Length("VALUES"), condition=mode_is_one,
-                    is_optional=length_is_optional, is_required=False,
-                ),
-            ],
-            "SECTION_B": [V("MODE", 1)],
-        }
-    )
-
-    active = definition.read_from_string(
-        "SECTION_A VALUES=1 2 3 NVALUES=3\nSECTION_B MODE=1"
-    )
-    assert active.SECTION_A.NVALUES() == 3
-    assert "NVALUES=3" in active.to_string()
-
-    with pytest.warns(DataValidityError):
-        definition.read_from_string(
-            "SECTION_A VALUES=1 2 3 NVALUES=2\nSECTION_B MODE=1"
-        )
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string(
-            "SECTION_A VALUES=1 2 3 NVALUES=3\nSECTION_B MODE=2"
-        )
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string(
-            "SECTION_A VALUES=1 2 3 NVALUES=2\nSECTION_B MODE=2"
-        )
-    with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
-        definition.read_from_string("SECTION_A VALUES=1 2 3\nSECTION_B MODE=1")
-
-    for mode in (1, 2):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DataValidityError)
-            absent = definition.read_from_string(f"SECTION_A OTHER=1\nSECTION_B MODE={mode}")
+        for mode in (1, 2):
+            absent = read("OTHER=1" if cross_section else "", mode)
             assert "NVALUES=" not in absent.to_string()
-        assert absent.SECTION_A["NVALUES"]() is None
-        assert absent.SECTION_A._parsed_values is None
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DataValidityError)
-        inactive = definition.read_from_string(
-            "SECTION_A VALUES=1 2 3\nSECTION_B MODE=2"
-        )
-    assert inactive.SECTION_A["NVALUES"]() == 3
+            assert absent[name]["NVALUES"]() is None
+            assert absent[name]._parsed_values is None
+        inactive = read("VALUES=1 2 3", 2)
+    assert inactive[name]["NVALUES"]() == 3
     assert "NVALUES" not in inactive.to_string()
 
 

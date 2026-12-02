@@ -1,7 +1,5 @@
 from ..common.process_output_reader import ProcessOutputParser, readline_until
-from ..common.file_utils import filename_from_file
 from .file_provenance import result_file_manifest
-import os
 import datetime
 import re
 
@@ -63,17 +61,11 @@ class SprKkrOutputParser(ProcessOutputParser):
                     if rhs.startswith("(") and ")" in rhs:
                         rhs = rhs.split(")", 1)[1].strip()
 
-                    if not captured or name.casefold() != "input":
+                    role = name.casefold()
+                    if role != "output" and (not captured or role != "input"):
                         result.files.add_file(name, rhs)
 
                 line = (await stdout.readline()).decode("utf8").strip()
-
-            # Fallback for input file
-            if not captured and "input" not in result.files:
-                filename = filename_from_file(stdout, None)
-                if filename:
-                    if filename.endswith(".out") and os.path.exists(filename[:-4] + ".inp"):
-                        result.files.add_file("input", filename[:-4] + ".inp")
 
             # The loader may prepare detached native parameters now, after
             # stdout's authoritative FILES entries and before task-specific
