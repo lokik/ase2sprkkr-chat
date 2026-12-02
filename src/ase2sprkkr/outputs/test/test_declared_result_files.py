@@ -107,12 +107,12 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
     result = reader.read_from_file(str(output), file_manifest=manifest)
     paths = {item.path() for item in result.files.items().values()}
-    assert str(late) not in paths
-    assert (str(selected) in paths) == (kind == "pattern")
-    assert {file.path() for file in result.result_values.values()} == (
-        {str(selected)} if kind == "pattern" else set()
-    )
-    assert ("selected-result" in result.files) == (kind == "pattern")
+    expected = selected if kind == "pattern" else late
+    assert paths == {str(output), str(expected)}
+    value, = result.result_values.values()
+    assert value.path() == str(expected)
+    assert value.is_current() == (kind == "pattern")
+    assert ("plot_unverified" in value.actions()) == (kind == "file")
 
 
 def test_output_values_keep_typed_files_first_and_hide_internal_caches(tmp_path):
@@ -161,7 +161,8 @@ def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
         result.complete(None, return_code)
         ResultLoader().associate_result(result)
 
-    assert "DOS" not in result.output_values
+    value = result.output_values["DOS"]
+    assert value.actions() == ("open_directory",)
     assert "output" in result.output_values
     manifest = result.file_manifest
     expected = _declare_file(parameters, tmp_path, ".dos")
@@ -175,6 +176,9 @@ def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
         assert declared.availability_state == "skipped"
         assert manifest.outputs.availability_message is None
         assert not caught
+    expected.write_bytes(b"later calculation")
+    assert value.actions() == ("open_unverified", "open_directory", "plot_unverified")
+    assert not value.is_current() and value.recorded_version is None
 
 
 def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):

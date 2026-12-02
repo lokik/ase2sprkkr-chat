@@ -93,13 +93,23 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
 
 
 @pytest.mark.parametrize("tracked", (False, True))
-def test_completion_releases_resources_and_attaches_provenance(prepared, tracked):
+def test_completion_releases_resources_and_attaches_provenance(prepared, tracked, monkeypatch):
     completed = []
     manager = RunManager(MemoryRunStore()) if tracked else None
     runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
     if not tracked:
         assert runner.manager is None
         assert runner.record.store is None
+    finalized = runner.callback
+    delivered = []
+
+    def complete(record, result):
+        delivered.append(record)
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "record", property(lambda _: pytest.fail("Use delivered record")))
+            finalized(record, result)
+
+    runner.callback = complete
     result = runner.run()
     assert completed == [result]
     assert runner.state is RunState.FINISHED
@@ -107,6 +117,7 @@ def test_completion_releases_resources_and_attaches_provenance(prepared, tracked
     assert prepared.input_file.closed
     assert prepared.output_file.closed
     if tracked:
+        assert result.run_record is delivered[0]
         assert result.run_record == manager.store.get(runner.id)
         assert result.run_record.store is manager.store
     else:

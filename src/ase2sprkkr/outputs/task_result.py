@@ -83,8 +83,8 @@ class TaskResult:
     def native_result_version(self):
         """Parsed evidence, not a live filesystem or native-state observation.
 
-        A late native state refinement alone does not undo a completed parse;
-        the exit code used by the parser must still match the bound record.
+        Lifecycle refinements do not invalidate the captured parse. The
+        parser's exit code must still match the committed record.
         """
         record = self.run_record
         if record is not None and self.return_code == record.return_code:
