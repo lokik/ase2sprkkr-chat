@@ -22,7 +22,7 @@ def test_latest_scf_iteration_matches_complete_parser():
     assert latest["converged"] == last.converged()
 
 
-def test_scf_progress_ignores_incomplete_iteration():
+def test_scf_progress_ignores_incomplete_iteration(tmp_path):
     output = []
     parser = ScfProgressParser(on_info=lambda **event: output.append(event))
     header = "  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12.00 M 1.2 0.3\n"
@@ -44,30 +44,27 @@ def test_scf_progress_ignores_incomplete_iteration():
     assert "RMS(V)" in formatted and "RMS(B)" in formatted
     assert f"RMS(V) {fortran_format(0.0000123, ':>12e')}" in formatted
     assert f"RMS(B) {fortran_format(0.000000456, ':>12e')}" in formatted
-    parser.feed("  9 ERR 0.111E-05 0.000E+00 EF 0.6 0.0 D 11 M 1.2 0.3\n")
+    incomplete = "  9 ERR 0.111E-05 0.000E+00 EF 0.6 0.0 D 11 M 1.2 0.3\n"
+    parser.feed(incomplete)
     assert parser.last_iteration["iteration"] == 8
-
-
-def test_scf_progress_tail_ignores_partial_cycle(tmp_path):
-    content = ("  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
-               " ETOT -42.5 SCF - cycle not converged - continue\n"
-               "  9 ERR 0.222E-04 0.333E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n")
     path = tmp_path / "unfinished.out"
-    path.write_text(content)
+    path.write_text(header + footer + incomplete)
     assert ScfProgressParser.latest_from_file(path)["iteration"] == 8
 
 
-
-def test_tolerance_is_emitted_once_and_separately_from_iterations():
+def test_tolerance_is_emitted_once_and_separately_from_iterations(capsys):
     events = []
-    parser = ScfProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed("  SCF-tol : 0.00001\n")
+    parser = ScfProgressParser(print_info=True, on_info=lambda **event: events.append(event))
+    parser.feed("  SCF-tol : 1.0D-5\n")
     parser.feed("  SCF-tol : 0.00001\n")
     parser.feed("  1 ERR 0.1E-03 0.2E-03 EF 0.7 0 D 0 M 1 2\n")
     parser.feed("  ETOT -42.5 SCF - cycle not converged - continue\n")
     assert [event["kind"] for event in events] == ["scf_tolerance", "scf_iteration"]
     assert events[0]["data"] == ScfToleranceInfo(1e-5)
     assert events[1]["data"].convergence_error == 2e-4
+    output = capsys.readouterr().out.splitlines()
+    assert output == [ScfOutputParser.format_info(**e) for e in events]
+    assert output[0] == "SCF tolerance: 1e-05"
 
 
 def test_full_parser_emits_typed_info_and_retains_native_tolerance():
@@ -82,23 +79,6 @@ def test_full_parser_emits_typed_info_and_retains_native_tolerance():
     assert len(iterations) == 1
     assert iterations[0].converged
     assert events[-1] == {"kind": "scf_finished", "data": True}
-
-
-
-def test_print_info_formats_the_same_events_as_callback(capsys):
-    events = []
-    parser = ScfProgressParser(
-        print_info=True, on_info=lambda **event: events.append(event),
-    )
-    parser.feed(" SCF-tol: 1.0D-5\n")
-    parser.feed(" 1 ERR 0.1E-03 0.2E-03 EF 0.7 0 D 0 M 1 2\n")
-    parser.feed(" ETOT -42.5 SCF - cycle not converged - continue\n")
-    output = capsys.readouterr().out.splitlines()
-    assert len(events) == len(output) == 2
-    assert output[0] == "SCF tolerance: 1e-05"
-    assert output[1] == ScfOutputParser.format_info(**events[1])
-    assert "RMS(V)" in output[1]
-    assert "RMS(B)" in output[1]
 
 
 

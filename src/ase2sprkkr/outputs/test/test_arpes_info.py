@@ -23,9 +23,9 @@ NATIVE = (
 )
 
 
-def test_arpes_live_info_is_structured_and_chunk_safe():
+def test_arpes_live_info_is_structured_and_chunk_safe(capsys):
     events = []
-    parser = ArpesProgressParser(on_info=lambda **event: events.append(event))
+    parser = ArpesProgressParser(print_info=True, on_info=lambda **event: events.append(event))
     parser.feed(NATIVE[:20])
     assert events == []
     parser.feed(NATIVE[20:70])
@@ -48,6 +48,7 @@ def test_arpes_live_info_is_structured_and_chunk_safe():
     parser.feed("ULAR\nprogram stopped regularly via STOP_REGULAR\n")
     assert events[-1] == {"kind": "arpes_finished", "data": None}
     assert [event["kind"] for event in events].count("arpes_finished") == 1
+    assert capsys.readouterr().out.splitlines() == [parser.format_info(**event) for event in events]
 
 
 def test_arpes_no_completion_from_eof_or_requested_mesh():
@@ -80,17 +81,6 @@ def test_arpes_saved_output_reader_uses_same_info_and_keeps_output(tmp_path):
     ]
     assert reader_registry.class_for_task_name("ARPES") is ArpesOutputReader
     assert reader.parser.__class__ is ArpesOutputParser
-
-
-def test_arpes_printed_info_is_the_callback_format(capsys):
-    events = []
-    parser = ArpesProgressParser(
-        print_info=True, on_info=lambda **event: events.append(event)
-    )
-    parser.feed(NATIVE)
-    assert capsys.readouterr().out.splitlines() == [
-        parser.format_info(**event) for event in events
-    ]
 
 
 def test_arpes_finish_flushes_incomplete_final_line():
