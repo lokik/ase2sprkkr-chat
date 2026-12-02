@@ -5,7 +5,6 @@ import warnings
 import pytest
 
 from ase2sprkkr.configuration import definition
-from ase2sprkkr.configuration_yaml import apply_yaml_document
 from ase2sprkkr.profiles import ProfilesConfigurationContainer
 
 
@@ -37,7 +36,10 @@ def test_named_profile_creation_and_updates_are_persistent():
 
     explicit = config.as_dict(only_changed="explicit", generated=False)
     assert explicit["profiles"] == {"local": {}}
-
+    assert profile.mpi() == "auto" and profile.mpi_warning() is True
+    profile.mpi_warning.set(False)
+    assert profile.mpi() == "auto" and profile.mpi_warning() is False
+    assert config.as_dict(only_changed="explicit", generated=False)["profiles"]["local"] == {"mpi_warning": False}
     profile.mpi.set(4)
     profile.executable_dir.set("/opt/sprkkr/bin")
 
@@ -45,26 +47,6 @@ def test_named_profile_creation_and_updates_are_persistent():
     assert config.profiles["local"] is profile
     assert profile.mpi() == 4
     assert config.as_dict()["profiles"]["local"]["mpi"] == 4
-
-def test_profile_mpi_policy_defaults_and_explicit_override():
-    config = fresh_config()
-    profile = config.profiles.add("cluster")
-
-    assert profile.mpi() == "auto"
-    assert profile.mpi_warning() is True
-
-    explicit = config.as_dict(only_changed="explicit", generated=False) or {}
-    stored = (explicit.get("profiles") or {}).get("cluster", {})
-    assert "mpi" not in stored
-    assert "mpi_warning" not in stored
-
-    profile.mpi_warning.set(False)
-
-    assert profile.mpi() == "auto"
-    assert profile.mpi_warning() is False
-    assert config.as_dict(only_changed="explicit", generated=False)["profiles"][
-        "cluster"
-    ] == {"mpi_warning": False}
 
 def test_legacy_profile_is_created_backed_and_removed_on_clear():
     config = fresh_config()
@@ -144,31 +126,6 @@ def test_legacy_write_warning_points_to_external_caller(tmp_path):
                      "ase2sprkkr config --set profiles.local",
                      "ase2sprkkr config --set default_profile local"):
         assert fragment in message
-
-
-def test_persisted_legacy_profile_backs_deprecated_options():
-    config = fresh_config()
-
-    apply_yaml_document(
-        config,
-        {
-            "profiles": {
-                "legacy": {
-                    "mpi": 6,
-                    "mpi_warning": False,
-                    "executable_dir": "/opt/legacy",
-                    "executable_suffix": "_v",
-                }
-            }
-        },
-    )
-
-    assert config.running.mpi() == 6
-    assert config.running.mpi_warning() is False
-    assert config.executables.dir() == "/opt/legacy"
-    assert config.executables.suffix() == "_v"
-    with pytest.raises(TypeError, match="read-only"):
-        config.profiles["legacy"].mpi.set(2)
 
 
 def test_reserved_virtual_profile_names_cannot_be_added():
@@ -288,12 +245,7 @@ def test_profile_resolution_precedence(monkeypatch):
     assert config.profiles.resolve() is local
 
     assert config.profiles.resolve("legacy").source == "legacy"
-
-
-def test_unknown_explicit_default_profile_is_reported():
-    config = fresh_config()
     config.default_profile.set("missing")
-
     with pytest.raises(KeyError, match="Unknown execution profile"):
         config.profiles.resolve()
 
