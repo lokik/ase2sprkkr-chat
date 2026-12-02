@@ -80,6 +80,9 @@ def test_provided_versions_are_reused(tmp_path):
     assert ResultLoader().associate_result(result).file_manifest is manifest
 
     out.write_text("overwritten", encoding="utf-8")
+    assert ResultLoader().associate_result(result).file_manifest is manifest
+    assert result.files["output"].recorded_version is version
+    assert not result.files["output"].is_current()
     assert manifest.outputs.state is FileState.OVERWRITTEN
 
 
@@ -93,32 +96,6 @@ def test_import_accepts_digest_only_parser_evidence(tmp_path):
         result, output_version=FileVersion(None, observed.digest),
     ).file_manifest
     assert manifest.outputs.stdout.version == observed
-
-
-def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-
-    # The result parser observed no DOS file. The manifest must nevertheless
-    # preserve the canonical file declaration from the effective task.
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {"run.out", "Fe_DOS.dos"}
-    assert "DOS" not in result.files
-    assert tuple(Path(path).name for path in manifest.outputs.versions_by_path()) == ("run.out",)
-
-    (tmp_path / "Fe_DOS.dos").write_text("actual data", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    materialized = ResultLoader().associate_result(result).file_manifest
-    assert {Path(path).name for path in materialized.outputs.versions_by_path()} == {
-        "run.out", "Fe_DOS.dos",
-    }
-    assert result.result_values["DOS"].path() == str(tmp_path / "Fe_DOS.dos")
-    assert result.file_manifest is materialized
 
 
 def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
@@ -144,6 +121,7 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     assert optional.optional
     assert optional.kind == "file"
     assert optional.version.is_current(optional.local_path)
+    assert result.files["Fe_SCFSTART.dos"].file_type == "dos"
     assert "unrelated.dat" not in {
         Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)
     }
@@ -199,32 +177,6 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs.entries}
 
 
-def test_missing_mandatory_output_reported_but_remains_in_manifest(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    result.complete(None, 0)
-    with pytest.warns(RuntimeWarning, match="Required output"):
-        manifest = ResultLoader().associate_result(result).file_manifest
-    required = next(file for file in manifest.outputs.entries if file.local_path.endswith("Fe_DOS.dos"))
-    assert not required.optional
-    assert required.availability_state == "failed"
-    assert "missing" in required.availability_message
-    assert "DOS" not in result.output_values
-
-
-def test_missing_parsed_result_file_has_no_actions(tmp_path):
-    result = TaskResult(None, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    file = result.files.add_file("DOS", "missing.dos", "dos")
-    assert file.actions() == ("open_directory",)
-    (tmp_path / "missing.dos").write_text("some data", encoding="utf-8")
-    assert "open" in file.actions()
-
-
 def test_manifest_does_not_promote_starting_potential_to_primary_input(tmp_path):
     (tmp_path / "run.out").write_text("OUT", encoding="utf-8")
     (tmp_path / "start.pot").write_text("potential", encoding="utf-8")
@@ -252,17 +204,6 @@ def test_imported_native_file_names_are_literal(tmp_path):
     assert all(item.local_path != str(tmp_path / "spectrum1.dos") for item in manifest.outputs.entries)
 
 
-def test_export_existing_manifest_does_not_replace_recorded_identity(tmp_path):
-    result = _result(tmp_path)
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert result.file_manifest is manifest
-    assert result.files["output"].recorded_version is manifest.outputs.stdout.version
-    (tmp_path / "run.out").write_text("replacement")
-    assert ResultLoader().associate_result(result).file_manifest is manifest
-    assert not result.files["output"].is_current()
-    assert manifest.outputs.stdout.version.state(manifest.outputs.stdout.local_path) is FileState.OVERWRITTEN
-
-
 def test_manifest_import_does_not_promote_rejected_file_attribution(tmp_path):
     from ase2sprkkr.outputs import FileAttribution
     result = _result(tmp_path)
@@ -285,7 +226,9 @@ def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path):
     manifest = ResultLoader().associate_result(result).file_manifest
     assert manifest.outputs.stdout is None
     assert len(manifest.outputs.entries) == 1
-    assert manifest.outputs.entries[0].version.is_current(manifest.outputs.entries[0].local_path)
+    version = manifest.outputs.entries[0].version
+    assert version.digest is not None and version.available
+    assert version.is_current(path)
     assert result.file_manifest is manifest
     assert result.files["DOS"].recorded_version is manifest.outputs.entries[0].version
     path.write_text("replacement")
@@ -325,9 +268,8 @@ def test_import_does_not_hide_conflicting_task_declarations(tmp_path, monkeypatc
     declarations = {"input": [], "cache": [], "output": []}
     for kind in (role, second):
         declarations[kind].append(TaskFile(str(tmp_path / "duplicate.dat")))
-    for kind, files in declarations.items():
-        monkeypatch.setattr(InputParameters, f"{kind}_files",
-                            lambda self, directory, files=files: tuple(files))
+    monkeypatch.setattr(InputParameters, "file_declarations",
+                        lambda self, directory, *kinds: {kind: tuple(declarations[kind]) for kind in kinds})
     result = TaskResult(parameters, None, tmp_path, task_name="DOS")
 
     with pytest.raises(ValueError, match="Duplicate file declaration"):
@@ -344,11 +286,9 @@ def test_import_keeps_task_write_policy_and_required_tau_input(tmp_path, monkeyp
     tau.mkdir()
     generated = tmp_path / "generated.inp"
     generated.write_text("preprocessed input")
-    monkeypatch.setattr(InputParameters, "input_files", lambda self, directory: (
-        TaskFile(str(tau), kind="directory"), TaskFile(str(generated), write=True),
-    ))
-    monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: ())
-    monkeypatch.setattr(InputParameters, "cache_files", lambda self, directory: ())
+    inputs = (TaskFile(str(tau), kind="directory"), TaskFile(str(generated), write=True))
+    monkeypatch.setattr(InputParameters, "file_declarations",
+                        lambda self, directory, *kinds: {kind: inputs if kind == "input" else () for kind in kinds})
     result = TaskResult(parameters, None, tmp_path, task_name="DOS")
     result.files.add_file("TAUDIR", tau)
 

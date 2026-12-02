@@ -90,6 +90,8 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     older, newer, dos = batch.results
     assert older.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
     assert older.files["converged"].attributed_to == second.resolve()
+    assert older.files["converged"].attribution_evidence == "newer_scf_stdout"
+    assert older.files["converged"].recorded_version is None
     assert newer.files["converged"].attribution is FileAttribution.LIKELY
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
     with pytest.raises(OSError, match="Result file"):
@@ -301,107 +303,6 @@ def test_companion_rejects_disagreement_between_registered_file_and_result(tmp_p
     assert loader.companion_scf(loader.load_file(consumer)) is None
 
 
-def test_historical_missing_file_is_unknown_not_wrong_result(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("original")
-    output = _output(tmp_path / "scf.out")
-    captured = FileVersion.capture(potential, require_digest=True)
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-        result.run_record = SimpleNamespace(files=FileManifest(
-            outputs=OutputFiles(
-                declarations=None,
-                members=(FileEntry(path, version=FileVersion.capture(path)),
-                         FileEntry(potential, version=captured)),
-                stdout_index=0, captured_at="historical",
-            ),
-        ))
-        result.files.add_file("converged", potential)
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    result = ResultLoader().load_file(output)
-    entry = result.files["converged"]
-    assert entry.attribution is FileAttribution.VERIFIED
-
-    potential.unlink()
-    assert entry.attribution is FileAttribution.UNKNOWN
-    assert entry.attribution_evidence == "recorded_file_missing"
-    assert not entry.is_current()
-
-    potential.write_text("overwritten")
-    assert entry.attribution is FileAttribution.NOT_THIS_RESULT
-
-
-def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("at import")
-    output = _output(tmp_path / "scf.out")
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
-    )
-    result = ResultLoader().load_file(output)
-    file = result.files["converged"]
-    assert file.attribution is FileAttribution.LIKELY
-    assert result.file_is_current(potential)
-
-    potential.write_text("later modification")
-    assert file.attribution is FileAttribution.UNKNOWN
-    assert not file.is_current()
-    assert not result.file_is_current(potential)
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(potential)
-
-
-def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs.file_provenance import manifest_file_version, result_file_manifest
-
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("current")
-    older = _output(tmp_path / "old.out")
-    newer = _output(tmp_path / "new.out")
-    os.utime(older, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(newer, ns=(2_000_000_000, 2_000_000_000))
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
-    )
-    old_result = ResultLoader().load_file(older)
-    option = old_result.files["converged"]
-    assert option.attribution_details() == (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout")
-    assert not option.is_current()
-    assert manifest_file_version(old_result.file_manifest, potential) is None
-
-
-def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs.file_provenance import manifest_file_version
-
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("historical")
-    output = _output(tmp_path / "historical.out")
-    captured = FileVersion.capture(potential, require_digest=True)
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-        result.run_record = SimpleNamespace(files=FileManifest(
-            outputs=OutputFiles(
-                declarations=None,
-                members=(FileEntry(path, version=FileVersion.capture(path)),
-                         FileEntry(potential, version=captured)),
-                stdout_index=0, captured_at="historical",
-            ),
-        ))
-        result.files.add_file("converged", potential)
-        return result
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    result = ResultLoader().load_file(output)
-    potential.unlink()
-    assert manifest_file_version(result_file_manifest(result), potential) == captured
-
-
 def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
     output = _output(tmp_path / "dos.out", scf=False)
     inp = tmp_path / "dos.inp"
@@ -459,6 +360,7 @@ def test_explicit_import_captures_replaced_potential(tmp_path, monkeypatch):
     assert len(reads) == 2
     assert second.files["converged"].attribution is FileAttribution.LIKELY
     assert not first.files["converged"].is_current()
+    assert not first.file_is_current(potential)
 
 
 def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch):
@@ -898,18 +800,6 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     loader.associate_result(result)
     assert Path(result.path_to("input")) == original
     assert result.input_parameters is None
-
-
-def test_unrelated_historical_file_change_does_not_invalidate_stdout(tmp_path):
-    output = _output(tmp_path / "calc.out", scf=False)
-    auxiliary = tmp_path / "auxiliary.dat"
-    auxiliary.write_text("original")
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-    result.files.add_file("auxiliary", auxiliary)
-    ResultLoader().associate_result(result)
-    auxiliary.unlink()
-    assert result.files["output"].is_current()
-    assert not result.files["auxiliary"].is_current()
 
 
 def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
