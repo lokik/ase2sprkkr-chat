@@ -561,7 +561,7 @@ def test_loader_rejects_stdout_rewritten_while_parsing(tmp_path, monkeypatch):
         return _DOS(None, None, tmp_path, output_file=output, task_name="DOS")
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    with pytest.raises(RuntimeError, match="Output changed during parsing"):
+    with pytest.raises(RuntimeError, match="File changed after parsing"):
         ResultLoader().load_file(path)
 
 
@@ -879,7 +879,17 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
         return actual(batch, **kwargs)
 
     monkeypatch.setattr(availability, "observe_members", observe)
-    assert ResultLoader().associate_result(result) is result
+    observed = FileVersion.capture(output, digest=False)
+    current = FileVersion.is_current
+    checks = []
+
+    def inspect(version, path):
+        checks.append(Path(path))
+        return current(version, path)
+
+    monkeypatch.setattr(FileVersion, "is_current", inspect)
+    assert ResultLoader().associate_result(result, output_version=observed) is result
+    assert output not in checks
     assert len(requests) == 1
     assert result.file_manifest.outputs.captured_at is not None
     assert result.files["DOS"].is_current()

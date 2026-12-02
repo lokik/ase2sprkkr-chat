@@ -352,10 +352,7 @@ class ResultLoader:
                     raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
                 if previous is None or previous.digest is None:
                     versions[path] = observed
-        for path, observed in versions.items():
-            if observed.fingerprint is not None and not observed.is_current(path):
-                raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
-
+        parsed_paths = set(versions)
         excluded = set()
         for path, item in registered:
             if path not in versions:
@@ -381,9 +378,17 @@ class ResultLoader:
                                      observed_version=item.observed_version)
                 if item._rejected_attribution():
                     excluded.add(Path(os.path.abspath(item.path())))
-        result.file_manifest = capture_local_manifest(
-            selection, versions=versions, excluded=excluded,
-        )
+        try:
+            manifest = capture_local_manifest(selection, versions=versions, excluded=excluded)
+        except OSError as exc:
+            raise _FileChangedDuringReadError(f"File changed after parsing or could not be captured: {exc}") from exc
+        for entry in manifest.versioned_entries():
+            parsed_paths.discard(Path(entry.local_path))
+        for path in parsed_paths:
+            observed = versions[path]
+            if observed.fingerprint is not None and not observed.is_current(path):
+                raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
+        result.file_manifest = manifest
         result._imported_manifest = True
         if message := result.file_manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
