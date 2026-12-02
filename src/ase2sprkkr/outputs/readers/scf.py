@@ -16,7 +16,7 @@ from ..output_definitions import (
 from ...common.grammar_types import Table, integer, string, Real, RealWithUnits, String, Sequence, Array
 from ..task_result import TaskResult
 from ..result_options import DataOutputOption, create_output_section, generated_output
-from ...common.process_output_reader import readline, readline_until
+from ...common.process_output_reader import ObservedLineStream, readline, readline_until
 from ..sprkkr_output_reader import SprKkrOutputParser
 from ...common.decorators import cached_property
 from ...sprkkr.calculator import SPRKKR
@@ -399,26 +399,6 @@ class ScfIterationInfo:
         )
 
 
-class _ScfInfoStream:
-    """Observe lines discarded by the full SCF parser's section readers."""
-
-    def __init__(self, source, on_line):
-        self.source = source
-        self.on_line = on_line
-
-    async def readline(self):
-        line = await self.source.readline()
-        if line:
-            self.on_line(line.decode("utf8", errors="replace"))
-        return line
-
-    def __fspath__(self):
-        return os.fspath(self.source)
-
-    def __getattr__(self, name):
-        return getattr(self.source, name)
-
-
 class ScfOutputParser(SprKkrOutputParser):
     """
     This class reads and parses the output of the SCF task of the SPR-KKR.
@@ -504,7 +484,7 @@ class ScfOutputParser(SprKkrOutputParser):
 
     async def read_output(self, stdout, result):
         result.scf_tolerance = None
-        stdout = _ScfInfoStream(stdout, lambda line: self._note_tolerance(line, result))
+        stdout = ObservedLineStream(stdout, lambda line: self._note_tolerance(line, result))
         await self.read_commons(stdout, result)
         # For embedded calculations the converged file belongs to
         # POTFIL_CLU, not the host POTFIL reported in the FILES header.
