@@ -165,6 +165,13 @@ class OutputFileOption(OutputOption):
             self.clear_attribution()
         return changed
 
+    def _rejected_attribution(self):
+        if self._file_attribution is FileAttribution.NOT_THIS_RESULT:
+            return self._file_attribution, self._file_attribution_evidence
+        if self._file_attribution_evidence == "scf_mtime_tie_or_unreadable":
+            return FileAttribution.UNKNOWN, self._file_attribution_evidence
+        return None
+
     def _assess_file(self):
         """Return (attribution, evidence, usable) from one currentness check.
 
@@ -205,19 +212,15 @@ class OutputFileOption(OutputOption):
             # missing file must still be refused.
             if state is not FileState.CURRENT:
                 return FileAttribution.UNKNOWN, "run_manifest_metadata_only", False
-            if original is FileAttribution.NOT_THIS_RESULT:
-                return original, evidence, False
-            if evidence == "scf_mtime_tie_or_unreadable":
-                return FileAttribution.UNKNOWN, evidence, False
+            if rejected := self._rejected_attribution():
+                return (*rejected, False)
             return FileAttribution.LIKELY, evidence or (
                 "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), True
 
         if historical:
             return FileAttribution.UNKNOWN, "not_in_manifest", False
-        if original is FileAttribution.NOT_THIS_RESULT:
-            return original, evidence, False
-        if evidence == "scf_mtime_tie_or_unreadable":
-            return FileAttribution.UNKNOWN, evidence, False
+        if rejected := self._rejected_attribution():
+            return (*rejected, False)
 
         if (observed is not None and observed.fingerprint is not None
                 and not stat.S_ISREG(observed.fingerprint.mode)):

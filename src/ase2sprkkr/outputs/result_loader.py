@@ -335,7 +335,7 @@ class ResultLoader:
                  if entry.version is not None}
         return _ResultSources(tuple((Path(path), self._observe_source(path)) for path in sorted(paths)))
 
-    def _associate(self, result, output, *, output_version=None):
+    def _associate(self, result, output, *, output_version=None, potential_path=None, result_files=None):
         manifest = result_file_manifest(result)
         if manifest is not None:
             # Explicit association of an already parsed captured result needs
@@ -348,32 +348,52 @@ class ResultLoader:
                 )
             return
         self._expected_files(result)
-        from kkrunner.files.availability import materialize_local_manifest
+        if result.run_record is not None:
+            return  # A tracked result without a manifest cannot adopt external bytes.
+        from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
+        versions = {Path(os.path.abspath(Path(result.directory, Path(path).expanduser()))): version
+                    for path, version in (result_files or {}).items()}
+        if output is not None and output_version is not None:
+            versions[output] = output_version
         parameters, declarations = task_file_declarations(result)
-        required = result.return_code == 0
         selection = materialize_local_manifest(
-            import_declarations(result, parameters, declarations), require_outputs=required,
+            import_declarations(result, parameters, declarations, output_path=output,
+                                potential_path=potential_path, extra_paths=versions),
+            require_outputs=result.return_code == 0,
         )
-        register_declared_result_files(result, declarations, selection)
-        sources = {}
-        for name, item in result.files.items().items():
-            try:
-                path = Path(item.path()).expanduser().absolute()
-            except (OSError, ValueError):
-                continue
-            observed = output_version if name == "output" else item.observed_version
+        register_declared_result_files(result, declarations.get("output", ()), selection)
+        registered = [(Path(os.path.abspath(item.path())), item)
+                      for item in result.files.items().values()]
+        for path, item in registered:
+            observed = item.observed_version
             if observed is not None:
-                if not observed.is_current(path):
-                    raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
-            else:
-                observed = self._observe_source(path)
-            sources[path] = observed
-            if observed.fingerprint is None:
+                previous = versions.get(path)
+                if previous is not None and (previous.fingerprint != observed.fingerprint
+                        or previous.digest is not None and observed.digest is not None
+                        and previous.digest != observed.digest):
+                    raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
+                if previous is None or previous.digest is None:
+                    versions[path] = observed
+        for path, observed in versions.items():
+            if observed.fingerprint is not None and not observed.is_current(path):
+                raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
+
+        excluded = set()
+        for path, item in registered:
+            if path not in versions:
+                versions[path] = self._observe_source(path)
+            observed = versions[path]
+            if item._rejected_attribution():
+                excluded.add(path)
+            elif observed.fingerprint is None:
                 item.set_attribution(FileAttribution.UNKNOWN, evidence="missing")
             else:
                 item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
                                      evidence="output_or_input_reference")
+        excluded.update(Path(entry.local_path) for entry in (*selection.inputs, *selection.outputs.entries)
+                        if entry.kind == "file" and Path(entry.local_path) in versions
+                        and versions[Path(entry.local_path)].fingerprint is None)
 
         input_candidates = None
         if output is not None and "input" not in result.files and result._input_parameters is None:
@@ -382,15 +402,22 @@ class ResultLoader:
         if attribution is not None:
             status, evidence, owner = attribution
             item = result.files["converged"]
-            item.set_attribution(status, evidence=evidence, attributed_to=owner,
-                                 observed_version=item.observed_version)
-        # Seal the selected external members after scientific attribution.
-        # Neither the loader nor the result constructs a synthetic RunRecord.
-        result.to_file_manifest(selection=selection, output_version=output_version)
+            if not item._rejected_attribution():
+                item.set_attribution(status, evidence=evidence, attributed_to=owner,
+                                     observed_version=item.observed_version)
+                if item._rejected_attribution():
+                    excluded.add(Path(os.path.abspath(item.path())))
+        result.file_manifest = capture_local_manifest(
+            selection, versions=versions, excluded=excluded,
+        )
+        result._imported_manifest = True
         for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.entries):
             if entry.version is not None:
-                sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
-        result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
+                versions.setdefault(Path(entry.local_path), entry.version)
+        result._source_snapshot = _ResultSources(
+            tuple((path, FileVersion(version.fingerprint)) for path, version in versions.items()),
+            input_candidates,
+        )
         if message := result.file_manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
 
@@ -452,10 +479,14 @@ class ResultLoader:
             return False
 
     @_file_batch
-    def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
-        """Annotate an existing result (including one from a persisted run)."""
-        path = Path(result.path_to("output")).expanduser().resolve() if "output" in result.files else None
-        self._associate(result, path, output_version=output_version)
+    def associate_result(self, result: TaskResult, *, output_path=None, potential_path=None,
+                         result_files=None, output_version=None) -> TaskResult:
+        """Assemble an existing result, or reuse its recorded manifest."""
+        if output_path is None and "output" in result.files:
+            output_path = result.path_to("output")
+        path = None if output_path is None else Path(os.path.abspath(Path(result.directory, Path(output_path).expanduser())))
+        self._associate(result, path, output_version=output_version,
+                        potential_path=potential_path, result_files=result_files)
         return result
 
     def _input_candidate_versions(self, directory):

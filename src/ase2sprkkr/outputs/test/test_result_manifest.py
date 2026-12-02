@@ -1,9 +1,11 @@
 """Build manifests from parsed SPR-KKR file roles without a live execution."""
 from pathlib import Path
 
+import pytest
+
 from kkrunner.files import FileManifest, FileState
 
-from ase2sprkkr.outputs import TaskResult, capture_result_file_manifest
+from ase2sprkkr.outputs import TaskResult
 
 
 def _result(tmp_path):
@@ -41,7 +43,7 @@ def test_task_result_manifest_uses_native_files_section(tmp_path):
 def test_manifest_keeps_missing_declarations_without_discovering_neighbor_files(tmp_path):
     result = _result(tmp_path)
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
-    manifest = capture_result_file_manifest(result)
+    manifest = result.to_file_manifest()
     paths = {Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)}
     assert paths == {"run.out", "start.pot_new", "run_DOS.dos"}
     assert manifest.input_path == str(tmp_path / "run.inp")
@@ -55,23 +57,27 @@ def test_sfn_role_tracks_generation(tmp_path):
     result.files.add_file("SFN", "structure.sfn", "sfn")
     (tmp_path / "structure.sfn").write_text("shape")
     result.sfn_generated = False
-    previous = capture_result_file_manifest(result)
+    previous = result.to_file_manifest()
     assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.inputs}
     assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs.entries}
 
+    result = _result(tmp_path)
+    result.files.add_file("SFN", "structure.sfn", "sfn")
     result.sfn_generated = True
-    generated = capture_result_file_manifest(result)
+    generated = result.to_file_manifest()
     assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs.entries}
 
 
 def test_provided_versions_are_reused(tmp_path):
     from kkrunner.files import FileVersion
+    from ase2sprkkr.outputs import ResultLoader
 
     result = _result(tmp_path)
     out = tmp_path / "run.out"
-    version = FileVersion.capture(out)
+    version = FileVersion.capture(out, require_digest=True)
     manifest = result.to_file_manifest(output_version=version)
     assert manifest.outputs.stdout.version is version
+    assert ResultLoader().associate_result(result).file_manifest is manifest
 
     out.write_text("overwritten", encoding="utf-8")
     assert manifest.outputs.state is FileState.OVERWRITTEN
@@ -88,17 +94,19 @@ def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
 
     # The result parser observed no DOS file. The manifest must nevertheless
     # preserve the canonical file declaration from the effective task.
-    manifest = capture_result_file_manifest(result)
+    manifest = result.to_file_manifest()
     assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {"run.out", "Fe_DOS.dos"}
     assert "DOS" not in result.files
     assert tuple(Path(path).name for path in manifest.outputs.versions_by_path()) == ("run.out",)
 
     (tmp_path / "Fe_DOS.dos").write_text("actual data", encoding="utf-8")
-    materialized = capture_result_file_manifest(result)
+    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
+    materialized = result.to_file_manifest()
     assert {Path(path).name for path in materialized.outputs.versions_by_path()} == {
         "run.out", "Fe_DOS.dos",
     }
-    assert "DOS" not in result.files
+    assert result.result_values["DOS"].path() == str(tmp_path / "Fe_DOS.dos")
+    assert result.to_file_manifest() is materialized
 
 
 def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
@@ -114,7 +122,7 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     (tmp_path / "unrelated.dat").write_text("other", encoding="utf-8")
     result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
 
-    manifest = capture_result_file_manifest(result)
+    manifest = result.to_file_manifest()
     assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {"Fe.sfn"}
     assert all(cache.version is None for cache in manifest.outputs.caches)
     assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
@@ -129,7 +137,8 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     }
     # A missing pattern does not become an unsafe literal pathname.
     (tmp_path / "Fe_SCFSTART.dos").unlink()
-    absent = capture_result_file_manifest(result)
+    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
+    absent = result.to_file_manifest()
     assert all("*" not in entry.local_path for entry in absent.outputs.entries)
     assert {Path(entry.local_path).name for entry in absent.outputs.entries} == {"run.out", "Fe.pot_new"}
 
@@ -147,12 +156,14 @@ def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
     (tmp_path / "Fe.sfn").write_text("shape")
 
     result.sfn_generated = True
-    generated = capture_result_file_manifest(result)
+    generated = result.to_file_manifest()
     assert {Path(entry.local_path).name for entry in generated.outputs.entries} >= {"Fe.sfn"}
     assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in generated.outputs.caches)
 
+    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
+    result.files.add_file("SFN", "Fe.sfn", "sfn")
     result.sfn_generated = False
-    reused = capture_result_file_manifest(result)
+    reused = result.to_file_manifest()
     assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.inputs}
     assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in reused.outputs.caches)
 
@@ -184,7 +195,9 @@ def test_missing_mandatory_output_reported_but_remains_in_manifest(tmp_path):
     parameters.CONTROL.POTFIL = "Fe.pot"
     (tmp_path / "run.out").write_text("output", encoding="utf-8")
     result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    manifest = result.to_file_manifest()
+    result.complete(None, 0)
+    with pytest.warns(RuntimeWarning, match="Required output"):
+        manifest = result.to_file_manifest()
     required = next(file for file in manifest.outputs.entries if file.local_path.endswith("Fe_DOS.dos"))
     assert not required.optional
     assert required.availability_state == "failed"
@@ -296,3 +309,50 @@ def test_captured_import_preserves_membership_and_non_execution_attribution(tmp_
     assert restored.run_record is None
     assert restored.files["output"].attribution is FileAttribution.LIKELY
     assert not restored.files["curve"].is_current()
+
+@pytest.mark.parametrize("role, second", [
+    ("output", "output"),
+    ("input", "output"),
+    ("output", "cache"),
+])
+def test_import_does_not_hide_conflicting_task_declarations(tmp_path, monkeypatch, role, second):
+    from ase2sprkkr import InputParameters
+    from ase2sprkkr.input_parameters.task_file import TaskFile
+
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    declarations = {"input": [], "cache": [], "output": []}
+    for kind in (role, second):
+        declarations[kind].append(TaskFile(str(tmp_path / "duplicate.dat")))
+    for kind, files in declarations.items():
+        monkeypatch.setattr(InputParameters, f"{kind}_files",
+                            lambda self, directory, files=files: tuple(files))
+    result = TaskResult(parameters, None, tmp_path, task_name="DOS")
+
+    with pytest.raises(ValueError, match="Duplicate file declaration"):
+        result.to_file_manifest()
+
+
+def test_import_keeps_task_write_policy_and_required_tau_input(tmp_path, monkeypatch):
+    from ase2sprkkr import InputParameters
+    from ase2sprkkr.input_parameters.task_file import TaskFile
+
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    tau = tmp_path / "tau.dir"
+    tau.mkdir()
+    generated = tmp_path / "generated.inp"
+    generated.write_text("preprocessed input")
+    monkeypatch.setattr(InputParameters, "input_files", lambda self, directory: (
+        TaskFile(str(tau), kind="directory"), TaskFile(str(generated), write=True),
+    ))
+    monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: ())
+    monkeypatch.setattr(InputParameters, "cache_files", lambda self, directory: ())
+    result = TaskResult(parameters, None, tmp_path, task_name="DOS")
+    result.files.add_file("TAUDIR", tau)
+
+    manifest = result.to_file_manifest()
+    assert next(entry for entry in manifest.inputs
+                if entry.local_path == str(tau)).availability_state == "available"
+    assert not manifest.outputs.caches
+    assert next(entry for entry in manifest.inputs if entry.local_path == str(generated)).write
