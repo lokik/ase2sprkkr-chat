@@ -63,20 +63,13 @@ def test_scf_header_probe_rejects_other_task_under_scf_banner(tmp_path, task):
     assert not looks_like_scf_output(output)
 
 
-def test_scf_header_probe_finds_task_after_eight_kib(tmp_path):
-    output = tmp_path / "scf.out"
+@pytest.mark.parametrize("task,expected", [(b"SCF", True), (b"BSF", False)])
+def test_scf_header_probe_finds_task_after_eight_kib(tmp_path, task, expected):
+    output = tmp_path / "probe.out"
     output.write_bytes(_banner() + b" preceding native output\n" * 700
-                       + b" TASK       = SCF   \n")
+                       + b" TASK       = " + task + b"   \n")
     assert output.stat().st_size > 8192
-    assert looks_like_scf_output(output)
-
-
-def test_scf_header_probe_finds_non_scf_task_after_eight_kib(tmp_path):
-    output = tmp_path / "not_scf.out"
-    output.write_bytes(_banner() + b" preceding native output\n" * 700
-                       + b" TASK       = BSF   \n")
-    assert output.stat().st_size > 8192
-    assert not looks_like_scf_output(output)
+    assert looks_like_scf_output(output) == expected
 
 
 @pytest.mark.parametrize("suffix", [

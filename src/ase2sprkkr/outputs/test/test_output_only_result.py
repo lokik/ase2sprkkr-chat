@@ -122,18 +122,11 @@ def test_unverified_output_is_rejected(saved_run, monkeypatch):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
 
 
-def test_output_changed_during_parse_is_rejected(saved_run, monkeypatch):
-    manager, record, _ = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"),
-              on_read=lambda: setattr(manager, "current", False))
-    with pytest.raises(project_results.ProjectResultUnavailableError,
-                       match="changed during parsing"):
-        project_results.load_project_result(manager, record.id, allow_unparsed=True)
-
-
-def test_output_disappearing_during_parse_is_rejected(saved_run, monkeypatch):
+@pytest.mark.parametrize("disappears", [False, True])
+def test_output_changed_during_parse_is_rejected(saved_run, monkeypatch, disappears):
     manager, record, output = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=output.unlink)
+    change = output.unlink if disappears else lambda: setattr(manager, "current", False)
+    fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=change)
     with pytest.raises(project_results.ProjectResultUnavailableError,
                        match="changed during parsing"):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)

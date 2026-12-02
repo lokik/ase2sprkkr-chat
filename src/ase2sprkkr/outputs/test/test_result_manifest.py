@@ -19,32 +19,22 @@ def _result(tmp_path):
 
 def test_task_result_manifest_uses_native_files_section(tmp_path):
     result = _result(tmp_path)
-    for name in ("run.inp", "start.pot", "start.pot_new", "run_DOS.dos"):
-        (tmp_path / name).write_text(name, encoding="utf-8")
-    manifest = result.to_file_manifest()
-
-    assert isinstance(manifest, FileManifest)
-    assert manifest.stdout.local_path == str(tmp_path / "run.out")
-    assert {Path(entry.local_path).name for entry in manifest.inputs} == {
-        "run.inp", "start.pot",
-    }
-    assert {Path(entry.local_path).name for entry in manifest.outputs} == {
-        "start.pot_new", "run_DOS.dos",
-    }
-    assert {version.path.name for version in manifest.output_versions} == {
-        "run.out", "start.pot_new", "run_DOS.dos",
-    }
-    assert manifest.state is FileState.CURRENT
-
-
-def test_manifest_keeps_missing_declarations_without_discovering_neighbor_files(tmp_path):
-    result = _result(tmp_path)
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
-    manifest = capture_result_file_manifest(result)
-    paths = {Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs)}
-    assert paths == {"run.inp", "start.pot", "start.pot_new", "run_DOS.dos"}
-    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
-    assert manifest.state is FileState.CURRENT
+    inputs = {"run.inp", "start.pot"}
+    outputs = {"start.pot_new", "run_DOS.dos"}
+    for present in (False, True):
+        if present:
+            for name in inputs | outputs:
+                (tmp_path / name).write_text(name, encoding="utf-8")
+        manifest = result.to_file_manifest() if present else capture_result_file_manifest(result)
+        assert isinstance(manifest, FileManifest)
+        assert manifest.stdout.local_path == str(tmp_path / "run.out")
+        assert {Path(entry.local_path).name for entry in manifest.inputs} == inputs
+        assert {Path(entry.local_path).name for entry in manifest.outputs} == outputs
+        assert {version.path.name for version in manifest.output_versions} == (
+            {"run.out"} | (outputs if present else set())
+        )
+        assert manifest.state is FileState.CURRENT
 
 
 def test_sfn_role_tracks_generation(tmp_path):

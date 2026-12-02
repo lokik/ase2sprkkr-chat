@@ -103,16 +103,6 @@ def test_spec_reader_requires_a_native_structured_band_file(tmp_path):
         _ = result.spectral_data
 
 
-def test_arpes_registers_both_polarizations_from_native_files(tmp_path):
-    from ase2sprkkr.outputs.readers.arpes import ArpesResult
-
-    for suffix in ("_data_pol1.spc", "_data_pol2.spc"):
-        (tmp_path / ("Fe" + suffix)).write_text("# SPC\n")
-    result = ArpesResult(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="ARPES")
-    assert result.spc_filename == str(tmp_path / "Fe_data_pol1.spc")
-    assert "SPC_2" in result.output_values
-    assert result.path_to("SPC_2") == str(tmp_path / "Fe_data_pol2.spc")
-
 def test_spectra_unpolarized_is_a_tuple_and_spc_is_deprecated(tmp_path, monkeypatch):
     import pytest
     from ase2sprkkr.outputs.readers.arpes import ArpesResult
@@ -136,6 +126,8 @@ def test_spectra_includes_both_polarizations_in_result_values(tmp_path, monkeypa
         (tmp_path / ("Fe" + suffix)).write_text("# example\\n")
     for result_class in (ArpesResult, SpecResult):
         result = result_class(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="ARPES")
+        assert result.spc_filename == str(tmp_path / "Fe_data_pol1.spc")
+        assert result.path_to("SPC_2") == str(tmp_path / "Fe_data_pol2.spc")
         monkeypatch.setattr(result, "parse_result_file", lambda file, potential=None: file.path())
         assert result.spectra == (
             str(tmp_path / "Fe_data_pol1.spc"),

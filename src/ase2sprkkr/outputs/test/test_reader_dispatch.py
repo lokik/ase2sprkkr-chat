@@ -91,25 +91,26 @@ def test_legacy_output_detection_is_owned_by_reader(tmp_path, monkeypatch):
     assert registry.detect(output) == "ALPHA"
 
 
-def test_ambiguous_legacy_output_detection_is_rejected(tmp_path, monkeypatch):
+@pytest.mark.parametrize("match_result", ["True", "OutputMatch.MAYBE"])
+def test_ambiguous_legacy_output_detection_is_rejected(tmp_path, monkeypatch, match_result):
     package = _reader_package(
         tmp_path,
         monkeypatch,
         "_ase2sprkkr_reader_registry_detect_ambiguous",
         {
             name: (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
+                "from ase2sprkkr.outputs.task_result import KkrOutputReader, OutputMatch\n"
                 f"class {name.title()}OutputReader(KkrOutputReader):\n"
                 "    @classmethod\n"
                 "    def matches_output(cls, output):\n"
-                "        return True\n"
+                f"        return {match_result}\n"
             )
             for name in ("alpha", "beta")
         },
     )
     registry = OutputReaderRegistry(package)
     output = tmp_path / "ambiguous.out"
-    output.write_bytes(b"legacy output\n")
+    output.write_bytes(b"legacy output\n" if match_result == "True" else b"TASK = NONE\n")
 
     with pytest.raises(RegistryDefinitionError, match="multiple task-specific readers"):
         registry.detect(output)
@@ -146,28 +147,6 @@ def test_possible_legacy_match_yields_to_definite_match(tmp_path, monkeypatch):
 
     output.write_bytes(b"TASK = BETA\nweak\n")
     assert registry.detect(output) == "BETA"
-
-
-def test_ambiguous_possible_legacy_matches_are_rejected(tmp_path, monkeypatch):
-    package = _reader_package(
-        tmp_path, monkeypatch, "_ase2sprkkr_reader_weak_ambiguity",
-        {
-            name: (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader, OutputMatch\n"
-                f"class {name.title()}OutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return OutputMatch.MAYBE\n"
-            )
-            for name in ("alpha", "beta")
-        },
-    )
-    registry = OutputReaderRegistry(package)
-    output = tmp_path / "legacy.out"
-    output.write_bytes(b"TASK = NONE\n")
-
-    with pytest.raises(RegistryDefinitionError, match="multiple task-specific readers"):
-        registry.detect(output)
 
 
 def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):

@@ -199,15 +199,6 @@ def test_native_dos_mpi_uneven_block_size_and_unknown_mapping():
     )
 
 
-def test_mpi_parser_does_not_estimate_outside_rank_zero_block():
-    from ase2sprkkr.outputs.readers.dos import DosEnergyInfo
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=200)
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 100 E= 0.4 0.01 IT= 1 Fe\n")
-    assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(100, 200)}
-
-
 def test_mpi_progress_uses_first_observed_index_and_checks_incomplete_log():
     """From IE=151 of NE=200, the reporting rank owns precisely 50 energies."""
     from ase2sprkkr.outputs.readers.dos import DosEnergyInfo
@@ -223,12 +214,13 @@ def test_mpi_progress_uses_first_observed_index_and_checks_incomplete_log():
 
     # If the beginning of the reporter's block is missing, do not invent
     # a fresh 0% from IE=152 (nor pretend IE/NE means 76% finished).
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=200)
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 152 E= 0.41 0.01 IT= 1 Fe\n")
-    assert parser._first_mpi_point is None
-    assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(152, 200)}
+    for index in (100, 152):
+        events = []
+        parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=200)
+        parser.feed("MPI calculation with NPROCS = 4\n")
+        parser.feed(f" {index} E= 0.41 0.01 IT= 1 Fe\n")
+        assert parser._first_mpi_point is None
+        assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(index, 200)}
 
 
 def test_mpi_with_more_ranks_than_energies_uses_observed_first_point():
