@@ -70,6 +70,7 @@ def test_yaml_round_trip_named_profiles(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     config = fresh_config()
     profile = config.profiles.add("local")
+    assert config.as_dict(only_changed="explicit", generated=False)["profiles"] == {"local": {}}
     assert profile.mpi() == "auto" and profile.mpi_warning() is True
     save_configuration_yaml(config, path)
     document = load_yaml_document(path)
@@ -77,10 +78,14 @@ def test_yaml_round_trip_named_profiles(tmp_path, monkeypatch):
     assert "ase" not in (document.get("profiles") or {})
     stored = (document.get("profiles") or {}).get("local", {})
     assert "mpi" not in stored and "mpi_warning" not in stored
-    profile.mpi.set(4)
     profile.mpi_warning.set(False)
+    assert profile.mpi() == "auto" and profile.mpi_warning() is False
+    assert config.as_dict(only_changed="explicit", generated=False)["profiles"]["local"] == {"mpi_warning": False}
+    profile.mpi.set(4)
     profile.executable_dir.set("/opt/sprkkr")
     config.default_profile.set("local")
+    assert config.profiles["local"] is profile
+    assert config.as_dict()["profiles"]["local"]["mpi"] == 4
 
     save_configuration_yaml(config, path)
 
