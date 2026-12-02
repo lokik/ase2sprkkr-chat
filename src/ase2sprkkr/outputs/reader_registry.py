@@ -1,7 +1,6 @@
 """Discovery and selection of task-specific SPR-KKR output readers."""
 
 import os
-import re
 from pathlib import Path
 
 from ..common.module_registry import (
@@ -12,9 +11,9 @@ from ..common.module_registry import (
 from ..sprkkr.executables import executables as default_executables
 from . import readers
 from .task_result import OutputMatch
+from .output_detection import NATIVE_TASK_LINE
 
 
-_TASK_PATTERN = re.compile(rb"(?m)^\s*TASK\s*=\s*([A-Z][A-Z0-9_]*)\s*$")
 _TASK_HEADER_BYTES = 256 * 1024
 
 
@@ -204,18 +203,18 @@ class OutputReaderRegistry(ModuleRegistry):
             # Native TASK is emitted near the top. Avoid rereading a large
             # stdout only to select its reader before parsing it once more.
             prefix = output.read(_TASK_HEADER_BYTES)
-            match = _TASK_PATTERN.search(prefix)
-            if match is not None and match.group(1) != b"NONE":
-                return match.group(1).decode("ascii")
+            match = NATIVE_TASK_LINE.search(prefix)
+            # A TASK at the cut-off may be only part of a longer native line.
+            if match is not None and (match.end() < len(prefix) or len(prefix) < _TASK_HEADER_BYTES):
+                if (task := match.group(1).decode("ascii").upper()) != "NONE":
+                    return task
 
             # Legacy output readers still require the complete stream.
             raw_output = prefix + output.read()
 
-        match = _TASK_PATTERN.search(raw_output)
-        if match is not None:
-            task = match.group(1).decode("ascii")
-            if task != "NONE":
-                return task
+        match = NATIVE_TASK_LINE.search(raw_output)
+        if match is not None and (task := match.group(1).decode("ascii").upper()) != "NONE":
+            return task
 
         certain, possible = [], []
         for task in self.names(include_aliases=False):

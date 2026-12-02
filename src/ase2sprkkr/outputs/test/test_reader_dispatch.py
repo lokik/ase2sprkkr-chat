@@ -295,9 +295,15 @@ def test_reader_dependency_errors_remain_visible(tmp_path, monkeypatch):
     assert exc_info.value.name == missing_dependency
 
 
-@pytest.mark.parametrize("task", ("PLOT2DPOT", "PLOT2DRHO", "PLOTSFN", "SCF"))
-def test_explicit_output_detection_accepts_native_numeric_selectors(tmp_path, task):
-    """TASK identifiers may contain digits; output detection must retain them."""
+@pytest.mark.parametrize("task", ("PLOT2DPOT", "PLOT2DRHO", "PLOTSFN", "SCF", "scf"))
+def test_explicit_output_detection_accepts_native_selectors(tmp_path, task):
     output = tmp_path / "native.out"
     output.write_bytes(f" header\n TASK = {task}\n".encode("ascii"))
-    assert reader_registry.detect(output) == task
+    assert reader_registry.detect(output) == task.upper()
+
+
+def test_explicit_task_crossing_header_limit_is_not_truncated(tmp_path):
+    output = tmp_path / "native.out"
+    line = b"\n TASK = DOS"
+    output.write_bytes(b" " * (256 * 1024 - len(line)) + line + b"2\n")
+    assert reader_registry.detect(output) == "DOS2"

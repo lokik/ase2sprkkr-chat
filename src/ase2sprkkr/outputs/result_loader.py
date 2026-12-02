@@ -270,20 +270,13 @@ class ResultLoader:
         if isinstance(result, OutputOnlyResult):
             return
         try:
-            potential = result.potential_filename
+            name = ("converged" if result.produces_potential else
+                    "cluster_potential" if result.is_embedded else "potential")
+            if name not in result.files and (potential := result.potential_filename):
+                result.files.add_file(name, potential)
         except _POTENTIAL_DISCOVERY_ERRORS:
             # No POTFIL or an invalid external input does not invalidate OUT.
             return
-        if not potential:
-            return
-        if result.produces_potential:
-            name = "converged"
-        elif result.is_embedded:
-            name = "cluster_potential"
-        else:
-            name = "potential"
-        if name not in result.files:
-            result.files.add_file(name, potential)
 
     @_file_batch
     def _assemble(self, result, *, output_path=None, output_version=None):
@@ -308,7 +301,7 @@ class ResultLoader:
         register_declared_result_files(result, declarations.get("output", ()), selection)
         excluded = set()
         for item in result.files.items().values():
-            path = Path(os.path.abspath(item.path()))
+            path = Path(item.path())
             if item._rejected_attribution():
                 excluded.add(path)
             observed = item.observed_version
