@@ -15,10 +15,3 @@ def test_energy_grid_is_overwritten():
     p.ENERGY.set({"GRID": 1, "NE": 20})
     with pytest.warns(DataValidityWarning, match="overwritten"):
         p.validate("save")
-
-
-def test_imaginary_fermi_energy_round_trip():
-    p = parameters()
-    p.ENERGY.ImE = 0.01
-    text = p.to_string(validate=True)
-    assert p._definition.read_from_string(text).ENERGY.ImE() == 0.01

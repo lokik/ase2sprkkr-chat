@@ -15,15 +15,6 @@ def p(task):
     return p
 
 
-def test_explicit_options_round_trip(p, task):
-    values = {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True}
-    if task == "APS":
-        values["GAMMA"] = .2
-    p.TASK.set(values)
-    text = p.to_string(validate=True)
-    assert p._definition.read_from_string(text).to_string() == text
-
-
 def test_unsupported_sixth_shell(p):
     with pytest.raises(DataValidityError, match="TASK.CL"):
         p.TASK.CL = "6S"

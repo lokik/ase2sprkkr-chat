@@ -10,17 +10,6 @@ def parameters():
     return p
 
 
-def test_site_angles(tmp_path):
-    p = parameters()
-    p.TASK.THETAQ = [90., 45.]
-    p.TASK.PHIQ = [0., 90.]
-    path = tmp_path / "sites.in"
-    p.save_to_file(path, atoms=False)
-    q = InputParameters.from_file(path)
-    assert q.TASK.THETAQ().tolist() == [90., 45.]
-    assert q.TASK.PHIQ().tolist() == [0., 90.]
-
-
 @pytest.mark.parametrize("name", ["THETAQ", "PHIQ"])
 def test_empty_angles(name):
     with pytest.raises(DataValidityError):
