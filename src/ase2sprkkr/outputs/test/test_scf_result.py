@@ -250,40 +250,6 @@ def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embe
     assert os.fspath(result.files["converged"]()) == str(tmp_path / "cluster.pot_new")
 
 
-def test_parsed_embedded_scf_result_updates_in_memory_convergence_only(
-    tmp_path, monkeypatch, embedded_scf_result,
-):
-    """Native CLUPOT may retain ITERATING despite a converged SCF OUT.
-
-    Only a positive final iteration is authoritative. The result reader must
-    not touch the original native file (or the separate host potential).
-    """
-    result = embedded_scf_result
-    result.return_code = 0
-    result.iterations = [{"converged": lambda: True}]
-
-    read_potential = result._read_potential
-    raw_potentials = []
-
-    def read_with_atoms(filename):
-        cluster = read_potential(filename)
-        assert cluster.atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
-        raw_potentials.append(cluster)
-        return cluster
-
-    monkeypatch.setattr(result, "_read_potential", read_with_atoms)
-    cluster = result.potential
-    assert result.potential is cluster
-    assert cluster.SCF_INFO.SCFSTATUS() == "CONVERGED"
-    # Even standalone ScfResult must leave its raw parsed CLUPOT untouched.
-    assert raw_potentials[0].SCF_INFO.SCFSTATUS() == "ITERATING"
-    assert raw_potentials[0].atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
-    assert cluster.atoms.info["sprkkr_embedding_scf_status"] == "CONVERGED"
-    assert cluster.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
-    assert (tmp_path / "cluster.pot_new").read_bytes() == (
-        POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
-    ).read_bytes()
-    assert (tmp_path / "host.pot").read_bytes() == (POTENTIAL_EXAMPLES / "Fe3CoFe3.host.pot").read_bytes()
 
 
 def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
@@ -306,7 +272,7 @@ def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
     ],
 )
 def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
-    embedded_scf_result, converged, return_code, expected,
+    embedded_scf_result, converged, return_code, expected, monkeypatch, tmp_path,
 ):
     """A parsed CLUPOT belongs to the batch; SCF status belongs to the result."""
     from ..result_loader import ResultLoader
@@ -331,7 +297,32 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.get_atoms(loader=loader).potential.SCF_INFO.SCFSTATUS() == expected
     assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
+    standalone = ScfResult(result.input_parameters, None, result.directory)
+    standalone.return_code = return_code
+    standalone.iterations = result.iterations
+    read_potential = standalone._read_potential
+    raw_potentials = []
+
+    def read_with_atoms(filename):
+        cluster = read_potential(filename)
+        assert cluster.atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
+        raw_potentials.append(cluster)
+        return cluster
+
+    monkeypatch.setattr(standalone, "_read_potential", read_with_atoms)
+    assert standalone.potential.SCF_INFO.SCFSTATUS() == expected
+    assert standalone.potential is standalone.potential
+    assert len(raw_potentials) == 1
     assert result.get_atoms().potential is result.potential
+    for parsed in raw_potentials:
+        assert parsed.SCF_INFO.SCFSTATUS() == "ITERATING"
+        assert parsed.atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
+    assert (tmp_path / "cluster.pot_new").read_bytes() == (
+        POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
+    ).read_bytes()
+    assert (tmp_path / "host.pot").read_bytes() == (
+        POTENTIAL_EXAMPLES / "Fe3CoFe3.host.pot"
+    ).read_bytes()
 
     if expected == "CONVERGED":
         assert selected is not cached_atoms
@@ -394,9 +385,10 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
 
 
 @pytest.mark.parametrize("changed", ["potential", "host"])
-def test_structure_reconstruction_checks_recorded_sources_after_atoms(
-    embedded_scf_result, monkeypatch, changed,
-):
+
+
+@pytest.mark.parametrize("changed", ("potential", "host", "host_before"))
+def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monkeypatch, changed):
     from types import SimpleNamespace
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
     from ..result_loader import ResultLoader
@@ -404,12 +396,14 @@ def test_structure_reconstruction_checks_recorded_sources_after_atoms(
     result = embedded_scf_result
     primary = Path(result.potential_filename)
     host = Path(result.host_potential_filename)
+    original = FileVersion.capture(host)
+    outputs = [FileEntry(primary, version=FileVersion.capture(primary))]
+    if changed == "host_before":
+        host.write_bytes(host.read_bytes() + b"\n")
+        outputs.append(FileEntry(host, version=FileVersion.capture(host)))
     result.file_manifest = FileManifest(
-        input_declarations=None,
-        input_members=(FileEntry(host, version=FileVersion.capture(host)),),
-        outputs=OutputFiles(declarations=None,
-                            members=(FileEntry(primary, version=FileVersion.capture(primary)),),
-                            captured_at="recorded"),
+        input_declarations=None, input_members=(FileEntry(host, version=original),),
+        outputs=OutputFiles(declarations=None, members=tuple(outputs), captured_at="recorded"),
     )
 
     class Parsed:
@@ -418,31 +412,12 @@ def test_structure_reconstruction_checks_recorded_sources_after_atoms(
             (primary if changed == "potential" else host).write_text("changed")
             return SimpleNamespace()
 
+    def parse(*args, **kwargs):
+        if changed == "host_before":
+            pytest.fail("Changed host was accepted")
+        return Parsed()
+
     loader = ResultLoader()
-    monkeypatch.setattr(loader, "potential", lambda *a, **k: Parsed())
-    with pytest.raises(OSError, match="Result file"):
-        result.get_atoms(loader=loader)
-
-
-def test_embedded_structure_requires_original_host_not_same_path_output(
-    embedded_scf_result, monkeypatch,
-):
-    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
-    from ..result_loader import ResultLoader
-
-    result = embedded_scf_result
-    primary = Path(result.potential_filename)
-    host = Path(result.host_potential_filename)
-    original = FileVersion.capture(host)
-    host.write_bytes(host.read_bytes() + b"\n")
-    result.file_manifest = FileManifest(
-        input_declarations=None, input_members=(FileEntry(host, version=original),),
-        outputs=OutputFiles(declarations=None, members=(
-            FileEntry(primary, version=FileVersion.capture(primary)),
-            FileEntry(host, version=FileVersion.capture(host)),
-        ), captured_at="recorded"),
-    )
-    loader = ResultLoader()
-    monkeypatch.setattr(loader, "potential", lambda *a, **k: pytest.fail("Changed host was accepted"))
+    monkeypatch.setattr(loader, "potential", parse)
     with pytest.raises(OSError, match="Result file"):
         result.get_atoms(loader=loader)
