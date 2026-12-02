@@ -396,7 +396,7 @@ def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
         from ase2sprkkr import InputParameters
         return InputParameters.create("DOS"), loader.file_operations.fingerprint(path)
 
-    monkeypatch.setattr(loader.inputs, "parse", parse_input)
+    monkeypatch.setattr(loader, "_parse_input", parse_input)
     first = loader.load_file(output)
     assert "input" not in first.files
 
@@ -454,11 +454,9 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
     assert "_input_cache" not in vars(result)
 
     loader_ref = weakref.ref(loader)
-    inputs_ref = weakref.ref(loader.inputs)
     del loader
     gc.collect()
     assert loader_ref() is None
-    assert inputs_ref() is None
 
     # The parsed parameters are detached and remain usable without a loader.
     inp.write_text("overwritten after import")
@@ -520,7 +518,6 @@ def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch)
     operations = FileOperations()
     loader = ResultLoader(file_operations=operations)
     assert loader.file_operations is operations
-    assert loader.inputs._file_operations is operations
 
     def parse(_cls, path, *, on_files_parsed=None):
         return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
@@ -598,7 +595,7 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(mutate))
     with pytest.raises(RuntimeError, match="Native input changed during parsing"):
-        loader.inputs.parse(native_input)
+        loader._parse_input(native_input)
 
     # The old fingerprint's failed parse must not conceal a repaired input.
     monkeypatch.setattr(
@@ -606,7 +603,7 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
         "from_file",
         classmethod(lambda _cls, path: SimpleNamespace(task_name="SCF")),
     )
-    assert loader.inputs.parse(native_input)[0].task_name == "SCF"
+    assert loader._parse_input(native_input)[0].task_name == "SCF"
 
 
 def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
@@ -667,14 +664,14 @@ def test_native_input_cache_is_caller_scoped(tmp_path, monkeypatch):
         return SimpleNamespace(task_name="DOS", value=value)
 
     monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(parse))
-    assert loader.inputs.parse(native_input)[0].value == "initial"
+    assert loader._parse_input(native_input)[0].value == "initial"
     native_input.write_text("modified")
     # This is an intentional cache: no automatic stat or parse on repeat.
-    assert loader.inputs.parse(native_input)[0].value == "initial"
+    assert loader._parse_input(native_input)[0].value == "initial"
     assert parsed == ["initial"]
 
     loader.file_operations.invalidate()
-    assert loader.inputs.parse(native_input)[0].value == "modified"
+    assert loader._parse_input(native_input)[0].value == "modified"
     assert parsed == ["initial", "modified"]
 
 
@@ -766,7 +763,7 @@ def test_input_discovery_propagates_programming_errors(tmp_path, monkeypatch, er
     def broken_parse(_path):
         raise error_type("broken parser contract")
 
-    monkeypatch.setattr(loader.inputs, "parse", broken_parse)
+    monkeypatch.setattr(loader, "_parse_input", broken_parse)
     with pytest.raises(error_type, match="broken parser contract"):
         loader.associate_result(result)
 
@@ -935,14 +932,23 @@ def test_import_preserves_earlier_observation_across_parser_aliases(tmp_path, ob
     assert result.file_manifest is None
 
 
-def test_raw_potential_cache_does_not_reuse_stale_metadata(tmp_path, monkeypatch):
+def test_raw_potential_cache_replaces_old_version(tmp_path, monkeypatch):
+    import gc
+    import weakref
     from ase2sprkkr import Potential
+
+    class Parsed:
+        def __init__(self, path):
+            self.contents = Path(path).read_text()
 
     path = tmp_path / "source.pot"
     path.write_text("first")
     monkeypatch.setattr(Potential, "from_file", classmethod(
-        lambda cls, path, **kwargs: Path(path).read_text()))
+        lambda cls, path, **kwargs: Parsed(path)))
     loader = ResultLoader()
-    assert loader.potential(path) == "first"
+    old = weakref.ref(loader.potential(path))
+    assert old().contents == "first"
     path.write_text("second version")
-    assert loader.potential(path) == "second version"
+    assert loader.potential(path).contents == "second version"
+    gc.collect()
+    assert old() is None
