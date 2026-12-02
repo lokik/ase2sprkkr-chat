@@ -70,7 +70,7 @@ def fail_read(monkeypatch, error, *, on_read=None):
 def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     manager, record, output = saved_run
     fail_read(monkeypatch, error)
-    result = project_results.load_project_result(manager, record.id, allow_unparsed=True)
+    result = project_results.load_project_result(manager, record.id, allow_unparsed=True, restore_missing=True)
     assert isinstance(result, OutputOnlyResult)
     assert result.run_record is record
     assert result.return_code == 139
@@ -165,7 +165,7 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
         state=RunState.FAILED, return_code=139,
     )
     manager.store.save(record)
-    result = TaskResult.from_run(record.id, manager, allow_unparsed=True)
+    result = TaskResult.from_run(record.id, manager, allow_unparsed=True, restore_missing=False)
     assert isinstance(result, OutputOnlyResult)
     assert result.output_file is not None
     assert result.parse_error.startswith("EOFError:")
