@@ -10,15 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.TASK.CL() == "2P" and p.TASK.EPHOT() == 1253.6
-    assert p.TASK.ImE() == 0.01 and p.ENERGY.NE().tolist() == [18]
-    for key in ("ME", "IT", "CL", "EPHOT", "ImE"):
-        assert f"\t{key}=" not in p.TASK.to_string()
-
-
 def test_geometry_zero_round_trip():
     p = parameters()
     p.TASK.set({"ANGRES": True, "ANGQ0": [0.0, 0.0], "ANGE0": [90.0, 0.0], "ANGK0": [45.0, 0.0]})

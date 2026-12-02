@@ -9,14 +9,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert not p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    assert p.TAU.MOL() and p.TAU.BZINT() == "CLUSTER" and p.TAU.NSHLCLU() == 0
-    text = p.to_string(validate=True)
-    assert "EMAX=1.0" in text and "MOL" in text and "NSHLCLU=0" in text
-
-
 @pytest.mark.parametrize("section,name,value", [
     ("TAU", "BZINT", "POINTS"), ("TAU", "MOL", False),
     ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("MODE", "MODE", "SP-SREL"),

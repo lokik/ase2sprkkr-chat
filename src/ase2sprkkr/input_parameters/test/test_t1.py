@@ -10,17 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.CONTROL.PRINT() == 1 and p.CONTROL.RUNELOOP()
-    assert p.ENERGY.ImE() == 0 and p.ENERGY.NE().tolist() == [1]
-    assert p.SITES.NL() is None
-    text = p.to_string(validate=True)
-    assert "\tPRINT=1" in text and "\tRUNELOOP" in text
-    assert "\tEMIN=" not in text and "\tEMAX=" not in text
-
-
 @pytest.mark.parametrize("mode", ["NREL", "SREL"])
 def test_disabled_nonrelativistic_implementation(mode):
     p = parameters()

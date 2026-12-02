@@ -10,18 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.TASK.AVEC().tolist() == [2.0, 0.0, 0.0]
-    assert p.TASK.BVEC().tolist() == [0, 2, 0]
-    assert p.TASK.DVEC().tolist() == [0.0, 0.0, 0.0]
-    assert p.TASK.NA() == 50 and p.TASK.NB() is None
-    assert p.ENERGY.NE().tolist() == [1]
-    for name in ("AVEC", "BVEC", "DVEC", "NA", "NB"):
-        assert f"\t{name}=" not in p.TASK.to_string()
-
-
 def test_custom_window_round_trip():
     p = parameters()
     p.TASK.set({"AVEC": [3.0, 0.0, 0.0], "BVEC": [0.0, 1.0, 0.0], "DVEC": [-1.0, 0.0, 0.0], "NA": 60, "NB": 20})

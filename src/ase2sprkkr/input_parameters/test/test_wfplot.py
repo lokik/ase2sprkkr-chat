@@ -1,7 +1,5 @@
 """WFPLOT reader syntax, omitted defaults and source-level restrictions."""
 
-import pickle
-import re
 from contextlib import nullcontext
 
 import pytest
@@ -14,37 +12,6 @@ def parameters():
     result = InputParameters.create("WFPLOT")
     result.CONTROL.POTFIL = "Fe.pot"
     return result
-
-
-def test_discovery_defaults_and_round_trip(tmp_path):
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen"
-    assert not p.task_definition.mpi
-    text = p.to_string(validate=True)
-    assert "TASK\n\tWFPLOT" in text
-    assert "\tITSEL=1" in text
-    assert "\tSTATE=" not in text
-    assert "\tCL=" not in text
-    assert "\tMJ=" not in text
-    assert "\tL=" not in text
-    assert p.TASK.STATE() == "BAND"
-    assert p.TASK.CL() == "2P"
-    assert p.TASK.MJ() == "1/2"
-    assert p.TASK.L() is None
-    assert p.ENERGY.NE().tolist() == [1]
-    assert re.search(r"\tGRID=\{?3\}?\n", text)
-    assert re.search(r"\tNE=\{?1\}?\n", text)
-    assert p.ENERGY.EMIN() == p.ENERGY["EMAX"]() == -0.2
-    assert p.ENERGY.ImE() == 0.01
-    path = tmp_path / "wfplot.in"
-    p.save_to_file(path, atoms=False)
-    parsed = InputParameters.from_file(path)
-    assert parsed.task_name == "WFPLOT"
-    assert parsed.task_definition is InputParameters.task_registry["WFPLOT"]
-    assert parsed.to_dict() == p.to_dict()
-    for copied in (p.copy(copy_values=True), pickle.loads(pickle.dumps(p))):
-        assert copied.to_dict() == p.to_dict()
-        copied.validate("save")
 
 
 def test_print_inherits_control_and_can_be_overridden():

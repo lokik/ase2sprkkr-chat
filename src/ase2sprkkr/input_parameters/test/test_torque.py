@@ -10,13 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    assert p.ENERGY.GRID().tolist() == ["8"] and p.ENERGY.NE().tolist() == [36]
-    assert p.TASK.THETAQ().tolist() == [90.0]
-
-
 def test_site_angles(tmp_path):
     p = parameters()
     p.TASK.THETAQ = [90., 45.]

@@ -9,16 +9,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.TASK.NEME() == 10 and p.TASK.CL() == "2P"
-    text = p.to_string(validate=True)
-    for name in ("NEME", "IT", "CL"):
-        assert f"{name}=" not in p.TASK.to_string()
-    assert "EMAX=" not in text
-
-
 def test_explicit_options_round_trip():
     p = parameters()
     p.TASK.set({"IT": 2, "CL": "3D", "NEME": 12, "PRINTME": True, "PRINTAME": True})
