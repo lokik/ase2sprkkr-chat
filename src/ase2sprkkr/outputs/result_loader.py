@@ -285,18 +285,16 @@ class ResultLoader:
         self._expected_files(result)
         if result.run_record is not None:
             return result  # A tracked result without a manifest cannot adopt external bytes.
-        output = Path(result.path_to("output")) if "output" in result.files else None
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
-        versions = {}
-        if output is not None and output_version is not None:
-            versions[output] = output_version
         parameters, declarations = task_file_declarations(result)
         selection = materialize_local_manifest(
             import_declarations(result, parameters, declarations),
             require_outputs=result.return_code == 0,
         )
         register_declared_result_files(result, declarations.get("output", ()), selection)
+        output = Path(selection.outputs.stdout.local_path) if selection.outputs.stdout is not None else None
+        versions = {output: output_version} if output is not None and output_version is not None else {}
         excluded = set()
         for item in result.files.items().values():
             path = Path(item.path())
