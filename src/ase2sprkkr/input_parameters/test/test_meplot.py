@@ -1,6 +1,5 @@
 """ME_PLOT input syntax, omitted defaults and photon-loop pitfalls."""
 
-import pickle
 
 import pytest
 
@@ -12,38 +11,6 @@ def parameters():
     p = InputParameters.create("MEPLOT")
     p.CONTROL.POTFIL = "Fe.pot"
     return p
-
-
-def test_defaults_discovery_and_round_trip(tmp_path):
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen"
-    assert not p.task_definition.mpi
-    assert p.TASK.ITSEL() == p.TASK.NEPHOT() == 1
-    assert p.TASK.INITIALSTATE() == "BAND"
-    assert p.TASK.L() is None
-    assert p.TASK.EPHOT() == 100.0
-    assert p.TASK.CL() == "2P"
-    assert p.TASK.SEFIN() == 0
-    text = p.to_string(validate=True)
-    assert "TASK\n\tMEPLOT" in text
-    for name in ("ITSEL", "INITIALSTATE", "IPRINT", "L", "CL", "NONMAG", "SEFIN",
-                 "EPHOT", "NEPHOT", "EPHOTMIN", "EPHOTMAX"):
-        assert f"\t{name}=" not in p.TASK.to_string()
-    assert "\tEMAX=" not in text
-    assert p.ENERGY.EMAX() is None
-    assert p.ENERGY.NE().tolist() == [300]
-    assert p.ENERGY.GRID().tolist() == ["3"]
-    assert p.ENERGY.ImE() == 0.01
-    assert p.SITES.NL() is None
-    path = tmp_path / "meplot.in"
-    p.save_to_file(path, atoms=False)
-    parsed = InputParameters.from_file(path)
-    assert parsed.task_name == "MEPLOT"
-    assert parsed.task_definition is InputParameters.task_registry["MEPLOT"]
-    assert parsed.to_dict() == p.to_dict()
-    for copy in (p.copy(copy_values=True), pickle.loads(pickle.dumps(p))):
-        assert copy.to_dict() == p.to_dict()
-        copy.validate("save")
 
 
 def test_iprint_inherits_control_and_uses_the_correct_key():

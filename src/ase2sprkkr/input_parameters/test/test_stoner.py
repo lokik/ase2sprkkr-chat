@@ -10,16 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert not p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    assert p.ENERGY.GRID().tolist() == ["0"]
-    assert p.ENERGY.NE().tolist() == [1]
-    assert p.ENERGY.ImE() == 0
-    text = p.to_string(validate=True)
-    assert "EMIN=" not in text and "EMAX=" not in text
-
-
 @pytest.mark.parametrize("name,value", [("GRID", 3), ("NE", 2), ("ImE", .01),
                                          ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.)])
 def test_energy_modifications_rejected(name, value):

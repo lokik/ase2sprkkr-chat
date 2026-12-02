@@ -9,14 +9,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    assert p.ENERGY.GRID().tolist() == ["3"] and p.TAU.BZINT() == "POINTS"
-    text = p.to_string(validate=True)
-    assert "EMAX=" not in text
-
-
 @pytest.mark.parametrize("section,name,value", [
     ("ENERGY", "GRID", 5), ("ENERGY", "GRID", [3, 5]),
     ("ENERGY", "NE", [30, 10]), ("ENERGY", "SPLITSS", True),

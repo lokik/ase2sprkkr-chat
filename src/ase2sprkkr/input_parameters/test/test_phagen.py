@@ -9,15 +9,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert not p.task_definition.mpi and p.task_definition.executable == "kkrscf"
-    assert p.SCF.VXC() == "VWN"
-    assert p.ENERGY.NE().tolist() == [32]
-    text = p.to_string(validate=True)
-    assert "PHAGEN_CALCTYPE" not in p.TASK and "PHAGEN" in text
-
-
 @pytest.mark.parametrize("section,name,value", [
     ("SCF", "FULLPOT", True), ("SCF", "VXC", "PBE"), ("SCF", "VXC", "PW92"),
     ("MODE", "OP", "DMFT"), ("MODE", "OP", "LDA+U"),

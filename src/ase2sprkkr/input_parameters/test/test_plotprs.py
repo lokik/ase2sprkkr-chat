@@ -10,17 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.ENERGY.NE().tolist() == [1]
-    assert p.ENERGY.GRID().tolist() == ["1"]
-    assert p.ENERGY.EMAX() is None and p.SITES.NL() is None
-    text = p.to_string(validate=True)
-    assert p.TASK.to_string().strip() == "TASK\n\tPLOTPRS"
-    assert "\tNE={1}" in text and "\tEMAX=" not in text
-
-
 @pytest.mark.parametrize("op", ["DMFT", "LDA+U"])
 def test_unsupported_correlations(op):
     p = parameters()

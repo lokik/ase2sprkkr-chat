@@ -14,6 +14,68 @@ from ..input_parameters import InputParameters
 from ..task_definition import TaskDefinition
 
 
+# Expected native defaults and omission rules, checked during the universal
+# input roundtrip rather than serializing each task again in a separate test.
+# (MPI, option values, omitted TASK keys, absent input fragments, present fragments)
+_NATIVE_DEFAULTS = {
+    "AES": (False, {"TASK.NEME": 10, "TASK.CL": "2P"}, "NEME IT CL", ("EMAX=",), ()),
+    "BONDING": (False, {"TAU.MOL": True, "TAU.BZINT": "CLUSTER", "TAU.NSHLCLU": 0},
+                "", (), ("EMAX=1.0", "MOL", "NSHLCLU=0")),
+    "BSDOSIJ": (True, {"ENERGY.GRID": ["3"], "TAU.BZINT": "POINTS"}, "", ("EMAX=",), ()),
+    "CLXPS": (False, {"TASK.CL": "2P", "TASK.EPHOT": 1253.6, "TASK.ImE": .01,
+                      "ENERGY.NE": [18]}, "ME IT CL EPHOT ImE", (), ()),
+    "EKREL": (True, {"TASK.NK": 1000, "TASK.NE": 501, "TASK.EMIN": .01, "TASK.EMAX": 1,
+                     "TASK.ESLICE": None, "TASK.NKDIR": 0}, "NK NE EMIN EMAX ESLICE KPATH NKDIR", (), ()),
+    "PHAGEN": (False, {"SCF.VXC": "VWN", "ENERGY.NE": [32]}, "", (), ("PHAGEN",)),
+    "PLOT2DPR": (False, {"TASK.AVEC": [2.,0.,0.], "TASK.BVEC": [0,2,0],
+                         "TASK.DVEC": [0.,0.,0.], "TASK.NA": 50, "TASK.NB": None,
+                         "ENERGY.NE": [1]}, "AVEC BVEC DVEC NA NB", (), ()),
+    "PLOTPRS": (False, {"ENERGY.NE": [1], "ENERGY.GRID": ["1"], "ENERGY.EMAX": None,
+                        "SITES.NL": None}, "", ("\tEMAX=",), ("\tNE={1}",)),
+    "STONER": (False, {"ENERGY.GRID": ["0"], "ENERGY.NE": [1], "ENERGY.ImE": 0},
+               "", ("EMIN=", "EMAX="), ()),
+    "T1": (False, {"CONTROL.PRINT": 1, "CONTROL.RUNELOOP": True, "ENERGY.ImE": 0,
+                   "ENERGY.NE": [1], "SITES.NL": None}, "", ("\tEMIN=", "\tEMAX="),
+           ("\tPRINT=1", "\tRUNELOOP")),
+    "TORQUE": (True, {"ENERGY.GRID": ["8"], "ENERGY.NE": [36], "TASK.THETAQ": [90.]}, "", (), ()),
+    "VBPES": (False, {"TASK.EPHOT": 1253.6, "TASK.MODE": 2, "TASK.ImEFIN": None,
+                      "TASK.NSPIN": None}, "EPHOT", ("ImEFIN=", "EMAX="), ()),
+    "MEPLOT": (False, {"TASK.ITSEL": 1, "TASK.NEPHOT": 1, "TASK.INITIALSTATE": "BAND",
+                       "TASK.L": None, "TASK.EPHOT": 100., "TASK.CL": "2P", "TASK.SEFIN": 0,
+                       "ENERGY.EMAX": None, "ENERGY.NE": [300], "ENERGY.GRID": ["3"],
+                       "ENERGY.ImE": .01, "SITES.NL": None},
+               "ITSEL INITIALSTATE IPRINT L CL NONMAG SEFIN EPHOT NEPHOT EPHOTMIN EPHOTMAX",
+               ("\tEMAX=",), ("TASK\n\tMEPLOT",)),
+    "MECHECK": (False, {"TASK.ERYDI": [.5,.01], "TASK.ERYDF": [.8,.01],
+                        "SITES.NL": None, "ENERGY.EMAX": None},
+                "ITSEL PRINT INITIALSTATE CL ERYDI ERYDF NMEFORM", (), ("TASK\n\tMECHECK",)),
+    "WFPLOT": (False, {"TASK.STATE": "BAND", "TASK.CL": "2P", "TASK.MJ": "1/2", "TASK.L": None,
+                       "ENERGY.NE": [1], "ENERGY.GRID": ["3"], "ENERGY.EMIN": -.2,
+                       "ENERGY.EMAX": -.2, "ENERGY.ImE": .01}, "STATE CL MJ L", (),
+               ("TASK\n\tWFPLOT", "\tITSEL=1")),
+}
+
+
+def _check_native_defaults(name, ip, text):
+    mpi, options, omitted, absent, present = _NATIVE_DEFAULTS[name]
+    assert ip.task_definition.mpi == mpi
+    assert ip.task_definition.executable == ("kkrscf" if name == "PHAGEN" else "kkrgen")
+    for path, expected in options.items():
+        section, option = path.split(".")
+        np.testing.assert_equal(ip[section][option](), expected, err_msg=f"{name}.{path}")
+    task_text = ip.TASK.to_string()
+    assert all(f"\t{key}=" not in task_text for key in omitted.split())
+    assert all(fragment not in text for fragment in absent)
+    assert all(fragment in text for fragment in present)
+    if name == "PHAGEN":
+        assert "PHAGEN_CALCTYPE" not in ip.TASK
+    if name == "PLOTPRS":
+        assert task_text.strip() == "TASK\n\tPLOTPRS"
+    if name == "WFPLOT":
+        assert re.search(r"\tGRID=\{?3\}?\n", text)
+        assert re.search(r"\tNE=\{?1\}?\n", text)
+
+
 class TestDefinitions:
     @staticmethod
     def set_bsfkk_grid(ip):
@@ -330,17 +392,17 @@ class TestDefinitions:
                 if name == "BSFEK":
                     raise Exception("This tasks should not be runnable using the defaults argument")
 
-            if name in {
-                "AES", "BONDING", "BSDOSIJ", "CLXPS", "EKREL", "FSCAT",
-                "PHAGEN", "PLOT2DPR", "PLOTPRS", "PSHIFT", "SOCPAR", "STONER",
-                "T1", "TORQUE", "VBPES", "XAS", "XES", "XRS",
-            }:
+            if name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR", "XAS", "XES", "XRS"}:
                 path = tmp_path / (name.lower() + ".in")
                 ip.save_to_file(path, atoms=False)
                 ip2 = InputParameters.from_file(path)
                 assert ip2.to_string() == out
                 assert pickle.loads(pickle.dumps(ip)).to_string() == out
                 assert ip.copy(copy_values=True).to_string() == out
+                assert ip2.task_name == name
+                assert ip2.task_definition is InputParameters.task_registry[name]
+                if name in _NATIVE_DEFAULTS:
+                    _check_native_defaults(name, ip, out)
             else:
                 ip2 = definition.read_from_string(out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())

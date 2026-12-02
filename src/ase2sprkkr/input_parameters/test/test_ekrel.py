@@ -10,16 +10,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and p.task_definition.mpi
-    assert p.TASK.NK() == 1000 and p.TASK.NE() == 501
-    assert p.TASK.EMIN() == 0.01 and p.TASK.EMAX() == 1
-    assert p.TASK.ESLICE() is None and p.TASK.NKDIR() == 0
-    for key in ("NK", "NE", "EMIN", "EMAX", "ESLICE", "KPATH", "NKDIR"):
-        assert f"\t{key}=" not in p.TASK.to_string()
-
-
 def test_manual_path_round_trip():
     p = parameters()
     p.TASK.set({"NKDIR": 1, "KA1": [0.0, 0.0, 0.0], "KE1": [1.0, 0.0, 0.0]})

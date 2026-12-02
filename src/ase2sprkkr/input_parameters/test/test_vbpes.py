@@ -9,16 +9,6 @@ def parameters():
     return p
 
 
-def test_native_defaults():
-    p = parameters()
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.TASK.EPHOT() == 1253.6 and p.TASK.MODE() == 2
-    assert p.TASK.ImEFIN() is None and p.TASK.NSPIN() is None
-    text = p.to_string(validate=True)
-    assert "ImEFIN=" not in text and "EMAX=" not in text
-    assert "EPHOT=" not in p.TASK.to_string()
-
-
 def test_custom_geometry_round_trip():
     p = parameters()
     p.TASK.set({"GEOMETRY": 3, "TETPH": 45.0, "PHIPH": 90.0, "ImEFIN": .02})
