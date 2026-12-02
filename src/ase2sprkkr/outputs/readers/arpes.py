@@ -2,7 +2,7 @@
 
 from ..task_result import TaskResult, KkrOutputReader
 from .default import DefaultOutputParser
-from ...common.process_output_reader import ObservedLineStream
+from ...common.process_output_reader import LineProgressParser, ObservedLineStream
 from ...common.decorators import cached_property
 import warnings
 import re
@@ -200,22 +200,8 @@ class ArpesOutputParser(DefaultOutputParser):
         return await self.read_output_lines(stdout, result, self.observe_line)
 
 
-class ArpesProgressParser(ArpesOutputParser):
+class ArpesProgressParser(LineProgressParser, ArpesOutputParser):
     """Incremental INFO parsing for live stdout and stored-job replays."""
-
-    def __init__(self, on_info=None, print_info=False):
-        super().__init__(print_info=print_info, on_info=on_info)
-        self._partial = ""
-
-    def feed(self, text):
-        *lines, self._partial = (self._partial + text).split("\n")
-        for line in lines:
-            self.observe_line(line)
-
-    def finish(self):
-        if self._partial:
-            self.observe_line(self._partial)
-            self._partial = ""
 
 
 class ArpesOutputReader(KkrOutputReader):
