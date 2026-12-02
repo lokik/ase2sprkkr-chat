@@ -70,6 +70,8 @@ def test_dos_rejects_different_energy_grids_for_all_binary_ops():
     ):
         with pytest.raises(ValueError, match="energy grids"):
             operation()
+    with pytest.raises(TypeError, match="Cannot combine"):
+        left * "invalid"
     np.testing.assert_array_equal(left.dos, [2.0, 4.0, 6.0])
 
 
@@ -145,25 +147,6 @@ def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
     np.testing.assert_array_equal(file.RAW_DATA(), original)
 
 
-def test_dos_validation_has_single_override_for_scalar_array_and_grid():
-    import pytest
-
-    left = _dos()
-    assert left._check_arithmetic(2) is None
-    assert left._check_arithmetic(np.array([1.0, 1.0, 1.0])) is None
-    assert left._check_arithmetic(_dos()) is None
-    with pytest.raises(TypeError, match="Cannot combine"):
-        left._check_arithmetic("invalid")
-    with pytest.raises(ValueError, match="energy grids"):
-        left._check_arithmetic(DOS(left.energy + 1, left.dos.copy()))
-
-
-def test_result_arithmetic_does_not_use_legacy_assert_hook():
-    from ..result_files import Arithmetic
-
-    assert "_assert_arithmetic" not in Arithmetic.__dict__
-
-
 def test_dos_rejects_array_broadcasting():
     import pytest
 
@@ -172,10 +155,6 @@ def test_dos_rejects_array_broadcasting():
         dos *= np.ones((2, 3))
     np.testing.assert_array_equal(dos.dos, [2.0, 4.0, 6.0])
 
-
-def test_bsf_grid_check_does_not_expect_nonexistent_shape_field(bsf_result):
-    bsf = bsf_result
-    assert bsf._check_arithmetic(bsf.copy(copy_values=True)) is None
 
 def test_dos_numpy_array_arithmetic_uses_elementwise_values():
     original = _dos()

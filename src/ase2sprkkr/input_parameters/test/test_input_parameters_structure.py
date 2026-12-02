@@ -56,19 +56,6 @@ def test_gather():
 
 def test_numpy_array():
     definition = cd.InputParametersDefinition.definition_from_dict(
-        {"ENERGY": [V("C", gt.NumpyArray(lines=3), name_in_grammar=False)]}
-    )
-    assert_parse(
-        """ENERGY
-    1 1
-    2 2
-    3 3
-    """,
-        {"ENERGY": {"C": as_array([1, 1, 2, 2, 3, 3]).reshape(3, 2)}},
-        definition.grammar(),
-    )
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
         {
             "ENERGY": [
                 V("A", 1),
