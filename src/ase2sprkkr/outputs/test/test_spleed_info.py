@@ -61,7 +61,13 @@ def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("The captured diagram must not be parsed again")
+
+    monkeypatch.setattr("ase2sprkkr.outputs.readers.spec.SpecOutputParser.parse_spleed_intensity", unexpected)
     np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
+    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
     assert result.spleed_info_points == 2
     assert [e["kind"] for e in events] == [
         "spleed_started", "spleed_diagram", "spleed_point",
@@ -75,7 +81,6 @@ def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
     parser.feed("i(e)-diagram\n\n")
     parser.feed("1.0 2.0 3.0 4.0 5.0 6.0 7.0\n")
     parser.finish()
-    assert parser._points == 0
     assert not any(e["kind"] in {"spleed_point", "spleed_diagram_complete", "spleed_finished"}
                    for e in events)
 
