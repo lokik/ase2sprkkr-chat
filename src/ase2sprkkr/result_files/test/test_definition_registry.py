@@ -30,84 +30,40 @@ def test_existing_unique_extension_alias_is_preserved():
     assert definitions["dat"] is definitions["jxc"]
     assert definitions["spc"] is not None
 
-def test_format_autodetection_selects_a_unique_candidate(monkeypatch, tmp_path):
-    from ase2sprkkr.result_files import definition_registry
+def test_format_detection_with_shared_extension(monkeypatch, tmp_path):
+    import pytest
     import pyparsing as pp
+    from ase2sprkkr.result_files import definition_registry
 
     filename = tmp_path / "example.spc"
     filename.write_text("BAND")
 
-    class FakeDefinition:
+    class Candidate:
+        extension = "spc"
+
         def __init__(self, name, valid):
-            self.name = name
-            self.extension = "spc"
-            self.valid = valid
+            self.name, self.valid = name, valid
 
         def read_from_file(self, file, potential=None):
             if not self.valid:
                 raise pp.ParseException("wrong file format")
             return self.name
 
-    photo = FakeDefinition("SPC", False)
-    band = FakeDefinition("BAND_SPC", True)
-    monkeypatch.setattr(definition_registry.result_file_definition_registry, "by_extension", lambda: {"spc": (photo, band)})
-    monkeypatch.setattr(definition_registry.result_file_definition_registry, "by_name", lambda: {"spc": photo, "band_spc": band})
-    monkeypatch.setattr(definition_registry.result_file_definition_registry, "values", lambda include_aliases=False: (photo, band))
-
-    # Cached definitions may already have been populated by other tests.
-    monkeypatch.setattr(ResultFile, "definitions", {"spc": photo, "band_spc": band})
-    assert ResultFile.from_file(filename, unknown=False) == "BAND_SPC"
-    assert ResultFile.from_file(filename, try_only="band_spc") == "BAND_SPC"
-
-
-def test_ambiguous_format_is_not_silently_selected(monkeypatch, tmp_path):
-    import pytest
-    from ase2sprkkr.result_files import definition_registry
-
-    filename = tmp_path / "example.spc"
-    filename.write_text("data")
-
-    class FakeDefinition:
-        extension = "spc"
-        def __init__(self, name):
-            self.name = name
-        def read_from_file(self, file, potential=None):
-            return self.name
-
-    first, second = FakeDefinition("SPC"), FakeDefinition("BAND_SPC")
-    monkeypatch.setattr(definition_registry.result_file_definition_registry, "by_extension", lambda: {"spc": (first, second)})
-    monkeypatch.setattr(definition_registry.result_file_definition_registry, "by_name", lambda: {"spc": first, "band_spc": second})
-    monkeypatch.setattr(ResultFile, "definitions", {"spc": first, "band_spc": second})
-    with pytest.raises(ValueError, match="Ambiguous result file"):
-        ResultFile.from_file(filename)
-
-def test_first_try_extension_checks_all_shared_extension_formats(monkeypatch, tmp_path):
-    from ase2sprkkr.result_files import definition_registry
-
-    filename = tmp_path / "sample.spc"
-    filename.write_text("data")
-
-    class Candidate:
-        extension = "spc"
-
-        def __init__(self, name, success):
-            self.name, self.success = name, success
-
-        def read_from_file(self, file, potential=None):
-            if not self.success:
-                import pyparsing as pp
-                raise pp.ParseException("not this format")
-            return self.name
-
     photo, band = Candidate("SPC", False), Candidate("BAND_SPC", True)
     registry = definition_registry.result_file_definition_registry
+    definitions = {"spc": photo, "band_spc": band}
     monkeypatch.setattr(registry, "by_extension", lambda: {"spc": (photo, band)})
-    monkeypatch.setattr(registry, "by_name", lambda: {"spc": photo, "band_spc": band})
+    monkeypatch.setattr(registry, "by_name", lambda: definitions)
     monkeypatch.setattr(registry, "values", lambda include_aliases=False: (photo, band))
-    monkeypatch.setattr(ResultFile, "definitions", {"spc": photo, "band_spc": band})
+    monkeypatch.setattr(ResultFile, "definitions", definitions)
 
+    assert ResultFile.from_file(filename, unknown=False) == "BAND_SPC"
     assert ResultFile.from_file(filename, first_try="spc") == "BAND_SPC"
     assert ResultFile.from_file(filename, try_only="band_spc") == "BAND_SPC"
+
+    photo.valid = True
+    with pytest.raises(ValueError, match="Ambiguous result file"):
+        ResultFile.from_file(filename)
 
 
 def test_programmer_errors_are_not_swallowed_in_format_detection(monkeypatch, tmp_path):
@@ -181,58 +137,44 @@ def test_autodetection_rewinds_open_stream_between_candidates(monkeypatch):
     assert second.reads == first.reads
 
 
-def test_nonseekable_stream_does_not_require_tell(monkeypatch):
+def test_nonseekable_stream_detection(monkeypatch):
     import io
+    import pytest
+    import pyparsing as pp
     from ase2sprkkr.result_files import definition_registry
 
     class NonSeekable(io.StringIO):
+        name = "test.spc"
+
         def seekable(self):
             return False
 
         def tell(self):
             raise AssertionError("tell must not be called")
 
-    class Accepting:
-        name = "SPC"
-        extension = "spc"
-
-        def read_from_file(self, stream, potential=None):
-            return stream.read()
-
-    accepting = Accepting()
-    registry = definition_registry.result_file_definition_registry
-    monkeypatch.setattr(registry, "by_extension", lambda: {"spc": (accepting,)})
-    monkeypatch.setattr(ResultFile, "definitions", {"spc": accepting})
-    stream = NonSeekable("data")
-    stream.name = "test.spc"
-    assert ResultFile.from_file(stream) == "data"
-
-
-def test_nonseekable_stream_rejects_ambiguous_detection(monkeypatch):
-    import io
-    import pytest
-    import pyparsing as pp
-
-    class NonSeekable(io.StringIO):
-        def seekable(self):
-            return False
-        def tell(self):
-            raise AssertionError("not seekable")
-
     class Candidate:
         extension = "spc"
-        def __init__(self, name):
-            self.name = name
+
+        def __init__(self, name, accepts):
+            self.name, self.accepts = name, accepts
+
         def read_from_file(self, stream, potential=None):
-            raise pp.ParseException("wrong format")
+            if not self.accepts:
+                raise pp.ParseException("wrong format")
+            return stream.read()
+
+    photo, band = Candidate("SPC", True), Candidate("BAND_SPC", False)
+    registry = definition_registry.result_file_definition_registry
+    monkeypatch.setattr(registry, "by_extension", lambda: {"spc": (photo,)})
+    monkeypatch.setattr(ResultFile, "definitions", {"spc": photo})
+    assert ResultFile.from_file(NonSeekable("data")) == "data"
 
     class CustomResult(ResultFile):
-        definitions = {"spc": Candidate("SPC"), "band_spc": Candidate("BAND_SPC")}
+        definitions = {"spc": photo, "band_spc": band}
 
-    stream = NonSeekable("data")
-    stream.name = "example.spc"
+    photo.accepts = False
     with pytest.raises(ValueError, match="seekable"):
-        CustomResult.from_file(stream, unknown=False)
+        CustomResult.from_file(NonSeekable("data"), unknown=False)
 
 
 def test_subclass_extension_hint_uses_own_readers(tmp_path):
