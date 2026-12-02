@@ -60,7 +60,12 @@ def synthetic_potential():
 @pytest.fixture(scope="module")
 def parsed_sfn():
     """Read-only SFN model shared by grammar and plotting checks."""
-    return definition.read_from_string(SFN, potential=synthetic_potential())
+    potential = synthetic_potential()
+    result = SFNResultFile(definition=definition)
+    result.read_from_file(StringIO(SFN), potential=potential)
+    assert result.potential is potential
+    assert result.alat == pytest.approx(2.0)
+    return result
 
 
 def test_sfn_grammar_and_generated_mesh_view(parsed_sfn):
@@ -91,8 +96,8 @@ def test_sfn_grammar_and_generated_mesh_view(parsed_sfn):
     assert output.mesh_for_idx(3) is None
 
 
-def test_sfn_write_roundtrip(tmp_path):
-    output = definition.read_from_string(SFN)
+def test_sfn_write_roundtrip(tmp_path, parsed_sfn):
+    output = parsed_sfn
     filename = tmp_path / "roundtrip.sfn"
     output.save_to_file(filename, validate=True)
     reparsed = ResultFile.from_file(filename, unknown=False)
@@ -165,16 +170,6 @@ def test_sfn_dependent_array_lengths_are_validated():
     for option, value in invalid_values:
         with pytest.raises(DataValidityError, match=r"expected \(3[,)]"):
             option.set(value)
-
-
-def test_output_file_read_from_file_accepts_potential():
-    potential = synthetic_potential()
-    output = SFNResultFile(definition=definition)
-
-    output.read_from_file(StringIO(SFN), potential=potential)
-
-    assert output.potential is potential
-    assert output.alat == pytest.approx(2.0)
 
 
 def test_sfn_shape_reconstruction_and_plot_dispatch(tmp_path, parsed_sfn):

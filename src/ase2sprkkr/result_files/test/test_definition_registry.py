@@ -35,11 +35,6 @@ def test_multiple_definitions_share_extension_without_overwrite():
     assert registry.lookups == ["SPC", "BAND_SPC", "DOS"]
 
 
-def test_existing_unique_extension_alias_is_preserved():
-    definitions = ResultFile.definitions
-    assert definitions["dat"] is definitions["jxc"]
-    assert definitions["spc"] is not None
-
 class Candidate:
     extension = "spc"
 

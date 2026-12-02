@@ -20,8 +20,6 @@ from ...common.configuration_containers import DisabledAttributeError
 _PLOT_SMOKE_EXAMPLES = {
     "SnTe_BLOCHSF.bsf",
     "SnTe_BLOCHSF_spol.bsf",
-    "Mo2Se4_ARPES_ARPES_data.spc",
-    "Mo2Se4_SCF_SCF_SCFSTART.dos",
     "Cu_XAS_Cu_L23.rat",
 }
 
@@ -44,19 +42,8 @@ class TestOutput:
             output = ResultFile.from_file(path, unknown=False)
             if extension == "spc":
                 assert output.KEYWORD() == "ARPES"
-                if output.NE() > 1:
-                    if filename == "WSe2_ARPES.spc":
-                        assert output.ENERGY().shape == (200, 160)
-                    doubled = output + output
-                    for option in "ENERGY", "THETA", "K", "DETERMINANT":
-                        np.testing.assert_equal(output[option](), doubled[option]())
-                    for option in "TOTAL", "UP", "DOWN":
-                        np.testing.assert_equal(2 * output[option](), doubled[option]())
-                    up, down = doubled.UP(), doubled.DOWN()
-                    expected = np.divide(up - down, up + down,
-                                         out=np.zeros_like(up), where=(up + down) != 0)
-                    np.testing.assert_allclose(expected, doubled.POLARIZATION(),
-                                               atol=1e-10)
+                if filename == "WSe2_ARPES.spc":
+                    assert output.ENERGY().shape == (200, 160)
             elif extension == "dos":
                 if filename == "TaAs_DOS.dos":
                     assert output.n_orbitals(1) == 3

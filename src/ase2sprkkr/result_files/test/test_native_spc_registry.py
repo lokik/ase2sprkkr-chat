@@ -9,7 +9,10 @@ def test_native_spc_definitions_are_distinct():
     assert names["spc"].extension == "spc"
     assert "spleed_intensity" not in names
     assert "out" not in result_file_definition_registry.by_extension()
-    assert len(result_file_definition_registry.by_extension()["spc"]) == 3
+    assert set(result_file_definition_registry.by_extension()["spc"]) == {names[key] for key in ("spc", "band_spc", "spleed_spc")}
+    assert names["dat"] is names["jxc"]
+    for key in ("spc", "band_spc", "spleed_spc"):
+        assert ("export_nexus" in names[key].result_class.additional_actions) == (key == "spc")
 
 def test_band_and_spleed_results_register_typed_spectra(tmp_path):
     from ase2sprkkr.outputs.readers.spec import SpecResult
