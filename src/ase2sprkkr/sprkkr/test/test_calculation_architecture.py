@@ -51,25 +51,6 @@ def test_calculator_exposes_preparation_as_public_boundary():
     assert "return_run" not in inspect.signature(SPRKKR.calculate).parameters
 
 
-def test_unstarted_run_borrows_temporary_calculation_directory(fe_bulk):
-    calculator = SPRKKR(
-        atoms=fe_bulk.copy(),
-        profile=SPRKKRProfile(mpi=False),
-        empty_spheres=False,
-    )
-
-    plan = calculator.plan(directory=False, empty_spheres=False)
-    runner = plan.create_run(profile=calculator.profile, executor=ExecutionClient())
-    directory = runner.spec.directory
-
-    assert os.path.isdir(directory)
-    runner.close()
-    assert os.path.isdir(directory)
-
-    plan.close()
-    assert not os.path.exists(directory)
-
-
 def test_temporary_paths_are_planned_without_opening_files(tmp_path, fe_bulk):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(),
@@ -185,14 +166,12 @@ def test_prepared_calculation_constructs_its_runner(tmp_path, fe_bulk):
     assert prepared.closed
 
 
+@pytest.mark.parametrize("temporary", [False, True])
 def test_failed_potential_serialization_preserves_primary_error_and_cleans_files(
-    monkeypatch, tmp_path, fe_bulk
+    monkeypatch, tmp_path, fe_bulk, temporary
 ):
     calculator = SPRKKR(
-        atoms=fe_bulk.copy(),
-        directory=tmp_path,
-        profile=SPRKKRProfile(mpi=False),
-        empty_spheres=False,
+        atoms=fe_bulk.copy(), directory=tmp_path, mpi=False, empty_spheres=False,
     )
     opened = []
     real_open_file = preparation.open_file
@@ -207,45 +186,26 @@ def test_failed_potential_serialization_preserves_primary_error_and_cleans_files
 
     monkeypatch.setattr(preparation, "open_file", tracked_open_file)
     monkeypatch.setattr(Potential, "save_to_file", fail_save)
+    if temporary:
+        real_close = preparation.TemporaryNamedFile.close
+
+        def fail_close(self):
+            real_close(self)
+            raise RuntimeError("cleanup failed")
+
+        monkeypatch.setattr(preparation.TemporaryNamedFile, "close", fail_close)
 
     with pytest.raises(RuntimeError, match="potential serialization failed"):
-        calculator.save_input()
+        if temporary:
+            calculator.prepare(directory=False, input_file=False, potential_file=False)
+        else:
+            calculator.save_input()
 
     assert len(opened) == 2
     assert all(file.closed for file in opened)
-
-
-def test_failed_preparation_cleans_temporary_artifacts_even_if_close_fails(
-    monkeypatch, fe_bulk
-):
-    calculator = SPRKKR(atoms=fe_bulk.copy(), empty_spheres=False, mpi=False)
-    opened = []
-    real_open_file = preparation.open_file
-    real_close = preparation.TemporaryNamedFile.close
-
-    def tracked_open_file(*args, **kwargs):
-        file = real_open_file(*args, **kwargs)
-        opened.append(file)
-        return file
-
-    def fail_save(self, file, atoms=None, **kwargs):
-        raise RuntimeError("potential serialization failed")
-
-    def fail_close(self):
-        real_close(self)
-        raise RuntimeError("cleanup failed")
-
-    monkeypatch.setattr(preparation, "open_file", tracked_open_file)
-    monkeypatch.setattr(preparation.TemporaryNamedFile, "close", fail_close)
-    monkeypatch.setattr(Potential, "save_to_file", fail_save)
-
-    with pytest.raises(RuntimeError, match="potential serialization failed"):
-        calculator.prepare(directory=False, input_file=False, potential_file=False)
-
-    assert len(opened) == 2
-    assert all(file.closed for file in opened)
-    assert all(not Path(file.name).exists() for file in opened)
-    assert not Path(opened[0].name).parent.exists()
+    if temporary:
+        assert all(not Path(file.name).exists() for file in opened)
+        assert not Path(opened[0].name).parent.exists()
 
 
 def test_reader_file_not_found_is_not_relabelled_as_missing_executable(
@@ -311,11 +271,12 @@ def test_tracked_run_rejects_temporary_stderr(tmp_path, fe_bulk):
     prepared.close()
 
 
-def test_untracked_clear_cache_keeps_temporary_directory(fe_bulk):
+@pytest.mark.parametrize("clear_cache", [False, True])
+def test_untracked_run_borrows_temporary_directory(fe_bulk, clear_cache):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(), profile=SPRKKRProfile(mpi=False), empty_spheres=False,
     )
-    plan = calculator.plan(directory=False, clear_cache=True)
+    plan = calculator.plan(directory=False, clear_cache=clear_cache)
     runner = plan.create_run(profile=calculator.profile, executor=ExecutionClient())
     directory = Path(runner.spec.directory)
     try:

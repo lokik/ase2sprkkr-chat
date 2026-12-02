@@ -244,7 +244,8 @@ def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, mo
     assert manager.store.get(failed.id).file_state == RunFileState.FAILED
 
 
-def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
+@pytest.mark.parametrize("immutable", [False, True])
+def test_project_retry_publishes_result(tmp_path, monkeypatch, immutable):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     from ase2sprkkr.outputs import retry_project_postprocessing
@@ -271,6 +272,13 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     )
     from ase2sprkkr.outputs.task_result import TaskResult
 
+    if immutable:
+        parsed = ("immutable", "tuple")
+        monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
+        assert retry_project_postprocessing(manager, failed.id) == parsed
+        assert manager.store.get(failed.id).state == RunState.FINISHED
+        return
+
     monkeypatch.setattr(
         project_output,
         "_reader_for_record",
@@ -296,34 +304,3 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     assert result.files["output"].is_current()
     from ase2sprkkr import ResultLoader
     assert ResultLoader().sources_are_current(result)
-
-
-def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch):
-    parsed = ("immutable", "tuple")
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    from ase2sprkkr.outputs import retry_project_postprocessing
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("saved data")
-    record = manager.store.save(manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-    )
-    monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
-    assert retry_project_postprocessing(manager, failed.id) == parsed
-    assert manager.store.get(failed.id).state == RunState.FINISHED
