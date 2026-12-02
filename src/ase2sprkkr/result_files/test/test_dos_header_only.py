@@ -6,7 +6,7 @@ import pytest
 from .. import ResultFile
 
 
-from .test_spleed_spc_plot import native_header
+from .native_header import native_header
 
 
 def test_header_only_dos_has_clear_plot_error(tmp_path):

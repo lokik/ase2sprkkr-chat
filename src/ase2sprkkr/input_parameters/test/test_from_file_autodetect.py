@@ -247,6 +247,17 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type)
     assert stream.calls == 1
     assert calls == [text]
 
+    # An explicitly selected schema must not redispatch even on a different selector.
+    from unittest.mock import Mock
+    scf = InputParameters.definition("SCF")
+    parse = Mock(return_value=object())
+    monkeypatch.setattr(scf, "read_from_file", parse)
+    calls.clear()
+    assert scf.from_file(io.StringIO("TASK ARPES")) is parse.return_value
+    parse.assert_called_once()
+    assert parse.call_args.args[0].read() == "TASK ARPES"
+    assert calls == []
+
 
 def test_scalar_task_selector_and_registration_immutability_contract():
     from .. import input_parameters_definitions as definitions
