@@ -61,7 +61,9 @@ class SprKkrOutputParser(ProcessOutputParser):
                     if rhs.startswith("(") and ")" in rhs:
                         rhs = rhs.split(")", 1)[1].strip()
 
-                    if not captured or name.casefold() != "input":
+                    role = name.casefold()
+                    if not ((role == "output" and result.output_file is not None)
+                            or (role == "input" and captured)):
                         result.files.add_file(name, rhs)
 
                 line = (await stdout.readline()).decode("utf8").strip()

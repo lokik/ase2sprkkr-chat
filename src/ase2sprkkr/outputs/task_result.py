@@ -61,12 +61,10 @@ class TaskResult:
         self._directory = filename_from_file(directory, None, realpath=True)
 
         output_filename = filename_from_file(output_file, None)
-        self.output_file = None
         if output_filename is not None:
             if self._directory is None and os.path.isabs(output_filename):
                 self._directory = os.path.dirname(output_filename)
-            self.output_file = FilePath(output_filename, self.directory)
-            self.files.add_file("output", self.output_file)
+            self.files.add_file("output", output_filename)
 
         input_filename = filename_from_file(input_file, None)
         self.input_file = FilePath(input_filename, self.directory) if input_filename is not None else None
@@ -91,6 +89,11 @@ class TaskResult:
     @cached_property
     def directory(self):
         return self._directory or os.getcwd()
+
+    @property
+    def output_file(self):
+        """The registered main OUT, including for results assembled manually."""
+        return self.files["output"]() if "output" in self.files else None
 
     def path_to(self, file):
         """return full path to a given file

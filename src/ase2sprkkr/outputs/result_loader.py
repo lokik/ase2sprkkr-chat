@@ -362,7 +362,7 @@ class ResultLoader:
         path = Path(file).expanduser().resolve()
         version = self.file_operations.fingerprint(path, refresh=True)
         result = TaskResult._parse_file(path, on_files_parsed=self._discover_input)
-        if "output" not in result.files or Path(result.path_to("output")) != path:
+        if result.output_file is None or Path(result.output_file) != path:
             raise ValueError("Parsed result must refer to the selected OUT")
         return self._assemble(result, output_version=FileVersion(version))
 
@@ -399,7 +399,7 @@ class ResultLoader:
         if result.produces_potential or result.output_file is None:
             return None
         try:
-            source = Path(result.path_to("output")).resolve()
+            source = Path(result.output_file).resolve()
             potential = Path(result.potential_filename).resolve()
         except _POTENTIAL_DISCOVERY_ERRORS:
             return None
