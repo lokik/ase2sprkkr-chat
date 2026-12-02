@@ -56,20 +56,6 @@ assert 'ARPES' not in reg._values
     )
 
 
-def counted(definition_type):
-    calls.append(definition_type)
-    return original(definition_type)
-
-cls.create_definition = classmethod(counted)
-one = reg['DOS']
-two = reg['DOS']
-assert one is two
-assert calls == [cls], calls
-""", tmp_path,
-    )
-
-
-
 @pytest.mark.smoke
 def test_builtin_definition_classes_and_selector_aliases(tmp_path):
     _run_cold(

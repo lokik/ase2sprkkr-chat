@@ -94,21 +94,6 @@ def run(args, global_args):
         run(["lazy-command"])
 
 
-def parser(parser):
-    raise RuntimeError("plugin parser was selected")
-def run(args, global_args):
-    pass
-""",
-    })
-    with pytest.raises(SystemExit) as exc:
-        run(["--help"])
-    assert exc.value.code == 0
-    assert "lazy-command" in capsys.readouterr().out
-
-    with pytest.raises(RuntimeError, match="plugin parser was selected"):
-        run(["lazy-command"])
-
-
 def test_broken_plugin_modules_do_not_hide_working_commands(monkeypatch, tmp_path, capsys):
     _install_plugin(monkeypatch, tmp_path, "ase2sprkkr_plugin_broken_module", {
         "broken.py": 'raise ImportError("bad optional dependency")\n',
@@ -135,16 +120,6 @@ def test_broken_plugin_modules_do_not_hide_working_commands(monkeypatch, tmp_pat
     assert "must expose a Python package" in captured.err
     assert "run" in captured.err and "view" in captured.err
     assert "conflicts with an existing command" in captured.err
-
-
-def parser(parser):
-    parser.set_defaults(remaining=[])
-def run(args, global_args):
-    print(repr(args.remaining))
-""",
-    })
-    run(["pass-through", "--custom-flag", "value"])
-    assert "['--custom-flag', 'value']" in capsys.readouterr().out
 
 
 def test_python39_entry_points_mapping_is_supported(monkeypatch, tmp_path, capsys):

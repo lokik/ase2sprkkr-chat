@@ -223,7 +223,8 @@ def test_tolerant_enumeration_skips_broken_modules_once(tmp_path, monkeypatch):
 
     with pytest.raises(RegistryDefinitionError, match="required export"):
         registry["MISSING_EXPORT"]
-    with pytest.raises(ModuleNotFoundError):
+    with pytest.raises(ModuleNotFoundError) as caught:
         registry["IMPORT_FAILURE"]
+    assert caught.value.name == "_missing_registry_dependency"
     with pytest.raises(ValueError, match="broken factory"):
         registry["FACTORY_FAILURE"]
