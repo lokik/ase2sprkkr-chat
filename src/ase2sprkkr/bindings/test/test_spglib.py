@@ -169,15 +169,6 @@ def test_idealization_symmetrizes_inversion_related_positions():
     np.testing.assert_allclose(result.cell, cell)
 
 
-def test_strict_initial_magmoms_are_part_of_site_classification():
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    atoms.set_initial_magnetic_moments([1.0, -1.0])
-    strict = site_equivalence_tags(atoms)
-    occupation = site_equivalence_tags(atoms, equivalence="occupation")
-    assert strict[0] != strict[1]
-    assert occupation[0] == occupation[1]
-
-
 def test_region_memberships_remain_distinct_even_with_shared_site_type():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True))
     sites = atoms.sites

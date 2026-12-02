@@ -84,6 +84,12 @@ def test_ase_array_policies_are_explicit():
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
     atoms.set_array("custom", np.asarray([1.0, 2.0]))
     analysis = analyze_symmetry(atoms)
+    ideal = analysis.idealize(atoms)
+    assert type(ideal) is type(atoms) and ideal is not atoms
+    assert len(ideal) == len(atoms)
+    np.testing.assert_array_equal(ideal.arrays["custom"], [1., 2.])
+    np.testing.assert_array_equal(atoms.arrays["custom"], [1., 2.])
+    np.testing.assert_allclose(ideal.cell, atoms.cell)
 
     with pytest.raises(SymmetryError, match="custom"):
         analysis.find_primitive(atoms)
@@ -99,19 +105,6 @@ def test_ase_array_policies_are_explicit():
     atoms.set_array("custom", np.asarray([7.0, 7.0]))
     equal = analyze_symmetry(atoms).find_primitive(atoms)
     assert list(equal.arrays["custom"]) == [7.0]
-
-
-def test_idealize_alone_preserves_basis_order_and_extra_arrays():
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    atoms.set_array("custom", np.asarray([4, 5]))
-    before = atoms.copy()
-    output = analyze_symmetry(atoms).idealize(atoms)
-
-    assert type(output) is type(atoms) and output is not atoms
-    assert len(output) == len(atoms)
-    np.testing.assert_array_equal(output.arrays["custom"], [4, 5])
-    np.testing.assert_array_equal(atoms.arrays["custom"], before.arrays["custom"])
-    np.testing.assert_allclose(atoms.cell, before.cell)
 
 
 def test_idealize_warns_for_electronic_data_only_when_geometry_changes():
@@ -168,6 +161,11 @@ def test_ase_equality_only_within_translation_classes():
 def test_ase_array_policy_can_choose_initial_magmoms():
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
     atoms.set_initial_magnetic_moments([2.0, -2.0])
+    from ..site_equivalence import site_equivalence_tags
+    strict_tags = site_equivalence_tags(atoms)
+    relaxed_tags = site_equivalence_tags(atoms, equivalence="occupation")
+    assert strict_tags[0] != strict_tags[1]
+    assert relaxed_tags[0] == relaxed_tags[1]
     strict = analyze_symmetry(atoms).find_primitive(atoms)
     assert len(strict) == 2
     np.testing.assert_allclose(np.sort(strict.get_initial_magnetic_moments()), [-2., 2.])
