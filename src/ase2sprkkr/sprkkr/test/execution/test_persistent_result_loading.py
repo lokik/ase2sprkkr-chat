@@ -6,9 +6,10 @@ from ._saved_records import save_snapshot
 
 import pytest
 from kkrunner import RunFileState, ExecutionOutcome, RunState, RunStore
-from kkrunner.files import FileEntry, FileManifest, OutputFiles
-from kkrunner.files.availability import capture_result_files
+from kkrunner.files import FileManifest
+from kkrunner.files.availability import capture_local_manifest
 from kkrunner.runs.manager import RunManager
+from kkrunner.runs.records import RunRecord
 
 from ase2sprkkr.outputs import project_results
 from ase2sprkkr.outputs.task_result import TaskResult
@@ -18,16 +19,16 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "saved.out"
     output.write_text("saved output")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
         metadata={"ase2sprkkr": {"task": "DOS"}},
         processing_required=True,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
     ))
     if file_state == RunFileState.POSTPROCESSED:
         record = save_snapshot(
             record, state=RunState.FINISHED, file_state=RunFileState.READY,
-            return_code=0, files=capture_result_files(record.files),
+            return_code=0, files=capture_local_manifest(record.files),
         )
         manager.retry_postprocessing(record, lambda outcome: outcome)
         record = manager.store.get(record.id)
@@ -36,7 +37,7 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
     else:
         record = save_snapshot(
             record, state=RunState.FINISHED, file_state=file_state,
-            return_code=0, files=capture_result_files(record.files),
+            return_code=0, files=capture_local_manifest(record.files),
         )
     return manager, record, output
 
@@ -105,7 +106,7 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "attach", attach)
     assert project_results.attach_project_run(manager, record.id) == "attached"
     assert readers == []
-    files = capture_result_files(record.files)
+    files = capture_local_manifest(record.files)
     assert captured["process_result"](ExecutionOutcome(files=files, return_code=0,
                                                        state=RunState.FINISHED)) is expected
     assert readers == [None]
@@ -121,7 +122,7 @@ def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_pat
     def unexpected_backend(*args, **kwargs):
         pytest.fail("No execution client is needed for prepared files")
 
-    monkeypatch.setattr(manager, "client_for", unexpected_backend)
+    monkeypatch.setattr(manager, "attach", unexpected_backend)
     with pytest.raises(project_results.ProjectResultUnavailableError, match="local processing"):
         project_results.attach_project_run(manager, record.id)
     assert project_results.retry_project_postprocessing(manager, record.id) == (
@@ -135,7 +136,7 @@ def test_history_record_uses_its_own_store(tmp_path, monkeypatch):
     other = RunManager(RunStore(tmp_path / "other-runs"))
     # Deliberately reuse the ID in another store; the bound reference must
     # select the original history, not whatever happens to share its ID.
-    other.store.save(other.new_record(directory=tmp_path, run_id=record.id))
+    other.store.save(RunRecord.new(directory=tmp_path, run_id=record.id))
 
     class Reader:
         input_parameters = None
@@ -153,6 +154,6 @@ def test_history_rejects_replaced_record_identity(tmp_path):
     from dataclasses import replace
 
     manager, record, _ = stored_run(tmp_path)
-    stale = replace(record, created_at="2000-01-01T00:00:00+00:00")
+    stale = replace(record, created_at=record.created_at[:10] + "T00:00:00+00:00")
     with pytest.raises(ValueError, match="different persistent identity"):
         project_results.load_project_result(manager, stale)

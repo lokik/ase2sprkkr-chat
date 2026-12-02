@@ -3,10 +3,11 @@ from io import BytesIO
 from dataclasses import replace
 
 import pytest
-from kkrunner import ExecutionSpec, RunFileState, RunState, RunStore
-from kkrunner.files import FileAvailabilityState, FileEntry, FileManifest, FileMapping, FileState, FileVersion
+from kkrunner import RunFileState, RunState, RunStore
+from kkrunner.files import FileManifest, FileMapping, FileState
 from kkrunner.runs.manager import RunManager
-from kkrunner.files.availability import capture_result_files
+from kkrunner.runs.records import RunRecord
+from kkrunner.files.availability import capture_local_manifest
 from ._saved_records import save_snapshot
 from kkrunner.targets import SshTarget
 from kkrunner.files.transfer import send_archive
@@ -24,10 +25,10 @@ class _HistoryAccess:
         self.fetch_calls = []
         self.restored_output = "original output"
 
-    async def call_stream(self, operation, directory, compression, *,
+    def call_stream(self, operation, directory, compression, *,
                           files, allow_member_errors, stream_to):
         assert Path(directory) == self.remote
-        self.fetch_calls.append(tuple(files))
+        self.fetch_calls.append(tuple(files.items()))
         (self.remote / "run.out").write_text(self.restored_output)
         with BytesIO() as stream:
             send_archive(directory, compression, files=files,
@@ -40,7 +41,7 @@ def _spec(tmp_path):
     input_file = tmp_path / 'run.inp'
     output_file = tmp_path / 'run.out'
     input_file.write_text('input')
-    return ExecutionSpec(argv=("true",), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
+    return FileManifest.from_declarations(directory=tmp_path, input_file=input_file, output_file=output_file)
 
 
 def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code=0, task='DOS'):
@@ -54,14 +55,16 @@ def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code
     spec = _spec(tmp_path)
     output_file = tmp_path / 'run.out'
     output_file.write_text('original output')
-    files = FileManifest.from_spec(spec)
+    captured = capture_local_manifest(spec)
     files = replace(
-        files, inputs=(),
-        input_members=(FileEntry(spec.input_file,
-                                 version=FileVersion.capture(spec.input_file, require_digest=True)),),
-        mapping=FileMapping(str(tmp_path), str(remote)),
+        captured, mapping=FileMapping(str(tmp_path), str(remote)),
+        input_members=tuple(replace(entry, remote_path=str(remote / Path(entry.local_path).name))
+                            for entry in captured.inputs),
+        outputs=replace(captured.outputs, members=tuple(
+            replace(entry, remote_path=str(remote / Path(entry.local_path).name))
+            for entry in captured.outputs.members)),
     )
-    record = manager.new_record(
+    record = RunRecord.new(
         directory=tmp_path, target=SshTarget("cluster", compression=None), remote_directory=str(remote),
         files=files, metadata={'ase2sprkkr': {'task': str(task).upper()}}, processing_required=True,
     )
@@ -69,7 +72,7 @@ def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code
     record = save_snapshot(
         record, state=state, file_state=RunFileState.POSTPROCESSED,
         execution=record.execution.submitted('job-1'), return_code=return_code,
-        files=capture_result_files(record.files),
+        files=files,
     )
     return (manager, executor, record)
 
@@ -114,8 +117,8 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert parsed[0][0] == str(output_path)
     assert result.return_code == 0
     assert result.run_record.state == RunState.FINISHED
-    assert result.run_record.files.state == FileState.CURRENT
-    assert result.run_record.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
+    assert result.run_record.files.outputs.state == FileState.CURRENT
+    assert result.run_record.files.outputs.stdout.availability_state == "available"
 
 
 @pytest.mark.parametrize(
@@ -151,29 +154,29 @@ def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypat
     assert not path.exists()
     assert not [path for path in tmp_path.iterdir() if path.is_file() and path.name != "run.inp"]
     for result in (restored, stored):
-        assert result.files.state == FileState.MISSING
-        assert result.files.stdout.availability_state == FileAvailabilityState.FAILED
-        assert 'overwritten' in result.files.stdout.availability_message
+        assert result.files.outputs.state == FileState.MISSING
+        assert result.files.outputs.stdout.availability_state == "failed"
+        assert 'overwritten' in result.files.outputs.stdout.availability_message
 
 
 def test_retrieval_programming_error_is_not_persisted_as_file_failure(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     (tmp_path / 'run.out').unlink()
 
-    async def broken_fetch(*args, **kwargs):
+    def broken_fetch(*args, **kwargs):
         raise KeyError('programming error')
     executor.call_stream = broken_fetch
     with pytest.raises(KeyError, match='programming error'):
         manager.retrieve_result_files(record.id)
     stored = manager.store.get(record.id)
-    assert stored.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
+    assert stored.files.outputs.stdout.availability_state == "available"
 
 
 def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
     store = RunStore(tmp_path / 'runs')
     manager = RunManager(store)
     spec = _spec(tmp_path)
-    record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
+    record = RunRecord.new(directory=tmp_path, files=spec, metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
     record = manager.store.save(record)
     record = save_snapshot(record, state=RunState.FINISHED,
                            file_state=RunFileState.DONE, return_code=0)

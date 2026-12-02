@@ -5,8 +5,9 @@ from ._saved_records import save_snapshot
 import pytest
 from kkrunner import RunFileState, RunState, RunStore
 from kkrunner.runs import FailurePhase
-from kkrunner.files.availability import capture_result_files
+from kkrunner.files.availability import capture_local_manifest
 from kkrunner.runs.manager import RunManager
+from kkrunner.runs.records import RunRecord
 
 import ase2sprkkr.outputs.project_results as project_output
 from ase2sprkkr.outputs.project_results import UnrecoverableProjectResultError, attach_project_run
@@ -15,12 +16,12 @@ from ase2sprkkr.outputs.project_results import UnrecoverableProjectResultError, 
 def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("NO_SUCH_TASK").upper()}}, processing_required=True
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
     )
     with pytest.raises(UnrecoverableProjectResultError):
         project_output.retry_project_postprocessing(manager, record)
@@ -34,12 +35,12 @@ def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
 def test_owned_reader_constructor_error_is_processing_failure(tmp_path, monkeypatch):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
     )
     error = RuntimeError("reader constructor failed")
 
@@ -71,16 +72,17 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
     output.write_text("native output")
     files = FileManifest(
         input_path=source,
-        inputs=(FileEntry(source, version=FileVersion.capture(source, require_digest=True)),),
-        inputs_materialized=True,
-        outputs=OutputFiles(stdout=FileEntry(output)),
+        input_members=(FileEntry(source, availability_state="available",
+                                 version=FileVersion.capture(source, require_digest=True)),),
+        input_declarations=None,
+        outputs=OutputFiles(declarations=(FileEntry(output),), stdout_index=0),
     )
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path, files=files, processing_required=True,
         metadata={"ase2sprkkr": {"task": "DOS"}},
     ))
     ready = save_snapshot(record, state=RunState.FINISHED, file_state=RunFileState.READY,
-                          return_code=0, files=capture_result_files(files))
+                          return_code=0, files=capture_local_manifest(files))
     calls = []
 
     class Reader:
@@ -106,7 +108,7 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
 def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkeypatch):
     store = RunStore(tmp_path / "runs")
     manager = RunManager(store)
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path, metadata={"ase2sprkkr": {"task": str("DOS").upper()}}, processing_required=True
     ))
     record = save_snapshot(record, state=RunState.FINISHED, file_state=RunFileState.WAITING, execution=record.execution.submitted("job-1"))
@@ -133,12 +135,12 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
 
     output = tmp_path / "run.out"
     output.write_bytes(b"partial output")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
         files=FileManifest(outputs=OutputFiles(
-            stdout=FileEntry(
+            declarations=None, members=(FileEntry(
                 local_path=str(output), availability_state="failed", availability_message="connection dropped"
-            ), materialized=True,
+            ),), stdout_index=0,
         )),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
@@ -175,14 +177,14 @@ def test_failed_download_invalid_task_metadata_does_not_reopen_run(tmp_path, mon
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     manager = RunManager(RunStore(tmp_path / "runs"))
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
         files=FileManifest(outputs=OutputFiles(
-            stdout=FileEntry(
+            declarations=None, members=(FileEntry(
                 local_path=str(tmp_path / "out"),
                 availability_state="failed",
                 availability_message="original download failure",
-            ), materialized=True,
+            ),), stdout_index=0,
         )),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
@@ -212,15 +214,15 @@ def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original result")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
     failed = save_snapshot(
@@ -254,15 +256,15 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
     failed = save_snapshot(
@@ -285,21 +287,21 @@ def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_pat
     assert manager.store.get(failed.id).state == RunState.FINISHED
 
 
-def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path):
+def test_postprocessing_retry_refuses_modified_or_uncaptured_files(tmp_path):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
     failed = save_snapshot(
@@ -309,7 +311,7 @@ def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path)
         file_failure_phase=FailurePhase.POSTPROCESSING,
     )
     output.write_text("overwritten")
-    with pytest.raises(ValueError, match="unchanged captured artifacts"):
+    with pytest.raises(ValueError, match="unchanged captured files"):
         manager.retry_postprocessing(failed.id, lambda outcome: outcome)
     assert manager.store.get(failed.id).file_state == RunFileState.FAILED
 
@@ -322,15 +324,15 @@ def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, mo
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("original")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
     failed = save_snapshot(
@@ -358,15 +360,15 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("saved data")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("job-existing"),
     )
     failed = save_snapshot(
@@ -426,15 +428,15 @@ def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
     output.write_text("saved data")
-    record = manager.store.save(manager.new_record(
+    record = manager.store.save(RunRecord.new(
         directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
+        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
         metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
         processing_required=True,
     ))
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
+        return_code=0, files=capture_local_manifest(record.files),
         execution=record.execution.submitted("existing-backend"),
     )
     failed = save_snapshot(
