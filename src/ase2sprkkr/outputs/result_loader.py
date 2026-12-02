@@ -428,19 +428,21 @@ class ResultLoader:
             return companion
         return None
 
-    def potential(self, filename, *, host=None):
+    def potential(self, filename, *, host=None, fingerprints=None):
         """Cache raw potentials without mutating shared SCF convergence state."""
         from ..potentials.potential_base import Potential, require_unchanged_potential
 
         path = Path(filename).expanduser().resolve()
-        version = self.file_operations.fingerprint(path, refresh=True)
         host_path = Path(host).expanduser().resolve() if host is not None else None
-        host_pot = self.potential(host_path) if host_path is not None else None
-        host_version = self.file_operations.fingerprint(host_path) if host_path is not None else None
-        key, versions = (path, host_path), (version, host_version)
+        if fingerprints is None:
+            fingerprints = (self.file_operations.fingerprint(path, refresh=True),
+                            self.file_operations.fingerprint(host_path, refresh=True) if host_path is not None else None)
+        version, host_version = fingerprints
+        key, versions = (path, host_path), fingerprints
         entry = self._potentials.get(key)
         if entry is not None and entry[0] == versions:
             return entry[1]
+        host_pot = self.potential(host_path, fingerprints=(host_version, None)) if host_path is not None else None
         potential = Potential.from_file(path, atoms=False, host=host_pot,
                                         check_file_unchanged=version)
         if host_path is not None:

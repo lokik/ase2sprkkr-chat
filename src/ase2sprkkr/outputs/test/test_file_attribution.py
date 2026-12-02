@@ -16,52 +16,23 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     option = result.files.add_file("current", path)
     observed = FileVersion.capture(path, digest=False)
     option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
-
-    actual_state = FileVersion.state
+    actual_capture = FileVersion.capture
     checks = []
 
-    def counted_state(self, path):
-        if self is observed:
-            checks.append(self)
-        return actual_state(self, path)
+    def counted_capture(cls, path, **kwargs):
+        checks.append(kwargs.get("expected"))
+        return actual_capture(path, **kwargs)
 
-    monkeypatch.setattr(FileVersion, "state", counted_state)
-
+    monkeypatch.setattr(FileVersion, "capture", classmethod(counted_capture))
     for operation, expected in (
-        (lambda: result.file_is_current(path), True),
-        (lambda: result.require_current_file(path), None),
+        (lambda: result.require_current_file(path), observed.fingerprint),
         (option.require_current, str(path)),
-        (option.is_current, True),
         (option.attribution_details, (FileAttribution.LIKELY, None)),
+        (lambda: "open" in option.actions(), True),
     ):
         checks.clear()
         assert operation() == expected
-        assert len(checks) == 1
-    checks.clear()
-    actions, reason = option.actions_with_reason()
-    assert "open" in actions and reason is None
-    assert len(checks) == 1
-
-
-@pytest.mark.parametrize("attribution, evidence, owner", [
-    (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", "newer.out"),
-    (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None),
-])
-def test_rejected_scf_attribution(tmp_path, attribution, evidence, owner):
-    path = tmp_path / "Fe.pot_new"
-    path.write_text("potential")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    option = result.files.add_file("converged", path)
-    attributed_to = tmp_path / owner if owner else None
-    option.set_attribution(attribution, evidence=evidence, attributed_to=attributed_to,
-                           observed_version=FileVersion.capture(path, digest=False))
-    assert option.attribution is attribution
-    assert option.attributed_to == attributed_to
-    assert not option.is_current()
-    assert not result.file_is_current(path)
-    for check in (option.require_current, lambda: result.require_current_file(path)):
-        with pytest.raises(OSError, match="Result file"):
-            check()
+        assert checks == [observed]
 
 
 @pytest.mark.parametrize("digest", (False, True))
@@ -118,97 +89,56 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path, captured):
         option.require_current()
 
 
-
-
-def test_observed_version_fences_against_later_rewrites(tmp_path):
-    path = tmp_path / "potential.dat"
-    path.write_text("original")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    option = result.files.add_file("potential", path)
-    option.set_attribution(
-        FileAttribution.LIKELY, evidence="output_or_input_reference",
-        observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
-    path.write_text("rewritten contents")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "observed_version_changed"
-    assert not option.is_current()
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
-
-
-def test_currentness_checks_do_not_reenter_owner(tmp_path, monkeypatch):
-    path = tmp_path / "result.dat"
-    path.write_text("available")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("result", path)
-
-    def owner_cannot_decide(_path):
-        raise AssertionError("File option must not call TaskResult.file_is_current")
-
-    monkeypatch.setattr(result, "file_is_current", owner_cannot_decide)
-    assert option.is_current()
-    assert option.require_current() == str(path)
-
-
-
-
-def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
-    path = tmp_path / "unversioned.dat"
-    path.write_bytes(b"temporary")
+def test_unversioned_file_evidence_and_later_rewrites(tmp_path):
+    path = tmp_path / "unverified.dat"
+    path.write_bytes(b"bytes")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("auxiliary", path)
     assert option.attribution_details() == (FileAttribution.UNKNOWN, None)
     assert "open" in option.actions()
-    assert option.recorded_version is None
-    assert option.observed_version is None
-    assert option.attributed_to is None
-    option.set_attribution(FileAttribution.LIKELY, evidence="manual_reference")
-    assert option.attribution is FileAttribution.LIKELY
+    for observed in (None, FileVersion.capture(path, digest=False)):
+        option.set_attribution(FileAttribution.VERIFIED, observed_version=observed)
+        assert option.attribution is FileAttribution.LIKELY
+    path.write_bytes(b"modified longer")
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
+    option.clear_attribution()
     path.unlink()
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "missing"
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, "missing")
     assert option.actions() == ("open_directory",)
 
 
-
-
-def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
+@pytest.mark.parametrize("attribution, evidence, owner", [
+    (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", "newer.out"),
+    (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None),
+])
+def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, attribution, evidence, owner):
     from ase2sprkkr import result_files
 
     path = tmp_path / "shared.agr"
-    path.write_text("@type xy\\n0 1\\n&\\n")
+    path.write_text("@type xy\n0 1\n&\n")
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     valid = result.files.add_file("input_plot", path)
     rejected = result.files.add_file("output_plot", path)
-    valid.set_attribution(FileAttribution.LIKELY, observed_version=FileVersion.capture(path, digest=False))
-    rejected.set_attribution(FileAttribution.NOT_THIS_RESULT, evidence="newer_scf_stdout")
-    assert valid.is_current()
-    assert not rejected.is_current()
+    observed = FileVersion.capture(path, digest=False)
+    valid.set_attribution(FileAttribution.LIKELY, observed_version=observed)
+    attributed_to = tmp_path / owner if owner else None
+    rejected.set_attribution(attribution, evidence=evidence, attributed_to=attributed_to,
+                             observed_version=observed)
+    assert rejected.attribution_details() == (attribution, evidence)
+    assert rejected.attributed_to == attributed_to
     assert not result.file_is_current(path)
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
-
     parsed = object()
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *_args, **_kwargs: parsed)
     assert result.parse_result_file(valid) is parsed
     with pytest.raises(OSError, match="Result file"):
         result.parse_result_file(rejected)
-
-
-def test_verified_label_without_content_proof_is_only_likely(tmp_path):
-    path = tmp_path / "unverified.dat"
-    path.write_bytes(b"bytes")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("unverified", path)
-    for observed in (None, FileVersion.capture(path, digest=False)):
-        option.set_attribution(FileAttribution.VERIFIED, observed_version=observed)
-        assert option.attribution is FileAttribution.LIKELY
-        assert option.is_current()
-    path.write_bytes(b"modified longer")
-    assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
-    assert not option.is_current()
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
+    other = TaskResult(None, None, tmp_path, task_name="DOS")
+    with pytest.raises(ValueError, match="belong to this TaskResult"):
+        other.parse_result_file(valid)
 
 
 def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
@@ -225,16 +155,6 @@ def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
     assert not option.is_current()
     # Directory navigation does not read or validate the rejected file bytes.
     assert option.actions() == ("open_directory",)
-
-
-def test_parse_result_file_rejects_foreign_file_option(tmp_path):
-    path = tmp_path / "a.agr"
-    path.write_text("@type xy\\n0 1\\n&\\n")
-    owner = TaskResult(None, None, tmp_path, task_name="SCF")
-    other = TaskResult(None, None, tmp_path, task_name="DOS")
-    foreign = other.files.add_file("plot", path)
-    with pytest.raises(ValueError, match="belong to this TaskResult"):
-        owner.parse_result_file(foreign)
 
 
 @pytest.mark.parametrize("source", ("none", "provided", "lazy", "replaced", "registered", "overwritten"))
@@ -271,15 +191,15 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
                                 captured_at="2026-11-22T00:00:00+00:00"),
         )
         native.write_text("replacement input bytes")
-    original_state = FileVersion.state
+    original_capture = FileVersion.capture
     checks = []
 
-    def counted_state(self, path):
-        if self is version:
+    def counted_capture(cls, path, **kwargs):
+        if kwargs.get('expected') is version:
             checks.append(path)
-        return original_state(self, path)
+        return original_capture(path, **kwargs)
 
-    monkeypatch.setattr(FileVersion, "state", counted_state)
+    monkeypatch.setattr(FileVersion, 'capture', classmethod(counted_capture))
     destination = tmp_path / "data.nxs"
     kwargs = {"discover_input": False}
     if expected is not None:

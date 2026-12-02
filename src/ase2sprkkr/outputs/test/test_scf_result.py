@@ -389,9 +389,10 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
             (primary if changed == "potential" else host).write_text("changed")
             return SimpleNamespace()
 
-    def parse(*args, **kwargs):
+    def parse(filename, *, host, fingerprints):
         if changed == "host_before":
             pytest.fail("Changed host was accepted")
+        assert fingerprints == (outputs[0].version.fingerprint, original.fingerprint)
         return Parsed()
 
     loader = ResultLoader()
