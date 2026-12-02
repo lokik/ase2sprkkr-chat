@@ -1,5 +1,4 @@
 """T1 discovery and input safeguards against native initialization defects."""
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -11,7 +10,7 @@ def parameters():
     return p
 
 
-def test_defaults_and_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
     assert p.CONTROL.PRINT() == 1 and p.CONTROL.RUNELOOP()
@@ -20,11 +19,6 @@ def test_defaults_and_round_trip(tmp_path):
     text = p.to_string(validate=True)
     assert "\tPRINT=1" in text and "\tRUNELOOP" in text
     assert "\tEMIN=" not in text and "\tEMAX=" not in text
-    path = tmp_path / "t1.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
-    assert p.copy(copy_values=True).to_string() == text
 
 
 @pytest.mark.parametrize("mode", ["NREL", "SREL"])

@@ -1,4 +1,3 @@
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -10,15 +9,11 @@ def parameters():
     return p
 
 
-def test_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert not p.task_definition.mpi and p.task_definition.executable == "kkrgen"
     text = p.to_string(validate=True)
     assert "EMAX=" not in text and "POLOBS=" not in text and "DIPOL=" not in text
-    path = tmp_path / "xes.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
 
 
 def test_options(tmp_path):

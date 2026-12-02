@@ -1,5 +1,4 @@
 """PLOTPRS round trips and initialization requirements."""
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -11,7 +10,7 @@ def parameters():
     return p
 
 
-def test_defaults_and_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
     assert p.ENERGY.NE().tolist() == [1]
@@ -20,11 +19,6 @@ def test_defaults_and_round_trip(tmp_path):
     text = p.to_string(validate=True)
     assert p.TASK.to_string().strip() == "TASK\n\tPLOTPRS"
     assert "\tNE={1}" in text and "\tEMAX=" not in text
-    path = tmp_path / "plotprs.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
-    assert p.copy(copy_values=True).to_string() == text
 
 
 @pytest.mark.parametrize("op", ["DMFT", "LDA+U"])

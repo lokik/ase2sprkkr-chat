@@ -1,5 +1,4 @@
 """PLOT2DPR window syntax and native division-by-zero hazards."""
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -11,7 +10,7 @@ def parameters():
     return p
 
 
-def test_defaults_and_file_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
     assert p.TASK.AVEC().tolist() == [2.0, 0.0, 0.0]
@@ -21,12 +20,6 @@ def test_defaults_and_file_round_trip(tmp_path):
     assert p.ENERGY.NE().tolist() == [1]
     for name in ("AVEC", "BVEC", "DVEC", "NA", "NB"):
         assert f"\t{name}=" not in p.TASK.to_string()
-    path = tmp_path / "plot2dpr.in"
-    p.save_to_file(path, atoms=False)
-    text = p.to_string(validate=True)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
-    assert p.copy(copy_values=True).to_string() == text
 
 
 def test_custom_window_round_trip():

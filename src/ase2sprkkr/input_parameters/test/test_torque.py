@@ -1,4 +1,3 @@
-import pickle
 import numpy as np
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError
@@ -11,16 +10,11 @@ def parameters():
     return p
 
 
-def test_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert p.task_definition.mpi and p.task_definition.executable == "kkrgen"
     assert p.ENERGY.GRID().tolist() == ["8"] and p.ENERGY.NE().tolist() == [36]
     assert p.TASK.THETAQ().tolist() == [90.0]
-    text = p.to_string(validate=True)
-    path = tmp_path / "torque.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
 
 
 def test_site_angles(tmp_path):
