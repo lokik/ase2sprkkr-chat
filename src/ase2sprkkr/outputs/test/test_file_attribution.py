@@ -60,7 +60,7 @@ def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
     with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
     if registered:
-        assert option.actions_with_reason() == (("open_directory",), "recorded_version_changed")
+        assert option.actions_with_reason() == (("open_unverified", "open_directory"), "recorded_version_changed")
         assert not option.is_current()
     path.unlink()
     if registered:
