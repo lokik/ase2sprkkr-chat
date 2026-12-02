@@ -64,10 +64,6 @@ def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_pa
     assert first.run_record == second.run_record == manager.store.get(record.id)
     assert first.run_record.file_state == RunFileState.POSTPROCESSED
     assert first.file_manifest is second.file_manifest is None
-
-
-def test_history_rejects_modified_output(tmp_path):
-    manager, record, output = stored_run(tmp_path)
     output.write_text("overwritten")
     with pytest.raises(project_results.ProjectResultUnavailableError, match="overwritten"):
         project_results.load_project_result(manager, record.id)
@@ -78,13 +74,13 @@ def test_from_run_uses_application_adapter(monkeypatch):
     calls = []
 
     def load(owner, run, *, allow_unparsed=False, restore_missing=True):
-        calls.append((owner, run, allow_unparsed))
+        calls.append((owner, run, allow_unparsed, restore_missing))
         return expected
 
     monkeypatch.setattr(project_results, "load_project_result", load)
     assert TaskResult.from_run("run-id", manager) is expected
-    assert TaskResult.from_run("run-id", manager, allow_unparsed=True) is expected
-    assert calls == [(manager, "run-id", False), (manager, "run-id", True)]
+    assert TaskResult.from_run("run-id", manager, allow_unparsed=True, restore_missing=False) is expected
+    assert calls == [(manager, "run-id", False, True), (manager, "run-id", True, False)]
 
 
 def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
