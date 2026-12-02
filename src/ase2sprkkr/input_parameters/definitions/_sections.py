@@ -18,28 +18,20 @@ def relative_energy_supported(section):
     return all(name in section for name in ('EMIN', 'EMAX', 'EMINEV', 'EMAXEV'))
 
 
-def energy_reference_error(section):
-    """Explain an energy-reference state INIT_MOD_ENERGY would silently ignore.
-
-    Legacy spectroscopy and SPLEED have a separate reader. Intermediate editing
-    states remain legal; callers use this check when accepting or saving input.
-    """
+def _validate_energy_reference(section, _container, why):
+    """Reject energy references silently ignored by INIT_MOD_ENERGY."""
+    if why == 'set':
+        return
     task = section._container.TASK
     if 'INPVER' in task and (task.INPVER() == 0 or task.TASK() == 'SPLEED'):
-        return None
-    relative = [name in section and section[name]() is not None
-                for name in ('EMINEV', 'EMAXEV')]
-    if any(relative) and not all(relative):
-        return ('ENERGY.EMINEV and ENERGY.EMAXEV must be supplied together. '
-                'Use absolute energy for tasks without an upper relative bound.')
-    return None
-
-
-def _validate_energy_reference(section, _container, why):
-    if why != 'set':
-        error = energy_reference_error(section)
-        if error:
-            return [DataValidityError(error)]
+        return
+    if sum(name in section and section[name]() is not None
+           for name in ('EMINEV', 'EMAXEV')) == 1:
+        return DataValidityError(
+            'ENERGY.EMINEV and ENERGY.EMAXEV must be supplied together. '
+            'Use absolute energy for tasks without an upper relative bound.',
+            path=('ENERGY', 'EMIN'),
+        )
 
 
 def _sections_tau_bzint_default_value(option):
