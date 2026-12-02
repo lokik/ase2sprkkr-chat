@@ -43,22 +43,16 @@ def test_cubic_orbit_and_unique_bulk_sites():
     assert symmetry.equivalent_sites(HostSite(0, (0, 0, 0))) == (HostSite(0, (0, 0, 0)),)
 
 
-def test_inversion_can_change_both_host_basis_site_and_cell():
-    host = Atoms("Cu2", scaled_positions=[[0.25, 0, 0], [0.75, 0, 0]],
-                 cell=[2, 3, 4], pbc=True)
-    symmetry = EmbeddingSymmetry(host, (0., 0., 0.))
-    inversion = next(op for op in symmetry.operations
-                     if np.allclose(op.rotation, -np.eye(3)))
-    assert symmetry.map_site(HostSite(0, (0, 0, 0)), inversion) == HostSite(1, (-1, 0, 0))
-
-
-def test_cesium_chloride_has_nontrivial_cell_image_even_without_site_swap():
-    host = Atoms("CsCl", scaled_positions=[[0, 0, 0], [0.5, 0.5, 0.5]],
-                 cell=[2, 2, 2], pbc=True)
-    symmetry = EmbeddingSymmetry(host, HostSite(0, (0, 0, 0)))
-    inversion = next(op for op in symmetry.operations
-                     if np.allclose(op.rotation, -np.eye(3)))
-    assert symmetry.map_site(HostSite(1, (1, 0, 0)), inversion) == HostSite(1, (-2, -1, -1))
+@pytest.mark.parametrize("host,center,site,expected", [
+    (Atoms("Cu2", scaled_positions=[[.25, 0, 0], [.75, 0, 0]], cell=[2, 3, 4], pbc=True),
+     (0., 0., 0.), HostSite(0, (0, 0, 0)), HostSite(1, (-1, 0, 0))),
+    (Atoms("CsCl", scaled_positions=[[0, 0, 0], [.5, .5, .5]], cell=[2, 2, 2], pbc=True),
+     HostSite(0, (0, 0, 0)), HostSite(1, (1, 0, 0)), HostSite(1, (-2, -1, -1))),
+])
+def test_inversion_maps_basis_site_and_cell_image(host, center, site, expected):
+    symmetry = EmbeddingSymmetry(host, center)
+    inversion = next(op for op in symmetry.operations if np.allclose(op.rotation, -np.eye(3)))
+    assert symmetry.map_site(site, inversion) == expected
 
 
 def test_cartesian_centre_must_be_fixed_in_real_space():

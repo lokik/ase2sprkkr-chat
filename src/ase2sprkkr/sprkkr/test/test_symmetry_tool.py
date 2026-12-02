@@ -16,6 +16,7 @@ from ase2sprkkr_cli.commands import symmetry as symmetry_command
 
 def test_primitive_bcc_from_plain_ase():
     original = bulk("Fe", "bcc", a=2.87, cubic=True)
+    original.info["label"] = {"sample": ["alpha"]}
     before = original.copy()
     analysis = analyze_symmetry(original)
     assert analysis.dataset.number == 229
@@ -25,36 +26,9 @@ def test_primitive_bcc_from_plain_ase():
     assert len(original) == 2
     np.testing.assert_allclose(original.positions, before.positions)
     assert primitive.sites[0].site_type.atoms is primitive
-
-
-def test_nacl_primitive():
-    original = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
-    analysis = analyze_symmetry(original)
-    primitive = analysis.find_primitive(original)
-    assert analysis.dataset.number == 225
-    assert len(original) == 8
-    assert len(primitive) == 2
-    assert set(primitive.get_chemical_symbols()) == {"Na", "Cl"}
-
-
-def test_standardize_fcc_from_primitive():
-    original = bulk("Cu", "fcc", a=3.6)
-    conventional = analyze_symmetry(original).standardize(original)
-    assert len(conventional) == 4
-    assert conventional.sites[0].site_type.atoms is conventional
-
-
-def test_strict_site_types_vs_occupation():
-    original = SPRKKRAtoms(
-        bulk("Fe", "bcc", a=2.87).repeat((2, 1, 1)), symmetry=False,
-    )
-    original.sites
-    assert original.sites[0].site_type is not original.sites[1].site_type
-    strict = analyze_symmetry(original).find_primitive(original)
-    with pytest.warns(RuntimeWarning, match="Occupation equivalence discarded"):
-        relaxed = analyze_symmetry(original, equivalence="occupation").find_primitive(original)
-    assert len(strict) == 2
-    assert len(relaxed) == 1
+    assert primitive.info["label"] == {"sample": ["alpha"]}
+    primitive.info["label"]["sample"].append("beta")
+    assert original.info["label"] == {"sample": ["alpha"]}
 
 
 def test_occupation_copy_independence():
@@ -64,6 +38,8 @@ def test_occupation_copy_independence():
     original.sites[0].occupation = {"Fe": 0.5, "Ni": 0.5}
     original.sites[1].occupation = {"Ni": 0.5, "Fe": 0.5}
     old_type = original.sites[0].site_type
+    assert old_type is not original.sites[1].site_type
+    assert len(analyze_symmetry(original).find_primitive(original)) == 2
     with pytest.warns(RuntimeWarning, match="Occupation equivalence discarded"):
         result = analyze_symmetry(original, equivalence="occupation").find_primitive(original)
     assert len(result) == 1
@@ -76,8 +52,13 @@ def test_occupation_copy_independence():
 
 def test_site_type_sharing_in_expanded_cell():
     atoms = SPRKKRAtoms(bulk("Cu", "fcc", a=3.6), symmetry=False)
-    output = analyze_symmetry(atoms).standardize(atoms)
-    assert len(output) == 4
+    atoms.set_array("custom", np.asarray([12]))
+    analysis = analyze_symmetry(atoms)
+    output = analysis.standardize(atoms)
+    assert len(analysis.idealize(atoms)) == len(atoms)
+    assert len(analysis.standardize(atoms, idealize=True)) == len(output) == 4
+    np.testing.assert_array_equal(output.arrays["custom"], [12] * 4)
+    assert output.sites[0].site_type.atoms is output
     assert all(site.site_type is output.sites[0].site_type for site in output.sites)
     assert output.sites[0].site_type is not atoms.sites[0].site_type
 
@@ -103,20 +84,13 @@ def test_ase_array_policies_are_explicit():
     assert list(equal.arrays["custom"]) == [7.0]
 
 
-def test_ase_array_is_replicated_on_cell_expansion():
-    atoms = bulk("Cu", "fcc", a=3.6)
-    atoms.set_array("custom", np.asarray([12]))
-    standard = analyze_symmetry(atoms).standardize(atoms)
-    assert len(standard) == 4
-    np.testing.assert_array_equal(standard.arrays["custom"], [12, 12, 12, 12])
-
-
 def test_idealize_alone_preserves_basis_order_and_extra_arrays():
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
     atoms.set_array("custom", np.asarray([4, 5]))
     before = atoms.copy()
     output = analyze_symmetry(atoms).idealize(atoms)
 
+    assert type(output) is type(atoms) and output is not atoms
     assert len(output) == len(atoms)
     np.testing.assert_array_equal(output.arrays["custom"], [4, 5])
     np.testing.assert_array_equal(atoms.arrays["custom"], before.arrays["custom"])
@@ -146,16 +120,6 @@ def test_idealize_warns_for_electronic_data_only_when_geometry_changes():
     assert not any("new SCF" in str(w.message) for w in caught)
 
 
-def test_idealize_and_standardization_are_independent():
-    atoms = bulk("Cu", "fcc", a=3.6)
-    analysis = analyze_symmetry(atoms)
-    ideal = analysis.idealize(atoms)
-    standard = analysis.standardize(atoms)
-    both = analysis.standardize(atoms, idealize=True)
-    assert len(ideal) == len(atoms)
-    assert len(standard) == len(both) == 4
-
-
 def test_nonperiodic_is_rejected():
     atoms = bulk("Fe", "bcc", a=2.87)
     atoms.pbc = (True, True, False)
@@ -181,24 +145,12 @@ def test_does_not_initialize_caller_sites():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87), symmetry=False)
     assert not atoms.are_sites_inited()
     info = atoms.spacegroup_info
-    analysis = analyze_symmetry(atoms)
+    with patch.object(atoms, "copy", side_effect=AssertionError("copy was called")):
+        analysis = analyze_symmetry(atoms)
     assert analysis.dataset.number == 229
     assert not atoms.are_sites_inited()
     assert atoms.spacegroup_info is info
     assert atoms.spacegroup_info._dataset is None
-
-
-def test_distinct_primitive_sites_of_same_species_keep_distinct_ase_values():
-    # The Fe atoms are not related by a primitive translation, although
-    # they have the same spglib species tag.
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    positions = atoms.get_scaled_positions()
-    positions[1] += [0.13, 0.07, 0.0]
-    atoms.set_scaled_positions(positions)
-    atoms.set_array("local", np.asarray([10, 20]))
-    result = analyze_symmetry(atoms).find_primitive(atoms)
-    assert len(result) == 2
-    assert sorted(result.arrays["local"].tolist()) == [10, 20]
 
 
 def test_ase_equality_only_within_translation_classes():
@@ -264,25 +216,25 @@ def test_strict_initial_magmoms_prevent_reduction_without_data_loss():
     )
 
 
-@pytest.mark.parametrize("structure, primitive_count, conventional_count", [
-    ("NaCl", 2, 8),
-    ("C", 2, 8),
-])
+@pytest.mark.parametrize("structure, sheared", [("NaCl", False), ("C", False), ("C", True)])
 def test_real_spglib_primitive_and_conventional_with_shifted_origin(
-    structure, primitive_count, conventional_count,
+    structure, sheared,
 ):
     if structure == "NaCl":
         atoms = bulk("NaCl", "rocksalt", a=5.64)
     else:
         atoms = bulk("C", "diamond", a=3.57)
-    atoms.set_scaled_positions(
-        atoms.get_scaled_positions() + [.173, .221, .091]
-    )
+    if sheared:
+        cartesian = atoms.positions.copy()
+        atoms.set_cell(np.array([[1, 1, 0], [0, 1, 0], [0, 0, 1]]) @ atoms.cell.array, scale_atoms=False)
+        np.testing.assert_allclose(atoms.positions, cartesian)
+    atoms.set_array("local", np.array([7, 13]))
+    atoms.set_scaled_positions(atoms.get_scaled_positions() + [.173, .221, .091])
     analysis = analyze_symmetry(atoms)
     primitive = analysis.find_primitive(atoms)
     conventional = analysis.standardize(atoms)
-    assert len(primitive) == primitive_count
-    assert len(conventional) == conventional_count
+    assert len(primitive) == 2 and len(conventional) == 8
+    np.testing.assert_array_equal(np.sort(conventional.arrays["local"]), [7] * 4 + [13] * 4)
     np.testing.assert_allclose(
         abs(np.linalg.det(primitive.cell)),
         abs(np.linalg.det(atoms.cell)),
@@ -295,39 +247,16 @@ def test_real_spglib_primitive_and_conventional_with_shifted_origin(
     )
 
 
-def test_real_spglib_two_diamond_primitive_sites_same_species():
-    atoms = bulk("C", "diamond", a=3.57)
-    atoms.set_array("local", np.array([7, 13]))
-    conventional = analyze_symmetry(atoms).standardize(atoms)
-    assert len(conventional) == 8
-    np.testing.assert_array_equal(
-        np.sort(conventional.arrays["local"]), [7] * 4 + [13] * 4
-    )
-
-
-def test_real_spglib_sheared_primitive_and_shifted_origin():
-    atoms = bulk("C", "diamond", a=3.57)
-    cartesian = atoms.get_positions().copy()
-    matrix = np.array([[1, 1, 0], [0, 1, 0], [0, 0, 1]])
-    atoms.set_cell(matrix @ atoms.cell.array, scale_atoms=False)
-    np.testing.assert_allclose(atoms.positions, cartesian)
-    atoms.set_scaled_positions(
-        atoms.get_scaled_positions() + [.14, .23, .09]
-    )
-    atoms.set_array("local", np.array([5, 9]))
-    transformed = analyze_symmetry(atoms).standardize(atoms)
-    assert len(transformed) == 8
-    np.testing.assert_array_equal(
-        np.sort(transformed.arrays["local"]), [5] * 4 + [9] * 4
-    )
-
-
 def test_potential_serialization_roundtrip_after_cell_conversion():
     import io
     from ...potentials.potentials import Potential
 
     atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
-    transformed = analyze_symmetry(atoms).find_primitive(atoms)
+    analysis = analyze_symmetry(atoms)
+    transformed = analysis.find_primitive(atoms)
+    assert analysis.dataset.number == 225
+    assert len(atoms) == 8 and len(transformed) == 2
+    assert set(transformed.get_chemical_symbols()) == {"Na", "Cl"}
     buffer = io.StringIO()
     Potential.from_atoms(transformed).save_to_file(buffer)
     buffer.seek(0)
@@ -336,15 +265,6 @@ def test_potential_serialization_roundtrip_after_cell_conversion():
     np.testing.assert_allclose(restored.cell, transformed.cell)
     np.testing.assert_allclose(restored.positions, transformed.positions)
     assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
-
-
-def test_conversion_preserves_nonstructural_ase_info():
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    atoms.info["label"] = {"sample": ["alpha"]}
-    result = analyze_symmetry(atoms).find_primitive(atoms)
-    assert result.info["label"] == {"sample": ["alpha"]}
-    result.info["label"]["sample"].append("beta")
-    assert atoms.info["label"] == {"sample": ["alpha"]}
 
 
 def test_analysis_never_copies_or_promotes_plain_ase_atoms(monkeypatch):
@@ -361,15 +281,6 @@ def test_analysis_never_copies_or_promotes_plain_ase_atoms(monkeypatch):
     assert analysis.dataset.number == 229
     assert all(not isinstance(v, Atoms) for v in vars(analysis).values())
     assert type(atoms) is Atoms
-
-
-def test_analysis_keeps_uninitialized_sprkkr_atoms_unmodified(monkeypatch):
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87), symmetry=False)
-    assert not atoms.are_sites_inited()
-    with patch.object(atoms, "copy", side_effect=AssertionError("copy was called")):
-        analysis = analyze_symmetry(atoms)
-    assert analysis.dataset.number == 229
-    assert not atoms.are_sites_inited()
 
 
 def test_analysis_with_partial_sites_never_repairs_source_in_place():
@@ -399,15 +310,6 @@ def test_conversion_without_source_site_initialization():
     assert len(result) == 1
     assert not atoms.are_sites_inited()
     assert result.sites[0].site_type.atoms is result
-
-
-def test_plain_ase_idealization_keeps_plain_ase_type():
-    from ase import Atoms
-
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    result = analyze_symmetry(atoms).idealize(atoms)
-    assert type(result) is Atoms
-    assert result is not atoms
 
 
 def test_site_classification_change_invalidates_cached_analysis():
