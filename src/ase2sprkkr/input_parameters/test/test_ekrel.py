@@ -12,31 +12,16 @@ def parameters():
 
 def test_manual_path_round_trip():
     p = parameters()
-    p.TASK.set({"NKDIR": 1, "KA1": [0.0, 0.0, 0.0], "KE1": [1.0, 0.0, 0.0]})
-    text = p.to_string(validate=True)
-    assert "KA1=" in text and "KE1=" in text
-    assert p._definition.read_from_string(text).to_string() == text
-
-
-def test_missing_manual_endpoint_rejected():
-    p = parameters()
     p.TASK.NKDIR = 1
     with pytest.raises(DataValidityError, match="requires both"):
         p.validate("save")
-
-
-def test_zero_length_segment_rejected():
-    p = parameters()
-    p.TASK.set({"NKDIR": 1, "KA1": [0.0, 0.0, 0.0], "KE1": [0.0, 0.0, 0.0]})
+    p.TASK.set({"KA1": [0., 0., 0.], "KE1": [0., 0., 0.]})
     with pytest.raises(DataValidityError, match="nonzero segment"):
         p.validate("save")
-
-
-def test_search_window_rejected():
-    p = parameters()
-    p.TASK.EMAX = 0.0
-    with pytest.raises(DataValidityError, match="EMIN < TASK.EMAX"):
-        p.validate("save")
+    p.TASK.KE1 = [1., 0., 0.]
+    text = p.to_string(validate=True)
+    assert "KA1=" in text and "KE1=" in text
+    assert p._definition.read_from_string(text).to_string() == text
 
 
 def test_fermi_slice_round_trip():

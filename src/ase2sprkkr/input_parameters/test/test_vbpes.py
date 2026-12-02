@@ -11,7 +11,13 @@ def parameters():
 
 def test_custom_geometry_round_trip():
     p = parameters()
-    p.TASK.set({"GEOMETRY": 3, "TETPH": 45.0, "PHIPH": 90.0, "ImEFIN": .02})
+    p.TASK.GEOMETRY = 3
+    with pytest.raises(DataValidityError, match="Custom geometry"):
+        p.validate("save")
+    p.TASK.TETPH = 45.
+    with pytest.raises(DataValidityError, match="requires PHIPH"):
+        p.validate("save")
+    p.TASK.set({"PHIPH": 90., "ImEFIN": .02})
     text = p.to_string(validate=True)
     assert p._definition.read_from_string(text).to_string() == text
 
@@ -27,16 +33,6 @@ def test_zero_vector_rejected(name):
     p = parameters()
     p.TASK[name].set([0.0, 0.0, 0.0])
     with pytest.raises(DataValidityError, match="nonzero"):
-        p.validate("save")
-
-
-def test_custom_geometry_needs_direction():
-    p = parameters()
-    p.TASK.GEOMETRY = 3
-    with pytest.raises(DataValidityError, match="Custom geometry"):
-        p.validate("save")
-    p.TASK.TETPH = 45.0
-    with pytest.raises(DataValidityError, match="requires PHIPH"):
         p.validate("save")
 
 

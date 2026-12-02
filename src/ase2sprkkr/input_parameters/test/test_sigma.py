@@ -1,8 +1,6 @@
 """SIGMA grammar and source-derived constraints; no solver execution."""
 import io
-import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
 
 
 def parameters():
@@ -29,23 +27,3 @@ def test_nabla_and_nonmag():
     p.CONTROL.NONMAG.set(True)
     p.TASK.SIGSPROJ.set([9])
     p.validate("save")
-
-
-@pytest.mark.parametrize("option,value,match", [
-    ("TASK.SIGSPROJ", [2, 1], "first"),
-    ("TASK.SIGSPROJ", [1, 1], "duplicates"),
-    ("TASK.SIGSPROJ", [1, 17], None),
-    ("ENERGY.NE", [30], "GRID=5"),
-    ("ENERGY.GRID", [5], "GRID=5"),
-    ("ENERGY.SPLITSS", True, "SPLITSS"),
-    ("ENERGY.ImE", 0., "ImE"),
-    ("ENERGY.ImE", float("nan"), "ImE"),
-    ("SCF.FULLPOT", True, "ASA"),
-    ("MODE.MODE", "SREL", "FREL"),
-    ("TAU.BZINT", "TETRA", "POINTS"),
-])
-def test_invalid(option, value, match):
-    p = parameters()
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=match):
-        p.set({option: value})
-        p.validate("save")

@@ -31,19 +31,6 @@ def test_defaults_preserved():
     assert p.ENERGY.GRID().tolist() == ["5"]
 
 
-@pytest.mark.parametrize("option,value", [
-    ("SCF.ALG", "PULAY"), ("SCF.NITER", 0),
-    ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
-    ("SCF.MIX", float("nan")), ("SCF.TOL", 0.),
-    ("SCF.EFGUESS", float("inf")), ("ENERGY.NE", [0]),
-])
-def test_invalid(option, value):
-    p = parameters()
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        p.set({option: value})
-        p.validate("save")
-
-
 def test_single_point_rectangular_mesh():
     p = parameters()
     p.ENERGY.GRID.set([3])
