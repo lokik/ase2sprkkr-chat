@@ -92,22 +92,13 @@ def test_save_to_file_synchronizes_atoms_once(monkeypatch):
     assert calls == [None]
 
 
-def test_file_unchanged_check_is_opt_in(monkeypatch, tmp_path):
-    path = tmp_path / "potential.pot"
-    path.write_bytes(_example_potential().read_bytes())
-    monkeypatch.setattr(
-        potential_base,
-        "file_fingerprint",
-        lambda _path: pytest.fail("fingerprinting must be disabled by default"),
-    )
-
-    assert isinstance(Potential.from_file(path), PeriodicPotential)
-
-
 def test_file_unchanged_check_rejects_rewrite(monkeypatch, tmp_path):
     # Fingerprint mismatch is checked around the parser, not by the parser.
     path = tmp_path / "potential.pot"
     path.write_bytes(_example_potential().read_bytes())
+    with monkeypatch.context() as m:
+        m.setattr(potential_base, "file_fingerprint", lambda _path: pytest.fail("fingerprinting must be opt-in"))
+        assert isinstance(Potential.from_file(path), PeriodicPotential)
     original = file_fingerprint(path)
     changed = original._replace(size=original.size + 1)
     fingerprints = iter((original, changed))
