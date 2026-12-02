@@ -22,7 +22,7 @@ from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
 from .file_provenance import (result_file_manifest, import_declarations,
                               register_declared_result_files, task_file_declarations)
-from .output_detection import looks_like_scf_output
+from .output_detection import probe_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
 from ..common.process_output_reader import ProcessExitError
@@ -119,7 +119,6 @@ class ResultLoader:
         self._filesystem_batch_depth = 0
         self._directories = {}
         self._scf_probes = {}
-        self._scf_matches = {}
         self._potentials = {}
 
     @contextmanager
@@ -192,15 +191,8 @@ class ResultLoader:
                 continue
             key = output, version
             if key not in self._scf_probes:
-                self._scf_probes[key] = looks_like_scf_output(output)
-            if not self._scf_probes[key]:
-                continue
-            match_key = output, version, expected
-            if match_key not in self._scf_matches:
-                self._scf_matches[match_key] = looks_like_scf_output(
-                    output, potential_filename=expected
-                )
-            if self._scf_matches[match_key]:
+                self._scf_probes[key] = probe_scf_output(output, find_potential=True)[1]
+            if self._scf_probes[key] == expected:
                 found.append(output)
         return tuple(found)
 

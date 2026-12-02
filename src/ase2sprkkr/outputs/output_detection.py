@@ -25,38 +25,23 @@ _HEADER_BYTES = 8192
 _TASK_SEARCH_BYTES = 256 * 1024
 
 
-def looks_like_scf_output(
-    file: str | Path, potential_filename: str | Path | None = None,
-) -> bool:
-    """Quickly identify probable SCF outputs, optionally checking their potential.
+def probe_scf_output(file: str | Path, *, find_potential=False):
+    """Return SCF header recognition and the produced POTFIL, if requested.
 
-    Require KKRSCF in the executable's initial VERSION banner. The first
-    explicit TASK other than SCF rejects the file (TASK=NONE is ignored).
-
-    When `potential_filename` is provided, compare it against the SCF-cycle
-    `pot-file:` line, which names the *produced* potential. The FILES section's
-    `potential:` entry instead names the input and must not be compared.
-
-    With an expected potential, missing `pot-file:` is a failed match: do
-    not invoke the expensive full SCF parser for an unverified candidate.
-    With no expected potential, keep legacy banner/TASK detection behavior.
-    Scan no more than 256 KiB, and never read whole SCF iterations.
+    The first executable banner and native TASK identify the calculation.
+    A companion requires the SCF-cycle pot-file, not FILES/potential.
+    Scan at most 256 KiB; incomplete outputs may have no produced POTFIL.
     """
     path = Path(file)
-    expected = (
-        Path(potential_filename).resolve()
-        if potential_filename is not None else None
-    )
     try:
         with path.open("rb") as stream:
             banner = _EXECUTABLE_BANNER.search(stream.read(_HEADER_BYTES))
             if banner is None or banner.group(1).upper() != b"KKRSCF":
-                return False
+                return False, None
 
             stream.seek(0)
             remaining = _TASK_SEARCH_BYTES
-            # Continue past FILES only if a potential was requested: native
-            # SPR-KKR writes the produced pot-file line after FILES.
+            recognized, produced = False, None
             while remaining > 0:
                 line = stream.readline(min(remaining, 8192))
                 if not line:
@@ -67,27 +52,38 @@ def looks_like_scf_output(
                     value = task.group(1).upper()
                     if value != b"NONE":
                         if value != b"SCF":
-                            return False
-                        if expected is None:
-                            return True
-                if expected is None:
-                    if _FILES_LINE.match(line):
+                            return False, None
+                        recognized = True
+                if _FILES_LINE.match(line):
+                    recognized = True
+                if not find_potential:
+                    if recognized:
                         break
                     continue
 
-                found = _SCF_POT_FILE.match(line)
+                found = _SCF_POT_FILE.match(line) if produced is None else None
                 if found is not None:
                     name = os.fsdecode(found.group(1)).strip()
                     if not name:
                         continue
                     if len(name) >= 2 and name[0] == name[-1] and name[0] in ('"', "'"):
                         name = name[1:-1]
-                    produced = Path(name)
-                    if not produced.is_absolute():
-                        produced = path.resolve().parent / produced
-                    return produced.resolve() == expected
-            # The expected output POTFIL is mandatory when matching a
-            # companion SCF; older or incomplete outputs are not candidates.
-            return expected is None
+                    produced = (path.resolve().parent / name).resolve()
+                if recognized and produced is not None:
+                    break
+            return True, produced
+    except (OSError, ValueError):
+        return False, None
+
+
+def looks_like_scf_output(
+    file: str | Path, potential_filename: str | Path | None = None,
+) -> bool:
+    """Quickly identify probable SCF outputs, optionally matching their POTFIL."""
+    recognized, produced = probe_scf_output(file, find_potential=potential_filename is not None)
+    if potential_filename is None:
+        return recognized
+    try:
+        return produced is not None and produced == Path(potential_filename).resolve()
     except (OSError, ValueError):
         return False
