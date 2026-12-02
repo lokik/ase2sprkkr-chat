@@ -44,6 +44,7 @@ class TaskResult:
         input_file=None,
         task_name=None,
     ):
+        self._workspace = None
         self.run_record = None
         self.file_manifest = None
         self._source_snapshot = None
@@ -68,6 +69,21 @@ class TaskResult:
         self.input_file = FilePath(input_filename, self.directory) if input_filename is not None else None
         if self.input_file is not None:
             self.files.add_file("input", self.input_file)
+
+    def _own_workspace(self, workspace):
+        """Keep application-owned temporary files until this result is released."""
+        from weakref import finalize
+
+        self._workspace = finalize(self, workspace.close)
+
+    def close(self):
+        """Release temporary files owned by this result, if any.
+
+        Persistent paths are never removed. Lazy file-backed result access
+        must finish before closing the result.
+        """
+        if self._workspace is not None:
+            self._workspace()
 
     @cached_property
     def directory(self):
