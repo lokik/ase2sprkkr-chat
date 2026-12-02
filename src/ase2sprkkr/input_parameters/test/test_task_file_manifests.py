@@ -301,7 +301,9 @@ def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, 
     assert manifest.input.local_path == str(tmp_path / "run.inp")
     assert any(item.local_path == str(tmp_path / "generated.dat") and item.write
                for item in manifest.inputs)
-    assert manifest.outputs.uncollected
+    collision = str(tmp_path / "Fe_ARPES.dos")
+    assert tuple(entry.local_path for entry in manifest.outputs.uncollected) == (collision,)
+    assert collision not in {entry.local_path for entry in manifest.outputs.entries}
 
 
 def test_task_file_is_not_implicitly_a_path():
