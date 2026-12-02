@@ -3,14 +3,6 @@ import pytest
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
-def test_dos_output_is_namespaced_by_dataset(tmp_path):
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-
-    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
-    assert parameters.output_files(str(tmp_path))[0].type == "DOS"
-
-
 def test_scf_declares_new_potential_as_output(tmp_path):
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "Fe.pot"

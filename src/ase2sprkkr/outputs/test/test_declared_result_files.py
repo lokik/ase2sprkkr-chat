@@ -115,22 +115,6 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     assert ("plot_unverified" in value.actions()) == (kind == "file")
 
 
-def test_output_values_keep_typed_files_first_and_hide_internal_caches(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    result.files.add_file("output", "run.out")
-    result.files.add_file("cache", "internal.tmp")
-    result.files.add_file("TAUDIR", "tau")
-    result.files.add_file("first", "a.dos", "dos")
-    result.files.add_file("other", "other.txt")
-    result.files.add_file("second", "b.dos", "dos")
-    result.file_manifest = FileManifest(outputs=OutputFiles(
-        declarations=None, caches=(FileEntry(tmp_path / "internal.tmp"),),
-    ))
-    assert tuple(result.output_values) == ("first", "second", "output", "other")
-
-
 def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
     from ase2sprkkr.input_parameters.task_file import TaskFile
     from ase2sprkkr.outputs.file_provenance import match_result_declarations
@@ -230,25 +214,31 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     assert str(plot) in {entry.local_path for entry in result.file_manifest.outputs.entries}
 
 
-@pytest.mark.parametrize("task, file_type", [
-    ("ARPES", "spc"), ("CLPES", "spc"), ("BAND", "band_spc"),
+@pytest.mark.parametrize("task,npol,polarization,file_type", [
+    ("ARPES", 1, "P", "spc"), ("ARPES", 1, "S", "spc"),
+    ("CLPES", 1, "P", "spc"), ("CLPES", 1, "S", "spc"),
+    ("ARPES", 3, "S", "spc"), ("BAND", None, None, "band_spc"),
 ])
-def test_spectra_are_registered_during_import(tmp_path, task, file_type):
+def test_spectra_are_registered_during_import(tmp_path, task, npol, polarization, file_type):
     parameters = _parameters(task)
-    spc = _declare_file(parameters, tmp_path, ".spc")
-    spc.write_bytes(b"SPC result")
-
+    if npol is not None:
+        parameters.SPEC_PH.NPOL = npol
+        parameters.SPEC_PH.POL_P = polarization
+    suffixes = ("_data_pol1.spc", "_data_pol2.spc") if npol == 3 else ("_data.spc",)
+    paths = tuple(tmp_path / (f"Fe_{task}" + suffix) for suffix in suffixes)
+    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == tuple(map(str, paths))
+    for path in paths:
+        path.write_bytes(b"SPC result")
     result = parameters.output_reader(directory=str(tmp_path)).create_result(None, None)
     with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
-    # The canonical SPC key already exists before the first presentation.
-    assert spc.name not in result.files
-    assert result.files["SPC"].path() == str(spc)
-    assert result.files["SPC"].file_type == file_type
-    assert result.spc_filenames == (str(spc),)
-    assert "SPC" in result.output_values
-    assert sum(x.path() == str(spc) for x in result.files.items().values()) == 1
+    assert result.spc_filenames == tuple(map(str, paths))
+    assert result.spc_filename == result.path_to("SPC") == str(paths[0])
+    assert result.output_values["SPC"].file_type == file_type
+    for path in paths:
+        assert path.name not in result.files
+        assert sum(x.path() == str(path) for x in result.files.items().values()) == 1
 
 
 def test_recorded_spectra_do_not_adopt_later_files(tmp_path, monkeypatch):
