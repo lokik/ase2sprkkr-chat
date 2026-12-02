@@ -391,11 +391,7 @@ class OutputFileOption(OutputOption):
             # possibly unrelated neighboring .inp from the SPC filename.
             kwargs.setdefault("discover_input", False)
             if "input_parameters" not in kwargs and "input_file" not in kwargs:
-                known_parameters = owner._input_parameters
-                if known_parameters is None:
-                    # The lazy input accessor may already have parsed a
-                    # verified source before it was subsequently removed.
-                    known_parameters = vars(owner).get("input_parameters")
+                known_parameters = owner.known_input_parameters
                 if known_parameters is not None:
                     kwargs["input_parameters"] = known_parameters
                 else:
