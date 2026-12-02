@@ -34,6 +34,7 @@ V = cd.InputValueDefinition
     (-1, "none", "warn", 1, False, "positive"),
     (-1, "typed", "warn", -1, False, "positive"),
     (-1, "typed", "raise", -1, False, "positive"),
+    ("not-an-integer", "none", "warn", 1, False, "unsigned integer"),
     ("not-an-integer", "typed", "warn", 1, False, "unsigned integer"),
     ("not-an-integer", "all", "warn", "not-an-integer", True, "unsigned integer"),
 ])
@@ -57,7 +58,7 @@ def test_array_invalid_value_policy(value, expected):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUES", gt.Array(gt.Unsigned()), [1])]}
     ).create_object()
-    with pytest.warns(DataValidityError):
+    with pytest.warns(DataValidityError, match="positive" if value == [-1] else None):
         parameters.set(VALUES=value, retain_invalid="typed", report_invalid="warn")
     assert np.array_equal(parameters.CONTROL.VALUES(), expected)
 
@@ -504,59 +505,37 @@ def test_repeated_and_generated_sets_are_transactional():
     assert np.array_equal(parameters.CONTROL.VALUES(), [1])
 
 
-def test_dictionary_repeated_set_replaces_or_merges_values():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "ROWS",
-                [V("VALUE", 0), V("OTHER", 0)],
-                is_repeated=V.Repeated.DICT_SECTION,
-            )
-        ]
-    )
-    parameters = definition.create_object()
-    parameters.ROWS.set({1: {"VALUE": 1, "OTHER": 10}, 2: {"VALUE": 2}})
+@pytest.mark.parametrize("dictionary", [False, True])
+def test_repeated_set_replaces_or_merges_values(dictionary):
+    parameters = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("ROWS", [V("VALUE", 0), V("OTHER", 0)],
+                                  is_repeated=V.Repeated.DICT_SECTION if dictionary else True)
+    ]).create_object()
+    rows = parameters.ROWS
+    initial = [{"VALUE": 1, "OTHER": 10}, {"VALUE": 2}]
+    update = [{"VALUE": 3}]
 
-    parameters.ROWS.set({1: {"VALUE": 3}})
-    assert list(parameters.ROWS) == [1]
-    assert parameters.ROWS[1].VALUE() == 3
-    assert parameters.ROWS[1].OTHER() == 0
+    def values(items):
+        return dict(enumerate(items, 1)) if dictionary else items
 
-    parameters.ROWS.set({1: {"VALUE": 1, "OTHER": 10}, 2: {"VALUE": 2}})
-    parameters.ROWS.set({1: {"VALUE": 3}}, merge=True)
-    assert list(parameters.ROWS) == [1, 2]
-    assert parameters.ROWS[1].VALUE() == 3
-    assert parameters.ROWS[1].OTHER() == 10
-    assert parameters.ROWS[2].VALUE() == 2
+    def snapshot():
+        return [(rows[i].VALUE(), rows[i].OTHER()) for i in rows]
 
-    parameters.ROWS._definition.validators = (repeated_validator_reject_two,)
-    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-        parameters.ROWS.set({1: {"VALUE": 2}}, merge=True)
-
-    assert list(parameters.ROWS) == [1, 2]
-    assert parameters.ROWS[1].VALUE() == 3
-    assert parameters.ROWS[2].VALUE() == 2
-
-
-def test_list_repeated_set_replaces_or_merges_values():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "ROWS",
-                [V("VALUE", 0)],
-                is_repeated=True,
-            )
-        ]
-    )
-    parameters = definition.create_object()
-    parameters.ROWS.set([{"VALUE": 1}, {"VALUE": 2}])
-
-    parameters.ROWS.set([{"VALUE": 3}])
-    assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [3]
-
-    parameters.ROWS.set([{"VALUE": 1}, {"VALUE": 2}])
-    parameters.ROWS.set([{"VALUE": 3}], merge=True)
-    assert [parameters.ROWS[i].VALUE() for i in parameters.ROWS] == [1, 2, 3]
+    rows.set(values(initial))
+    rows.set(values(update))
+    assert snapshot() == [(3, 0)]
+    if dictionary:
+        assert list(rows) == [1]
+    rows.set(values(initial))
+    rows.set(values(update), merge=True)
+    assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
+    if dictionary:
+        assert list(rows) == [1, 2]
+        rows._definition.validators = (repeated_validator_reject_two,)
+        with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+            rows.set({1: {"VALUE": 2}}, merge=True)
+        assert list(rows) == [1, 2]
+        assert snapshot() == [(3, 10), (2, 0)]
 
 
 def test_list_repeated_parse_merge_attaches_metadata_to_new_rows():
