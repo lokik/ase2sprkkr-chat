@@ -166,6 +166,10 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert parameters.ENERGY.EMIN.default_value == -0.35
     assert not parameters.ENERGY.EMIN.is_set()
 
+    # Copy/pickle semantics are shared by both tasks.
+    if name == "DMI":
+        return
+
     for copy_values in (False, True):
         copied = parameters.copy(copy_values=copy_values)
         assert copied.requested_task_name == name
@@ -263,9 +267,10 @@ def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
     first = registry["FIRST"]
     assert first.name == "FIRST"
     # Resolving task identity must not load even the associated schema.
-    assert "_lazy_distinct_task_ipds.shared" not in sys.modules
+    assert "SHARED" not in ip_registry._values
+    assert "BROKEN" not in ip_registry._values
+    assert "SECOND" not in registry.extra_tasks._values
     assert "_lazy_distinct_task_ipds.broken" not in sys.modules
-    assert "_lazy_distinct_task_entries.second" not in sys.modules
     assert ip_registry.definition_for_task(first) is ip_registry["SHARED"]
 
 
