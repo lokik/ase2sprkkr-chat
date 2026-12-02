@@ -1,16 +1,18 @@
 """Scientifically meaningful result tabs are selected by task metadata."""
+from pathlib import Path
+
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.outputs.task_result import TaskResult
 
+
 def _assemble(result):
     for option in result.files.items().values():
-        from pathlib import Path
         Path(option.path()).touch()
     result.to_file_manifest()
-    return result
 
 
 def _result(parameters, directory):
+    parameters.CONTROL.POTFIL = "Fe.pot"
     return TaskResult(
         parameters, None, str(directory), task_name=parameters.task_name
     )
@@ -44,6 +46,7 @@ def test_dos_data_is_presented_but_log_and_input_are_not(tmp_path, monkeypatch):
 
     monkeypatch.setattr(InputParameters, "result_files", unexpected)
     monkeypatch.setattr(InputParameters, "output_files", unexpected)
+    monkeypatch.setattr(p.input_parameters_registry, "files_for_task", unexpected)
     assert list(result.result_values) == ["DOS"]
     assert set(result.output_values) == {"DOS", "output", "input"}
 
@@ -59,8 +62,7 @@ def test_jxc_result_patterns_include_multiple_agr_outputs(tmp_path):
     result.files.add_file("unrelated", "Fe_JXC_tmp.dat")
 
     _assemble(result)
-    assert {"jxc", "plot1", "plot2"} <= set(result.result_values)
-    assert "unrelated" not in result.result_values
+    assert set(result.result_values) == {"jxc", "plot1", "plot2"}
     assert "unrelated" in result.output_values
 
 

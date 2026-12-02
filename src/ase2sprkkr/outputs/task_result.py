@@ -392,11 +392,10 @@ class TaskResult:
             selection=selection,
             task_declarations=task_declarations,
         )
-        if self.run_record is None and self.file_manifest is None:
-            self.file_manifest = manifest
-            self._imported_manifest = True
-            if task_declarations is not None:
-                register_declared_result_files(self, task_declarations[1], manifest)
+        self.file_manifest = manifest
+        self._imported_manifest = True
+        if task_declarations is not None:
+            register_declared_result_files(self, task_declarations[1], manifest)
         return manifest
 
     @classmethod

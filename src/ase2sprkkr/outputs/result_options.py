@@ -75,6 +75,8 @@ class FileAttribution(Enum):
 
 
 class OutputFileOption(OutputOption):
+    scientific = False
+
     def __init__(self, definition, container=None, value=None):
         super().__init__(definition, container, value)
         self.clear_attribution()
@@ -301,8 +303,6 @@ class OutputFileOption(OutputOption):
     def path(self):
         owner = self._container.result
         return owner.path_to(self.name) if owner is not None else os.fspath(self())
-
-    scientific = False
 
     @property
     def file_type(self):
