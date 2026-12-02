@@ -50,13 +50,13 @@ class SPC:
     def KY(self): return self._field(1)
 
 
-@pytest.mark.parametrize("mode,np_", [("energy",1),("energy",2),("kx_ky",2)])
+@pytest.mark.parametrize("mode,np_", [("energy",1),("energy",2),("energy",3),("kx_ky",2)])
 def test_native_modes(tmp_path, mode, np_):
     spc=SPC(mode,np_)
     dest=tmp_path/"map.nxs"
     with pytest.warns(UserWarning,match="No SPR-KKR input"):
         assert write_arpes_nexus(spc,dest)==dest
-    expected=(2,2,3) if mode=="energy" and np_>1 else (
+    expected=(2,np_,3) if mode=="energy" and np_>1 else (
         (2,3) if mode=="energy" else (np_,3)
     )
     with h5py.File(dest) as f:
