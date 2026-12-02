@@ -352,6 +352,7 @@ def test_import_keeps_task_write_policy_and_required_tau_input(tmp_path, monkeyp
     result.files.add_file("TAUDIR", tau)
 
     manifest = result.to_file_manifest()
-    assert any(entry.local_path == str(tau) for entry in manifest.inputs)
+    assert next(entry for entry in manifest.inputs
+                if entry.local_path == str(tau)).availability_state == "available"
     assert not manifest.outputs.caches
     assert next(entry for entry in manifest.inputs if entry.local_path == str(generated)).write

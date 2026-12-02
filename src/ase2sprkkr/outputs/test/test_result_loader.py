@@ -801,7 +801,7 @@ def test_input_rewrite_after_parse_cannot_adopt_new_version(tmp_path, monkeypatc
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    with pytest.raises(RuntimeError, match="Native input changed after parsing"):
+    with pytest.raises(RuntimeError, match="File changed after parsing"):
         ResultLoader().load_file(output)
 
 
@@ -996,3 +996,22 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     assert result.file_manifest.outputs.captured_at is not None
     assert result.files["DOS"].is_current()
     assert result.run_record is None
+
+
+@pytest.mark.parametrize("observed_first", (True, False))
+def test_import_preserves_earlier_observation_across_parser_aliases(tmp_path, observed_first):
+    from ase2sprkkr.outputs import FileAttribution
+
+    path = tmp_path / "source.dat"
+    path.write_text("original")
+    observed = FileVersion.capture(path, digest=False)
+    path.write_text("replacement")
+    result = TaskResult(None, None, tmp_path, task_name="DOS")
+    for name in (("parsed", "alias") if observed_first else ("alias", "parsed")):
+        item = result.files.add_file(name, path)
+        if name == "parsed":
+            item.set_attribution(FileAttribution.LIKELY, observed_version=observed)
+
+    with pytest.raises(RuntimeError, match="File changed after parsing"):
+        ResultLoader().associate_result(result)
+    assert result.file_manifest is None

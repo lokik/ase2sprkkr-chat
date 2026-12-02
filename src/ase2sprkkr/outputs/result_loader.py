@@ -363,20 +363,27 @@ class ResultLoader:
             require_outputs=result.return_code == 0,
         )
         register_declared_result_files(result, declarations.get("output", ()), selection)
-        sources, excluded = {}, set()
-        for name, item in result.files.items().items():
-            try:
-                path = Path(os.path.abspath(Path(item.path()).expanduser()))
-            except (OSError, ValueError):
-                continue
-            if path not in sources:
-                observed = versions.get(path, item.observed_version)
-                if observed is None:
-                    observed = self._observe_source(path)
-                elif not observed.is_current(path):
-                    raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
-                sources[path] = versions[path] = observed
-            observed = sources[path]
+        registered = [(Path(os.path.abspath(item.path())), item)
+                      for item in result.files.items().values()]
+        for path, item in registered:
+            observed = item.observed_version
+            if observed is not None:
+                previous = versions.get(path)
+                if previous is not None and (previous.fingerprint != observed.fingerprint
+                        or previous.digest is not None and observed.digest is not None
+                        and previous.digest != observed.digest):
+                    raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
+                if previous is None or previous.digest is None:
+                    versions[path] = observed
+        for path, observed in versions.items():
+            if observed.fingerprint is not None and not observed.is_current(path):
+                raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
+
+        excluded = set()
+        for path, item in registered:
+            if path not in versions:
+                versions[path] = self._observe_source(path)
+            observed = versions[path]
             if item._rejected_attribution():
                 excluded.add(path)
             elif observed.fingerprint is None:
@@ -384,6 +391,9 @@ class ResultLoader:
             else:
                 item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
                                      evidence="output_or_input_reference")
+        excluded.update(Path(entry.local_path) for entry in (*selection.inputs, *selection.outputs.entries)
+                        if entry.kind == "file" and Path(entry.local_path) in versions
+                        and versions[Path(entry.local_path)].fingerprint is None)
 
         input_candidates = None
         if output is not None and "input" not in result.files and result._input_parameters is None:
@@ -403,8 +413,11 @@ class ResultLoader:
         result._imported_manifest = True
         for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.entries):
             if entry.version is not None:
-                sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
-        result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
+                versions.setdefault(Path(entry.local_path), entry.version)
+        result._source_snapshot = _ResultSources(
+            tuple((path, FileVersion(version.fingerprint)) for path, version in versions.items()),
+            input_candidates,
+        )
         if message := result.file_manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
 
