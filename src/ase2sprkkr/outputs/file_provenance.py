@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 from typing import TYPE_CHECKING
 import os
 
@@ -63,14 +64,9 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
     # inspection, but its values cannot safely resolve the new task's file
     # declarations. Keep observed output files available independently.
     try:
-        parameters.task_definition_required()
+        return parameters, parameters.file_declarations(str(result.directory), *kinds)
     except TaskSchemaError:
         return parameters, {}
-    directory = str(result.directory)
-    return parameters, {
-        kind: getattr(parameters, f"{kind}_files")(directory)
-        for kind in kinds
-    }
 
 
 
@@ -171,18 +167,21 @@ def import_declarations(result, parameters, declarations, *, output_path=None):
         raise ValueError("An imported manifest must refer to the parsed OUT")
     from ..input_parameters.task_file import as_file_spec
 
-    # Keep task declarations intact. KKRunner owns duplicate and role validation.
-    specs = {role: list(map(as_file_spec, declarations.get(role, ())))
+    # Resolve declaration paths once, before comparing native file references.
+    # KKRunner still owns duplicate and role validation.
+    def file_spec(declaration):
+        spec = as_file_spec(declaration)
+        path = absolute(spec.pathname)
+        return spec if path == spec.pathname else replace(spec, pathname=path)
+
+    specs = {role: list(map(file_spec, declarations.get(role, ())))
              for role in ("input", "output", "cache")}
 
     def covers(path, spec):
-        return declaration_matches(path, absolute(spec.pathname),
+        return declaration_matches(path, spec.pathname,
                                    pattern=spec.kind == "pattern", directory=spec.kind == "directory")
 
-    def add_reference(value, role, *, explicit=False, kind="file", optional=False):
-        if not value:
-            return
-        path = absolute(value)
+    def add_reference(path, role, *, explicit=False, kind="file", optional=False):
         if path == output and not explicit:
             return
         declared = specs[role] if explicit else (spec for group in specs.values() for spec in group)
@@ -190,17 +189,18 @@ def import_declarations(result, parameters, declarations, *, output_path=None):
             specs[role].append(FileSpec(path, kind=kind, optional=optional))
 
     if parameters is not None:
-        add_reference(parameters.CONTROL.POTFIL(), "input", explicit=True)
+        if potential := parameters.CONTROL.POTFIL():
+            add_reference(absolute(potential), "input", explicit=True)
     else:
         task = _result_task(result)
         if task is not None and task.infer_output_files is not None:
             for filename in task.infer_output_files(result):
-                add_reference(filename, "output", optional=True)
+                add_reference(absolute(filename), "output", optional=True)
 
-    primary = None if result.input_file is None else absolute(result.input_file)
+    primary = None if result.input_file is None else os.fspath(result.input_file)
     for name, option in result.files.items().items():
         name = str(name).casefold()
-        path = absolute(option.path())
+        path = option.path()
         if name == "output":
             continue
         if name == "input":
@@ -214,7 +214,7 @@ def import_declarations(result, parameters, declarations, *, output_path=None):
             # Native evidence refines the task's provisional SFN cache role.
             # Do not silently override other explicit task declarations.
             cache = [spec for spec in specs["cache"]
-                     if spec.kind == "file" and absolute(spec.pathname) == path]
+                     if spec.kind == "file" and spec.pathname == path]
             if len(cache) == 1:
                 specs["cache"].remove(cache[0])
             add_reference(path, "output" if result.sfn_generated else "input", explicit=True)
