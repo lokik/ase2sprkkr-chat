@@ -13,9 +13,9 @@ _EXECUTABLE_BANNER = re.compile(
     rb"(?m)^[ \t]*\*[ \t]*(KKR[A-Z0-9_]+)[ \t]+VERSION\b",
     re.IGNORECASE,
 )
-_TASK_LINE = re.compile(
-    rb"^[ \t]*TASK[ \t]*=[ \t]*([A-Z][A-Z0-9_]*)[ \t]*(?:\r?\n)?$",
-    re.IGNORECASE,
+NATIVE_TASK_LINE = re.compile(
+    rb"^[ \t]*TASK[ \t]*=[ \t]*([A-Z][A-Z0-9_]*)[ \t]*\r?$",
+    re.MULTILINE | re.IGNORECASE,
 )
 _FILES_LINE = re.compile(rb"^[ \t]*FILES:[ \t]*(?:\r?\n)?$", re.IGNORECASE)
 # The SCF-cycle "pot-file:" entry names the produced potential; FILES/potential
@@ -47,7 +47,7 @@ def probe_scf_output(file: str | Path, *, find_potential=False):
                 if not line:
                     break
                 remaining -= len(line)
-                task = _TASK_LINE.match(line)
+                task = NATIVE_TASK_LINE.match(line)
                 if task is not None:
                     value = task.group(1).upper()
                     if value != b"NONE":
