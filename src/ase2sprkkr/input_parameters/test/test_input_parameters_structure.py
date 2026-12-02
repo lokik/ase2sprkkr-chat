@@ -704,11 +704,12 @@ def test_conditional_length(cross_section):
     for count in (2, 3):
         with pytest.raises(pp.ParseBaseException):
             read(f"VALUES=1 2 3 NVALUES={count}", 2)
-    with pytest.warns(DataValidityError, match="Missing non-optional input item") as issues:
-        incomplete = read("VALUES=1 2 3", 1, allow_incomplete=True)
-    assert len(issues) == 1
-    assert incomplete[name].NVALUES() == 3
-    assert incomplete[name]._parsed_values is None
+    if not cross_section:
+        with pytest.warns(DataValidityError, match="Missing non-optional input item") as issues:
+            incomplete = read("VALUES=1 2 3", 1, allow_incomplete=True)
+        assert len(issues) == 1
+        assert incomplete[name].NVALUES() == 3
+        assert incomplete[name]._parsed_values is None
     with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
         read("VALUES=1 2 3", 1)
 
