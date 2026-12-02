@@ -68,7 +68,7 @@ def test_direct_follow_accepts_both_stream_paths(monkeypatch, paths_first):
         return {"state": "finished"}
     monkeypatch.setattr(LocalTarget, "follow", follow)
     paths = ("--stdout-path", "stdout.out", "--stderr-path", "stderr.out")
-    identity = ("--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"}))
+    identity = ("--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"}))
     arguments = (*paths, *identity) if paths_first else (*identity, *paths)
     remote.run(_parse("follow", *arguments), None)
     assert calls[0]["stdout_path"] == "stdout.out"
@@ -144,7 +144,7 @@ def test_direct_status_avoids_persistence(monkeypatch, capsys):
         assert len(identifiers) == 1
         return [{"state": "running"}]
     monkeypatch.setattr(LocalTarget, "call", call)
-    remote.run(_parse("status", "--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"})), None)
+    remote.run(_parse("status", "--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"})), None)
     assert json.loads(capsys.readouterr().out)["state"] == "running"
 
 
@@ -226,7 +226,7 @@ def test_cancel_persisted_and_direct(monkeypatch, capsys):
     monkeypatch.setattr(LocalTarget, "call", call)
     remote.run(_parse("cancel", "run-123"), None)
     assert json.loads(capsys.readouterr().out)["state"] == "running"
-    remote.run(_parse("cancel", "--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"})), None)
+    remote.run(_parse("cancel", "--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"})), None)
     assert json.loads(capsys.readouterr().out)["state"] == "cancelled"
 
 

@@ -84,7 +84,8 @@ def test_save_input_cannot_overwrite_reserved_potential(tmp_path):
 
 
 def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization(tmp_path):
-    from kkrunner import MemoryRunStore, RunManager, RunStore, RunRecord
+    from kkrunner import MemoryRunStore, RunManager, RunStore
+    from kkrunner.runs import RunRecord
     from kkrunner.files import FileManifest
     from kkrunner.runs import DuplicateSubmissionError
 
