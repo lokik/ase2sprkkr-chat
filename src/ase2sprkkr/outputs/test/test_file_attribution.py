@@ -80,10 +80,11 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path, digest):
         assert option.attribution_evidence == "recorded_file_missing"
     with pytest.raises(HistoricalFileMismatchError):
         option.require_current()
-    option.remove()
-    assert "saved" not in result.files and not result.file_is_current(path)
+    unregistered = TaskResult(None, None, tmp_path, task_name="DOS")
+    unregistered.run_record = result.run_record
+    assert not unregistered.file_is_current(path)
     with pytest.raises(HistoricalFileMismatchError):
-        result.require_current_file(path)
+        unregistered.require_current_file(path)
 
 
 def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
