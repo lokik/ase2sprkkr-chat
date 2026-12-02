@@ -275,12 +275,17 @@ class OutputFileOption(OutputOption):
         """Can this file's *current bytes* be used by its owning result?"""
         return self._assess_file()[2] is not None
 
-    def require_current(self):
-        """Validate this file once, raising for missing or wrong bytes."""
-        if not self._assess_file()[2]:
+    def _require_current_fingerprint(self):
+        fingerprint = self._assess_file()[2]
+        if fingerprint is None:
             raise OSError(
                 f"Result file is missing, overwritten, or not attributed: {self.path()}"
             )
+        return fingerprint
+
+    def require_current(self):
+        """Validate this file once, raising for missing or wrong bytes."""
+        self._require_current_fingerprint()
         return self.path()
 
     def path(self):

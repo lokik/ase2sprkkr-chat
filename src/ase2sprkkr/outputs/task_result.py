@@ -315,15 +315,19 @@ class TaskResult:
 
         if not isinstance(file, OutputFileOption) or file._container.result is not self:
             raise ValueError("A parsed result file must belong to this TaskResult")
-        path = file.require_current()
+        path = file.path()
+        fingerprint = file._require_current_fingerprint()
         # An associated result provides the authoritative potential lazily.
         # Merely asking for its filename must not parse the potential either.
-        return read_plottable_file(
+        parsed = read_plottable_file(
             path,
             try_only=file.file_type,
             potential=potential,
             potential_source=self if potential is None else None,
         )
+        if not FileVersion(fingerprint).is_current(path):
+            raise OSError(f"Result file changed during parsing: {path}")
+        return parsed
 
     def new_task(self, task):
         """Create a fresh calculator for *task* using values from this result."""

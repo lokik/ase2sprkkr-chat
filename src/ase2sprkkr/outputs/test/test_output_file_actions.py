@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from ase2sprkkr.outputs.result_options import (
-    OutputFileOption, create_output_section, generated_output,
+    create_output_section, generated_output,
 )
 from ase2sprkkr.outputs.task_result import TaskResult
 
@@ -70,13 +70,22 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
 
 
 def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch):
-    option, _ = _file(tmp_path)
+    option, path = _file(tmp_path)
     calls = []
-    monkeypatch.setattr(OutputFileOption, "parsed_file", lambda self: SimpleNamespace(
-        plot=lambda **kw: calls.append(kw) or "plot",
-    ))
+    parsed = SimpleNamespace(plot=lambda **kw: calls.append(kw) or "plot")
+    monkeypatch.setattr("ase2sprkkr.result_files.read_plottable_file",
+                        lambda *a, **k: parsed)
     assert option.plot(show=False, color="black") == "plot"
     assert calls == [{"show": False, "color": "black"}]
+
+    def overwrite(*args, **kwargs):
+        path.write_text("changed during parsing")
+        return parsed
+
+    monkeypatch.setattr("ase2sprkkr.result_files.read_plottable_file", overwrite)
+    with pytest.raises(OSError, match="changed during parsing"):
+        option.plot(show=False)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("task,expected", [("ARPES", True), ("SPLEED", False),
