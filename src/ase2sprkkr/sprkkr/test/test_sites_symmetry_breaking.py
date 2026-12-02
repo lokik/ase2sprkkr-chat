@@ -12,9 +12,16 @@ from ..reference_systems import ReferenceSystem
 from ..sprkkr_atoms import SPRKKRAtoms
 
 
-@pytest.fixture
-def shared_sites():
+@pytest.fixture(scope="module")
+def pristine_atoms():
     atoms = SPRKKRAtoms("NaCl")
+    _ = atoms.sites
+    return atoms
+
+
+@pytest.fixture
+def shared_sites(pristine_atoms):
+    atoms = pristine_atoms.copy()
     first, second = atoms.sites
     second.site_type = first.site_type
     return first, second
@@ -49,9 +56,9 @@ def test_occupation_mutation_requires_detachment(shared_sites, operation):
         "clean": lambda site: site.occupation.clean(),
         "replace_type": lambda site: site.occupation.replace_type("Na", "Fe"),
     }
-    check_detached_mutation(first, second, mutations[operation], lambda site: site.occupation.to_dict())
-    assert first.occupation.to_dict() != initial
-    assert sum(first.occupation.to_dict().values()) == pytest.approx(1.0)
+    check_detached_mutation(first, second, mutations[operation], lambda site: site.occupation.to_dict(True))
+    assert first.occupation.to_dict(True) != initial
+    assert sum(first.occupation.to_dict(True).values()) == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("operation", ["setter", "remesh", "inplace"])
