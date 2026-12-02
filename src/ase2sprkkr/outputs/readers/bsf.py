@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass
 from math import ceil
@@ -10,6 +9,7 @@ from math import ceil
 from ..task_result import TaskResult, KkrOutputReader
 from ..progress import ProgressInfo
 from .default import DefaultOutputParser
+from ...common.process_output_reader import ObservedLineStream
 from ...common.decorators import cached_property
 
 
@@ -84,26 +84,6 @@ class BsfRankProgressInfo:
     def completed(self):
         # The current loop has only *started*, not finished.
         return max(0, self.entered - 1)
-
-
-class _BsfHeaderStream:
-    """Preserve MPI metadata from lines skipped by the standard FILES reader."""
-
-    def __init__(self, source, on_line):
-        self.source = source
-        self.on_line = on_line
-
-    async def readline(self):
-        line = await self.source.readline()
-        if line:
-            self.on_line(line.decode("utf8", errors="replace"))
-        return line
-
-    def __fspath__(self):
-        return os.fspath(self.source)
-
-    def __getattr__(self, name):
-        return getattr(self.source, name)
 
 
 class BsfOutputParser(DefaultOutputParser):
@@ -285,13 +265,9 @@ class BsfOutputParser(DefaultOutputParser):
 
     async def read_output(self, stdout, result):
         await self.read_commons(
-            _BsfHeaderStream(stdout, self._consume_line), result
+            ObservedLineStream(stdout, self._consume_line), result
         )
-        result.output_lines = []
-        async for raw_line in stdout:
-            line = raw_line.decode("utf8", errors="replace").rstrip()
-            result.output_lines.append(line)
-            self._consume_line(line)
+        await self.read_output_lines(stdout, result, self._consume_line)
         result.bsf_negative_warnings = self.negative_warnings
         result.bsf_mode = self.mode
         return result
