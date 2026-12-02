@@ -76,6 +76,11 @@ def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
     # preserve the canonical file declaration from the effective task.
     manifest = result.to_file_manifest()
     assert {Path(entry.local_path).name for entry in manifest.outputs} == {"Fe_DOS.dos"}
+    required, = manifest.outputs
+    assert not required.optional
+    assert required.availability_state == "failed"
+    assert "missing" in required.availability_message
+    assert "DOS" not in result.output_values
     assert "DOS" not in result.files
     assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
 
@@ -155,22 +160,6 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     manifest = result.to_file_manifest()
     assert tau.as_posix() in {item.file.local_path for item in manifest.caches}
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs}
-
-
-def test_missing_mandatory_output_reported_but_remains_in_manifest(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
-    manifest = result.to_file_manifest()
-    required = next(file for file in manifest.outputs if file.local_path.endswith("Fe_DOS.dos"))
-    assert not required.optional
-    assert required.availability_state == "failed"
-    assert "missing" in required.availability_message
-    assert "DOS" not in result.output_values
 
 
 def test_missing_parsed_result_file_has_no_actions(tmp_path):
