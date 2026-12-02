@@ -346,9 +346,8 @@ class ResultLoader:
             observed = item.observed_version
             if observed is not None:
                 previous = versions.get(path)
-                if previous is not None and (previous.fingerprint != observed.fingerprint
-                        or previous.digest is not None and observed.digest is not None
-                        and previous.digest != observed.digest):
+                if previous is not None and not (
+                        previous.matches(observed) or observed.matches(previous)):
                     raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
                 if previous is None or previous.digest is None:
                     versions[path] = observed
