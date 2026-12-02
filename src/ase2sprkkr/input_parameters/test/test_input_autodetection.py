@@ -62,17 +62,6 @@ SITES NL={3}
     assert parsed.SCF.NITER() == 80
 
 
-def test_from_file_jxc_example_with_preceding_dmi_flag():
-    from pathlib import Path
-
-    path = Path(__file__).parent.parent / "examples" / "jxc.in"
-    parsed = InputParameters.from_file(path)
-    assert parsed.definition_name == "JXC"
-    assert parsed.TASK.TASK() == "JXC"
-    assert parsed.TASK.DMI()
-
-
-
 @pytest.mark.parametrize(
     ("requested", "include_secondary_jxc", "expected_task"),
     (

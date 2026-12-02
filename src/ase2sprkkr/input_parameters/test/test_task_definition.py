@@ -88,30 +88,6 @@ def test_task_definition_requires_schema_name(schema, error, message):
         TaskDefinition(schema)
 
 
-def test_task_definition_dataclass_replace_uses_canonical_reader_field():
-    task = TaskDefinition("SCF", output_reader="SCF", supports={"3d", "2d", "embedded"})
-
-    replaced = replace(task, output_reader_name="DOS")
-
-    assert replaced.output_reader_name == "DOS"
-    assert replaced.supports == frozenset({"3d", "2d", "embedded"})
-    assert replace(task) == task
-
-
-def test_task_definition_normalizes_identifiers_but_preserves_executable_name():
-    task = TaskDefinition(
-        " scf ",
-        name=" scf ",
-        executable=" KkrScf ",
-        output_reader=" scf ",
-    )
-
-    assert task.input_parameters_definition_name == "SCF"
-    assert task.name == "SCF"
-    assert task.executable == " KkrScf "
-    assert task.output_reader_name == "SCF"
-
-
 @pytest.mark.parametrize(
     ("kwargs", "error", "message"),
     [
@@ -135,35 +111,31 @@ def test_task_definition_rejects_invalid_scalar_metadata(kwargs, error, message)
         TaskDefinition("SCF", **kwargs)
 
 
-@pytest.mark.parametrize("field", ["input_files", "output_files", "cache_files"])
-def test_task_definition_file_template_contract(field):
-    task = TaskDefinition("SCF", **{field: (Path("{dataset}.dat"),)})
-    assert getattr(task, field) == (TaskFile("{dataset}.dat"),)
-    assert isinstance(getattr(task, field)[0], TaskFile)
-    hash(task)
-    with pytest.raises(TypeError, match=rf"{field}\[0\]"):
-        TaskDefinition("SCF", **{field: ([1, 2],)})
-    with pytest.raises(TypeError, match="iterable of path-like strings"):
-        TaskDefinition("SCF", **{field: "{dataset}.dat"})
-
-
 def test_task_definition_is_an_immutable_value_object():
     first = TaskDefinition(
-        "scf",
-        name="scf",
-        executable="kkrscf",
-        output_reader="scf",
+        " scf ",
+        name=" scf ",
+        executable=" KkrScf ",
+        output_reader=" scf ",
+        supports={"3d", "2d", "embedded"},
         output_files=("{dataset}.out",),
     )
     second = TaskDefinition(
         "SCF",
         name="SCF",
-        executable="kkrscf",
+        executable=" KkrScf ",
         output_reader_name="SCF",
+        supports={"3d", "2d", "embedded"},
         output_files=("{dataset}.out",),
     )
 
+    assert first.input_parameters_definition_name == first.name == first.output_reader_name == "SCF"
+    assert first.executable == " KkrScf "
     assert first == second
+    replaced = replace(first, output_reader_name="DOS")
+    assert replaced.output_reader_name == "DOS"
+    assert replaced.supports == frozenset({"3d", "2d", "embedded"})
+    assert replace(first) == first
     assert hash(first) == hash(second)
     with pytest.raises(FrozenInstanceError):
         first.output_reader_name = "BSF"
@@ -223,8 +195,9 @@ def test_optional_file_metadata_affects_task_identity():
 @pytest.mark.parametrize("kind", ("input", "output", "cache"))
 def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
     from dataclasses import fields
+    field = f"{kind}_files"
     file = TaskFile("{dataset}.dos", type="DOS", info="DOS", optional=True)
-    task = TaskDefinition("SCF", **{f"{kind}_files": ("input.dat", file)})
+    task = TaskDefinition("SCF", **{field: (Path("input.dat"), file)})
     declarations = getattr(task, f"{kind}_files")
     assert declarations == (TaskFile("input.dat"), file)
     assert declarations[1] is file
@@ -232,7 +205,12 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
     assert not hasattr(task, f"{kind}_file_templates")
 
     replaced_task = replace(task, executable="custom-executable")
-    assert getattr(replaced_task, f"{kind}_files") == declarations
+    assert getattr(replaced_task, field) == declarations
+    hash(task)
+    with pytest.raises(TypeError, match=rf"{field}\\[0\\]"):
+        TaskDefinition("SCF", **{field: ([1, 2],)})
+    with pytest.raises(TypeError, match="iterable of path-like strings"):
+        TaskDefinition("SCF", **{field: "{dataset}.dat"})
 
 
 def test_task_execution_rejects_cross_schema_selector_without_retargeting():
