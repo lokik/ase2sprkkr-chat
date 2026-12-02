@@ -225,7 +225,7 @@ def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
     assert result.files[startup.name].file_type == "dos"
 
 
-def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
+def test_spectra_are_registered_during_import(tmp_path):
     parameters = _parameters("ARPES")
     spc = _declare_file(parameters, tmp_path, ".spc")
     spc.write_bytes(b"SPC result")
@@ -234,33 +234,40 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
-    # SPC is registered by ArpesResult, not added under an unrelated filename.
+    # The canonical SPC key already exists before the first presentation.
     assert spc.name not in result.files
-    assert "SPC" in result.output_values
     assert result.files["SPC"].path() == str(spc)
+    assert result.spc_filenames == (str(spc),)
+    assert "SPC" in result.output_values
     assert sum(x.path() == str(spc) for x in result.files.items().values()) == 1
 
 
-def test_recorded_spectra_do_not_adopt_later_files(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
+def test_recorded_spectra_do_not_adopt_later_files(tmp_path, monkeypatch):
+    from kkrunner.files import FileManifest
     from kkrunner.files.availability import capture_local_manifest
 
     parameters = _parameters("ARPES")
+    output = tmp_path / "run.out"
     selected = tmp_path / "captured_data.spc"
+    output.write_bytes(b"OUT")
     selected.write_bytes(b"captured spectrum")
-    files = capture_local_manifest(FileManifest(outputs=OutputFiles((FileEntry(selected),))))
+    files = capture_local_manifest(FileManifest.from_declarations(
+        output_file=output, output_files=(selected,),
+    ))
     late = _declare_file(parameters, tmp_path, ".spc")
     late.write_bytes(b"unrelated spectrum")
-    result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
-    result.file_manifest = files
+    reader = parameters.output_reader(directory=str(tmp_path))
+    def parse(output, error, results, code):
+        results[0].files.add_file("native-spectrum", str(selected))
+        return None, None, code
 
-    assert result.spc_filenames == (str(selected),)
-    assert result.output_values["SPC"].path() == str(selected)
+    monkeypatch.setattr(reader.parser, "read_from_file", parse)
     selected.unlink()
-    reopened = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
-    reopened.file_manifest = files
+    reopened = reader.read_from_file(output, file_manifest=files)
     assert reopened.spc_filenames == (str(selected),)
-    assert reopened.output_values["SPC"].actions() == ("open_directory",)
+    assert reopened.files["native-spectrum"].file_type == "spc"
+    assert "SPC" not in reopened.files
+    assert reopened.output_values["native-spectrum"].actions() == ("open_directory",)
 
 
 def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
@@ -275,6 +282,8 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
     assert spc.name not in result.files
+    assert "SPC" not in result.files
+    assert result.spc_filenames == ()
     assert "SPC" not in result.output_values
 
 
