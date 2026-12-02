@@ -1,7 +1,8 @@
 """The ARPES reader and result."""
 
 from ..task_result import TaskResult, KkrOutputReader
-from .default import DefaultOutputParser, ObservedHeaderStream
+from .default import DefaultOutputParser
+from ...common.process_output_reader import ObservedLineStream
 from ...common.decorators import cached_property
 import warnings
 import re
@@ -195,13 +196,8 @@ class ArpesOutputParser(DefaultOutputParser):
             self.emit_info("arpes_finished", None)
 
     async def read_output(self, stdout, result):
-        await self.read_commons(ObservedHeaderStream(stdout, self.observe_line), result)
-        result.output_lines = []
-        async for raw_line in stdout:
-            line = raw_line.decode("utf-8", errors="replace").rstrip()
-            result.output_lines.append(line)
-            self.observe_line(line)
-        return result
+        await self.read_commons(ObservedLineStream(stdout, self.observe_line), result)
+        return await self.read_output_lines(stdout, result, self.observe_line)
 
 
 class ArpesProgressParser(ArpesOutputParser):
