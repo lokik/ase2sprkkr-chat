@@ -2,7 +2,7 @@
 
 import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityErrors
 
 
 @pytest.mark.parametrize("task,option,value,message", [
@@ -30,7 +30,7 @@ def test_native_mode_restriction(task, option, value, message):
 
 @pytest.mark.parametrize("task,section,option,value", [
     (task, "ENERGY", "NE", value)
-    for task in ("BONDING","BSDOSIJ","PHAGEN","PLOTPRS","TORQUE","FSCAT","PSHIFT","SOCPAR")
+    for task in ("BONDING","BSDOSIJ","PHAGEN","PLOTPRS","TORQUE","FSCAT","PSHIFT","SOCPAR","JXC")
     for value in (0,-1)
 ] + [
     ("BONDING","ENERGY","NE",1),
@@ -46,3 +46,53 @@ def test_invalid_native_count(task, section, option, value):
     p.CONTROL.POTFIL = "Fe.pot"
     with pytest.raises(DataValidityError):
         p[section][option].set(value)
+
+
+# Keep per-task declarations explicit: sharing a validator does not prove that
+# each native task selects it.
+@pytest.mark.parametrize("task,section,option,value", [
+    *(("BONDING", s, n, v) for s, n, v in [
+        ("TAU", "BZINT", "POINTS"), ("TAU", "MOL", False),
+        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("MODE", "MODE", "SP-SREL"),
+        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [3, 5]), ("ENERGY", "NE", [300, 30]),
+    ]),
+    *(("BSDOSIJ", s, n, v) for s, n, v in [
+        ("ENERGY", "GRID", 5), ("ENERGY", "GRID", [3, 5]),
+        ("ENERGY", "NE", [30, 10]), ("ENERGY", "SPLITSS", True),
+        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"),
+        ("MODE", "MODE", "SP-SREL"), ("CONTROL", "NONMAG", True),
+        ("TAU", "BZINT", "WEYL"),
+    ]),
+    *(("PHAGEN", s, n, v) for s, n, v in [
+        ("SCF", "FULLPOT", True), ("SCF", "VXC", "PBE"), ("SCF", "VXC", "PW92"),
+        ("MODE", "OP", "DMFT"), ("MODE", "OP", "LDA+U"),
+        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [5, 3]), ("ENERGY", "NE", [32, 10]),
+    ]),
+    *(("STONER", "ENERGY", n, v) for n, v in [
+        ("GRID", 3), ("NE", 2), ("ImE", .01), ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.),
+    ]),
+    *((task, "ENERGY", n, v) for task, grid, ne in [
+        ("JALF", [5, 3], [30, 10]), ("JORB", [5, 3], [30, 10]),
+        ("FMAG", [5, 3], [30, 10]), ("TORQUE", [8, 3], [36, 10]),
+    ] for n, v in [("SPLITSS", True), ("GRID", grid), ("NE", ne)]),
+])
+def test_native_save_restriction(task, section, option, value):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = {"BONDING": "molecule.pot", "PHAGEN": "Cu.pot",
+                        "TORQUE": "rotated.pot"}.get(task, "Fe.pot")
+    p[section][option].set(value)
+    with pytest.raises(DataValidityError):
+        p.validate("save")
+
+
+@pytest.mark.parametrize("section,option,value,message", [
+    *(("MODE", "MODE", mode, "FREL") for mode in ("NREL", "SREL", "SP-SREL")),
+    ("CONTROL", "NONMAG", True, "FREL"),
+    ("ENERGY", "GRID", [3], "GRID=0"),
+])
+def test_gilbert_save_restriction(section, option, value, message):
+    p = InputParameters.create("GILBERT")
+    p.CONTROL.POTFIL.set("Fe.pot")
+    p[section][option].set(value)
+    with pytest.raises((DataValidityError, DataValidityErrors), match=message):
+        p.validate("save")

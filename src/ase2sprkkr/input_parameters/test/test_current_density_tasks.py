@@ -15,13 +15,6 @@ def p(task):
     return p
 
 
-@pytest.mark.parametrize("name,value", [("SPLITSS", True), ("GRID", [5, 3]), ("NE", [30, 10])])
-def test_split_contour_rejected(p, name, value):
-    p.ENERGY[name].set(value)
-    with pytest.raises(DataValidityError):
-        p.validate("save")
-
-
 def test_other_contour_warns(p):
     p.ENERGY.GRID = 3
     with pytest.warns(DataValidityWarning, match="GRID=5"):

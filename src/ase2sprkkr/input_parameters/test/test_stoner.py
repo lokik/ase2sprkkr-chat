@@ -10,15 +10,6 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("name,value", [("GRID", 3), ("NE", 2), ("ImE", .01),
-                                         ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.)])
-def test_energy_modifications_rejected(name, value):
-    p = parameters()
-    p.ENERGY[name].set(value)
-    with pytest.raises(DataValidityError):
-        p.validate("save")
-
-
 def test_relative_zero_is_fermi_energy():
     p = parameters()
     p.ENERGY.EMINEV = 0.0

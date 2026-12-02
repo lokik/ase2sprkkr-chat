@@ -33,13 +33,3 @@ def test_nonfinite_angles(name, value):
     p.TASK[name].set([value])
     with pytest.raises(DataValidityError):
         p.validate("save")
-
-
-@pytest.mark.parametrize("name,value", [("SPLITSS", True), ("GRID", [8, 3]), ("NE", [36, 10])])
-def test_split_rejected(name, value):
-    p = parameters()
-    p.ENERGY[name].set(value)
-    with pytest.raises(DataValidityError):
-        p.validate("save")
-
-
