@@ -220,6 +220,8 @@ def test_jxc_and_dmi_are_distinct_tasks_sharing_one_schema():
     jxc = InputParameters.task_registry["JXC"]
     dmi = InputParameters.task_registry["DMI"]
     assert schema._task_definition is None
+    assert InputParameters.create("JXC").task_definition is jxc
+    assert InputParameters.create("DMI").task_definition is dmi
     assert jxc.name == "JXC"
     assert dmi.name == "DMI"
     assert dmi is not jxc

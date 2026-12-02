@@ -1,4 +1,3 @@
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityErrors
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -8,32 +7,6 @@ def parameters():
     p = InputParameters.create("JXC")
     p.CONTROL.POTFIL = "Fe.pot"
     return p
-
-
-@pytest.mark.parametrize("task", ["JXC", "DMI"])
-def test_defaults_round_trip(tmp_path, task):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
-    assert p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    assert p.name == "jxc"
-    assert p.TASK.TASK() == task
-    assert p.TASK.JXC() == (task == "JXC") and p.TASK.DMI() == (task == "DMI")
-    assert p.TAU.BZINT() == "POINTS" and p.ENERGY.NE().tolist() == [30]
-    text = p.to_string(validate=True)
-    assert f"\n\t{task}\n" in text
-    assert ("\n\tDMI\n" if task == "JXC" else "\n\tJXC\n") not in text
-    assert "NE={30}" in text and "ImE=0.01" in text and "EMAX=" not in text
-    assert "CLURAD=2.2" in text and "QREPONLY" not in text
-    path = tmp_path / "input.in"
-    p.save_to_file(path, atoms=False)
-    q = InputParameters.from_file(path)
-    assert q.task_name == q.TASK.TASK() == task
-    assert q.ENERGY.GRID().tolist() == ["5"]
-    for restored in (q, p.copy(copy_values=True), pickle.loads(pickle.dumps(p))):
-        assert restored.TASK.JXC() == (task == "JXC")
-        assert restored.TASK.DMI() == (task == "DMI")
-        assert restored.ENERGY.NE().tolist() == [30] and restored.ENERGY.ImE() == 0.01
-        assert restored.to_string() == text
 
 
 def test_at_least_one_calculation_is_required():

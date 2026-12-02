@@ -1,5 +1,4 @@
 """Task-specific KKRSPEC default values and restrictions."""
-import pickle
 import numpy as np
 import pytest
 from ..input_parameters import InputParameters
@@ -11,30 +10,6 @@ def p(request):
     p = InputParameters.create(request.param)
     p.CONTROL.POTFIL = "Fe.pot"
     return p
-
-
-@pytest.mark.parametrize("p,expected,absent,present", [
-    ("AIPES", {"ENERGY.EMINEV":-8, "ENERGY.EMAXEV":0, "SPEC_PH.EPHOT":25,
-               "SPEC_EL.THETA":[0.,0.], "SPEC_EL.SPOL":2}, ["CRYS_VEC\n"], []),
-    ("BAND", {"ENERGY.IMV_INI_EV":0, "ENERGY.IMV_FIN_EV":0, "SPEC_EL.NK1":1,
-              "SPEC_BAND.EIG_IME":.01, "SPEC_BAND.NEIGMAX":100000},
-     ["CALC_TRANS_PROB"], ["EIG_IME=0.01"]),
-    ("CLPES", {"SPEC_CL.CL":"2P", "SPEC_CL.IT":1}, [], []),
-    ("SPLEED", {"ENERGY.EMINEV":11, "ENERGY.EMAXEV":60, "ENERGY.NE":[200],
-                "SPEC_EL.THETA":[45.,45.], "SPEC_EL.PHI":[270.,270.],
-                "SPEC_EL.SPOL":1, "SPEC_STR.N_LAYER":1}, ["SPEC_PH","EMIN="], []),
-], indirect=["p"])
-def test_native_defaults(p, expected, absent, present):
-    text = p.to_string(validate=True)
-    q = p._definition.read_from_string(text)
-    assert q.TASK.TASK() == p.task_name
-    for option,value in expected.items():
-        section,name = option.split(".")
-        np.testing.assert_equal(q[section][name](), value)
-    assert all(key not in text for key in absent)
-    assert all(key in text for key in present)
-    assert not q.task_definition.mpi and p.task_definition.executable == "kkrspec"
-    assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
 
 
 @pytest.mark.parametrize("p,values", [

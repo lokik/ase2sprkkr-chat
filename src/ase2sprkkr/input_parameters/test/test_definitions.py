@@ -18,6 +18,46 @@ from ..task_definition import TaskDefinition
 # input roundtrip rather than serializing each task again in a separate test.
 # (MPI, option values, omitted TASK keys, absent input fragments, present fragments)
 _NATIVE_DEFAULTS = {
+    "DOS": (True, {"ENERGY.GRID": ["3"], "ENERGY.NE": [300]}, "", (),
+            ("GRID={3}", "NE={300}", "EMAX=1.0", "ImE=0.01")),
+    "GILBERT": (True, {}, "SETFLUCT", ("EMIN=", "EMAX=", "SETFLUCT"),
+                ("GRID={0}", "NE={1}", "GILBERT")),
+    **{name: (True, {"TASK.JXC": name == "JXC", "TASK.DMI": name == "DMI",
+                     "TAU.BZINT": "POINTS", "ENERGY.NE": [30], "ENERGY.GRID": ["5"],
+                     "ENERGY.ImE": .01},
+               "QREPONLY", ("EMAX=", "QREPONLY", "\n\t" + ("DMI" if name == "JXC" else "JXC") + "\n"),
+               ("\n\t" + name + "\n", "NE={30}", "ImE=0.01", "CLURAD=2.2"))
+       for name in ("JXC", "DMI")},
+    **{name: (False, {"MODE.MODE": "SREL", "TASK.CL": "2P",
+                      **({"TASK.GAMMA": None} if name == "APS" else {})},
+               "IT CL" + (" GAMMA" if name == "APS" else ""), (), ())
+       for name in ("APS", "NRAES")},
+    **{name: (name == "FMAG", {"ENERGY.GRID": ["5"], "ENERGY.NE": [30]}, "",
+               ("EMAX=",), ("TASK\n\t" + name,))
+       for name in ("JALF", "JORB", "FMAG")},
+    "CHI": (False, {"ENERGY.GRID": ["5"], "ENERGY.NE": [30], "MODE.NCHIITER": 1},
+            "NOSYMCHI", ("EMAX=", "FULLPOT", "NOSYMCHI"), ("NCHIITER=1",)),
+    "CHILANDAU": (False, {"ENERGY.GRID": ["5"], "ENERGY.NE": [30]}, "",
+                  ("EMAX=", "FULLPOT", "QREPONLY"), ("CLURAD=2.2",)),
+    "OPTABS": (False, {"TASK.NEB": 30, "TASK.NOMEGA": 100, "TASK.TEMPEL": 300,
+                        "TASK.NKT": 6, "ENERGY.GRID": ["0"], "ENERGY.NE": [1]},
+               "", ("EMIN=", "EMAX="), ("OMEGA1=0.0",)),
+    "SIGMA": (False, {"ENERGY.GRID": ["0"], "ENERGY.NE": [1]}, "",
+              ("EMAX=", "SIGSPROJ", "SP_NO_ALPHA", "FULLPOT"), ()),
+    "AIPES": (False, {"ENERGY.EMINEV": -8, "ENERGY.EMAXEV": 0, "SPEC_PH.EPHOT": 25,
+                      "SPEC_EL.THETA": [0., 0.], "SPEC_EL.SPOL": 2}, "", ("CRYS_VEC\n",), ()),
+    "BAND": (False, {"ENERGY.IMV_INI_EV": 0, "ENERGY.IMV_FIN_EV": 0, "SPEC_EL.NK1": 1,
+                     "SPEC_BAND.EIG_IME": .01, "SPEC_BAND.NEIGMAX": 100000},
+             "", ("CALC_TRANS_PROB",), ("EIG_IME=0.01",)),
+    "CLPES": (False, {"SPEC_CL.CL": "2P", "SPEC_CL.IT": 1}, "", (), ()),
+    "SPLEED": (False, {"ENERGY.EMINEV": 11, "ENERGY.EMAXEV": 60, "ENERGY.NE": [200],
+                       "SPEC_EL.THETA": [45., 45.], "SPEC_EL.PHI": [270., 270.],
+                       "SPEC_EL.SPOL": 1, "SPEC_STR.N_LAYER": 1}, "", ("SPEC_PH", "EMIN="), ()),
+    "XAS": (False, {"ENERGY.EMAX": 4., "ENERGY.EMAXEV": None}, "",
+            ("FRAMETET=", "OUTPUT="), ("EMAX=4.0",)),
+    "XES": (False, {}, "", ("EMAX=", "POLOBS=", "DIPOL="), ()),
+    "XRS": (False, {"TASK.NE3": 40, "TASK.EMAX3": 8., "TASK.TSELECT": 0},
+            "NE3", ("EMIN=", "NE3="), ("EMAX=4.0",)),
     "AES": (False, {"TASK.NEME": 10, "TASK.CL": "2P"}, "NEME IT CL", ("EMAX=",), ()),
     "BONDING": (False, {"TAU.MOL": True, "TAU.BZINT": "CLUSTER", "TAU.NSHLCLU": 0},
                 "", (), ("EMAX=1.0", "MOL", "NSHLCLU=0")),
@@ -59,7 +99,16 @@ _NATIVE_DEFAULTS = {
 def _check_native_defaults(name, ip, text):
     mpi, options, omitted, absent, present = _NATIVE_DEFAULTS[name]
     assert ip.task_definition.mpi == mpi
-    assert ip.task_definition.executable == ("kkrscf" if name == "PHAGEN" else "kkrgen")
+    executable = ("kkrscf" if name == "PHAGEN" else
+                  "kkrchi" if name in {"GILBERT", "CHI", "CHILANDAU", "OPTABS", "SIGMA"} else
+                  "kkrspec" if name in {"AIPES", "BAND", "CLPES", "SPLEED"} else "kkrgen")
+    assert ip.task_definition.executable == executable
+    if name in {"JXC", "DMI"}:
+        assert ip.name == "jxc"
+    if name == "XAS":
+        assert "MECHECK" not in ip.TASK
+    if name == "XRS":
+        assert "OUTPUT" not in ip.TASK
     for path, expected in options.items():
         section, option = path.split(".")
         np.testing.assert_equal(ip[section][option](), expected, err_msg=f"{name}.{path}")
@@ -306,7 +355,8 @@ class TestDefinitions:
                 if name == "BSFEK":
                     raise Exception("This tasks should not be runnable using the defaults argument")
 
-            if name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR", "XAS", "XES", "XRS"}:
+            direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "AIPES", "BAND", "CLPES", "SPLEED"}
+            if (name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR"}) and name not in direct_only:
                 path = tmp_path / (name.lower() + ".in")
                 ip.save_to_file(path, atoms=False)
                 ip2 = InputParameters.from_file(path)
@@ -315,10 +365,13 @@ class TestDefinitions:
                 assert ip.copy(copy_values=True).to_string() == out
                 assert ip2.task_name == name
                 assert ip2.task_definition is InputParameters.task_registry[name]
-                if name in _NATIVE_DEFAULTS:
-                    _check_native_defaults(name, ip, out)
             else:
                 ip2 = definition.read_from_string(out)
+                if name in direct_only:
+                    assert ip2.TASK.TASK() == name
+                    assert pickle.loads(pickle.dumps(ip2)).to_string() == ip2.to_string()
+            if name in _NATIVE_DEFAULTS:
+                _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
 
             if name == "SCF":
