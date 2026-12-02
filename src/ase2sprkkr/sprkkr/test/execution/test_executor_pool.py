@@ -2,12 +2,11 @@
 
 from dataclasses import replace
 
-from kkrunner.files import FileEntry, FileManifest
+from kkrunner.files import FileManifest
 from kkrunner.runs.conflicts import submission_conflicts
-from kkrunner.runs.manager import RunManager
-from kkrunner.runs.records import RunStore
+from kkrunner.runs.records import RunRecord
 
-from ase2sprkkr.sprkkr.profile import SPRKKRProfile, client_from_profile
+from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
 
 def test_unused_local_fields_do_not_change_client_identity(tmp_path):
@@ -18,21 +17,19 @@ def test_unused_local_fields_do_not_change_client_identity(tmp_path):
     )
     assert plain.target == unused.target
     assert plain.backend_config == unused.backend_config
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    files = FileManifest(stdout=FileEntry(local_path=str(tmp_path / "shared.out")))
-    first = manager.new_record(directory=tmp_path, files=files,
+    files = FileManifest.from_declarations(directory=tmp_path, output_file="shared.out")
+    first = RunRecord.new(directory=tmp_path, files=files,
                                target=plain.target, backend=plain.backend_config)
-    second = manager.new_record(directory=tmp_path, files=files,
+    second = RunRecord.new(directory=tmp_path, files=files,
                                 target=unused.target, backend=unused.backend_config)
     assert submission_conflicts(first, second)
 
 
 def test_mpi_counts_do_not_change_client_configuration():
-    first = client_from_profile(SPRKKRProfile(mpi=8))
-    second = client_from_profile(SPRKKRProfile(mpi=64))
-    assert first is not second
+    first = SPRKKRProfile(mpi=8)
+    second = SPRKKRProfile(mpi=64)
     assert first.target == second.target
-    assert first.backend == second.backend
+    assert first.backend_config == second.backend_config
 
 
 def test_ssh_staging_not_part_of_client_identity():
@@ -46,5 +43,4 @@ def test_ssh_staging_not_part_of_client_identity():
     assert first.target == second.target
     assert first.backend_config == second.backend_config
     assert first.launch_parameters != second.launch_parameters
-    assert client_from_profile(first).backend == client_from_profile(second).backend
 

@@ -8,7 +8,6 @@ import pytest
 
 from kkrunner import ExecutionOutcome, MemoryRunStore, RunManager, RunState
 from kkrunner.backends.contracts import SubmissionNotStarted
-from kkrunner.client import ExecutionClient
 from kkrunner.runs import Run
 
 from ase2sprkkr import InputParameters
@@ -52,26 +51,23 @@ def prepared(tmp_path, monkeypatch):
             calculation.close()
 
 
-def _create_run(prepared, *, executor=None, callback=None, execution_manager=None):
+def _create_run(prepared, *, callback=None, execution_manager=None):
     return prepared.create_run(
         result_context=None,
         profile=SPRKKRProfile(mpi=False),
-        executor=executor or ExecutionClient(),
         callback=callback,
         execution_manager=execution_manager,
     )
 
 
 def test_prepared_files_remain_owned_by_caller_when_runner_creation_fails(prepared, monkeypatch):
-    executor = ExecutionClient()
-
     def fail_factory(*args, **kwargs):
         raise RuntimeError("factory failed")
 
-    monkeypatch.setattr(executor, "create_run", fail_factory)
+    monkeypatch.setattr(Run, "create", staticmethod(fail_factory))
     try:
         with pytest.raises(RuntimeError, match="factory failed"):
-            _create_run(prepared, executor=executor)
+            _create_run(prepared)
         assert not prepared.closed
         assert not prepared.input_file.closed
         assert not prepared.output_file.closed
@@ -84,10 +80,10 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
     assert isinstance(runner, Run)
     assert not prepared.closed
 
-    async def fail_submission(*args, **kwargs):
+    def fail_submission(*args, **kwargs):
         raise SubmissionNotStarted("staging failed")
 
-    monkeypatch.setattr(runner._binding, "submit", fail_submission)
+    monkeypatch.setattr(runner, "_submit_native", fail_submission)
     with pytest.raises(SubmissionNotStarted, match="staging failed"):
         runner.run()
     assert runner.state is RunState.FAILED
@@ -133,7 +129,7 @@ def test_prepared_input_handle_is_flushed_under_reservation(tmp_path, prepared):
 
 @pytest.mark.parametrize("role", ["input_file", "output_file"])
 def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared, role):
-    from kkrunner import ExecutionSpec
+    from kkrunner.files import FileManifest
     from kkrunner.runs import DuplicateSubmissionError
 
     getattr(prepared, role).close()
@@ -145,10 +141,10 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
     manager = RunManager(MemoryRunStore())
     try:
         with manager.preprocessing_reservation(
-            ExecutionSpec(argv=(), directory=tmp_path, input_file=path)
+            FileManifest.from_declarations(directory=tmp_path, input_file=path)
         ):
             runner = prepared.create_run(
-                profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), execution_manager=manager,
+                profile=SPRKKRProfile(mpi=False), execution_manager=manager,
             )
             with pytest.raises(DuplicateSubmissionError):
                 runner.run()
@@ -163,7 +159,7 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
 def test_session_result_retains_its_authoritative_run_record(prepared):
     manager = RunManager(MemoryRunStore())
     runner = prepared.create_run(
-        profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), execution_manager=manager,
+        profile=SPRKKRProfile(mpi=False), execution_manager=manager,
     )
     result = runner.run()
     record = manager.store.get(runner.id)

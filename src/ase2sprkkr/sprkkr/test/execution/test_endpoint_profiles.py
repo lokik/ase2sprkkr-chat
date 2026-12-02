@@ -4,24 +4,17 @@ from dataclasses import replace
 
 import pytest
 
-from kkrunner.client import ExecutionClient
 from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
 
-from ase2sprkkr.sprkkr.profile import (
-    SPRKKRProfile,
-    client_from_profile,
-    create_client_from_profile,
-)
+from ase2sprkkr.sprkkr.profile import SPRKKRProfile
 
 
 def test_local_profile_uses_direct_backend():
     profile = SPRKKRProfile(mpi="auto")
-    client = client_from_profile(profile)
-    assert isinstance(client, ExecutionClient)
-    assert client.target == LocalTarget()
-    assert client.backend.name == "direct"
-    assert client_from_profile(replace(profile, mpi=8)).backend == client.backend
+    assert profile.target == LocalTarget()
+    assert profile.backend_config.name == "direct"
+    assert replace(profile, mpi=8).backend_config == profile.backend_config
 
 
 def test_backend_selection_is_independent_of_ssh_transport():
@@ -31,16 +24,15 @@ def test_backend_selection_is_independent_of_ssh_transport():
         remote_python=("python3", "-I"),
         local_root="/local", remote_root="/remote",
     )
-    client = create_client_from_profile(profile)
-    assert isinstance(client.target, SshTarget)
-    assert client.target.host == "example.org"
-    assert client.target.options == ("-p", "2222")
-    assert client.target.python_command == ("python3", "-I")
-    assert client.backend.name == "direct"
+    assert isinstance(profile.target, SshTarget)
+    assert profile.target.host == "example.org"
+    assert profile.target.options == ("-p", "2222")
+    assert profile.target.python_command == ("python3", "-I")
+    assert profile.backend_config.name == "direct"
 
-    managed = create_client_from_profile(replace(profile, backend="kkrunner"))
-    assert managed.backend.name == "kkrunner"
-    assert managed.target == client.target
+    managed = replace(profile, backend="kkrunner")
+    assert managed.backend_config.name == "kkrunner"
+    assert managed.target == profile.target
 
 
 def test_ssh_default_is_managed_and_legacy_psij_is_supported():
@@ -57,12 +49,12 @@ def test_staging_is_per_run_not_client_identity(tmp_path):
         local_root=tmp_path, remote_root="/scratch/a", input_sync="missing",
     )
     b = replace(a, remote_root="/scratch/b", input_sync="always")
-    assert client_from_profile(a).target == client_from_profile(b).target
+    assert a.target == b.target
     with (tmp_path / "in.inp").open("w") as input_file:
         spec = a.create_execution("kkrscf", input_file, tmp_path / "out", tmp_path)
-    assert spec.staging.local_root == str(tmp_path)
-    assert spec.staging.remote_root == "/scratch/a"
-    assert spec.staging.input_sync == "missing"
+    assert spec.mapping.local_root == str(tmp_path)
+    assert spec.mapping.remote_root == "/scratch/a"
+    assert spec.files.input_sync == "missing"
 
 
 def test_mpi_spec_is_independent_of_backend(tmp_path):

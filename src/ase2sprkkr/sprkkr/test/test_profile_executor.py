@@ -8,9 +8,8 @@ import pytest
 from ase2sprkkr.configuration import definition
 from ase2sprkkr.profiles import ProfilesConfigurationContainer
 from ase2sprkkr.sprkkr.profile import (
-    SPRKKRProfile, executor_from_profile, resolve_sprkkr_profile,
+    SPRKKRProfile, resolve_sprkkr_profile,
 )
-from kkrunner.client import ExecutionClient
 from kkrunner.targets import LocalTarget, SshTarget
 
 
@@ -47,17 +46,14 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch):
     assert profile.output_sync == "always"
     assert profile.mpi == 16
 
-    client = executor_from_profile(profile)
-    assert isinstance(client, ExecutionClient)
-    assert isinstance(client.target, SshTarget)
-    assert client.backend.name == "psij"
+    assert isinstance(profile.target, SshTarget)
+    assert profile.backend_config.name == "psij"
 
 
 def test_local_profile_uses_direct_client():
-    client = executor_from_profile(SPRKKRProfile())
-    assert isinstance(client, ExecutionClient)
-    assert isinstance(client.target, LocalTarget)
-    assert client.backend.name == "direct"
+    profile = SPRKKRProfile()
+    assert isinstance(profile.target, LocalTarget)
+    assert profile.backend_config.name == "direct"
 
 
 def test_ssh_profile_does_not_embed_staging_into_transport(tmp_path):
@@ -67,8 +63,7 @@ def test_ssh_profile_does_not_embed_staging_into_transport(tmp_path):
         ssh_options=("-p", "2222"), ssh_zstd=True,
         input_sync="missing", output_sync="always",
     )
-    client = executor_from_profile(profile)
-    assert client.target == SshTarget(
+    assert profile.target == SshTarget(
         "user@cluster", options=("-p", "2222"), compression="zstd"
     )
     input_file = SimpleNamespace(name="/home/user/work/test.inp")
@@ -76,40 +71,38 @@ def test_ssh_profile_does_not_embed_staging_into_transport(tmp_path):
         "kkrscf", input_file, "/home/user/work/out",
         "/home/user/work", mpi_supported=True,
     )
-    assert spec.staging.local_root == "/home/user/work"
-    assert spec.staging.remote_root == "/scratch/user/work"
-    assert spec.staging.input_sync == "missing"
-    assert spec.staging.output_sync == "always"
+    assert spec.mapping.local_root == "/home/user/work"
+    assert spec.mapping.remote_root == "/scratch/user/work"
+    assert spec.files.input_sync == "missing"
+    assert spec.files.output_sync == "always"
 
 
 def test_ssh_profile_requires_host():
     with pytest.raises(ValueError, match="requires 'host'"):
-        executor_from_profile(SPRKKRProfile(executor="ssh"))
+        SPRKKRProfile(executor="ssh").target
 
 
 def test_psij_profile_creates_configured_backend():
-    client = executor_from_profile(SPRKKRProfile(
+    profile = SPRKKRProfile(
         executor="psij", psij_backend="slurm", psij_url="local://scheduler",
-    ))
-    assert isinstance(client.target, LocalTarget)
-    assert client.backend.name == "psij"
-    assert dict(client.backend.options) == {
+    )
+    assert isinstance(profile.target, LocalTarget)
+    assert profile.backend_config.name == "psij"
+    assert dict(profile.backend_config.options) == {
         "executor_name": "slurm", "url": "local://scheduler",
     }
 
 
 def test_unknown_runtime_executor_is_rejected():
     with pytest.raises(ValueError, match="Unknown execution location"):
-        executor_from_profile(SPRKKRProfile(executor="custom"))
+        SPRKKRProfile(executor="custom").target
 
 
 def test_mpi_intent_does_not_change_client_configuration(tmp_path):
     profile = SPRKKRProfile(mpi=8)
-    one = executor_from_profile(profile)
-    other = executor_from_profile(replace(profile, mpi=16))
-    assert one is not other
-    assert one.backend == other.backend
-    assert one.target == other.target
+    other = replace(profile, mpi=16)
+    assert profile.backend_config == other.backend_config
+    assert profile.target == other.target
     path = tmp_path / "run.inp"
     path.write_text("input")
     spec = profile.create_execution(
