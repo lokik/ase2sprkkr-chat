@@ -16,7 +16,7 @@ def test_associate_incomplete_result_records_file_provenance(tmp_path):
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
 
     assert ResultLoader().associate_result(result) is result
-    assert result.files["output"].observed_version.is_current(output)
+    assert result.files["output"].recorded_version.is_current(output)
     assert result.return_code is None
 
 
@@ -910,6 +910,7 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     assert len(requests) == 1
     assert result.file_manifest.outputs.captured_at is not None
     assert result.files["DOS"].is_current()
+    assert result.files["DOS"].observed_version is None
     assert result.run_record is None
 
 

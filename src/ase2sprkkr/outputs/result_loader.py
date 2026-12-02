@@ -11,7 +11,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from functools import wraps
 import os
-import stat as stat_module
 import warnings
 from pathlib import Path
 from typing import Iterable
@@ -313,84 +312,63 @@ class ResultLoader:
             require_outputs=result.return_code == 0,
         )
         register_declared_result_files(result, declarations.get("output", ()), selection)
-        registered = [(Path(os.path.abspath(item.path())), item)
-                      for item in result.files.items().values()]
-        for path, item in registered:
-            observed = item.observed_version
-            if observed is not None:
-                previous = versions.get(path)
-                if previous is not None and not (
-                        previous.matches(observed) or observed.matches(previous)):
-                    raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
-                if previous is None or previous.digest is None:
-                    versions[path] = observed
-        parsed_paths = set(versions)
         excluded = set()
-        for path, item in registered:
-            if path not in versions:
-                versions[path] = self._observe_source(path)
-            observed = versions[path]
+        for item in result.files.items().values():
+            path = Path(os.path.abspath(item.path()))
             if item._rejected_attribution():
                 excluded.add(path)
-            elif observed.fingerprint is None:
-                item.set_attribution(FileAttribution.UNKNOWN, evidence="missing")
-            else:
-                item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
-                                     evidence="output_or_input_reference")
-        excluded.update(Path(entry.local_path) for entry in (*selection.inputs, *selection.outputs.entries)
-                        if entry.kind == "file" and Path(entry.local_path) in versions
-                        and versions[Path(entry.local_path)].fingerprint is None)
+            observed = item.observed_version
+            if observed is None:
+                continue
+            previous = versions.get(path)
+            if previous is not None and not (
+                    previous.matches(observed) or observed.matches(previous)):
+                raise _FileChangedDuringReadError(f"Conflicting observations after parsing: {path}")
+            if previous is None or previous.digest is None:
+                versions[path] = observed
+        excluded.update(path for path, version in versions.items()
+                        if version.fingerprint is None and version.digest is None)
 
-        attribution = self._scf_attribution(result, output) if output is not None else None
-        if attribution is not None:
-            status, evidence, owner = attribution
-            item = result.files["converged"]
-            if not item._rejected_attribution():
-                item.set_attribution(status, evidence=evidence, attributed_to=owner,
-                                     observed_version=item.observed_version)
-                if item._rejected_attribution():
-                    excluded.add(Path(os.path.abspath(item.path())))
+        self._attribute_converged(result, output, selection, excluded)
         try:
             manifest = capture_local_manifest(selection, versions=versions, excluded=excluded)
         except OSError as exc:
             raise _FileChangedDuringReadError(f"File changed after parsing or could not be captured: {exc}") from exc
         for entry in manifest.versioned_entries():
-            parsed_paths.discard(Path(entry.local_path))
-        for path in parsed_paths:
-            observed = versions[path]
-            if observed.fingerprint is not None and not observed.is_current(path):
+            versions.pop(Path(entry.local_path), None)
+        for path, observed in versions.items():
+            if (observed.fingerprint is not None or observed.digest is not None) and not observed.is_current(path):
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
         result.file_manifest = manifest
         result._imported_manifest = True
         if message := result.file_manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
 
-    def _scf_attribution(self, result, output):
-        """Infer standalone SCF ownership without changing a parsed result."""
-        if not result.produces_potential or "converged" not in result.files:
-            return None
+    def _attribute_converged(self, result, output, selection, excluded):
+        """Refine scientific ownership using the already selected file membership."""
+        if output is None or not result.produces_potential or "converged" not in result.files:
+            return
         item = result.files["converged"]
-        if item.observed_version is None:
-            return None
-        target = Path(item.path()).resolve()
-        candidates = set(self.scf_claims(output.parent, target))
+        path = Path(os.path.abspath(item.path()))
+        if path in excluded or not any(
+                entry.local_path == str(path) and entry.kind == "file"
+                and entry.availability_state == "available"
+                for entry in (*selection.inputs, *selection.outputs.entries)):
+            return
+        candidates = set(self.scf_claims(output.parent, path))
         candidates.add(output)
-        if len(candidates) <= 1:
-            return FileAttribution.LIKELY, "output_or_input_reference", None
-        newest = self._newest(candidates)
-        if newest is None:
-            return FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None
-        if newest != output:
-            return FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", newest
-        return FileAttribution.LIKELY, "newest_scf_stdout", None
-
-    def _observe_source(self, path):
-        try:
-            fingerprint = self.file_operations.fingerprint(path)
-        except OSError:
-            fingerprint = None
-        return FileVersion(fingerprint if fingerprint is not None
-                           and stat_module.S_ISREG(fingerprint.mode) else None)
+        if len(candidates) == 1:
+            status, evidence, owner = FileAttribution.LIKELY, "output_or_input_reference", None
+        elif (newest := self._newest(candidates)) is None:
+            status, evidence, owner = FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None
+        elif newest != output:
+            status, evidence, owner = FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", newest
+        else:
+            status, evidence, owner = FileAttribution.LIKELY, "newest_scf_stdout", None
+        item.set_attribution(status, evidence=evidence, attributed_to=owner,
+                             observed_version=item.observed_version)
+        if item._rejected_attribution():
+            excluded.add(path)
 
     @_file_batch
     def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
