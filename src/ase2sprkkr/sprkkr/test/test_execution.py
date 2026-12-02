@@ -8,9 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from kkrunner import ExecutionSpec, RunState
-from kkrunner.client import EndpointClient
+from kkrunner.client import ExecutionClient
 from kkrunner.execution import MpiSpec
-from kkrunner.runs import Run
 
 from ..profile import SPRKKRProfile
 
@@ -44,7 +43,7 @@ def test_profile_builds_portable_mpi_intent():
         "kkrscf", input_file, object(), "/tmp", mpi_supported=True,
     )
     assert spec.argv == ("/opt/sprkkr/kkrscf_v97",)
-    assert spec.mpi_argv == ("/opt/sprkkr/kkrscf_v97MPI", "/tmp/Fe.inp")
+    assert spec.mpi_argv == ("/opt/sprkkr/kkrscf_v97MPI", "Fe.inp")
     assert spec.mpi == MpiSpec(required=True, launcher=("mpirun", "-np", "4"))
     assert spec.stdin is input_file
 
@@ -62,7 +61,7 @@ def test_embedded_tasks_use_native_serial_and_mpi_binary_names(task, binary):
         mpi_supported=True,
     )
     assert spec.argv == (f"/opt/sprkkr/{binary}",)
-    assert spec.mpi_argv == (f"/opt/sprkkr/{binary}MPI", "/tmp/cluster.inp")
+    assert spec.mpi_argv == (f"/opt/sprkkr/{binary}MPI", "cluster.inp")
 
 
 def test_non_mpi_task_ignores_profile_mpi():
@@ -75,7 +74,7 @@ def test_non_mpi_task_ignores_profile_mpi():
     assert spec.mpi == MpiSpec()
 
 
-def _local_run(code):
+def _local_run(code, *, detached=False):
     directory = tempfile.TemporaryDirectory()
     source = Path(directory.name) / "run.inp"
     source.write_text("input")
@@ -86,7 +85,7 @@ def _local_run(code):
         error_file=str(Path(directory.name) / "run.err"),
         directory=directory.name,
     )
-    runner = Run.create(EndpointClient(), spec, persistent=False)
+    runner = ExecutionClient().create_run(spec, tracked=False, detached=detached)
     runner._test_directory = directory
     return runner
 
@@ -108,7 +107,7 @@ def test_local_run_streams_output_to_parser_and_listeners():
 
 
 def test_local_run_submit_then_wait():
-    runner = _local_run("print('ok')")
+    runner = _local_run("print('ok')", detached=True)
     assert runner.state == RunState.NEW
     assert runner.backend_id is None
     runner.submit()

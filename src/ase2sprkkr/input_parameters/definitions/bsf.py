@@ -4,7 +4,7 @@ import numpy as np
 from functools import cache
 from typing import Any, List, Optional
 
-from kkrunner.files import TaskFile
+from ..task_file import TaskFile
 from ...common.generated_configuration_definitions import Length
 from ...common.grammar_types import Keyword, SetOf, Integer
 from ...common.warnings import DataValidityError, DataValidityWarning

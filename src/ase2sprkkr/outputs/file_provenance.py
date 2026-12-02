@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 import glob
 import os
+import stat
 
-from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion
+from kkrunner.files import FileEntry, FileManifest, FileOperations, FileVersion, OutputFiles
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -22,50 +22,27 @@ def result_file_manifest(result: TaskResult) -> FileManifest | None:
     return record.files if record is not None else result.file_manifest
 
 
-def result_file_version(result: TaskResult, path, *, require_digest=False) -> FileVersion | None:
-    """Use the run's recorded provenance and capture only new imports.
+def result_file_version(result: TaskResult, path, *, require_digest=False,
+                        original_input=False) -> FileVersion | None:
+    """Select the final recorded version, or the original named input's version.
 
-    An absent version in a historical manifest is not permission to adopt the
-    bytes currently at that pathname as an output of the old calculation.
+    A collected output supersedes an input at the same path, as in KKRunner
+    historical restoration. An explicitly requested original input instead
+    requires the submitted bytes. Never adopt current bytes as new history.
     """
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
         return FileVersion.capture(path, require_digest=require_digest)
-    if files is None or files.captured_at is None:
+    return manifest_file_version(files, path, original_input=original_input)
+
+
+def manifest_file_version(files, path, *, original_input=False) -> FileVersion | None:
+    """Select a recorded identity by pathname and role without filesystem I/O."""
+    if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    return next((version for version in files.all_versions
-                 if os.path.abspath(os.fspath(version.path)) == path), None)
-
-
-def capture_result_file_versions(result: TaskResult) -> Mapping[str, FileVersion]:
-    """Capture path-backed output values exposed by *result*.
-
-    Output options are owned by ASE2SPRKKR and expose ``path()`` when their
-    value is backed by a file. Provenance enrichment is deliberately best-effort:
-    an optional or unstable output is omitted rather than represented by a weak
-    metadata-only identity.
-    """
-    from .result_options import OutputFileOption
-
-    historical = (result_file_manifest(result) is not None
-                  or result.run_record is not None)
-    versions: dict[str, FileVersion] = {}
-    for key, value in result.output_values.items():
-        if not isinstance(value, OutputFileOption):
-            continue
-        try:
-            path = value.path()
-            if not historical and not value.is_current():
-                continue
-            version = result_file_version(result, path, require_digest=True)
-            if version is not None:
-                versions[str(key)] = version
-        except (OSError, ValueError):
-            # An optional or unstable file cannot establish content identity.
-            continue
-    return MappingProxyType(versions)
-
+    return next((entry.version for entry in files.versioned_entries(original_input=original_input)
+                 if entry.local_path == path), None)
 
 
 def task_file_declarations(result, *, kinds=("input", "cache", "output")):
@@ -104,11 +81,12 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 def register_declared_result_files(result, *, warn_missing=True, file_operations: FileOperations | None = None):
-    """Add existing task-declared outputs to the parsed result file registry.
+    """Register task-declared file names independently of captured availability.
 
     The native OUT FILES table is authoritative for observed names and types.
     A task declaration fills gaps but never overrides a file already registered
-    by the parser. Absent files are not registered; required ones can warn.
+    by the parser. Concrete expected names remain inspectable even when
+    initially absent; unresolved wildcard names are never invented.
     This must run after the calculation's outputs have been made available
     locally (for persistent/remote runs, after result-file retrieval).
     """
@@ -161,20 +139,30 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     # decide what is a useful spectrum rather than creating duplicate entries.
     special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
 
-    for _kind, declaration in declarations:
-        declared = local_path(declaration)
-        pattern = os.fspath(declared)
-        paths = (
-            tuple(local_path(match) for match in operations.glob(pattern, recursive=False))
-            if glob.has_magic(pattern)
-            else (declared,)
+    manifest = result_file_manifest(result)
+    if manifest is not None:
+        from kkrunner.files.paths import declaration_matches
+        captured = (
+            tuple(Path(entry.local_path) for entry in manifest.outputs.entries
+                  if entry.local_path is not None and entry.kind == "file")
+            if manifest.outputs.captured_at is not None else ()
         )
-        found = [path for path in paths if operations.is_file(path)]
-        if result.run_record is not None:
-            # Wildcards must not discover additional outputs of a newer run.
-            found = [path for path in found if result_file_version(result, path) is not None]
+
+    for _kind, declaration in declarations:
+        declared = local_path(declaration.pathname)
+        pattern = os.fspath(declared)
+        if manifest is not None:
+            paths = (path for path in captured
+                     if declaration_matches(path, declared, pattern=declaration.kind == "pattern"))
+        elif declaration.kind == "pattern":
+            paths = (local_path(match) for match in glob.glob(pattern))
+        else:
+            paths = (declared,)
+        found = list(paths) if manifest is not None else [path for path in paths if operations.is_file(path)]
         if not found and not declaration.optional:
             missing_required.add(pattern)
+        if not found and declaration.kind == "file":
+            found = [declared]
 
         hint = declaration.type
         file_type = hint.lower() if hint and hint.lower() in known_formats else None
@@ -228,26 +216,29 @@ def capture_result_file_manifest(
     Missing literal paths remain declarations; unmatched patterns do not
     become fictitious file paths.
 
-    This does not mutate result.files: a declaration does not prove that a
-    file was produced by this particular calculation.
+    This does not attach a manifest or mutate result.files: a declaration
+    does not prove that a file was produced by this particular calculation.
+    Existing run manifests are returned unchanged.
     """
-    from kkrunner.files import CacheEntry
-
+    existing = result_file_manifest(result)
+    if existing is not None:
+        # Never recapture current files as if they were the original run.
+        return existing
     operations = file_operations if file_operations is not None else FileOperations()
     directory = Path(result.directory).expanduser().absolute()
     source = output_path if output_path is not None else result.output_file
-    if source is None:
-        raise ValueError("Cannot create a result file manifest without an OUT file")
 
     def absolute(value):
         path = Path(os.fspath(value)).expanduser()
         return path.absolute() if path.is_absolute() else (directory / path).absolute()
 
-    output = absolute(source)
+    output = absolute(source) if source is not None else None
+    if result.output_file is not None and absolute(result.output_file) != output:
+        raise ValueError("An imported manifest must refer to the parsed OUT")
     # Each path has one semantic role; observed roles take precedence.
-    entries: dict[Path, tuple[str, bool, str | None]] = {}
+    entries: dict[Path, tuple[str, bool, str]] = {}
 
-    def add(value, role, *, optional=False, pattern=None, observed=False):
+    def add(value, role, *, optional=False, observed=False, file_kind="file"):
         if value is None or not os.fspath(value):
             return
         path = absolute(value)
@@ -258,19 +249,19 @@ def capture_result_file_manifest(
             entries[path] = (
                 role,
                 previous[1] if previous is not None else optional,
-                previous[2] if previous is not None else pattern,
+                previous[2] if previous is not None else file_kind,
             )
 
     parameters, declarations = task_file_declarations(result)
     for kind, declaration in declarations:
-        path = absolute(declaration)
+        path = absolute(declaration.pathname)
         optional = declaration.optional
-        if glob.has_magic(str(path)):
-            for match in operations.glob(str(path), recursive=False):
+        if declaration.kind == "pattern":
+            for match in glob.glob(str(path)):
                 if operations.is_file(match):
-                    add(match, kind, optional=optional, pattern=str(path))
+                    add(match, kind, optional=optional)
         else:
-            add(path, kind, optional=optional)
+            add(path, kind, optional=optional, file_kind=declaration.kind)
 
     if parameters is not None:
         # The primary starting potential is a CONTROL value, not necessarily
@@ -279,6 +270,7 @@ def capture_result_file_manifest(
         if potential:
             add(potential, "input")
 
+    primary = None if result.input_file is None else absolute(result.input_file)
     for name, option in result.files.items().items():
         role = str(name).casefold()
         if role == "output":
@@ -286,22 +278,24 @@ def capture_result_file_manifest(
         location = option.path()
         if role in {"input", "potential", "start_potential"}:
             kind = "input"
+            if role == "input" and primary is None:
+                primary = absolute(location)
         elif role == "sfn":
             if result.sfn_generated is True:
                 kind = "output"
             elif result.sfn_generated is False:
                 kind = "input"
             else:
-                kind = entries.get(absolute(location), ("input", False, None))[0]
+                kind = entries.get(absolute(location), ("input", False))[0]
         elif role in {"taudir", "tau_dir"}:
             kind = "cache"
         else:
             # A path which is a declared input/cache stays there even if
             # SPR-KKR also lists it in the OUT FILES section.
-            kind = entries.get(absolute(location), ("output", False, None))[0]
+            kind = entries.get(absolute(location), ("output", False))[0]
         add(location, kind, observed=True)
 
-    add(result.input_file, "input", observed=True)
+    add(primary, "input", observed=True)
     if potential_path is not None:
         potential = absolute(potential_path)
         if potential not in entries:
@@ -310,6 +304,22 @@ def capture_result_file_manifest(
                 "output" if str(result.task_name).casefold() == "scf" else "input",
             )
 
+    # A parsed import may already have rejected a reused potential or other
+    # pathname. Do not turn that rejected attribution into captured evidence.
+    observed_output = result.files["output"].observed_version if "output" in result.files else None
+    if observed_output is not None and not observed_output.is_current():
+        raise ValueError("Result OUT changed since parsing")
+    observed = {}
+    excluded = set()
+    for option in result.files.items().values():
+        path = absolute(option.path())
+        version = option.observed_version
+        if version is not None and not version.is_current():
+            raise ValueError(f"Result file changed since parsing: {path}")
+        if not option.is_current():
+            excluded.add(path)
+        elif version is not None:
+            observed[path] = version
     known = {absolute(v.path): v for v in (result_files or {}).values()}
     for path in known:
         if path != output and path not in entries:
@@ -319,47 +329,67 @@ def capture_result_file_manifest(
         return tuple(sorted(path for path, item in entries.items() if item[0] == kind))
 
     def entry(path):
-        kind, optional, pattern = entries[path]
+        kind, optional, file_kind = entries[path]
+        if file_kind == "directory":
+            try:
+                exists = stat.S_ISDIR(operations.stat(path).st_mode)
+            except (FileNotFoundError, NotADirectoryError):
+                exists = False
+        else:
+            exists = operations.is_file(path)
         status = None
         message = None
         if kind in {"output", "cache"}:
-            if operations.is_file(path):
+            if exists:
                 status = "available"
             elif kind == "cache" or optional:
                 status = "skipped"
             else:
                 status = "failed"
                 message = f"Required result file is missing: {path}"
+        if path in excluded and exists and kind != "cache":
+            if kind == "output":
+                status = "skipped" if optional else "failed"
+                message = None if optional else f"Result file is not attributable: {path}"
+            version = None
+        else:
+            version = (
+                known.get(path) or (operations.capture_version(path) if exists else None)
+                if kind != "cache" and file_kind == "file" else None
+            )
         return FileEntry(
-            local_path=str(path), optional=optional, source_pattern=pattern,
+            # Every imported pathname is literal, even if it contains glob syntax.
+            local_path=str(path), optional=optional, kind=file_kind, version=version,
             availability_state=status, availability_message=message,
         )
 
-    def versions(paths, *, digest):
-        return tuple(
-            known.get(path) or FileVersion.capture(path, digest=digest)
-            for path in paths if operations.is_file(path)
-        )
-
     inputs, outputs, caches = (selected(kind) for kind in ("input", "output", "cache"))
-    return FileManifest(
-        inputs=tuple(entry(path) for path in inputs),
-        outputs=tuple(entry(path) for path in outputs),
-        caches=tuple(CacheEntry(entry(path)) for path in caches),
-        stdout=FileEntry(
+    stdout = None
+    if output is not None:
+        exists = operations.is_file(output)
+        stdout = FileEntry(
             local_path=str(output),
-            availability_state="available" if operations.is_file(output) else "failed",
-            availability_message=(
-                None if operations.is_file(output) else f"Result OUT file is missing: {output}"
+            version=output_version or known.get(output) or (
+                operations.capture_version(output, require_digest=True) if exists else None
             ),
+            availability_state="available" if exists else "failed",
+            availability_message=None if exists else f"Result OUT file is missing: {output}",
+        )
+    manifest = FileManifest(
+        input_path=str(primary) if primary in inputs else None,
+        inputs=tuple(entry(path) for path in inputs),
+        inputs_materialized=True,
+        outputs=OutputFiles(
+            entries=tuple(entry(path) for path in outputs),
+            caches=tuple(entry(path) for path in caches),
+            stdout=stdout,
+            materialized=True,
+            captured_at=datetime.now(timezone.utc).isoformat(),
         ),
-        input_versions=versions(inputs, digest=False),
-        output_versions=(
-            output_version or known.get(output) or FileVersion.capture(output, require_digest=True),
-            *versions(outputs, digest=True),
-        ),
-        captured_at=datetime.now(timezone.utc).isoformat(),
     )
+    if any(not version.is_current() for version in observed.values()):
+        raise ValueError("Result file changed during manifest capture")
+    return manifest
 
 
-__all__ = ["capture_result_file_versions", "capture_result_file_manifest", "result_file_version"]
+__all__ = ["capture_result_file_manifest", "manifest_file_version", "result_file_version"]

@@ -1,7 +1,7 @@
 import inspect
 import pytest
 
-from ..decorators import add_to_signature
+from ..decorators import add_to_signature, class_property
 
 
 def test_prepend_respects_excluding():
@@ -205,16 +205,25 @@ def test_order():
     assert child(5,6,e=4) == (5,6, {'b': 2, 'e':4})
     assert child(5,e=4) == (5,2, {'b': 2, 'e':4})
 
-    for apply_defaults in (False, True):
-        @add_to_signature(parent, apply_defaults=apply_defaults)
-        def child(n=2, /, **kwargs):
-            return n, kwargs
+    @add_to_signature(parent)
+    def child(n=2, /, **kwargs) :
+        return n, kwargs
 
-        assert child(1) == (2, {'a':1, 'b':2, 'e':3})
-        assert child(1, b=4) == (2, {'a':1, 'b':4, 'e':3})
-        assert child(1, e=4) == (2, {'a':1, 'b':2, 'e':4})
-        assert child(5,6,e=4) == (6, {'a':5, 'b':2, 'e':4})
-        assert child(5,e=4) == (2, {'a':5, 'b':2, 'e':4})
+    assert child(1) == (2, {'a':1, 'b':2, 'e':3})
+    assert child(1, b=4) == (2, {'a':1, 'b':4, 'e':3})
+    assert child(1, e=4) == (2, {'a':1, 'b':2, 'e':4})
+    assert child(5,6,e=4) == (6, {'a':5, 'b':2, 'e':4})
+    assert child(5,e=4) == (2, {'a':5, 'b':2, 'e':4})
+
+    @add_to_signature(parent, apply_defaults=True)
+    def child(n=2, /, **kwargs) :
+        return n, kwargs
+
+    assert child(1) == (2, {'a':1, 'b':2, 'e':3})
+    assert child(1, b=4) == (2, {'a':1, 'b':4, 'e':3})
+    assert child(1, e=4) == (2, {'a':1, 'b':2, 'e':4})
+    assert child(5,6,e=4) == (6, {'a':5, 'b':2, 'e':4})
+    assert child(5,e=4) == (2, {'a':5, 'b':2, 'e':4})
 
     @add_to_signature(parent, prepend=True)
     def child(n, /, **kwargs) :
@@ -238,3 +247,21 @@ def test_order():
     assert child(1, e=4) == (1, {'a':9, 'b':2, 'e':4})
     assert child(5,6,e=4) == (5, {'a':6, 'b':2, 'e':4})
     assert child(5,e=4) == (5, {'a':9, 'b':2, 'e':4})
+
+
+def test_class_property_uses_accessing_class_without_caching():
+    class Base:
+        value = 1
+
+        @class_property
+        def current(cls):
+            return cls.value
+
+    class Derived(Base):
+        value = 2
+
+    assert Base.current == 1
+    assert Derived.current == Derived().current == 2
+    Derived.value = 3
+    assert Derived.current == 3
+    assert Base.current == 1

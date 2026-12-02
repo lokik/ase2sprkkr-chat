@@ -4,8 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kkrunner.files import FileManifest, FileVersion
-from kkrunner.runs import HistoricalFileMismatchError
+from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
 from ase2sprkkr.outputs import FileAttribution, TaskResult
 
@@ -48,13 +47,43 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     assert len(checks) == 1
 
 
+def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
+    path = tmp_path / "Fe.pot_new"
+    path.write_text("potential")
+    result = TaskResult(None, None, tmp_path, task_name="SCF")
+    option = result.files.add_file("converged", path)
+    observed = FileVersion.capture(path, digest=False)
+
+    option.set_attribution(
+        FileAttribution.NOT_THIS_RESULT,
+        observed_version=observed,
+        evidence="newer_scf_stdout",
+        attributed_to=tmp_path / "newer.out",
+    )
+    assert option.attribution is FileAttribution.NOT_THIS_RESULT
+    assert option.attributed_to == tmp_path / "newer.out"
+    assert not result.file_is_current(path)
+    with pytest.raises(OSError, match="Result file"):
+        option.require_current()
+
+    option.set_attribution(
+        FileAttribution.UNKNOWN,
+        observed_version=observed,
+        evidence="scf_mtime_tie_or_unreadable",
+    )
+    assert option.attribution is FileAttribution.UNKNOWN
+    assert not option.is_current()
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
+
+
 def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path = tmp_path / "saved.dat"
     path.write_text("old")
     version = FileVersion.capture(path, require_digest=True)
     manifest = FileManifest(
-        output_versions=(version,),
-        captured_at="2026-11-22T00:00:00+00:00",
+        outputs=OutputFiles((FileEntry(version.path, version=version),),
+                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
     )
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=manifest)
@@ -70,7 +99,7 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path.unlink()
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "recorded_file_missing"
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
 
@@ -79,14 +108,14 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
     path.write_text("fresh data")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(
-        files=FileManifest(captured_at="2026-11-22T00:00:00+00:00"),
+        files=FileManifest(outputs=OutputFiles(materialized=True, captured_at="2026-11-22T00:00:00+00:00")),
     )
     option = result.files.add_file("unknown", path)
 
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "not_in_manifest"
     assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
 
@@ -98,7 +127,8 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     version = FileVersion.capture(host, require_digest=True)
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=OutputFiles((FileEntry(version.path, version=version),),
+                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
     ))
 
     assert "host" not in result.files
@@ -106,8 +136,26 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     result.require_current_file(host)
     host.write_text("changed")
     assert not result.file_is_current(host)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(host)
+
+
+def test_observed_version_fences_against_later_rewrites(tmp_path):
+    path = tmp_path / "potential.dat"
+    path.write_text("original")
+    result = TaskResult(None, None, tmp_path, task_name="SCF")
+    option = result.files.add_file("potential", path)
+    option.set_attribution(
+        FileAttribution.LIKELY, evidence="output_or_input_reference",
+        observed_version=FileVersion.capture(path, digest=False),
+    )
+    assert option.attribution is FileAttribution.LIKELY
+    path.write_text("rewritten contents")
+    assert option.attribution is FileAttribution.UNKNOWN
+    assert option.attribution_evidence == "observed_version_changed"
+    assert not option.is_current()
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
 
 
 def test_currentness_checks_do_not_reenter_owner(tmp_path, monkeypatch):
@@ -142,7 +190,7 @@ def test_path_level_validation_considers_all_registered_roles(tmp_path):
     assert input_option.is_current()
     assert not output_option.is_current()
     assert not result.file_is_current(path)
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
 
 
@@ -169,7 +217,8 @@ def test_metadata_only_history_is_likely_not_verified(tmp_path):
     version = FileVersion.capture(path, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=OutputFiles((FileEntry(version.path, version=version),),
+                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
     ))
     option = result.files.add_file("metadata", path)
     assert option.attribution is FileAttribution.LIKELY
@@ -193,8 +242,22 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
     parsed = object()
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *_args, **_kwargs: parsed)
     assert result.parse_result_file(valid) is parsed
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         result.parse_result_file(rejected)
+
+
+def test_verified_label_without_content_proof_is_only_likely(tmp_path):
+    path = tmp_path / "unverified.dat"
+    path.write_bytes(b"bytes")
+    result = TaskResult(None, None, tmp_path, task_name="DOS")
+    option = result.files.add_file("unverified", path)
+    option.set_attribution(FileAttribution.VERIFIED)
+    assert option.attribution is FileAttribution.LIKELY
+    assert option.is_current()
+    option.set_attribution(
+        FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
+    )
+    assert option.attribution is FileAttribution.LIKELY
 
 
 def test_modified_observed_file_cannot_remain_verified_without_digest(tmp_path):
@@ -202,9 +265,6 @@ def test_modified_observed_file_cannot_remain_verified_without_digest(tmp_path):
     path.write_bytes(b"original")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("observed", path)
-    option.set_attribution(FileAttribution.VERIFIED)
-    assert option.attribution is FileAttribution.LIKELY
-    assert option.is_current()
     option.set_attribution(
         FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
     )
@@ -222,7 +282,7 @@ def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
     option = result.files.add_file("unexpected", folder)
     option.set_attribution(
         FileAttribution.LIKELY,
-        recorded_version=FileVersion.capture(folder, digest=False, kind="directory"),
+        observed_version=FileVersion.capture(folder, digest=False),
     )
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "not_regular_file"
@@ -286,11 +346,11 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     observed = FileVersion.capture(old, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
+        outputs=OutputFiles((FileEntry(version.path, version=version),),
+                            materialized=True, captured_at="2026-11-22T00:00:00+00:00"),
     ))
     option = result.files.add_file("curve", old)
-    option.set_attribution(FileAttribution.VERIFIED, recorded_version=version,
-                           observed_version=observed, evidence="run_manifest_digest")
+    option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
     assert option.is_current()
 
     def change():
@@ -300,7 +360,7 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         assert option.recorded_version is None
         assert option.observed_version is None
         assert not option.is_current()
-        with pytest.raises(HistoricalFileMismatchError):
+        with pytest.raises(OSError, match="Result file"):
             option.require_current()
 
     if rollback:

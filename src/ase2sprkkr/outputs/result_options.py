@@ -1,6 +1,7 @@
 """Option and section types used to expose task results."""
 
 import os
+import stat
 import platform
 import shutil
 import subprocess
@@ -143,7 +144,6 @@ class OutputFileOption(OutputOption):
             super().__init__(option)
             self.attribution = option._file_attribution
             self.evidence = option._file_attribution_evidence
-            self.recorded = option.recorded_version
             self.observed = option.observed_version
             self.attributed_to = option.attributed_to
 
@@ -151,7 +151,7 @@ class OutputFileOption(OutputOption):
             super().rollback()
             self.option.set_attribution(
                 self.attribution, evidence=self.evidence,
-                recorded_version=self.recorded, observed_version=self.observed,
+                observed_version=self.observed,
                 attributed_to=self.attributed_to,
             )
 
@@ -180,19 +180,19 @@ class OutputFileOption(OutputOption):
         # recorded version without adopting today's contents as new history.
         historical = False
         if owner is not None:
-            from .file_provenance import result_file_manifest, result_file_version
+            from .file_provenance import result_file_manifest
             historical = (result_file_manifest(owner) is not None
                           or owner.run_record is not None)
-            if historical and recorded is None:
-                recorded = result_file_version(owner, self.path())
 
         if recorded is not None:
-            if recorded.kind != "file":
+            if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
-            state = recorded.state()
+            state = recorded.state(self.path())
             if recorded.available:
+                current = (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
+                    FileAttribution.VERIFIED, "run_manifest_digest", True)
                 return {
-                    FileState.CURRENT: (FileAttribution.VERIFIED, "run_manifest_digest", True),
+                    FileState.CURRENT: current,
                     FileState.OVERWRITTEN: (FileAttribution.NOT_THIS_RESULT,
                                             "recorded_version_changed", False),
                     FileState.MISSING: (FileAttribution.UNKNOWN, "recorded_file_missing", False),
@@ -207,7 +207,8 @@ class OutputFileOption(OutputOption):
                 return original, evidence, False
             if evidence == "scf_mtime_tie_or_unreadable":
                 return FileAttribution.UNKNOWN, evidence, False
-            return FileAttribution.LIKELY, evidence or "run_manifest_metadata_only", True
+            return FileAttribution.LIKELY, evidence or (
+                "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), True
 
         if historical:
             return FileAttribution.UNKNOWN, "not_in_manifest", False
@@ -216,10 +217,12 @@ class OutputFileOption(OutputOption):
         if evidence == "scf_mtime_tie_or_unreadable":
             return FileAttribution.UNKNOWN, evidence, False
 
-        if observed is not None and observed.kind != "file":
+        if (observed is not None and observed.fingerprint is not None
+                and not stat.S_ISREG(observed.fingerprint.mode)):
             return FileAttribution.UNKNOWN, "not_regular_file", False
-        if observed is not None and observed.state() is not FileState.CURRENT:
-            return FileAttribution.UNKNOWN, "observed_version_changed", False
+        if observed is not None and observed.state(self.path()) is not FileState.CURRENT:
+            return FileAttribution.UNKNOWN, ("not_observed_at_import" if observed.fingerprint is None
+                                             else "observed_version_changed"), False
         if observed is not None:
             # Observation alone is not a run-time digest-based proof.
             return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
@@ -251,8 +254,14 @@ class OutputFileOption(OutputOption):
 
     @property
     def recorded_version(self):
-        """Version recorded by the calculation, if any."""
-        return self._file_recorded_version
+        """Resolve the authoritative version without copying it from a manifest."""
+        owner = self._container.result
+        if owner is not None:
+            from .file_provenance import result_file_manifest, result_file_version
+            if result_file_manifest(owner) is not None or owner.run_record is not None:
+                return result_file_version(owner, self.path(),
+                                           original_input=self.name.casefold() == "input")
+        return None
 
     @property
     def observed_version(self):
@@ -260,14 +269,13 @@ class OutputFileOption(OutputOption):
         return self._file_observed_version
 
     def set_attribution(
-        self, attribution, *, evidence=None, recorded_version=None,
+        self, attribution, *, evidence=None,
         observed_version=None, attributed_to=None,
     ):
         if not isinstance(attribution, FileAttribution):
             raise TypeError("attribution must be a FileAttribution")
         self._file_attribution = attribution
         self._file_attribution_evidence = evidence
-        self._file_recorded_version = recorded_version
         self._file_observed_version = observed_version
         self._file_attributed_to = attributed_to
         return self
@@ -286,8 +294,7 @@ class OutputFileOption(OutputOption):
     def require_current(self):
         """Validate this file once, raising for missing or wrong bytes."""
         if not self._assess_file()[2]:
-            from kkrunner.runs import HistoricalFileMismatchError
-            raise HistoricalFileMismatchError(
+            raise OSError(
                 f"Result file is missing, overwritten, or not attributed: {self.path()}"
             )
         return self.path()
@@ -315,33 +322,47 @@ class OutputFileOption(OutputOption):
         return os.path.basename(self.path())
 
     def actions(self):
-        # Navigating to a calculation's directory remains useful even when
-        # its historical file is missing or has been overwritten.
+        return self.actions_with_reason()[0]
+
+    def actions_with_reason(self):
         path = self.path()
-        directory_action = (
-            ["open_directory"]
-            if os.path.isdir(os.path.dirname(os.path.abspath(path)))
-            else []
-        )
-        # Opening, copying and scientific processing must only use verified
-        # current bytes; directory navigation does not read those bytes.
-        if not os.path.isfile(path) or not self.is_current():
-            return tuple(directory_action)
-        out = ["open", *directory_action, "copy_to"]
+        directory_action = ["open_directory"] if os.path.isdir(os.path.dirname(os.path.abspath(path))) else []
+        attribution, reason, usable = self._assess_file()
+        if not usable and not os.path.isfile(path):
+            return tuple(directory_action), reason
+        out = (["open", *directory_action, "copy_to"] if usable
+               else ["open_unverified", *directory_action])
+        plot_action = "plot" if usable else "plot_unverified"
         if self.file_type == "agr":
-            out.append("plot")
+            out.append(plot_action)
         elif self.file_type:
             result_class = self.definition().result_class
             if result_class.can_be_plotted():
-                out.append("plot")
-            if result_class.additional_actions:
+                out.append(plot_action)
+            if usable and result_class.additional_actions:
                 owner = self._container.result
                 try:
                     task = owner.task_name if owner is not None else None
                 except ValueError:
                     task = None
                 out.extend(result_class.additional_actions_for_task(task))
-        return tuple(out)
+        if usable:
+            owner = self._container.result
+            reason = ("imported_provenance" if owner is not None and owner.run_record is None
+                      and self.name.casefold() != "output" and attribution is not FileAttribution.VERIFIED
+                      and (owner._imported_manifest or self.observed_version is not None) else None)
+        return tuple(out), reason
+
+    def open_unverified(self):
+        """Inspect the current pathname without attributing it to this result."""
+        path = self.path()
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        _open_system_path(path)
+
+    def plot_unverified(self, *args, **kwargs):
+        """Plot current data independently, never with the old result's potential."""
+        return read_plottable_file(self.path(), try_only=self.file_type).plot(*args, **kwargs)
 
     def __getattr__(self, name):
         if not name.startswith("_") and self.file_type:

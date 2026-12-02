@@ -1,5 +1,6 @@
 import pytest
-from kkrunner import ExecutionSpec, RunState, RunStore
+from kkrunner import ExecutionSpec, RunFileState, RunState, RunStore
+from ._saved_records import save_snapshot
 from kkrunner.files import FileManifest
 from kkrunner.runs.manager import RunManager
 
@@ -14,8 +15,9 @@ def test_later_primary_output_is_not_mistaken_for_uncaptured_history(tmp_path):
     input_file.write_text('input')
     spec = ExecutionSpec(argv=(), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
     record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
-    store.save(record)
-    record = manager.complete(record, state=RunState.FINISHED, return_code=0, artifacts_available=False)
+    record = store.save(record)
+    record = save_snapshot(record, state=RunState.FINISHED,
+                           file_state=RunFileState.DONE, return_code=0)
     output_file.write_text('output from a later calculation')
 
     class Reader:

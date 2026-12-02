@@ -4,7 +4,7 @@ Each callback returns a filename or None when the file is not used.
 """
 
 
-from kkrunner import TaskFile
+from ..task_file import TaskFile
 
 
 def input_inp(parameters):
@@ -49,5 +49,6 @@ SPEC_RESULT_FILES = (data_spc, data_pol1_spc, data_pol2_spc)
 SPEC_OUTPUT_FILES = (
     "{DATASET_ADSI}_SPEC.out",
     *SPEC_RESULT_FILES,
-    TaskFile("{DATASET_ADSI}.dos", collect=False),
+    TaskFile("{DATASET_ADSI}.dos", collect=False,
+             info="Auxiliary DOS header written by KKRSPEC before SPECMAIN"),
 )

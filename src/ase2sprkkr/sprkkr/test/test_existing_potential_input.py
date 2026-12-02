@@ -38,7 +38,7 @@ def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_po
     assert source.parameters.CONTROL.POTFIL() == str(tmp_path / "host.pot")
     assert source.parameters.CONTROL.POTFIL_CLU() == str(tmp_path / "cluster.pot")
     assert params.CONTROL.POTFIL() == "host.pot"
-    from kkrunner import TaskFile
+    from ase2sprkkr.input_parameters.task_file import TaskFile
 
     inputs = source.parameters.input_files(tmp_path)
     assert all(isinstance(item, TaskFile) for item in inputs)

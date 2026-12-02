@@ -1,6 +1,7 @@
 """JXC task definition."""
 
 from ._filenames import dataset_adsi
+from ..task_file import TaskFile
 from ._file_manifests import resolve_file
 from ._sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 from ..input_parameters_definitions import (
@@ -32,29 +33,29 @@ class JxcInputParametersDefinition(InputParametersDefinition):
             # XCPLTEN/DMIVEC filenames used by periodic KKRGEN.
             files.extend((
                 resolve_file(directory, f"{dataset}_JJij.dat"),
-                resolve_file(directory, f"{dataset}_Jij_*.agr"),
+                TaskFile(resolve_file(directory, f"{dataset}_Jij_*.agr"), kind="pattern"),
                 resolve_file(directory, f"{dataset}_Dij_x.dat"),
                 resolve_file(directory, f"{dataset}_Dij_y.dat"),
                 resolve_file(directory, f"{dataset}_Dij_z.dat"),
-                resolve_file(directory, f"{dataset}_Dij_[xyz]_*.agr"),
+                TaskFile(resolve_file(directory, f"{dataset}_Dij_[xyz]_*.agr"), kind="pattern"),
             ))
         else:
             if parameters.TASK.JXC():
                 if parameters.MODE.MODE() == "SP-SREL":
                     files.extend((
                         resolve_file(directory, f"{dataset}_J_ij.dat"),
-                        resolve_file(directory, f"{dataset}_Jij_*.agr"),
+                        TaskFile(resolve_file(directory, f"{dataset}_Jij_*.agr"), kind="pattern"),
                     ))
                 else:
                     files.extend((
                         resolve_file(directory, f"{dataset}_XCPLTEN_Jij.dat"),
-                        resolve_file(directory, f"{dataset}_XCPLTEN_Jij_*.agr"),
+                        TaskFile(resolve_file(directory, f"{dataset}_XCPLTEN_Jij_*.agr"), kind="pattern"),
                         resolve_file(directory, f"{dataset}_XCPLTEN_Dij.dat"),
-                        resolve_file(directory, f"{dataset}_XCPLTEN_Dij_[xyz]_*.agr"),
+                        TaskFile(resolve_file(directory, f"{dataset}_XCPLTEN_Dij_[xyz]_*.agr"), kind="pattern"),
                     ))
             if parameters.TASK.DMI():
                 files.append(resolve_file(directory, f"{dataset}_DMIVEC_Dij.dat"))
-                files.append(resolve_file(directory, f"{dataset}_DMIVEC_Dij_[xyz]_*.agr"))
+                files.append(TaskFile(resolve_file(directory, f"{dataset}_DMIVEC_Dij_[xyz]_*.agr"), kind="pattern"))
         return tuple(files)
 
 

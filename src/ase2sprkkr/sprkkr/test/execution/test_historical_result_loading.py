@@ -1,61 +1,76 @@
 from pathlib import Path
+from io import BytesIO
+from dataclasses import replace
 
 import pytest
-from kkrunner import ExecutionSpec, RunState, RunStore
-from kkrunner.files import ArtifactAvailabilityState, FileManifest, FileState
+from kkrunner import ExecutionSpec, RunFileState, RunState, RunStore
+from kkrunner.files import FileAvailabilityState, FileEntry, FileManifest, FileMapping, FileState, FileVersion
 from kkrunner.runs.manager import RunManager
-from kkrunner.client.pool import ClientPool
+from kkrunner.files.availability import capture_result_files
+from ._saved_records import save_snapshot
+from kkrunner.targets import SshTarget
+from kkrunner.files.transfer import send_archive
 
 from ase2sprkkr.outputs import project_results
 from ase2sprkkr.outputs.task_result import TaskResult
 from ase2sprkkr.outputs.project_results import ProjectResultUnavailableError, load_project_result
 
 
-class _HistoryExecutor:
-    supports_result_file_retrieval = True
+class _HistoryAccess:
+    """Loopback only the SSH byte stream; run real transfer and publication."""
 
-    def acknowledge(self, run):
-        return None
-
-    def __init__(self):
+    def __init__(self, remote):
+        self.remote = remote
         self.fetch_calls = []
-        self.output_file = None
-        self.restored_output = 'original output'
+        self.restored_output = "original output"
 
-    def fetch_result_files(self, run, files, *, destinations=None):
-        files = tuple(files)
-        self.fetch_calls.append((run.id, files))
-        if self.output_file is None or self.output_file not in files:
-            return
-        target = self.output_file if destinations is None else destinations[self.output_file]
-        with open(target, 'w') as output:
-            output.write(self.restored_output)
+    async def call_stream(self, operation, directory, compression, *,
+                          files, allow_member_errors, stream_to):
+        assert Path(directory) == self.remote
+        self.fetch_calls.append(tuple(files))
+        (self.remote / "run.out").write_text(self.restored_output)
+        with BytesIO() as stream:
+            send_archive(directory, compression, files=files,
+                         allow_member_errors=allow_member_errors, stream=stream)
+            stream.seek(0)
+            return stream_to(stream=stream)
 
 
 def _spec(tmp_path):
     input_file = tmp_path / 'run.inp'
     output_file = tmp_path / 'run.out'
     input_file.write_text('input')
-    return ExecutionSpec(argv=(), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
+    return ExecutionSpec(argv=("true",), directory=str(tmp_path), input_file=str(input_file), output_file=str(output_file), input_files=(str(input_file),), output_files=(str(output_file),))
 
 
-def _manager(store, *, client_pool=None):
-    return RunManager(store, client_pool=client_pool)
-
-
-def _terminal_run(tmp_path, *, state=RunState.FINISHED, return_code=0, task='DOS'):
+def _terminal_run(tmp_path, monkeypatch, *, state=RunState.FINISHED, return_code=0, task='DOS'):
     store = RunStore(tmp_path / 'runs')
-    client_pool = ClientPool()
-    manager = _manager(store, client_pool=client_pool)
-    executor = _HistoryExecutor()
+    manager = RunManager(store)
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    executor = _HistoryAccess(remote)
+    monkeypatch.setattr(SshTarget, "call_stream",
+                        lambda self, *args, **kwargs: executor.call_stream(*args, **kwargs))
     spec = _spec(tmp_path)
     output_file = tmp_path / 'run.out'
     output_file.write_text('original output')
-    executor.output_file = str(output_file)
-    record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str(task).upper()}}, processing_required=True)
-    client_pool.get((record.execution.transport, record.execution.backend), lambda: executor)
+    files = FileManifest.from_spec(spec)
+    files = replace(
+        files, inputs=(),
+        input_members=(FileEntry(spec.input_file,
+                                 version=FileVersion.capture(spec.input_file, require_digest=True)),),
+        mapping=FileMapping(str(tmp_path), str(remote)),
+    )
+    record = manager.new_record(
+        directory=tmp_path, target=SshTarget("cluster", compression=None), remote_directory=str(remote),
+        files=files, metadata={'ase2sprkkr': {'task': str(task).upper()}}, processing_required=True,
+    )
     record = manager.store.save(record)
-    record = manager.complete(record, state=state, execution=record.execution.submitted('job-1'), return_code=return_code, artifacts_available=True)
+    record = save_snapshot(
+        record, state=state, file_state=RunFileState.POSTPROCESSED,
+        execution=record.execution.submitted('job-1'), return_code=return_code,
+        files=capture_result_files(record.files),
+    )
     return (manager, executor, record)
 
 
@@ -69,12 +84,12 @@ def _patch_reader(monkeypatch, parsed):
             result = TaskResult(None, None, Path(output).parent, output_file=output, task_name='DOS')
             result.return_code = kwargs['return_code']
             return result
-    monkeypatch.setattr(project_results, '_reader_for_record', lambda manager, record: Reader())
+    monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
 
 
 @pytest.mark.parametrize("entrypoint", ("loader", "from_run"))
 def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, monkeypatch, entrypoint):
-    manager, executor, record = _terminal_run(tmp_path)
+    manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     output_path = tmp_path / 'run.out'
     output_path.unlink()
     records = manager.store.runs()
@@ -94,13 +109,13 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
         result = TaskResult.from_run(record.id, manager)
     else:
         result = load_project_result(manager, record.id, restore_missing=True)
-    assert executor.fetch_calls == [(record.id, (str(output_path),))]
+    assert executor.fetch_calls == [(("run.out", "run.out"),)]
     assert output_path.read_text() == 'original output'
     assert parsed[0][0] == str(output_path)
     assert result.return_code == 0
     assert result.run_record.state == RunState.FINISHED
     assert result.run_record.files.state == FileState.CURRENT
-    assert result.run_record.files.availability_state == ArtifactAvailabilityState.AVAILABLE
+    assert result.run_record.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
 
 
 @pytest.mark.parametrize(
@@ -111,7 +126,7 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     ],
 )
 def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch, entrypoint):
-    manager, executor, record = _terminal_run(tmp_path)
+    manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     path = tmp_path / 'run.out'
     path.unlink()
     executor.restored_output = 'changed output with different contents'
@@ -122,51 +137,52 @@ def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypat
 
             def read_from_file(self, *args, **kwargs):
                 raise AssertionError('overwritten historical output must not be parsed')
-        monkeypatch.setattr(project_results, '_reader_for_record', lambda manager, record: Reader())
+        monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
         with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
             load_project_result(manager, record.id, restore_missing=True)
         restored = error.value.record
     else:
-        # The run manager reports per-artifact failures rather than aborting
+        # The run manager reports per-file failures rather than aborting
         # retrieval, so other historical files can still be recovered.
         restored = manager.retrieve_result_files(record.id)
 
     stored = manager.store.get(record.id)
     assert stored.state == RunState.FINISHED
     assert not path.exists()
-    assert not list(tmp_path.glob('.run.out.*.tmp'))
+    assert not [path for path in tmp_path.iterdir() if path.is_file() and path.name != "run.inp"]
     for result in (restored, stored):
         assert result.files.state == FileState.MISSING
-        assert result.files.availability_state == ArtifactAvailabilityState.FAILED
-        assert 'overwritten' in result.files.availability_message
+        assert result.files.stdout.availability_state == FileAvailabilityState.FAILED
+        assert 'overwritten' in result.files.stdout.availability_message
 
 
-def test_retrieval_programming_error_is_not_persisted_as_artifact_failure(tmp_path):
-    manager, executor, record = _terminal_run(tmp_path)
+def test_retrieval_programming_error_is_not_persisted_as_file_failure(tmp_path, monkeypatch):
+    manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     (tmp_path / 'run.out').unlink()
 
-    def broken_fetch(reference, files, *, destinations=None):
+    async def broken_fetch(*args, **kwargs):
         raise KeyError('programming error')
-    executor.fetch_result_files = broken_fetch
+    executor.call_stream = broken_fetch
     with pytest.raises(KeyError, match='programming error'):
         manager.retrieve_result_files(record.id)
     stored = manager.store.get(record.id)
-    assert stored.files.availability_state == ArtifactAvailabilityState.AVAILABLE
+    assert stored.files.stdout.availability_state == FileAvailabilityState.AVAILABLE
 
 
 def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
     store = RunStore(tmp_path / 'runs')
-    manager = _manager(store)
+    manager = RunManager(store)
     spec = _spec(tmp_path)
     record = manager.new_record(directory=tmp_path, files=FileManifest.from_spec(spec), metadata={'ase2sprkkr': {'task': str('DOS').upper()}}, processing_required=True)
     record = manager.store.save(record)
-    record = manager.complete(record, state=RunState.FINISHED, return_code=0, artifacts_available=False)
+    record = save_snapshot(record, state=RunState.FINISHED,
+                           file_state=RunFileState.DONE, return_code=0)
     with pytest.raises(ProjectResultUnavailableError, match='unavailable'):
         load_project_result(manager, record.id)
 
 
 def test_failed_history_without_return_code_is_not_parsed_as_success(tmp_path, monkeypatch):
-    manager, _, record = _terminal_run(tmp_path, state=RunState.FAILED, return_code=None)
+    manager, _, record = _terminal_run(tmp_path, monkeypatch, state=RunState.FAILED, return_code=None)
     parsed = []
     _patch_reader(monkeypatch, parsed)
     result = load_project_result(manager, record.id)

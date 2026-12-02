@@ -7,7 +7,6 @@ owns argparse, run selection, SCF interpretation, and text filtering.
 import argparse
 import json
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -120,7 +119,7 @@ def _scf_summary(progress):
     }
 
 
-def _snapshot_progress(manager, record):
+def _snapshot_progress(record):
     """Read SCF progress from this run's declared stdout, including remote jobs.
 
     A snapshot is observational and does not update the canonical local output
@@ -137,63 +136,59 @@ def _snapshot_progress(manager, record):
     if record.state.is_terminal:
         # Never interpret an arbitrary replacement of a completed run's
         # historical output as that run's SCF progress.
-        if not manager.output_file_is_current(record):
+        from ase2sprkkr.outputs.project_results import _output_file_is_current
+
+        if not _output_file_is_current(record):
             return None
-        if os.path.isfile(output):
-            return ScfProgressParser.latest_from_file(output)
-        return None
+        return ScfProgressParser.latest_from_file(output)
 
     with tempfile.TemporaryDirectory(prefix="ase2sprkkr-scf-progress-") as directory:
         filename = Path(directory) / "progress.out"
         try:
-            manager.snapshot_file(record.id, output, destination=filename)
+            from kkrunner.client import snapshot_file
+
+            snapshot_file(record, output, destination=filename)
         except FileNotFoundError:
             return None
         return ScfProgressParser.latest_from_file(filename)
 
 
-def _persisted_status(manager, record):
-    """Query backend facts without mutating the client-owned lifecycle record."""
-    facts = {
-        "run_id": record.id,
-        "state": record.state.value,
-        "return_code": record.return_code,
-        "error": record.message,
-        "failure_phase": (
-            None if record.failure_phase is None else record.failure_phase.value
-        ),
-    }
-    if record.state.is_terminal or record.execution.backend_id is None:
-        return facts
+def _handle_operation(identifier, method):
+    from kkrunner.backends import backend_for_handle
+    from kkrunner.targets.contracts import Operation
 
-    from kkrunner.backends.contracts import BackendCapability
-    from kkrunner.client import JobAttachment
+    return Operation.for_backend(backend_for_handle(identifier), method)
 
-    client = manager.client_for(record)
-    if BackendCapability.STATUS not in client.backend.supports:
-        return facts
-    status, = client.status(JobAttachment(record.execution, record.files))
-    facts.update(
-        state=status.state.value,
-        return_code=status.return_code,
-        error=status.message,
-        failure_phase=(
-            None if status.failure_phase is None else status.failure_phase.value
-        ),
-    )
-    return facts
+
+def _call_handle(identifier, method):
+    from kkrunner.support.async_utils import run_coro_sync
+    from kkrunner.targets import LocalTarget
+
+    target = LocalTarget()
+    operation = _handle_operation(identifier, method)
+    if method == "status":
+        from functools import partial
+        from kkrunner.backends.contracts import decode_job_status
+        from kkrunner.client.backend_execution import query_status_replies
+
+        reply, = run_coro_sync(query_status_replies(partial(target.call, operation), [identifier]))
+        decode_job_status(reply)
+        return reply
+    return run_coro_sync(target.call(operation, identifier))
 
 
 def _status(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import status_remote
-        facts = status_remote(identifier)
+        facts = _call_handle(identifier, "status")
     else:
-        manager, record = _manager_and_record(identifier)
-        facts = _persisted_status(manager, record)
+        from kkrunner.runs.observation import status_record
+        from kkrunner.support.async_utils import run_coro_sync
+
+        _, record = _manager_and_record(identifier)
+        facts = {"run_id": record.id, **run_coro_sync(status_record(record))}
         if not args.status_only:
-            progress = _snapshot_progress(manager, record)
+            progress = _snapshot_progress(record)
             if progress is not None:
                 facts["scf"] = _scf_summary(progress)
     print(json.dumps(facts), flush=True)
@@ -215,7 +210,7 @@ class _TextSink:
             self._callback(text, self._kind)
 
     def flush(self):
-        # Transport flush is called on every chunk; not an end-of-stream.
+        # Target flush is called on every chunk; not an end-of-stream.
         pass
 
     def finish(self):
@@ -227,14 +222,13 @@ class _TextSink:
 class _FramedSink:
     """Preserve the runner's binary stream protocol without parsing it."""
 
-    def __init__(self, kind, destination):
+    def __init__(self, kind, destination, protocol):
         self.kind = kind
         self.destination = destination
+        self.protocol = protocol
 
     def write(self, data):
-        from kkrunner.remote.stream import encode_stream_frame
-
-        self.destination.write(encode_stream_frame(self.kind, data))
+        self.destination.write(self.protocol.encode(self.kind, data))
 
     def flush(self):
         self.destination.flush()
@@ -245,14 +239,16 @@ def _observe(args, observer):
         raise ValueError("--raw cannot be combined with --info or --regex")
 
     if args.raw:
-        from kkrunner.remote.stream import STREAM_MAGIC, encode_terminal_frame
+        from kkrunner.remote.stream import stream_protocol
+
+        protocol = stream_protocol()
 
         destination = sys.stdout.buffer
-        destination.write(STREAM_MAGIC)
+        destination.write(protocol.magic)
         destination.flush()
-        stdout, stderr = _FramedSink("out", destination), _FramedSink("err", destination)
+        stdout, stderr = _FramedSink("out", destination, protocol), _FramedSink("err", destination, protocol)
         outcome = observer(stdout, stderr)
-        destination.write(encode_terminal_frame(outcome))
+        destination.write(protocol.encode("terminal", outcome))
         destination.flush()
         return outcome
 
@@ -283,27 +279,39 @@ def _observe(args, observer):
             listener.flush()
 
 
+def _emit_to_sinks(stdout, stderr):
+    def emit(data, kind):
+        sink = stderr if kind == "err" else stdout
+        sink.write(data)
+        sink.flush()
+    return emit
+
+
 def _follow(args):
+    from kkrunner.support.async_utils import run_coro_sync
+
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import follow_remote
+        from kkrunner.backends import backend_for_handle
+        from kkrunner.client.backend_execution import follow_native
+        from kkrunner.targets import LocalTarget
 
         def observe(stdout, stderr):
-            # In direct mode no manifest is available; caller may explicitly
-            # provide paths for scheduler output files.
             offset = 0 if args.from_start else None
-            return follow_remote(
-                identifier, stdout, stderr,
+            return run_coro_sync(follow_native(
+                backend_for_handle(identifier), LocalTarget(), identifier, _emit_to_sinks(stdout, stderr),
                 stdout_offset=offset, stderr_offset=offset,
                 stdout_path=args.stdout_path, stderr_path=args.stderr_path,
-            )
+            ))
     else:
-        manager, _ = _manager_and_record(identifier)
+        from kkrunner.runs.observation import follow_record
+
+        _, record = _manager_and_record(identifier)
 
         def observe(stdout, stderr):
-            return manager.follow_output(
-                identifier, stdout, stderr, from_start=args.from_start,
-            )
+            return run_coro_sync(follow_record(
+                record, _emit_to_sinks(stdout, stderr), from_start=args.from_start,
+            ))
 
     return _observe(args, observe)
 
@@ -311,19 +319,22 @@ def _follow(args):
 def _cancel(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.remote.service import cancel_remote
-
-        facts = cancel_remote(identifier)
+        facts = _call_handle(identifier, "cancel")
     else:
+        from kkrunner.runs.observation import record_facts
+
         manager, _ = _manager_and_record(identifier)
-        facts = manager.cancel_run(identifier)
+        record = manager.cancel(identifier)
+        facts = {"run_id": record.id, **record_facts(record)}
     print(json.dumps(facts), flush=True)
 
 
 def _snapshot(args):
     """Copy a declared file without modifying the canonical result."""
-    manager, record = _manager_and_record(args.run_id)
-    copy = manager.snapshot_file(record.id, args.file, destination=args.destination)
+    from kkrunner.client import snapshot_file
+
+    _, record = _manager_and_record(args.run_id)
+    copy = snapshot_file(record, args.file, destination=args.destination)
     print(os.fspath(copy), flush=True)
 
 

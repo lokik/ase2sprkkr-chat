@@ -3,8 +3,7 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from kkrunner.files import FileVersion
-from kkrunner.runs import HistoricalFileMismatchError
+from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
 from ase2sprkkr.outputs.result_options import (
     FileAttribution, OutputFileOption, create_output_section, generated_output,
@@ -51,10 +50,10 @@ def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path):
 
 def test_copy_and_open_reject_overwritten_historical_file(tmp_path, monkeypatch):
     option, path = _file(tmp_path)
-    option.set_attribution(
-        FileAttribution.VERIFIED,
-        recorded_version=FileVersion.capture(path, require_digest=True),
-    )
+    option._container.result.file_manifest = FileManifest(outputs=OutputFiles(
+        entries=(FileEntry(path, version=FileVersion.capture(path, require_digest=True)),),
+        materialized=True, captured_at="2026-11-22T00:00:00+00:00",
+    ))
     path.write_text("new contents", encoding="utf-8")
     assert option.actions() == ("open_directory",)
     opened = []
@@ -62,11 +61,11 @@ def test_copy_and_open_reject_overwritten_historical_file(tmp_path, monkeypatch)
         "ase2sprkkr.outputs.result_options._open_system_path", opened.append,
     )
 
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.copy_to(tmp_path / "copy.dat")
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.open()
-    with pytest.raises(HistoricalFileMismatchError):
+    with pytest.raises(OSError, match="Result file"):
         option.export_nexus(tmp_path / "archive.nxs")
     assert opened == []
     assert not (tmp_path / "copy.dat").exists()
@@ -148,13 +147,8 @@ def test_actions_on_spc_with_unknown_task_keep_generic_file_operations(tmp_path)
 
 def test_directory_action_survives_missing_file_but_not_missing_directory(tmp_path):
     option, path = _file(tmp_path)
-    assert "open" in option.actions()
-    data = path.read_bytes()
     path.unlink()
     assert option.actions() == ("open_directory",)
-    path.write_bytes(data)
-    assert "open" in option.actions()
-    path.unlink()
     tmp_path.rmdir()
     assert option.actions() == ()
 
@@ -217,20 +211,48 @@ def test_export_nexus_uses_verified_registered_input_without_guessing(
 
     # A neighboring file must not be silently read after the registered
     # historical input was proven to be from a different version.
-    result.files["input"].set_attribution(
-        FileAttribution.VERIFIED,
-        recorded_version=FileVersion.capture(original, require_digest=True),
+    result.file_manifest = FileManifest(
+        input_path=original, inputs_materialized=True,
+        inputs=(FileEntry(original, version=FileVersion.capture(original, require_digest=True)),),
+        outputs=OutputFiles(
+            entries=(FileEntry(source, version=FileVersion.capture(source, require_digest=True)),),
+            materialized=True, captured_at="2026-11-22T00:00:00+00:00",
+        ),
     )
     original.write_text("REPLACED INPUT", encoding="utf-8")
     option.export_nexus(tmp_path / "second.nxs")
     assert calls[-1] == {"discover_input": False}
 
-    from ase2sprkkr import InputParameters
+
+def test_export_nexus_reuses_cached_verified_input_after_file_is_removed(
+    tmp_path, monkeypatch,
+):
+    from ase2sprkkr.input_parameters.input_parameters import InputParameters
+
+    source = tmp_path / "spectrum.spc"
+    source.write_text("SPC data", encoding="utf-8")
+    input_path = tmp_path / "spectrum.inp"
+    input_path.write_text("old input", encoding="utf-8")
+    result = TaskResult(
+        None, None, str(tmp_path), task_name="ARPES", input_file=str(input_path),
+    )
     known = InputParameters.create("ARPES")
+    # Simulate previous lazy parsing of the verified registered input.
     result.input_parameters = known
-    original.unlink()
-    option.export_nexus(tmp_path / "cached.nxs")
-    assert calls[-1] == {"input_parameters": known, "discover_input": False}
+    input_path.unlink()
+    option = result.files.add_file("SPC", str(source), "spc")
+    calls = []
+    monkeypatch.setattr(
+        OutputFileOption, "parsed_file",
+        lambda self: SimpleNamespace(
+            to_nexus=lambda filename, **kwargs: calls.append(kwargs)
+        ),
+    )
+
+    option.export_nexus(tmp_path / "export.nxs")
+    assert calls == [{
+        "input_parameters": known, "discover_input": False,
+    }]
 
 
 @pytest.mark.parametrize("task,expected", [("ARPES", True), ("SPLEED", False),

@@ -26,6 +26,11 @@ class OutputMatch(Enum):
     YES = "yes"
 
 
+def run_result_version(record):
+    """Identify the immutable capture, independently of lifecycle and availability."""
+    return record.key, record.created_at, record.files.outputs.captured_at, record.return_code
+
+
 class TaskResult:
     """A base class for a result of a runned task (kkrscf executable)"""
 
@@ -44,9 +49,11 @@ class TaskResult:
         input_file=None,
         task_name=None,
     ):
+        self._workspace = None
         self.run_record = None
         self.file_manifest = None
-        self._source_snapshot = None
+        self._imported_manifest = False
+        self._input_candidate_snapshot = None
         self.return_code = None
         self._input_parameters = input_parameters
         self._calculator = calculator
@@ -68,6 +75,49 @@ class TaskResult:
         self.input_file = FilePath(input_filename, self.directory) if input_filename is not None else None
         if self.input_file is not None:
             self.files.add_file("input", self.input_file)
+
+    def _bind_run_record(self, record):
+        """Bind committed provenance; return_code remains the parser's exit status."""
+        self.run_record, self.file_manifest = record, None
+        return self
+
+    @property
+    def native_result_version(self):
+        """Parsed evidence, not a live filesystem or native-state observation.
+
+        A late native state refinement alone does not undo a completed parse;
+        the exit code used by the parser must still match the bound record.
+        """
+        record = self.run_record
+        if record is not None and self.return_code == record.return_code:
+            return run_result_version(record)
+
+    def captured_sources_are_current(self):
+        """Check only the recorded OUT and the input actually selected for parsing."""
+        from .file_provenance import result_file_manifest
+        from .output_only_result import OutputOnlyResult
+        from kkrunner.files.versions import current_input_file
+
+        manifest = result_file_manifest(self)
+        return (manifest is not None and "output" in self.files and self.files["output"].is_current()
+                and (isinstance(self, OutputOnlyResult) or
+                     current_input_file(manifest) == (None if self.input_file is None
+                                                      else os.fspath(self.input_file))))
+
+    def _own_workspace(self, workspace):
+        """Keep application-owned temporary files until this result is released."""
+        from weakref import finalize
+
+        self._workspace = finalize(self, workspace.close)
+
+    def close(self):
+        """Release temporary files owned by this result, if any.
+
+        Persistent paths are never removed. Lazy file-backed result access
+        must finish before closing the result.
+        """
+        if self._workspace is not None:
+            self._workspace()
 
     @cached_property
     def directory(self):
@@ -112,7 +162,7 @@ class TaskResult:
         if "input" not in self.files:
             return None
         filename = self.path_to("input")
-        return filename if self.file_is_current(filename) else None
+        return filename if self.files["input"].is_current() else None
 
     @property
     def is_embedded(self):
@@ -255,8 +305,7 @@ class TaskResult:
                 option.require_current()
             return
         if not self.file_is_current(path):
-            from kkrunner.runs import HistoricalFileMismatchError
-            raise HistoricalFileMismatchError(f"Result file is unavailable or changed: {path}")
+            raise OSError(f"Result file is unavailable or changed: {path}")
 
     def parse_result_file(self, file, potential=None):
         """Parse a registered structured result file in this calculation context."""
@@ -328,12 +377,12 @@ class TaskResult:
         and caches stay available through output_values and the file manifest,
         but are not standalone end-of-run result tabs.
         """
-        from fnmatch import fnmatchcase
+        from kkrunner.files.paths import declaration_matches
         from .file_provenance import task_file_declarations
 
         _params, declarations = task_file_declarations(self, kinds=("result",))
         patterns = tuple(
-            os.path.normcase(os.path.abspath(os.fspath(declaration)))
+            (os.path.normcase(os.path.abspath(declaration.pathname)), declaration.kind)
             for _kind, declaration in declarations if declaration.collect
         )
         if not patterns:
@@ -346,7 +395,8 @@ class TaskResult:
             if not isinstance(value, OutputFileOption):
                 continue
             path = os.path.normcase(os.path.abspath(os.fspath(value.path())))
-            if path in seen_paths or not any(fnmatchcase(path, pattern) for pattern in patterns):
+            if path in seen_paths or not any(declaration_matches(path, name, pattern=kind == "pattern", directory=kind == "directory")
+                                              for name, kind in patterns):
                 continue
             seen_paths.add(path)
             results[name] = value
@@ -354,13 +404,13 @@ class TaskResult:
 
     def _ordered_output_files(self):
         """Put actual result files first; omit internal, untyped task caches."""
-        from fnmatch import fnmatchcase
+        from kkrunner.files.paths import declaration_matches
 
         from .file_provenance import task_file_declarations
 
         _parameters, declarations = task_file_declarations(self, kinds=("cache",))
         cache_patterns = tuple(
-            os.fspath(value) for kind, value in declarations if kind == "cache"
+            (value.pathname, value.kind) for kind, value in declarations if kind == "cache"
         )
         files = self.files.items()
         visible = {}
@@ -371,7 +421,8 @@ class TaskResult:
             if name.casefold() in {"taudir", "tau_dir"}:
                 # Native TAUDIR is a calculation cache, not a result file.
                 continue
-            if any(fnmatchcase(value.path(), pattern) for pattern in cache_patterns):
+            if any(declaration_matches(value.path(), name, pattern=kind == "pattern", directory=kind == "directory")
+                   for name, kind in cache_patterns):
                 continue
             visible[name] = value
         task_files = {name: value for name, value in visible.items() if value.file_type}
@@ -387,7 +438,11 @@ class TaskResult:
         output_version=None,
         file_operations=None,
     ):
-        """Capture the files used or produced by this result as a KKRunner manifest."""
+        """Return the existing run manifest or explicitly snapshot an imported result.
+
+        An import snapshot records present bytes, not proof of their original
+        calculation provenance. It does not attach a run or mutate this result.
+        """
         from .file_provenance import capture_result_file_manifest
 
         return capture_result_file_manifest(
@@ -407,7 +462,7 @@ class TaskResult:
         return ResultLoader().load_file(file)
 
     @classmethod
-    def _parse_file(cls, file, *, on_files_parsed=None):
+    def _parse_file(cls, file, *, on_files_parsed=None, file_manifest=None, input_file=None):
         """Parse stdout, optionally resolving inputs before finalization."""
         from .reader_registry import reader_registry
 
@@ -420,7 +475,9 @@ class TaskResult:
             os.path.dirname(filename),
             task_name=task,
         )
-        return reader.read_from_file(filename, on_files_parsed=on_files_parsed)
+        return reader.read_from_file(filename, on_files_parsed=on_files_parsed,
+                                     file_manifest=file_manifest, input_file=input_file,
+                                     imported_manifest=file_manifest is not None)
 
     @classmethod
     def from_run(cls, run, manager=None, *, allow_unparsed=False, restore_missing=True):
@@ -438,37 +495,6 @@ class TaskResult:
         return load_project_result(
             manager, run, allow_unparsed=allow_unparsed, restore_missing=restore_missing,
         )
-
-    @classmethod
-    def from_run_record(
-        cls, record, *, output_file=None, error_file=None, return_code=None
-    ):
-        """Parse a locally available run using its persisted task metadata.
-
-        File retrieval and fingerprint verification are handled by
-        :meth:`from_run` through the project run manager, not by this method.
-        """
-        files = record.files
-        if files is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output files")
-        output = files.output_file if output_file is None else output_file
-        if output is None:
-            raise FileNotFoundError(f"Run {record.id} has no recorded output file")
-
-        from .project_results import _reader_for_record
-        reader = _reader_for_record(None, record)
-        available_input = files.input_file if reader.input_parameters is not None else None
-
-        result = reader.read_from_file(
-            output,
-            error_file,
-            return_code=record.return_code if return_code is None else return_code,
-            input_file=available_input,
-            run_record=record,
-        )
-        result.run_record = record
-        from .result_loader import ResultLoader
-        return ResultLoader().associate_result(result)
 
 
 class KkrOutputReader:
@@ -556,12 +582,12 @@ class KkrOutputReader:
         return result
 
     @maybeclassmethod
-    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, run_record=None, on_files_parsed=None):
+    def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, file_manifest=None, on_files_parsed=None, imported_manifest=False):
         """Parse output of an already finished SPR-KKR calculation."""
         if self is None:
             self = cls(None, None, directory)
         standalone_loader = None
-        if (on_files_parsed is None and run_record is None
+        if (on_files_parsed is None and file_manifest is None
                 and self.input_parameters is None
                 and isinstance(output, (str, os.PathLike))):
             from .result_loader import ResultLoader
@@ -569,8 +595,11 @@ class KkrOutputReader:
             standalone_loader = ResultLoader()
             on_files_parsed = standalone_loader._prepare_input
         result = self.create_result(output, input_file)
-        if run_record is not None:
-            result.run_record = run_record
+        result.file_manifest = file_manifest
+        result._imported_manifest = imported_manifest
+        if file_manifest is not None and input_file is None and self.input_parameters is None:
+            # Do not read an original input not selected for this parse.
+            result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
 
         if on_files_parsed is not None:
@@ -583,6 +612,11 @@ class KkrOutputReader:
             if on_files_parsed is not None:
                 del self.parser._on_files_parsed
         result.complete(parsed_error, parsed_return_code)
+        if file_manifest is not None and file_manifest.input_path is not None:
+            # Register missing original input for inspection only, after the
+            # parser has finished using the selected input (or none).
+            if "input" not in result.files:
+                result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
             return standalone_loader.associate_result(result)
         return result

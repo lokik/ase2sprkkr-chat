@@ -4,9 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from kkrunner.client import EndpointClient
-from kkrunner.client.pool import ClientPool
-from kkrunner.transports import LocalTransport, SshTransport
+from kkrunner.client import ExecutionClient
+from kkrunner.targets import LocalTarget, SshTarget
 from kkrunner.execution import MpiSpec
 
 from ase2sprkkr.sprkkr.profile import (
@@ -16,13 +15,13 @@ from ase2sprkkr.sprkkr.profile import (
 )
 
 
-def test_local_profile_uses_direct_backend_and_reuses_client():
+def test_local_profile_uses_direct_backend():
     profile = SPRKKRProfile(mpi="auto")
     client = client_from_profile(profile)
-    assert isinstance(client, EndpointClient)
-    assert client.transport == LocalTransport()
+    assert isinstance(client, ExecutionClient)
+    assert client.target == LocalTarget()
     assert client.backend.name == "direct"
-    assert client_from_profile(replace(profile, mpi=8)) is client
+    assert client_from_profile(replace(profile, mpi=8)).backend == client.backend
 
 
 def test_backend_selection_is_independent_of_ssh_transport():
@@ -33,15 +32,15 @@ def test_backend_selection_is_independent_of_ssh_transport():
         local_root="/local", remote_root="/remote",
     )
     client = create_client_from_profile(profile)
-    assert isinstance(client.transport, SshTransport)
-    assert client.transport.host == "example.org"
-    assert client.transport.options == ("-p", "2222")
-    assert client.transport.python_command == ("python3", "-I")
+    assert isinstance(client.target, SshTarget)
+    assert client.target.host == "example.org"
+    assert client.target.options == ("-p", "2222")
+    assert client.target.python_command == ("python3", "-I")
     assert client.backend.name == "direct"
 
     managed = create_client_from_profile(replace(profile, backend="kkrunner"))
     assert managed.backend.name == "kkrunner"
-    assert managed.transport == client.transport
+    assert managed.target == client.target
 
 
 def test_ssh_default_is_managed_and_legacy_psij_is_supported():
@@ -58,7 +57,7 @@ def test_staging_is_per_run_not_client_identity(tmp_path):
         local_root=tmp_path, remote_root="/scratch/a", input_sync="missing",
     )
     b = replace(a, remote_root="/scratch/b", input_sync="always")
-    assert client_from_profile(a) is client_from_profile(b)
+    assert client_from_profile(a).target == client_from_profile(b).target
     with (tmp_path / "in.inp").open("w") as input_file:
         spec = a.create_execution("kkrscf", input_file, tmp_path / "out", tmp_path)
     assert spec.staging.local_root == str(tmp_path)
@@ -86,18 +85,9 @@ def test_mpi_spec_is_independent_of_backend(tmp_path):
 
 def test_invalid_ssh_profile_rejected():
     with pytest.raises(ValueError, match="requires 'host'"):
-        SPRKKRProfile(executor="ssh").transport
+        SPRKKRProfile(executor="ssh").target
     with pytest.raises(ValueError, match="remote_command"):
         SPRKKRProfile(
             executor="ssh", host="example.org", remote_command=("custom-agent",)
-        ).transport
+        ).target
 
-
-def test_client_pool_discard_and_recreate():
-    pool = ClientPool()
-    profile = SPRKKRProfile()
-    key = (profile.transport, profile.backend_config)
-    first = pool.for_config(*key)
-    assert pool.for_config(*key) is first
-    assert pool.discard(key) is first
-    assert pool.for_config(*key) is not first

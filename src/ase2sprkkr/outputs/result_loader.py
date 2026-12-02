@@ -19,7 +19,7 @@ from kkrunner.files import FileFingerprint, FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
-from .file_provenance import result_file_manifest, result_file_version
+from .file_provenance import result_file_manifest
 from .output_detection import looks_like_scf_output
 from .result_options import FileAttribution
 from .task_result import TaskResult, MissingPotentialError
@@ -51,13 +51,6 @@ class _DirectoryIndex:
     version: FileFingerprint
     outputs: tuple[Path, ...]
     inputs: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class _ResultSources:
-    """Small observation snapshot, retained without retaining the loader."""
-    files: tuple[FileVersion, ...]
-    input_candidates: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -232,17 +225,20 @@ class ResultLoader:
         if manifest is not None or result.run_record is not None:
             # A tracked run has exactly one authoritative native input.
             # Do not search the directory when it is missing or overwritten.
-            filename = manifest.input_file if manifest is not None else None
-            if filename is None:
-                return
-            if "input" not in result.files or result.path_to("input") != os.fspath(filename):
+            filename = manifest.input_path if manifest is not None else None
+            if filename is not None and (
+                    "input" not in result.files or result.path_to("input") != os.fspath(filename)):
                 result.files.add_file("input", filename)
+            # Captured result parameters are supplied or lazily resolved from
+            # the already selected input by the reader. Association must not
+            # start another native-input parse.
+            return
         if "input" in result.files:
             # A file named by the stdout or by the run is authoritative.
             filename = result.path_to("input")
             if (result._input_parameters is None
                     and result.__dict__.get("input_parameters") is None
-                    and result.file_is_current(filename)):
+                    and result.files["input"].is_current()):
                 try:
                     parameters, identity = self.inputs.parse(filename)
                 except _INPUT_DISCOVERY_ERRORS:
@@ -252,7 +248,7 @@ class ResultLoader:
                 else:
                     result.input_parameters = parameters
                     result.files["input"].set_attribution(
-                        FileAttribution.LIKELY, observed_version=FileVersion(filename, identity),
+                        FileAttribution.LIKELY, observed_version=FileVersion(identity),
                     )
                     return True
             return
@@ -289,7 +285,7 @@ class ResultLoader:
             result.input_parameters = parameters
             result.files.add_file("input", filename)
             result.files["input"].set_attribution(
-                FileAttribution.LIKELY, observed_version=FileVersion(filename, identity),
+                FileAttribution.LIKELY, observed_version=FileVersion(identity),
             )
             return True
 
@@ -329,74 +325,47 @@ class ResultLoader:
             result.files.add_file(name, potential)
 
     def _associate(self, result, output):
+        manifest = result_file_manifest(result)
+        if manifest is not None:
+            # Explicit association of an already parsed captured result needs
+            # no scientific discovery or copy of its recorded file versions.
+            self._discover_input(result)
+            return
         self._expected_files(result)
-        historical = (result_file_manifest(result) is not None
-                      or result.run_record is not None)
-        sources = {}
         for name, item in result.files.items().items():
             try:
                 path = Path(item.path()).expanduser().absolute()
             except (OSError, ValueError):
                 continue
-            recorded = result_file_version(result, path) if historical else None
             if name == "input" and item.observed_version is not None:
-                # The input parser has already established the identity of
-                # the actual bytes used to construct the parameters.
                 observed = item.observed_version
-                if not observed.is_current():
+                if not observed.is_current(path):
                     raise _FileChangedDuringReadError(f"Native input changed after parsing: {path}")
             else:
-                observed = self._observe_source(path)
-            sources[path] = observed
+                observed = FileVersion(self._source_fingerprint(path))
             if observed.fingerprint is None:
-                observed = None
-            if recorded is not None:
-                # Record evidence only; OutputFileOption evaluates its state
-                # once at the point where it is needed.
-                status = FileAttribution.UNKNOWN
-                evidence = "run_manifest_digest" if recorded.available else "run_manifest_metadata_only"
-            elif historical:
-                status, evidence = FileAttribution.UNKNOWN, "not_in_manifest"
-            elif observed is not None:
-                status, evidence = FileAttribution.LIKELY, "output_or_input_reference"
+                item.set_attribution(FileAttribution.UNKNOWN, evidence="missing", observed_version=observed)
             else:
-                status, evidence = FileAttribution.UNKNOWN, "missing"
-            item.set_attribution(status, recorded_version=recorded,
-                                 observed_version=observed, evidence=evidence)
+                item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
+                                     evidence="output_or_input_reference")
 
-        manifest = result_file_manifest(result)
-        if manifest is not None:
-            # A missing historical input/output may not have been registered
-            # by the parser. Its restoration matters, but execution caches
-            # alone are not result sources. Explicit result files (including
-            # e.g. SCF's SFN) are already observed above.
-            for version in (*manifest.input_versions, *manifest.output_versions):
-                if version.kind == "file" and version.path not in sources:
-                    sources[version.path] = self._observe_source(version.path)
-        input_candidates = None
-        if not historical and "input" not in result.files and result._input_parameters is None:
-            input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
-        recorded_output = result.files["output"].recorded_version
-        # The recorded digest may require a full read after restoration.
-        # Establish historical identity here, never on a cache hit.
-        result._source_snapshot = (
-            _ResultSources(tuple(sources.values()), input_candidates)
-            if recorded_output is None or recorded_output.is_current() else None
+        result._input_candidate_snapshot = (
+            self._input_candidate_versions(Path(result.directory).resolve())
+            if "input" not in result.files and result._input_parameters is None else None
         )
-        if not historical:
-            attribution = self._scf_attribution(result, output)
-            if attribution is not None:
-                status, evidence, owner = attribution
-                item = result.files["converged"]
-                item.set_attribution(status, evidence=evidence, attributed_to=owner,
-                                     observed_version=item.observed_version)
+        attribution = self._scf_attribution(result, output)
+        if attribution is not None:
+            status, evidence, owner = attribution
+            item = result.files["converged"]
+            item.set_attribution(status, evidence=evidence, attributed_to=owner,
+                                 observed_version=item.observed_version)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""
         if not result.produces_potential or "converged" not in result.files:
             return None
         item = result.files["converged"]
-        if item.observed_version is None:
+        if item.observed_version is None or item.observed_version.fingerprint is None:
             return None
         target = Path(item.path()).resolve()
         candidates = set(self.scf_claims(output.parent, target))
@@ -410,41 +379,34 @@ class ResultLoader:
             return FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", newest
         return FileAttribution.LIKELY, "newest_scf_stdout", None
 
-    def _observe_source(self, path):
-        version = self.file_operations.capture_version(path, digest=False)
-        if version.fingerprint is not None and not stat_module.S_ISREG(version.fingerprint.mode):
-            return FileVersion(path, None)
-        return version
+    def _source_fingerprint(self, path, *, refresh=False):
+        try:
+            fingerprint = self.file_operations.fingerprint(path, refresh=refresh)
+        except OSError:
+            return None
+        return fingerprint if stat_module.S_ISREG(fingerprint.mode) else None
 
     @_file_batch
     def sources_are_current(self, result: TaskResult) -> bool:
         """Whether the source observations of a parsed result still hold.
 
-        An unassociated/live result has no source snapshot. Missing optional
-        files are valid observations, but their later appearance invalidates
-        the parse just as a rewrite of an existing file does.
-        Discovery of additional outputs and SCF ownership runs when importing
-        a new result, not when checking already parsed sources.
+        Captured results use recorded OUT and the selected original input.
+        Uncaptured imports additionally track discovered sources and missing
+        candidates, which may change the next import.
         """
-        snapshot = result._source_snapshot
-        if snapshot is None or "output" not in result.files:
-            return False
-        if result.files["output"].observed_version is None:
+        if result_file_manifest(result) is not None:
+            return result.captured_sources_are_current()
+        if "output" not in result.files or result.files["output"].observed_version is None:
             return False
         try:
-            for version in snapshot.files:
-                if version.fingerprint is None:
-                    # Use the same best-effort observation as association.
-                    # An optional inaccessible file must not invalidate OUT.
-                    if self._observe_source(version.path).fingerprint is not None:
-                        return False
-                elif not version.is_current():
-                    return False
-            if (snapshot.input_candidates is not None
-                    and self._input_candidate_versions(Path(result.directory).resolve()) != snapshot.input_candidates):
-                return False
-            return True
-        except OSError:
+            sources = {Path(item.path()).expanduser().absolute(): item.observed_version.fingerprint
+                       for item in result.files.items().values() if item.observed_version is not None}
+            return (all(self._source_fingerprint(path, refresh=True) == fingerprint
+                        for path, fingerprint in sources.items())
+                    and (result._input_candidate_snapshot is None or
+                         self._input_candidate_versions(Path(result.directory).resolve())
+                         == result._input_candidate_snapshot))
+        except (OSError, ValueError):
             return False
 
     @_file_batch
@@ -486,6 +448,17 @@ class ResultLoader:
             raise _FileChangedDuringReadError(f"Output changed during association: {path}")
         self._outputs[path] = result
         return result
+
+    def load_captured_import(self, files):
+        """Inspect an existing external snapshot, without execution provenance."""
+        from kkrunner.runs.processing import read_captured_files
+
+        def read(input_file):
+            return TaskResult._parse_file(
+                files.outputs.stdout.local_path, file_manifest=files, input_file=input_file,
+            )
+
+        return read_captured_files(files, read, primary_only=True)
 
     @_file_batch
     def load_files(self, paths: Iterable[str | os.PathLike]):

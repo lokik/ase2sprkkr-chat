@@ -1,4 +1,3 @@
-import pytest
 from types import SimpleNamespace
 
 from ase2sprkkr import InputParameters
@@ -73,12 +72,11 @@ def test_jxc_continuation_uses_source_result_energy(tmp_path):
     assert continuation.input_parameters.task_definition.name == "JXC"
     assert continuation.input_parameters.ENERGY.EMIN() == -0.35
 
-@pytest.mark.parametrize("suffix", [".inp", ".in"])
-def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
+def test_autodetect_single_matching_native_input_file(tmp_path):
     parameters = InputParameters.create("ARPES")
     parameters.CONTROL.DATASET = "sample"
     parameters.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / ("sample_SPEC" + suffix)
+    source = tmp_path / "sample_SPEC.inp"
     source.write_text(parameters.to_string(validate=False))
     result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
     assert result.input_parameters_file is None
@@ -101,6 +99,41 @@ def test_no_result_task_identity_raises_clear_error(tmp_path):
     assert result.input_parameters is None
     with pytest.raises(ValueError, match="Cannot determine the task"):
         _ = result.task_name
+
+
+def test_historical_input_autodetect_accepts_in_suffix(tmp_path):
+    params = InputParameters.create("ARPES")
+    params.CONTROL.DATASET = "sample"
+    params.CONTROL.POTFIL = "sample.pot"
+    source = tmp_path / "sample_SPEC.in"
+    source.write_text(params.to_string(validate=False))
+    result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
+    assert result.input_parameters_file is None
+    ResultLoader().associate_result(result)
+    assert result.input_parameters_file == str(source)
+    assert result.input_parameters.task_name == "ARPES"
+
+
+def test_invalid_guessed_input_is_nonfatal_but_explicit_input_error_propagates(
+    tmp_path, monkeypatch
+):
+    import pytest
+
+    path = tmp_path / "legacy.inp"
+    path.write_text("invalid input")
+
+    def invalid_input(_cls, filename):
+        raise NativeInputError("invalid historical input")
+
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(invalid_input))
+    guessed = TaskResult(None, None, str(tmp_path), output_file="legacy.out", task_name="SCF")
+    ResultLoader().associate_result(guessed)
+    assert guessed.input_parameters is None
+    assert guessed.input_parameters_file is None
+
+    explicit = TaskResult(None, None, str(tmp_path), input_file=str(path))
+    with pytest.raises(NativeInputError, match="invalid historical input"):
+        _ = explicit.input_parameters
 
 
 def test_loader_input_cache_parses_once_and_returns_detached_parameters(
@@ -169,7 +202,6 @@ def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
         guessed = TaskResult(None, None, str(tmp_path), output_file=f"guess-{index}.out", task_name="SCF")
         loader.associate_result(guessed)
         assert guessed.input_parameters is None
-        assert guessed.input_parameters_file is None
     # Repeated speculative guesses reuse the one cached parse failure.
     assert len(calls) == 1
 
@@ -199,3 +231,48 @@ def test_reader_files_parsed_hook_is_ephemeral_and_ordered(tmp_path, monkeypatch
     assert result.input_parameters.task_name == "DOS"
     assert "_on_files_parsed" not in vars(reader.parser)
     assert "_on_files_parsed" not in vars(result)
+
+
+def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path):
+    """The native FILES table is not authority for the original captured input."""
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from kkrunner.runs.base import ExecutionOutcome
+    from kkrunner import RunState
+    from ase2sprkkr.outputs.project_results import read_outcome
+    from ase2sprkkr.outputs.sprkkr_output_reader import SprKkrOutputParser
+
+    class HeaderParser(SprKkrOutputParser):
+        async def read_output(self, stdout, result):
+            await self.parse_files(stdout, result)
+            return None
+
+    class Reader(KkrOutputReader):
+        parser_class = HeaderParser
+        result_class = TaskResult
+
+    original = tmp_path / "original.inp"
+    replacement = tmp_path / "run.inp"
+    output = tmp_path / "run.out"
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "sample.pot"
+    original.write_text(parameters.to_string(validate=False))
+    replacement.write_text(parameters.to_string(validate=False))
+    original_version = FileVersion.capture(original, require_digest=True)
+    output.write_text("FILES:\n\ninput : run.inp\n\n")
+    files = FileManifest(
+        input_path=original, inputs_materialized=True,
+        inputs=(FileEntry(original, version=original_version),),
+        outputs=OutputFiles(
+            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
+            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+        ),
+    )
+    # A captured result may legitimately be inspected without the original
+    # input, even if a different same-stem input is present beside OUT.
+    original.unlink()
+    outcome = ExecutionOutcome(files=files, input_file=None,
+                               state=RunState.FINISHED, return_code=0)
+    result = read_outcome(Reader(None, None, str(tmp_path), task_name="DOS"), outcome)
+    assert result.input_parameters is None
+    assert result.path_to("input") == str(original)
+    assert result.input_parameters_file is None

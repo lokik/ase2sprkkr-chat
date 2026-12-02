@@ -2,7 +2,7 @@ name: docs
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, refactor-independent-run-states]
   push:
     branches: [develop]
     paths:
@@ -31,6 +31,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz pandoc
+      - name: Checkout matching KKRunner refactor
+        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
+        uses: actions/checkout@v6
+        with:
+          repository: lokik/kkrunner-chat
+          ref: 29140179103eaddd3dc700fb345664733c4a304f
+          path: .ci/kkrunner
+      - name: Install matching KKRunner
+        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
+        run: python -m pip install ./.ci/kkrunner
       - name: Install ASE2SPRKKR and documentation tools
         run: |
           python -m pip install -e '.[plot,psij]'
