@@ -264,10 +264,6 @@ class OutputFileOption(OutputOption):
         self._file_evidence = (attribution, evidence, observed_version, attributed_to)
         return self
 
-    def _discard_observation(self):
-        attribution, evidence, _, owner = self._file_evidence
-        self._file_evidence = (attribution, evidence, None, owner)
-
     def clear_attribution(self):
         return self.set_attribution(FileAttribution.UNKNOWN)
 

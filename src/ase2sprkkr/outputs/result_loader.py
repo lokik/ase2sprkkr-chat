@@ -318,7 +318,9 @@ class ResultLoader:
             if (observed.fingerprint is not None or observed.digest is not None) and not observed.is_current(path):
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
         for item in result.files.items().values():
-            item._discard_observation()
+            if item.observed_version is not None:
+                attribution, evidence = item._rejected_attribution() or (FileAttribution.UNKNOWN, None)
+                item.set_attribution(attribution, evidence=evidence, attributed_to=item.attributed_to)
         result.file_manifest = manifest
         result._imported_manifest = True
         if message := manifest.outputs.availability_message:
