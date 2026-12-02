@@ -58,14 +58,14 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
     ])
 
 
-@pytest.mark.parametrize(("task", "npol"), [("ARPES", 1), ("CLPES", 1), ("ARPES", 3)])
-def test_arpes_result_uses_native_spec_file_manifest(tmp_path, task, npol):
+@pytest.mark.parametrize(("task", "npol", "polarization"), [("ARPES", 1, "P"), ("ARPES", 1, "S"), ("CLPES", 1, "P"), ("CLPES", 1, "S"), ("ARPES", 3, "S")])
+def test_arpes_result_uses_native_spec_file_manifest(tmp_path, task, npol, polarization):
     from ase2sprkkr.input_parameters.input_parameters import InputParameters
     from ase2sprkkr.outputs.readers.arpes import ArpesResult
 
     parameters = InputParameters.create(task)
     parameters.CONTROL.DATASET = "sample"
-    parameters.SPEC_PH.POL_P = "S"
+    parameters.SPEC_PH.POL_P = polarization
     parameters.SPEC_PH.NPOL = npol
     suffixes = ("_data_pol1.spc", "_data_pol2.spc") if npol == 3 else ("_data.spc",)
     paths = tuple(tmp_path / (f"sample_{task}" + suffix) for suffix in suffixes)
