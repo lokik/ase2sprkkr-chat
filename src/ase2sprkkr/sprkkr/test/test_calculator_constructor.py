@@ -5,16 +5,9 @@ from ...potentials.potentials import Potential
 from ..calculator import SPRKKR
 
 
-def test_constructor_kwargs_configure_input_parameters():
-    calculator = SPRKKR(NITER=7)
-
-    assert calculator.get("NITER") == 7
-
-
-def test_constructor_kwargs_override_options():
-    calculator = SPRKKR(options={"NITER": 3}, NITER=5)
-
-    assert calculator.get("NITER") == 5
+@pytest.mark.parametrize("options", [{}, {"NITER": 3}])
+def test_constructor_kwargs_configure_input_parameters(options):
+    assert SPRKKR(options=options, NITER=5).get("NITER") == 5
 
 
 def test_constructor_rejects_unknown_parameter_keyword():

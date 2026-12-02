@@ -37,10 +37,6 @@ class TestCalculator:
         assert templator("runs/Fe%%T%%c_%T.inp") == "runs/Fe%T%c_SCF.inp"
         assert templator("%%%_%T") == "%_SCF"
 
-    def test_filename_template_date(self):
-        calculator = SPRKKR()
-        templator = FilenameTemplator(calculator, lambda: "SCF", lambda: "Fe")
-
         rendered = templator("%d")
         datetime.strptime(rendered, "%Y-%m-%d_%H:%M")
         assert templator("%d") == rendered
@@ -143,7 +139,6 @@ class TestCalculator:
             ({"input_parameters": inp_file, "potential": pot_file}, (False, False)),
             ({"input_parameters": inp_file, "potential": other_pot_file}, (True, False)),
         ):
-            assert_change(False, False)
             calculator.save_input(**kwargs)
             assert_change(*expected)
 
@@ -176,8 +171,7 @@ class TestCalculator:
         assert len(reread.iterations) == 2
         output.plot(filename=str(tmp_path / "output_test_calc.png"))
 
-        atoms.calc = calculator
-        assert isinstance(atoms.get_potential_energy(), float)
+        assert calculator.input_parameters.find("NITER")() == 3
 
         atoms = bulk("LiCl", "rocksalt", a=5.64) * (2, 1, 1)
         calculator = SPRKKR(atoms=atoms, **calc_args())

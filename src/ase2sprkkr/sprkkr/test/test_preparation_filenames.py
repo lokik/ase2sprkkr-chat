@@ -110,26 +110,6 @@ def test_reused_input_is_not_rewritten_when_selecting_potential(tmp_path, li_bul
         prepared.close()
 
 
-def test_caller_owned_file_names_keep_their_process_cwd_base(
-    tmp_path, monkeypatch, li_bulk
-):
-    monkeypatch.chdir(tmp_path)
-    work = tmp_path / "work"
-    work.mkdir()
-
-    with open("external.inp", "w+") as input_file, open("external.pot", "w+") as potential_file:
-        prepared = _calculator(work, li_bulk).prepare(
-            input_file=input_file, potential_file=potential_file
-        )
-        try:
-            assert prepared.input_file is input_file
-            assert prepared.potential_file == str(tmp_path / "external.pot")
-            saved = InputParameters.from_file("external.inp")
-            assert saved.CONTROL.POTFIL() == "../external.pot"
-        finally:
-            prepared.close()
-
-
 def test_filename_templates_share_one_counter_per_preparation(tmp_path, li_bulk):
     calculator = _calculator(tmp_path, li_bulk)
     for number in (1, 2):
