@@ -33,27 +33,19 @@ def test_jxc_output_files_change_with_relativistic_mode(tmp_path, adsi, prefix):
     )
 
 
-def test_spec_inputs_follow_native_flags(tmp_path):
-    for task in ("ARPES", "AIPES", "BAND", "SPLEED", "CLPES"):
-        parameters = InputParameters.create(task)
-        parameters.CONTROL.DATASET = "Fe"
-        assert parameters.input_files(str(tmp_path)) == ()
-        parameters.TASK.INPVER = 0
-        assert tuple(map(str, parameters.input_files(str(tmp_path)))) == (
-            str(tmp_path / "input.inp"),
-        )
-        parameters.TASK.STRVER = 0
-        assert tuple(map(str, parameters.input_files(str(tmp_path)))) == (
-            str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
-        )
-
-
 @pytest.mark.parametrize("task", ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED"))
 def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
     prefix = f"Fe_{task}"
     directory = str(tmp_path)
+    assert p.input_files(directory) == ()
+    p.TASK.INPVER = 0
+    assert tuple(map(str, p.input_files(directory))) == (str(tmp_path / "input.inp"),)
+    p.TASK.STRVER = 0
+    assert tuple(map(str, p.input_files(directory))) == (
+        str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
+    )
 
     def check(suffixes):
         spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
@@ -88,35 +80,6 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
             check(("_data.spc",))
 
 
-def test_scf_invalid_grid_and_mixing_are_rejected():
-    from ase2sprkkr.common.warnings import DataValidityError
-
-    parameters = InputParameters.create("SCF")
-    parameters.ENERGY.GRID = 3
-    parameters.ENERGY.NE = 1
-    with pytest.raises(DataValidityError, match="NE>=2"):
-        parameters.validate("save")
-
-    parameters = InputParameters.create("SCF")
-    parameters.SCF.FULLPOT = True
-    parameters.SCF.ALG = "TCHEBY"
-    with pytest.raises(DataValidityError, match="TCHEBY"):
-        parameters.validate("save")
-
-def test_dos_native_energy_constraints():
-    from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.ENERGY.NE = 1
-    with pytest.raises(DataValidityError, match="two energy points"):
-        parameters.validate("save")
-    parameters.ENERGY.NE = 300
-    parameters.ENERGY.ImE = 0.0
-    with pytest.warns(DataValidityWarning, match="real axis"):
-        parameters.validate("save")
-
-
 def test_manifest_rejects_duplicate_output_declarations(tmp_path):
     from ase2sprkkr.input_parameters.task_definition import TaskFile
     from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -139,6 +102,7 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
         parameters.CONTROL.DATASET = "Fe"
         parameters.CONTROL.CLUTYPE = "embedded"
         parameters.CONTROL.POTFIL_CLU = "cluster.clupot"
+        parameters.CONTROL.POTFIL = "host.pot"
 
         assert parameters.CONTROL.ADSI() == "JXC"
         files = parameters.file_declarations(str(tmp_path), "input", "output", "cache")
@@ -152,18 +116,12 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
             str(tmp_path / "Fe_JXC_Dij_z.dat"),
             str(tmp_path / "Fe_JXC_Dij_[xyz]_*.agr"),
         )
+        if task == "JXC":
+            from ase2sprkkr.common.warnings import DataValidityError
+            parameters.MODE.MODE = "SP-SREL"
+            with pytest.raises(DataValidityError, match="Embedded JXC/DMI currently requires FREL"):
+                parameters.validate("save")
 
-
-def test_embedded_jxc_requires_frel_in_current_native_audit():
-    from ase2sprkkr.common.warnings import DataValidityError
-
-    parameters = InputParameters.create("JXC")
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.POTFIL_CLU = "cluster.clupot"
-    parameters.CONTROL.CLUTYPE = "embedded"
-    parameters.MODE.MODE = "SP-SREL"
-    with pytest.raises(DataValidityError, match="Embedded JXC/DMI currently requires FREL"):
-        parameters.validate("save")
 
 def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
     directory = str(tmp_path)

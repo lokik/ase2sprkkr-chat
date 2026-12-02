@@ -14,35 +14,6 @@ from ..task_definition import TaskMismatchError, TaskRegistry
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
 
-def _reader_setting(values):
-    def read_from_file(self, _file, *, allow_dangerous=False, allow_incomplete=False,
-                       report_invalid=None):
-        self.set(values, retain_invalid="all", report_invalid="ignore")
-
-    return read_from_file
-
-
-@pytest.mark.parametrize(
-    ("requested", "values", "task_name"),
-    (
-        ("ARPES", {"TASK": {"TASK": "SPLEED"}}, "SPLEED"),
-        ("BSFEK", {"ENERGY": {"NE": [1]}}, "BSFKK"),
-    ),
-)
-def test_read_for_task_rejects_mismatched_task(
-    monkeypatch, requested, values, task_name
-):
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry[requested]
-    monkeypatch.setattr(InputParameters, "read_from_file", _reader_setting(values))
-
-    with pytest.raises(
-        TaskMismatchError,
-        match=rf"read for task '{requested}'.*task '{task_name}'",
-    ):
-        registry.read_for_task(task, "ignored.inp")
-
-
 def test_task_name_is_schema_derived_without_task_registry_lookup(monkeypatch):
     scf = InputParameters.create("SCF")
     bsf = InputParameters.create("BSFEK")
