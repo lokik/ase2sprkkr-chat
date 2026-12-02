@@ -56,13 +56,6 @@ class _DirectoryIndex:
 
 
 @dataclass(frozen=True)
-class _ResultSources:
-    """Additional import observations not represented by captured versions."""
-    files: tuple[tuple[Path, FileVersion], ...]
-    input_candidates: tuple | None = None
-
-
-@dataclass(frozen=True)
 class LoadFailure:
     path: Path
     error: Exception
@@ -125,7 +118,6 @@ class ResultLoader:
         self.inputs = _NativeInputCache(self.file_operations)
         self._filesystem_batch_depth = 0
         self._directories = {}
-        self._outputs = {}
         self._scf_probes = {}
         self._scf_matches = {}
         self._potentials = {}
@@ -380,9 +372,6 @@ class ResultLoader:
                         if entry.kind == "file" and Path(entry.local_path) in versions
                         and versions[Path(entry.local_path)].fingerprint is None)
 
-        input_candidates = None
-        if output is not None and "input" not in result.files and result._input_parameters is None:
-            input_candidates = self._input_candidate_versions(Path(result.directory).resolve())
         attribution = self._scf_attribution(result, output) if output is not None else None
         if attribution is not None:
             status, evidence, owner = attribution
@@ -396,12 +385,6 @@ class ResultLoader:
             selection, versions=versions, excluded=excluded,
         )
         result._imported_manifest = True
-        for entry in result.file_manifest.versioned_entries():
-            versions.pop(Path(entry.local_path), None)
-        result._source_snapshot = _ResultSources(
-            tuple((path, FileVersion(version.fingerprint)) for path, version in versions.items()),
-            input_candidates,
-        )
         if message := result.file_manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
 
@@ -431,28 +414,6 @@ class ResultLoader:
         return version
 
     @_file_batch
-    def sources_are_current(self, result: TaskResult) -> bool:
-        """Check captured identities and additional import observations once."""
-        manifest = result_file_manifest(result)
-        if manifest is None:
-            return False
-        try:
-            if any(not version.is_current(path) for path, version in dict.fromkeys(
-                    (entry.local_path, entry.version) for entry in manifest.versioned_entries())):
-                return False
-            snapshot = result._source_snapshot
-            if snapshot is None:
-                return True
-            return (all(version.is_current(path) if version.fingerprint is not None
-                        else self._observe_source(path).fingerprint is None
-                        for path, version in snapshot.files)
-                    and (snapshot.input_candidates is None
-                         or self._input_candidate_versions(Path(result.directory).resolve())
-                         == snapshot.input_candidates))
-        except OSError:
-            return False
-
-    @_file_batch
     def associate_result(self, result: TaskResult, *, output_path=None, potential_path=None,
                          result_files=None, output_version=None) -> TaskResult:
         """Assemble an existing result, or reuse its recorded manifest."""
@@ -463,37 +424,12 @@ class ResultLoader:
                         potential_path=potential_path, result_files=result_files)
         return result
 
-    def _input_candidate_versions(self, directory):
-        """Fingerprint unresolved input candidates without parsing them."""
-        versions = []
-        index = self._directories.get(directory)
-        names = (index.inputs if index is not None else (
-            str(directory / name) for name in self.file_operations.listdir(directory)
-            if Path(name).suffix.casefold() in {".inp", ".in"}
-            and self.file_operations.is_file(directory / name)
-        ))
-        for name in sorted(names):
-            try:
-                versions.append((name, self.file_operations.fingerprint(name)))
-            except OSError:
-                versions.append((name, None))
-        return tuple(versions)
-
     @_file_batch
     def load_file(self, file):
         path = Path(file).expanduser().resolve()
-        version = self.file_operations.fingerprint(path)
-        cached = self._outputs.get(path)
-        if cached is not None and self.sources_are_current(cached):
-            return cached
-
+        version = self.file_operations.fingerprint(path, refresh=True)
         result = TaskResult._parse_file(path, on_files_parsed=self._prepare_input)
-        if self.file_operations.fingerprint(path, refresh=True) != version:
-            raise _FileChangedDuringReadError(f"Output changed during parsing: {path}")
         self._associate(result, path, output_version=FileVersion(version))
-        if self.file_operations.fingerprint(path, refresh=True) != version:
-            raise _FileChangedDuringReadError(f"Output changed during association: {path}")
-        self._outputs[path] = result
         return result
 
     def load_captured_import(self, files):

@@ -47,7 +47,6 @@ class TaskResult:
         self.run_record = None
         self.file_manifest = None
         self._imported_manifest = False
-        self._source_snapshot = None
         self.return_code = None
         self._input_parameters = input_parameters
         self._calculator = calculator
