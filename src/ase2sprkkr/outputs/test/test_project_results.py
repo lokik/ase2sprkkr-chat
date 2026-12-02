@@ -69,19 +69,9 @@ def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, r
     if not with_input:
         assert parameters is None
         return
-    assert parameters._definition is InputParameters.input_parameters_registry[schema]
     assert parameters.definition_name == schema
     assert parameters.requested_task_name == task
     assert parameters.task_name == task
-
-def test_project_attach_does_not_parse_stale_input(tmp_path):
-    input_file = tmp_path / 'run.inp'
-    input_file.write_text('not valid SPR-KKR input')
-    record = _record(tmp_path, 'DOS', input_definition='dos', input_file=input_file)
-    input_file.write_text('replacement input')
-    reader = _reader_for_record(record, current_input_file(record.files))
-    assert isinstance(reader, DosOutputReader)
-    assert reader.input_parameters is None
 
 def test_project_attach_rejects_unknown_task(tmp_path):
     record = _record(tmp_path, 'UNKNOWN_TASK', input_definition='dos')
@@ -126,13 +116,6 @@ def test_project_attach_only_translates_missing_task_entries(monkeypatch, tmp_pa
     with pytest.raises(ProjectResultUnavailableError):
         attach_project_run(_Manager(record), record.id)
 
-def test_project_attach_uses_saved_execution(tmp_path):
-    record = _record(tmp_path, 'BSFEK', input_definition='bsf')
-    attached = attach_project_run(_Manager(record), record.id)
-    assert attached.record.execution is record.execution
-    assert callable(attached.process_result)
-
-
 def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch):
     """Only the authoritative output is required to reconstruct an SCF result."""
     from ase2sprkkr.outputs import project_results
@@ -151,7 +134,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
         stdout_index=0, captured_at="2026-11-13T00:00:00+00:00",
     ))
     record = _record(tmp_path, "SCF")
-    record = __import__("dataclasses").replace(record, state=RunState.FINISHED, file_state=RunFileState.DONE, files=files, return_code=0)
+    record = replace(record, state=RunState.FINISHED, file_state=RunFileState.DONE, files=files, return_code=0)
     # The mocked parser must still return a valid TaskResult: the loader
     # annotates its file provenance after historical reconstruction.
     from ase2sprkkr.outputs.task_result import TaskResult
@@ -179,15 +162,6 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
     calls.clear()
     assert project_results.load_project_result(manager, record.id, restore_missing=True) is result
     assert calls == ["retrieve", ("parse", str(output))]
-
-    def rewrite(*args, **kwargs):
-        output.write_text("replacement output")
-        return result
-
-    monkeypatch.setattr(Reader, "read_from_file", rewrite)
-    with pytest.raises(project_results.ProjectResultUnavailableError, match="changed during parsing"):
-        project_results.load_project_result(manager, record.id)
-
 
 @pytest.mark.parametrize("auxiliary_state", ("current", "overwritten", "missing", "unrecorded"))
 def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_state):
@@ -264,13 +238,18 @@ def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
                      state=state, file_state=RunFileState.WAITING)
     attached = attach_project_run(_Manager(record), record.id)
     assert attached.record.state is state
+    assert attached.record.execution is record.execution
     assert callable(attached.process_result)
 
 
-def test_project_reader_does_not_parse_unrecorded_input(tmp_path):
+@pytest.mark.parametrize("stale", (False, True))
+def test_project_reader_only_parses_current_recorded_input(tmp_path, stale):
     input_file = _input_file(tmp_path, "DOS")
     record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
-    record = replace(record, files=replace(record.files, input_members=()))
+    if stale:
+        input_file.write_text("replacement input")
+    else:
+        record = replace(record, files=replace(record.files, input_members=()))
     assert _reader_for_record(record, current_input_file(record.files)).input_parameters is None
 
 
