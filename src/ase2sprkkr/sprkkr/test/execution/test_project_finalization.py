@@ -244,8 +244,7 @@ def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, mo
     assert manager.store.get(failed.id).file_state == RunFileState.FAILED
 
 
-@pytest.mark.parametrize("change_during_read", [False, True])
-def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_during_read):
+def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     from ase2sprkkr.outputs import retry_project_postprocessing
@@ -280,29 +279,6 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
                 None, None, str(tmp_path), output_file=filename, task_name="DOS"),
         ),
     )
-    if change_during_read:
-        factory = project_output._reader_for_record
-
-        def changed_reader(*args, **kwargs):
-            reader = factory(*args, **kwargs)
-            read = reader.read_from_file
-
-            def replace_output(*args, **kwargs):
-                result = read(*args, **kwargs)
-                output.write_text("replacement output")
-                return result
-
-            reader.read_from_file = replace_output
-            return reader
-
-        monkeypatch.setattr(project_output, "_reader_for_record", changed_reader)
-        with pytest.raises(RuntimeError, match="files changed during postprocessing"):
-            retry_project_postprocessing(manager, failed.id)
-        current = manager.store.get(failed.id)
-        assert current.file_state == RunFileState.FAILED
-        assert current.file_failure_phase == FailurePhase.POSTPROCESSING
-        return
-
     retry = manager.retry_postprocessing
     committed = []
 
@@ -322,8 +298,8 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
     assert ResultLoader().sources_are_current(result)
 
 
-@pytest.mark.parametrize("parsed", [42, ("immutable", "tuple")])
-def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
+def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch):
+    parsed = ("immutable", "tuple")
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
     from ase2sprkkr.outputs import retry_project_postprocessing

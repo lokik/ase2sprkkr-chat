@@ -225,6 +225,7 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     result = load_project_result(manager, record.id)
     assert result.run_record.return_code is None  # Unknown OS status still permits OUT parsing.
     assert result.return_code is None
+    assert result.captured_sources_are_current()
     option = result.files["curve"]
     if auxiliary_state == "unrecorded":
         assert option.recorded_version is None

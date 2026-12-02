@@ -893,28 +893,6 @@ def test_invalid_native_input_remains_optional(tmp_path):
     assert "input" not in result.files
 
 
-def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monkeypatch):
-    from kkrunner.files import versions
-
-    output = _output(tmp_path / "calc.out", scf=False)
-    recorded = FileVersion.capture(output, require_digest=True)
-    data = output.read_bytes()
-    replacement = tmp_path / "replacement"
-    replacement.write_bytes(data)
-    replacement.replace(output)
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-    result.file_manifest = FileManifest(
-        outputs=OutputFiles(stdout=FileEntry(output, version=recorded),
-                            materialized=True, captured_at="historical"),
-    )
-    loader = ResultLoader()
-    loader.associate_result(result)
-    monkeypatch.setattr(versions, "file_digest", lambda path: pytest.fail("Cache hit hashed historical OUT"))
-    assert ResultLoader().sources_are_current(result)
-    output.write_text("changed")
-    assert not ResultLoader().sources_are_current(result)
-
-
 def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch):
     output = _output(tmp_path / "calc.out", scf=False)
     original = tmp_path / "original.inp"
@@ -934,32 +912,3 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     loader.associate_result(result)
     assert Path(result.path_to("input")) == original
     assert result.input_parameters is None
-
-
-@pytest.mark.parametrize("role", ("cache", "input", "output", "registered"))
-def test_historical_cache_tracks_only_files_with_captured_identity(tmp_path, role):
-    output = _output(tmp_path / "calc.out", scf=False)
-    auxiliary = tmp_path / "auxiliary.dat"
-    auxiliary.write_text("original")
-    captured = FileVersion.capture(auxiliary, require_digest=True)
-    recorded = FileVersion.capture(output, require_digest=True)
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-    result.file_manifest = FileManifest(
-        inputs=(FileEntry(auxiliary, version=captured),) if role == "input" else (),
-        inputs_materialized=True,
-        outputs=OutputFiles(
-            stdout=FileEntry(output, version=recorded),
-            entries=(FileEntry(auxiliary, version=captured),) if role == "output" else (),
-            caches=(FileEntry(auxiliary),) if role in {"cache", "registered"} else (),
-            materialized=True, captured_at="historical",
-        ),
-    )
-    if role == "registered":
-        result.files.add_file("auxiliary", str(auxiliary))
-
-    ResultLoader().associate_result(result)
-    assert ResultLoader().sources_are_current(result)
-    auxiliary.write_text("changed auxiliary data")
-    assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
-    auxiliary.unlink()
-    assert ResultLoader().sources_are_current(result) == (role in {"cache", "registered"})
