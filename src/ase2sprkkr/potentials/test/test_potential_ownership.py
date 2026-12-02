@@ -79,43 +79,33 @@ def test_save_to_file_synchronizes_atoms_once(monkeypatch):
         lambda self, file, atoms=None, *, validate="save": file,
     )
 
-    output = io.StringIO()
-    potential.save_to_file(output)
-    assert calls == [None]
-
-    calls.clear()
-    potential.save_to_file(output, atoms=empty)
-    assert calls == [empty]
-
-    calls.clear()
-    potential.save_to_file(output, atoms=False)
-    assert calls == [None]
+    for kwargs, expected in (({}, None), ({"atoms": empty}, empty), ({"atoms": False}, None)):
+        calls.clear()
+        potential.save_to_file(io.StringIO(), **kwargs)
+        assert calls == [expected]
 
 
-def test_file_unchanged_check_is_opt_in(monkeypatch, tmp_path):
-    path = tmp_path / "potential.pot"
-    path.write_bytes(_example_potential().read_bytes())
-    monkeypatch.setattr(
-        potential_base,
-        "file_fingerprint",
-        lambda _path: pytest.fail("fingerprinting must be disabled by default"),
-    )
-
-    assert isinstance(Potential.from_file(path), PeriodicPotential)
-
-
-def test_file_unchanged_check_rejects_rewrite(monkeypatch, tmp_path):
-    # Fingerprint mismatch is checked around the parser, not by the parser.
+@pytest.mark.parametrize("check", ("none", "observed", "during_read"))
+def test_file_unchanged_check_contract(monkeypatch, tmp_path, check):
     path = tmp_path / "potential.pot"
     path.write_bytes(_example_potential().read_bytes())
     original = file_fingerprint(path)
-    changed = original._replace(size=original.size + 1)
-    fingerprints = iter((original, changed))
-    monkeypatch.setattr(
-        potential_base,
-        "file_fingerprint",
-        lambda _path: next(fingerprints),
-    )
-
-    with pytest.raises(PotentialFileChanged, match="changed while it was being read"):
-        Potential.from_file(path, check_file_unchanged=True)
+    if check == "none":
+        monkeypatch.setattr(potential_base, "file_fingerprint",
+                            lambda _: pytest.fail("fingerprinting must be disabled by default"))
+        potential = Potential.from_file(path)
+    elif check == "observed":
+        potential = Potential.from_file(path, check_file_unchanged=original)
+        replacement = path.with_suffix(".replacement")
+        replacement.write_bytes(path.read_bytes())
+        replacement.replace(path)
+        with pytest.raises(PotentialFileChanged, match="changed while"):
+            Potential.from_file(path, check_file_unchanged=original)
+    else:
+        fingerprints = iter((original, original._replace(size=original.size + 1)))
+        monkeypatch.setattr(potential_base, "file_fingerprint", lambda _: next(fingerprints))
+        with pytest.raises(PotentialFileChanged, match="changed while it was being read"):
+            Potential.from_file(path, check_file_unchanged=True)
+        return
+    assert isinstance(potential, PeriodicPotential)
+    assert potential.atoms is not None

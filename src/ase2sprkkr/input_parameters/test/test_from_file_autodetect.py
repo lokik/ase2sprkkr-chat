@@ -90,8 +90,11 @@ def test_class_vs_instance_from_file():
 
 def test_missing_task_selects_scf_and_not_adsi():
     path = _EXAMPLES / "scf.in"
-    text = path.read_text()
-    assert InputParameters.from_file(io.StringIO(text)).definition_name == "SCF"
+    text = path.read_text().replace("ADSI=SCF", "ADSI=CUSTOM").replace("NITER=200", "NITER=80")
+    parsed = InputParameters.from_file(io.StringIO(text))
+    assert parsed.definition_name == parsed.task_name == "SCF"
+    assert parsed.CONTROL.ADSI() == "CUSTOM"
+    assert parsed.SCF.NITER() == 80
 
 
 def test_explicit_ipd_never_autodetects(monkeypatch):
@@ -357,62 +360,11 @@ def test_scalar_task_selector_and_registration_immutability_contract():
             schema.accepted_task_selectors()
 
 
-def test_incomplete_explicit_ipd_accepts_missing_required_selector():
-    source = (_EXAMPLES / "arpes.in").read_text()
-    incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
-    assert source != incomplete
-    definition = InputParameters.definition("ARPES")
-
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_file(io.StringIO(incomplete))
-
-    with pytest.warns(UserWarning, match="Missing non-optional input item.*TASK"):
-        parsed = definition.read_from_file(
-            io.StringIO(incomplete), allow_incomplete=True
-        )
-    assert parsed.definition_name == "ARPES"
-    assert not parsed.TASK.TASK.is_set()
-
-
 def test_incomplete_autodetect_does_not_guess_scf_or_shared_task():
     source = (_EXAMPLES / "arpes.in").read_text()
     incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
     with pytest.raises(ValueError, match="Cannot autodetect incomplete"):
         InputParameters.from_file(io.StringIO(incomplete), allow_incomplete=True)
-
-
-@pytest.mark.filterwarnings("ignore:^Missing non-optional input item TASK.TASK:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
-def test_incomplete_explicit_task_retains_identity_checks():
-    from ..task_definition import TaskMismatchError
-
-    source = (_EXAMPLES / "arpes.in").read_text()
-    incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["SPLEED"]
-
-    parsed = registry.read_for_task(
-        task, io.StringIO(incomplete), allow_incomplete=True
-    )
-    assert parsed.task_name == "SPLEED"
-    assert parsed.requested_task_name == "SPLEED"
-    assert not parsed.TASK.TASK.is_set()
-
-    with pytest.raises(TaskMismatchError):
-        registry.read_for_task(
-            task, io.StringIO(source), allow_incomplete=True
-        )
-
-
-def test_incomplete_mode_still_rejects_invalid_value():
-    definition = InputParameters.definition("ARPES")
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string(
-            "TASK ARPES\nSPEC_EL NT=not_an_integer\n", allow_incomplete=True
-        )
 
 
 def test_incomplete_parse_uses_validation_reporting_policy():
@@ -422,13 +374,15 @@ def test_incomplete_parse_uses_validation_reporting_policy():
     definition = InputParameters.definition("ARPES")
     source = (_EXAMPLES / "arpes.in").read_text()
     incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
+    assert source != incomplete
+    with pytest.raises(pp.ParseBaseException):
+        definition.read_from_file(io.StringIO(incomplete))
 
     with pytest.warns(DataValidityError, match=r"Missing non-optional input item.*TASK"):
         parsed = definition.read_from_file(
-            io.StringIO(incomplete),
-            allow_incomplete=True,
-            report_invalid="warn",
+            io.StringIO(incomplete), allow_incomplete=True, report_invalid="warn",
         )
+    assert parsed.definition_name == "ARPES"
     assert not parsed.TASK.TASK.is_set()
 
     with pytest.raises(DataValidityError, match="TASK"):

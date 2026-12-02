@@ -24,8 +24,8 @@ def test_serial_gdb_execution(tmp_path):
     assert spec.argv == ("gdb", "kkrscf")
     assert spec.mpi_argv is None
     assert spec.mpi == MpiSpec(warning=False)
-    assert spec.staging.input_sync == "changed"
-    assert spec.staging.output_sync == "changed"
+    assert spec.files.input_sync == "changed"
+    assert spec.files.output_sync == "changed"
     assert spec.stdin is None
 
 
@@ -44,8 +44,8 @@ def test_mpi_gdb_execution_uses_xterm_per_rank(tmp_path):
     assert spec.mpi == MpiSpec(
         required=True, autodetect=True, process_count=4, warning=False
     )
-    assert spec.staging.input_sync == "changed"
-    assert spec.staging.output_sync == "changed"
+    assert spec.files.input_sync == "changed"
+    assert spec.files.output_sync == "changed"
     assert spec.stdin is None
 
 

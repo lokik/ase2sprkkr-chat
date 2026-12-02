@@ -7,6 +7,11 @@ from io import IOBase
 _RAISE = object()
 
 
+def calculation_path(path, directory):
+    """Resolve a user path relative to the concrete calculation directory."""
+    return os.path.abspath(os.path.join(directory, os.fspath(path)))
+
+
 class FilePath(os.PathLike):
     """A path displayed relative to its base directory but resolved absolutely.
 
