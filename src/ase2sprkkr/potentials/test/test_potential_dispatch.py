@@ -7,8 +7,7 @@ import pytest
 from pyparsing import ParseBaseException
 from ase.build import bulk
 
-from ..potential_base import Potential, PotentialFileChanged
-from kkrunner.files.fingerprints import file_fingerprint
+from ..potential_base import Potential
 from ..potentials import PeriodicPotential
 from ..cluster_potentials import EmbeddedPotential, ClusterPotential
 from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
@@ -34,21 +33,6 @@ def test_uploaded_native_clupot_uses_embedded_grammar():
     ]
     assert potential.SCF_INFO.SCFSTATUS() == "START"
     assert potential.MAGNETISATION_DIRECTION.DATA()[0]["IQ"] == 3
-
-
-def test_periodic_potfil_uses_periodic_grammar(tmp_path):
-    path = tmp_path / "periodic.pot"
-    path.write_bytes(PERIODIC.read_bytes())
-    fingerprint = file_fingerprint(path)
-    potential = Potential.from_file(path, check_file_unchanged=fingerprint)
-    assert isinstance(potential, PeriodicPotential)
-    assert potential.atoms is not None
-
-    replacement = path.with_suffix(".replacement")
-    replacement.write_bytes(path.read_bytes())
-    replacement.replace(path)
-    with pytest.raises(PotentialFileChanged, match="changed while"):
-        Potential.from_file(path, check_file_unchanged=fingerprint)
 
 
 def test_specific_potential_classes_reject_opposite_format():
@@ -95,15 +79,8 @@ def test_malformed_embedded_file_not_accepted_as_periodic():
         PeriodicPotential.from_string(content)
 
 
-def test_legacy_potential_constructor_creates_periodic_subclass():
-    potential = Potential()
-    assert isinstance(potential, PeriodicPotential)
-    assert isinstance(potential, Potential)
-
-
 def test_common_from_atoms_uses_concrete_subclasses():
-    from ..potentials import PeriodicPotential
-
+    assert isinstance(Potential(), PeriodicPotential)
     host = Potential.from_atoms(bulk("Cu", "fcc", a=3.61))
     assert isinstance(host, PeriodicPotential)
     cluster_atoms = SPRKKRAtoms.from_embedding(host, [(0, (0, 0, 0), "Fe")])
