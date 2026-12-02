@@ -147,7 +147,7 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     new = _output(tmp_path / "new.out")
     os.utime(old, ns=(1_000_000_000, 1_000_000_000))
     os.utime(new, ns=(2_000_000_000, 2_000_000_000))
-    version = FileVersion.capture(potential, require_digest=True)
+    version = FileVersion.capture(potential, strict=True)
 
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
@@ -652,7 +652,7 @@ def test_invalid_native_input_remains_optional(tmp_path):
 
 def test_restored_historical_output_uses_manifest_content_identity(tmp_path):
     output = _output(tmp_path / "calc.out", scf=False)
-    recorded = FileVersion.capture(output, require_digest=True)
+    recorded = FileVersion.capture(output, strict=True)
     data = output.read_bytes()
     replacement = tmp_path / "replacement"
     replacement.write_bytes(data)
@@ -673,7 +673,7 @@ def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch)
     output = _output(tmp_path / "calc.out", scf=False)
     original = tmp_path / "original.inp"
     original.write_text("historical input")
-    captured = FileVersion.capture(original, require_digest=True)
+    captured = FileVersion.capture(original, strict=True)
     original.unlink()
     (tmp_path / "calc.inp").write_text("unrelated input")
     result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")

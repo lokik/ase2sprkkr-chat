@@ -222,13 +222,13 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path):
     parameters.CONTROL.POTFIL = "sample.pot"
     original.write_text(parameters.to_string(validate=False))
     replacement.write_text(parameters.to_string(validate=False))
-    original_version = FileVersion.capture(original, require_digest=True)
+    original_version = FileVersion.capture(original, strict=True)
     output.write_text("FILES:\n\ninput : run.inp\n\n")
     files = FileManifest(
         input_path=original, input_declarations=None,
         input_members=(FileEntry(original, version=original_version),),
         outputs=OutputFiles(
-            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, strict=True)),),
             stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
