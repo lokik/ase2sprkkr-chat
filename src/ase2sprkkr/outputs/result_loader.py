@@ -344,18 +344,15 @@ class ResultLoader:
             return
         candidates = set(self.scf_claims(output.parent, path))
         candidates.add(output)
-        if len(candidates) == 1:
-            status, evidence, owner = FileAttribution.LIKELY, "output_or_input_reference", None
-        elif (newest := next(self._newest_first(candidates), None)) is None:
-            status, evidence, owner = FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None
-        elif newest != output:
-            status, evidence, owner = FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", newest
-        else:
-            status, evidence, owner = FileAttribution.LIKELY, "newest_scf_stdout", None
-        item.set_attribution(status, evidence=evidence, attributed_to=owner,
+        if len(candidates) == 1 or (newest := next(self._newest_first(candidates), None)) == output:
+            return  # Successful capture supplies the positive evidence.
+        status, evidence = (
+            (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable") if newest is None else
+            (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout")
+        )
+        item.set_attribution(status, evidence=evidence, attributed_to=newest,
                              observed_version=item.observed_version)
-        if item._rejected_attribution():
-            excluded.add(path)
+        excluded.add(path)
 
     @_file_batch
     def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
