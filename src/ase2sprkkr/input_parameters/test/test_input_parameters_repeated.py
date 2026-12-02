@@ -92,9 +92,9 @@ def test_repeated_value_roundtrip(vector, numbered, ordered, values):
     )
     definition["ENERGY"].force_order = ordered
     entries = [" ".join(map(str, v)) if vector else str(v) for v in values]
-    text = "ENERGY A=3\n" + "\n".join(
+    text = "ENERGY A=3\n    " + "\n    ".join(
         f"B{i + 1 if numbered else ''}={v}" for i, v in enumerate(entries)
-    ) + "\nC=77"
+    ) + "\n    C=77"
     parameters = definition.read_from_string(text)
     assert_equal(parameters.to_dict(), {"ENERGY": {"A": 3, "B": np.asarray(values), "C": 77}})
     assert compact(parameters.ENERGY.to_string()) == compact(text)
