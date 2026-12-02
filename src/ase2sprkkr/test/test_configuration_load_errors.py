@@ -56,6 +56,9 @@ def test_unparseable_user_yaml_warns_but_preserves_file(
         lambda: str(tmp_path / "__init__.py"),
     )
 
+    if bad_yaml.startswith("-"):
+        with pytest.raises(ValueError, match="must contain a mapping"):
+            configuration_yaml.load_yaml_document(path)
     with pytest.warns(YamlConfigurationWarning, match="were not loaded"):
         configuration.load_user_preferences()
     assert configuration.config.default_profile() is None

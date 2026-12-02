@@ -67,6 +67,9 @@ def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
                                     "{mpi: 7, executble_dir: /typo}")
         assert "Invalid configuration value" in capsys.readouterr().out
     assert "bad" not in config.profiles and config.profiles["cluster"].mpi() == 4
+    assert not _run_with_config(monkeypatch, config, "--system", "--set", "profiles.invalid.mpi", "4")
+    assert "invalid" not in config.profiles
+    assert "--system is only valid for ASE" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -118,20 +121,6 @@ def test_config_default_profile_lifecycle(monkeypatch, capsys):
     assert saved == [{"profiles": {"local": {"mpi": 4}}}]
 
 
-def test_config_unset_rejects_reserved_profile(monkeypatch, capsys):
-    config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--unset",
-        "profiles.ase",
-    )
-
-    assert saved == []
-    assert "virtual profile" in capsys.readouterr().out
-
-
 def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeypatch, capsys):
     import configparser
     from ase2sprkkr.profiles import ProfilesConfigurationContainer
@@ -177,6 +166,8 @@ def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeyp
     assert not _run_with_config(monkeypatch, config, "--unset", "profiles.default.mpi")
     assert "mpi =" not in path.read_text()
     assert config.profiles["ase"].mpi() == "auto"
+    assert not _run_with_config(monkeypatch, config, "--unset", "profiles.ase")
+    assert "virtual profile" in capsys.readouterr().out
 
 
 def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
@@ -198,17 +189,6 @@ def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
     assert config.default_profile() is None
     assert "command = /installed/kkrscf" in target.read_text()
     assert config.profiles.resolve_name() == "ase"
-
-
-def test_cli_system_flag_requires_ase_profile(monkeypatch, capsys):
-    config = definition.create_object()
-    saved = _run_with_config(
-        monkeypatch, config, "--system",
-        "--set", "profiles.cluster.mpi", "4",
-    )
-    assert saved == []
-    assert "cluster" not in config.profiles
-    assert "--system is only valid for ASE" in capsys.readouterr().out
 
 
 def test_cli_system_option_is_forwarded_to_ase_writer(
