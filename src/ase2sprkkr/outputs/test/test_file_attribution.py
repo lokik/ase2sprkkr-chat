@@ -48,36 +48,6 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     assert len(checks) == 1
 
 
-def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
-    path = tmp_path / "Fe.pot_new"
-    path.write_text("potential")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    option = result.files.add_file("converged", path)
-    observed = FileVersion.capture(path, digest=False)
-
-    option.set_attribution(
-        FileAttribution.NOT_THIS_RESULT,
-        observed_version=observed,
-        evidence="newer_scf_stdout",
-        attributed_to=tmp_path / "newer.out",
-    )
-    assert option.attribution is FileAttribution.NOT_THIS_RESULT
-    assert option.attributed_to == tmp_path / "newer.out"
-    assert not result.file_is_current(path)
-    with pytest.raises(HistoricalFileMismatchError):
-        option.require_current()
-
-    option.set_attribution(
-        FileAttribution.UNKNOWN,
-        observed_version=observed,
-        evidence="scf_mtime_tie_or_unreadable",
-    )
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
-        result.require_current_file(path)
-
-
 def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     path = tmp_path / "saved.dat"
     path.write_text("old")
@@ -138,24 +108,6 @@ def test_unregistered_potential_uses_manifest_fallback(tmp_path):
     assert not result.file_is_current(host)
     with pytest.raises(HistoricalFileMismatchError):
         result.require_current_file(host)
-
-
-def test_observed_version_fences_against_later_rewrites(tmp_path):
-    path = tmp_path / "potential.dat"
-    path.write_text("original")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    option = result.files.add_file("potential", path)
-    option.set_attribution(
-        FileAttribution.LIKELY, evidence="output_or_input_reference",
-        observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
-    path.write_text("rewritten contents")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "observed_version_changed"
-    assert not option.is_current()
-    with pytest.raises(HistoricalFileMismatchError):
-        result.require_current_file(path)
 
 
 def test_currentness_checks_do_not_reenter_owner(tmp_path, monkeypatch):

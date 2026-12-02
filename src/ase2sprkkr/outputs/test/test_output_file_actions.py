@@ -148,8 +148,13 @@ def test_actions_on_spc_with_unknown_task_keep_generic_file_operations(tmp_path)
 
 def test_directory_action_survives_missing_file_but_not_missing_directory(tmp_path):
     option, path = _file(tmp_path)
+    assert "open" in option.actions()
+    data = path.read_bytes()
     path.unlink()
     assert option.actions() == ("open_directory",)
+    path.write_bytes(data)
+    assert "open" in option.actions()
+    path.unlink()
     tmp_path.rmdir()
     assert option.actions() == ()
 
