@@ -257,14 +257,17 @@ def test_recorded_spectra_do_not_adopt_later_files(tmp_path, monkeypatch):
     late = _declare_file(parameters, tmp_path, ".spc")
     late.write_bytes(b"unrelated spectrum")
     reader = parameters.output_reader(directory=str(tmp_path))
-    monkeypatch.setattr(reader.parser, "read_from_file",
-                        lambda output, error, results, code: (None, None, code))
+    def parse(output, error, results, code):
+        results[0].files.add_file("native-spectrum", str(selected))
+        return None, None, code
 
+    monkeypatch.setattr(reader.parser, "read_from_file", parse)
     selected.unlink()
     reopened = reader.read_from_file(output, file_manifest=files)
     assert reopened.spc_filenames == (str(selected),)
-    assert reopened.files["SPC"].path() == str(selected)
-    assert reopened.output_values["SPC"].actions() == ("open_directory",)
+    assert reopened.files["native-spectrum"].file_type == "spc"
+    assert "SPC" not in reopened.files
+    assert reopened.output_values["native-spectrum"].actions() == ("open_directory",)
 
 
 def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):

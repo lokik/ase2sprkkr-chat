@@ -78,7 +78,7 @@ class SpecResult(ArpesResult):
             return SpecOutputParser.parse_spleed_intensity(stream)
 
     def _spectrum_file_type(self):
-        """SPLEED's header-only SPC is not a separate spectrum."""
+        """Select the scientific spectrum type, excluding header-only SPC."""
         if self.task_name == "spleed":
             parameters = self.input_parameters
             if parameters is not None and str(parameters.SPEC_EL.TYP()) == "0":

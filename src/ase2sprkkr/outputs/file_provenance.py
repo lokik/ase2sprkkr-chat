@@ -89,6 +89,10 @@ def register_declared_result_files(result, declarations, manifest):
     from ..result_files import ResultFile
     from .readers.arpes import ArpesResult
 
+    spectral = isinstance(result, ArpesResult)
+    if not spectral and not any(role == "output" for role, _ in declarations):
+        return
+
     directory = Path(result.directory).expanduser().absolute()
 
     def local_path(value):
@@ -102,10 +106,9 @@ def register_declared_result_files(result, declarations, manifest):
         for key, option in result.files.items().items()
     }
     known_formats = ResultFile.definitions
-    task = result.task_name.upper()
-
     def result_key(path):
         """Retain the historical accessors for recognized structured outputs."""
+        task = result.task_name.upper()
         filename = path.name
         if task == "DOS" and filename.lower().endswith(".dos"):
             return "DOS"
@@ -146,12 +149,10 @@ def register_declared_result_files(result, declarations, manifest):
 
     # SPC is scientifically interpreted by its reader, but participates in
     # the same path-based registration as every other captured output.
-    spectral = isinstance(result, ArpesResult)
     if spectral:
-        file_type = result._spectrum_file_type()
-        result._spectral_files = ()
+        spectra = sorted({path for path in captured if path.suffix.lower() == ".spc"})
+        file_type = result._spectrum_file_type() if spectra else None
         if file_type is not None:
-            spectra = sorted({path for path in captured if path.suffix.lower() == ".spc"})
             result._spectral_files = tuple(
                 register(path, "SPC" if index == 0 else f"SPC_{index + 1}", file_type, spectrum=True)
                 for index, path in enumerate(spectra)
