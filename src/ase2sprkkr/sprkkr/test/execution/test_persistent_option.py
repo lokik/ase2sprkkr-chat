@@ -10,11 +10,11 @@ def _manager(tmp_path):
     return RunManager(project_repository=ProjectRepository(tmp_path / 'projects', run_store=RunStore(tmp_path / 'runs')))
 
 
-def test_calculator_forwards_default_project_and_executor(tmp_path, monkeypatch):
+def test_calculator_forwards_default_project_and_target(tmp_path, monkeypatch):
     manager = _manager(tmp_path)
     project = manager.project_repository.create('Calculation project')
-    executor = object()
-    calculator = SPRKKR(directory=tmp_path, executor=executor, project=project, execution_manager=manager)
+    target = object()
+    calculator = SPRKKR(directory=tmp_path, target=target, project=project, execution_manager=manager)
     captured = {}
 
     class Prepared:
@@ -26,12 +26,12 @@ def test_calculator_forwards_default_project_and_executor(tmp_path, monkeypatch)
     calculator.create_run()
     assert captured['project'] is project
     assert captured['execution_manager'] is manager
-    assert captured['executor'] is executor
+    assert captured['target'] is target
 
 
-def test_run_level_profile_overrides_calculator_executor(tmp_path, monkeypatch):
-    executor = object()
-    calculator = SPRKKR(directory=tmp_path, executor=executor)
+def test_run_level_profile_overrides_calculator_target(tmp_path, monkeypatch):
+    target = object()
+    calculator = SPRKKR(directory=tmp_path, target=target)
     captured = {}
 
     class Prepared:
@@ -42,5 +42,5 @@ def test_run_level_profile_overrides_calculator_executor(tmp_path, monkeypatch):
     monkeypatch.setattr(calculator, 'plan', lambda **kwargs: Prepared())
     profile = SPRKKRProfile(executor='ssh', host='cluster')
     calculator.create_run(profile=profile)
-    assert captured['executor'] is None
+    assert captured['target'] is None
     assert captured['profile'] is profile

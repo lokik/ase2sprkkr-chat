@@ -20,7 +20,7 @@ from kkrunner.backends import configured_backend
 from ..common.file_utils import Directory
 from ..common.output_printing import output_listeners
 from .projects import project_execution_manager, resolve_run_tracking
-from kkrunner import ExecutionSpec
+from kkrunner import FileManifest
 from kkrunner.execution import RunFileState
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.cluster_potentials import ClusterPotential
@@ -482,12 +482,12 @@ class CalculationPlan:
     def reservation(self, *, run_manager=None):
         """Reserve standalone preparation without starting a native backend."""
         primary, inputs = self.input_declarations
-        spec = ExecutionSpec.from_declarations(
-            argv=(), directory=self.directory,
-            input_file=primary, input_files=inputs, output_file=self.output_file,
+        files = FileManifest.from_declarations(
+            directory=self.directory, input_file=primary, input_files=inputs,
+            output_file=self.output_file,
         )
         manager = project_execution_manager() if run_manager is None else run_manager
-        return manager.preprocessing_reservation(spec.files, local_root=spec.mapping.local_root)
+        return manager.preprocessing_reservation(files)
 
     def prepare(self, *, run_manager=None):
         """Materialize standalone input files while protecting their namespace."""

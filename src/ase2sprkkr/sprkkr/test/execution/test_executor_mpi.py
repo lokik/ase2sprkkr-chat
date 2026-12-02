@@ -53,5 +53,5 @@ def test_mpi_command_uses_same_input_path_on_local_and_ssh_targets(tmp_path):
             "kkrscf", path, None, tmp_path / "work", mpi_supported=True,
         )
         assert spec.mpi_argv == ("kkrscfMPI", "inputs/Fe.inp")
-        assert spec.input_file == path
+        assert spec.files.input_path == str(path)
         assert not spec.mpi_uses_stdin

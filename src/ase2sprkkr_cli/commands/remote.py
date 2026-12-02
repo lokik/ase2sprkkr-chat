@@ -137,9 +137,8 @@ def _snapshot_progress(record):
     if record.state.is_terminal:
         # Never interpret an arbitrary replacement of a completed run's
         # historical output as that run's SCF progress.
-        from ase2sprkkr.outputs.project_results import _output_file_is_current
-
-        if not _output_file_is_current(record):
+        if (record.files.outputs.captured_at is None or entry.version is None
+                or not entry.version.is_current(output)):
             return None
         return ScfProgressParser.latest_from_file(output)
 

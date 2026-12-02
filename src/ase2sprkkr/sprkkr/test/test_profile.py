@@ -244,6 +244,6 @@ def test_shared_filesystem_profile_round_trip_and_execution(tmp_path):
     spec = profile.create_execution(
         "kkrscf", "/mnt/work/run.inp", "/mnt/work/run.out", "/mnt/work",
     )
-    assert spec.staging.shared_filesystem
-    assert spec.staging.input_sync == spec.staging.output_sync == "never"
+    assert spec.mapping.shared_filesystem
+    assert spec.files.input_sync == spec.files.output_sync == "never"
     assert not SPRKKRProfile().shared_filesystem
