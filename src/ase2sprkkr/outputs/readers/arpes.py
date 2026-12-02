@@ -19,20 +19,6 @@ class ArpesResult(TaskResult):
                        if file.file_type in {"spc", "band_spc", "spleed_spc"}),
                       key=lambda file: file.path())
 
-    def _inferred_spectrum_names(self):
-        """Optional native filenames for importing SPEC stdout without an input."""
-        if self.output_file is not None:
-            output = os.path.basename(os.fspath(self.output_file))
-            if output.endswith("_SPEC.out"):
-                dataset = output[:-len("_SPEC.out")]
-                return tuple(dataset + suffix for suffix in (
-                    "_data.spc", "_data_pol1.spc", "_data_pol2.spc",
-                ))
-        return ()
-
-    def _spectrum_file_type(self):
-        return {"band": "band_spc", "spleed": "spleed_spc"}.get(self.task_name, "spc")
-
     @property
     def spc_filenames(self):
         """Native spectra selected when the scientific result was assembled."""

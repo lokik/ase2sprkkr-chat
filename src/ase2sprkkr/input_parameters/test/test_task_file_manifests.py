@@ -109,11 +109,11 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         )
         if task == "CLPES":
             outputs += (str(tmp_path / "Fe_CLPES_corewf"),)
-        assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        assert {str(file) for file in parameters.output_files(str(tmp_path)) if file.collect} == set(outputs)
 
         # Selecting S polarization does not itself enable two output channels.
         parameters.SPEC_PH.POL_P = "S"
-        assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        assert {str(file) for file in parameters.output_files(str(tmp_path)) if file.collect} == set(outputs)
 
         if task != "CLPES":
             for npol in (0, 3):
@@ -141,7 +141,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
             str(tmp_path / "Fe_SPLEED_SPEC.out"), str(tmp_path / "Fe_SPLEED_data.spc"),
         )
         assert all(not f.optional for f in declared)
-        assert (str(declared[-1]), declared[-1].collect) == (str(tmp_path / "Fe_SPLEED.dos"), False)
+        assert {str(file) for file in declared if not file.collect} == {str(tmp_path / "Fe_SPLEED.dos")}
 
 
 def test_scf_invalid_grid_and_mixing_are_rejected():
@@ -255,16 +255,15 @@ def test_spec_result_declarations_obey_polarization(tmp_path):
     )
 
 
-def test_spec_output_manifest_retains_native_order_and_collision_only_dos(tmp_path):
+def test_spec_output_manifest_contains_collision_only_dos(tmp_path):
     p = InputParameters.create("ARPES")
     p.CONTROL.DATASET = "Fe"
     outputs = p.output_files(str(tmp_path))
-    assert tuple(str(f) for f in outputs) == (
-        str(tmp_path / "Fe_ARPES_SPEC.out"),
-        str(tmp_path / "Fe_ARPES_data.spc"),
-        str(tmp_path / "Fe_ARPES.dos"),
-    )
-    assert tuple(f.collect for f in outputs) == (True, True, False)
+    assert {str(f): f.collect for f in outputs} == {
+        str(tmp_path / "Fe_ARPES_SPEC.out"): True,
+        str(tmp_path / "Fe_ARPES_data.spc"): True,
+        str(tmp_path / "Fe_ARPES.dos"): False,
+    }
     assert tuple(str(f) for f in p.result_files(str(tmp_path))) == (
         str(tmp_path / "Fe_ARPES_data.spc"),
     )

@@ -74,104 +74,86 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 
+def _result_task(result):
+    from ..input_parameters.input_parameters import InputParameters, NATIVE_INPUT_ERRORS
+    from ..common.module_registry import RegistryEntryNotFound
+
+    try:
+        name = result.task_name
+    except NATIVE_INPUT_ERRORS + (ValueError,):
+        return None
+    try:
+        return InputParameters.task_registry[name]
+    except RegistryEntryNotFound:
+        return None
+
+
+def match_result_declarations(directory, declarations, paths):
+    """Match scientific metadata to already selected paths, without discovery."""
+    from kkrunner.files.paths import declaration_matches
+
+    # Manifest paths are already absolute and normalized. Preserve their order
+    # and lexical spelling, including on case-insensitive filesystems.
+    paths = {os.fspath(path): path for path in paths}
+    for declaration in declarations:
+        if not declaration.collect:
+            continue
+        declared = os.path.abspath(directory / Path(declaration.pathname).expanduser())
+        if declaration.kind == "file":
+            if declared in paths:
+                yield paths[declared], declaration
+            continue
+        for path in paths.values():
+            if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
+                                   directory=declaration.kind == "directory"):
+                yield path, declaration
+
+
 def register_declared_result_files(result, declarations, manifest):
-    """Add existing task-declared outputs to the parsed result file registry.
-
-    The native OUT FILES table is authoritative for observed names and types.
-    A task declaration fills gaps but never overrides a file already registered
-    by the parser. Availability and missing-output diagnostics belong to the manifest.
-    This must run after the calculation's outputs have been made available
-    locally (for persistent/remote runs, after result-file retrieval).
-    """
+    """Apply task metadata to selected files, preserving native parser entries."""
     from ..result_files import ResultFile
-    from .readers.arpes import ArpesResult
 
-    spectral = isinstance(result, ArpesResult)
-    if not spectral and not declarations:
+    task = _result_task(result)
+    annotate = task.annotate_result_files if task is not None else None
+    if not declarations and annotate is None:
         return
 
-    directory = Path(result.directory).expanduser().absolute()
-
-    def local_path(value):
-        path = Path(os.fspath(value)).expanduser()
-        return Path(os.path.abspath(path if path.is_absolute() else directory / path))
-
-    # A path is a stronger identity than a FILES-table key or extension:
-    # preserve parser-owned entries and prevent duplicate buttons in the GUI.
+    directory = Path(result.directory)
+    captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
+                     if entry.kind == "file" and entry.local_path is not None
+                     and entry.availability_state == "available")
     registered = {}
     for key, option in result.files.items().items():
-        path = local_path(option.path())
+        path = Path(option.path())
         if path not in registered or (option.file_type and not result.files[registered[path]].file_type):
             registered[path] = key
-    known_formats = ResultFile.definitions
 
-    def result_key(path):
-        """Retain the historical accessors for recognized structured outputs."""
-        task = result.task_name.upper()
-        filename = path.name
-        if task == "DOS" and filename.lower().endswith(".dos"):
-            return "DOS"
-        if task in {"BSFEK", "BSFKK"} and filename.lower().endswith(".bsf"):
-            if not filename.lower().endswith("_spol.bsf"):
-                return "Bloch-SF"
-        if task in {"JXC", "DMI"}:
-            if filename.endswith(("_XCPLTEN_Jij.dat", "_J_ij.dat")):
-                return "jxc"
-            if filename.endswith("_XCPLTEN_Dij.dat"):
-                return "dij"
-            if filename.endswith("_DMIVEC_Dij.dat"):
-                return "dmi"
-        return filename
-
-    from kkrunner.files.paths import declaration_matches
-    captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
-                     if entry.local_path is not None and entry.kind == "file"
-                     and entry.availability_state == "available")
-
-    def register(path, key, file_type, *, scientific=False, spectrum=False):
+    annotations = (annotate(result, captured, declarations) if annotate is not None
+                   else match_result_declarations(directory, declarations, captured))
+    for path, declaration in annotations:
+        file_type = declaration.type.lower() if declaration.type else None
+        if file_type and file_type not in ResultFile.definitions:
+            file_type = None
         if path in registered:
             key = registered[path]
             option = result.files[key]
-            if file_type and (spectrum or not option.file_type):
+            # A task-specific format may refine the generic extension type.
+            # Preserve a more specific type supplied by the native parser.
+            if file_type and (current := option.file_type) != file_type and (
+                    not current or current == path.suffix[1:].lower()):
                 result.files.set_file_type(key, file_type)
-            option.scientific |= scientific
-            return option
+            option.scientific |= declaration.scientific
+            continue
+        key = declaration.result_name or path.name
         if key in result.files:
-            # Distinct paths may share a basename or a conventional accessor.
             candidate = os.path.relpath(path, directory)
             key, index = candidate, 2
             while key in result.files:
                 key = f"{candidate} ({index})"
                 index += 1
         option = result.files.add_file(key, str(path), file_type)
+        option.scientific = declaration.scientific
         registered[path] = key
-        option.scientific = scientific
-        return option
-
-    # SPC is scientifically interpreted by its reader, but participates in
-    # the same path-based registration as every other captured output.
-    if spectral:
-        spectra = sorted({path for path in captured if path.suffix.lower() == ".spc"})
-        file_type = result._spectrum_file_type() if spectra else None
-        if file_type is not None:
-            for index, path in enumerate(spectra):
-                register(path, "SPC" if index == 0 else f"SPC_{index + 1}",
-                         file_type, scientific=True, spectrum=True)
-
-    for declaration in declarations:
-        if not declaration.collect:
-            continue
-        declared = local_path(declaration.pathname)
-        found = [path for path in captured
-                 if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
-                                        directory=declaration.kind == "directory")]
-
-        hint = declaration.type
-        file_type = hint.lower() if hint and hint.lower() in known_formats else None
-        for path in found:
-            if not spectral or path.suffix.lower() != ".spc":
-                register(path, result_key(path), file_type, scientific=declaration.scientific)
-
 
 
 def import_declarations(result, parameters, declarations, *, output_path=None):
@@ -210,10 +192,9 @@ def import_declarations(result, parameters, declarations, *, output_path=None):
     if parameters is not None:
         add_reference(parameters.CONTROL.POTFIL(), "input", explicit=True)
     else:
-        from .readers.arpes import ArpesResult
-
-        if isinstance(result, ArpesResult):
-            for filename in result._inferred_spectrum_names():
+        task = _result_task(result)
+        if task is not None and task.infer_output_files is not None:
+            for filename in task.infer_output_files(result):
                 add_reference(filename, "output", optional=True)
 
     primary = None if result.input_file is None else absolute(result.input_file)

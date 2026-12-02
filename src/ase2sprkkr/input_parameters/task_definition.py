@@ -108,6 +108,8 @@ class TaskDefinition:
     output_files: Tuple[TaskFile, ...]  # Explicit output declarations.
     result_files: Tuple[TaskFile, ...]  # Scientific outputs, resolved into the full output contract.
     cache_files: Tuple[TaskFile, ...]
+    infer_output_files: Optional[Callable]  # result -> optional native filenames
+    annotate_result_files: Optional[Callable]  # result, selected paths, declarations -> (path, TaskFile) pairs
 
     def __init__(
         self,
@@ -124,6 +126,8 @@ class TaskDefinition:
         output_files: Iterable[_FileTemplate] = (),
         result_files: Iterable[_FileTemplate] = (),
         cache_files: Iterable[_FileTemplate] = (),
+        infer_output_files: Optional[Callable] = None,
+        annotate_result_files: Optional[Callable] = None,
     ) -> None:
         schema_name = _normalize_identifier(
             input_parameters_definition_name, "input_parameters_definition_name"
@@ -167,6 +171,8 @@ class TaskDefinition:
         object.__setattr__(self, "experimental", experimental)
         object.__setattr__(self, "supports", supports)
         object.__setattr__(self, "output_reader_name", output_reader_name)
+        object.__setattr__(self, "infer_output_files", infer_output_files)
+        object.__setattr__(self, "annotate_result_files", annotate_result_files)
         for kind, values in (
             ("input", input_files),
             ("output", output_files),
@@ -468,9 +474,11 @@ class InputParametersRegistry(ModuleRegistry):
             # Duplicate declarations within one role remain validation errors.
             result_files = self.files_for_task(task, parameters, directory, "result")
             explicit_paths = {file.pathname for file in files}
-            scientific_paths = {file.pathname for file in result_files if file.collect}
-            return (*(replace(file, scientific=True)
-                      if file.collect and file.pathname in scientific_paths else file
+            scientific = {file.pathname: file for file in result_files if file.collect}
+            return (*(replace(file, scientific=True,
+                              result_name=file.result_name or scientific[file.pathname].result_name,
+                              type=file.type or scientific[file.pathname].type)
+                      if file.collect and file.pathname in scientific else file
                       for file in files),
                     *(file for file in result_files if file.pathname not in explicit_paths))
         return files

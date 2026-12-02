@@ -32,6 +32,7 @@ class TaskFile:
     collect: bool = True
     write: bool = False  # An input may be modified locally by preprocessing.
     scientific: bool = False  # Resolved output belongs to the task's scientific results.
+    result_name: Optional[str] = None  # Public scientific accessor; defaults to basename.
 
     def __post_init__(self):
         path = self.pathname
