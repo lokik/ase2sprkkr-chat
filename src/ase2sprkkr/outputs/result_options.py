@@ -217,10 +217,10 @@ class OutputFileOption(OutputOption):
             return FileAttribution.LIKELY, evidence or (
                 "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), True
 
-        if historical:
-            return FileAttribution.UNKNOWN, "not_in_manifest", False
         if rejected := self._rejected_attribution():
             return (*rejected, False)
+        if historical:
+            return FileAttribution.UNKNOWN, "not_in_manifest", False
 
         if (observed is not None and observed.fingerprint is not None
                 and not stat.S_ISREG(observed.fingerprint.mode)):
