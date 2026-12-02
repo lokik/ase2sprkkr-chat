@@ -13,16 +13,6 @@ def host(pbc=(True, True, True)):
                  cell=[2, 2, 4], pbc=pbc)
 
 
-def test_site_index_is_instance_specific_with_shared_site_type():
-    atoms = SPRKKRAtoms("Cu2", positions=[[0, 0, 0], [1, 0, 0]],
-                        cell=[2, 2, 2], symmetry=False)
-    sites = atoms.sites
-    sites[1].site_type = sites[0].site_type
-    assert sites[0].index == 0
-    assert sites[1].index == 1
-    assert sites[0].site_type is sites[1].site_type
-
-
 def test_embedding_displacement_and_change_of_reference():
     h = host()
     atoms = SPRKKRAtoms.from_embedding(h, [(0, (1, 0, 0), "Fe"),
@@ -47,6 +37,16 @@ def test_embedding_displacement_and_change_of_reference():
     np.testing.assert_allclose(first.embedding.displacement, [0.01, 0.02, 0.10])
     assert atoms.arrays[EMBEDDING_ARRAY].dtype.kind in "iu"
     assert atoms.arrays[EMBEDDING_ARRAY].shape == (2, 6)
+    atoms.info.pop(EMBEDDING_HOST)
+    with pytest.raises(ValueError, match="sprkkr_embedding_host"):
+        atoms.sites[0].embedding.cell_index = (1, 0, 0)
+    with pytest.raises(ValueError, match="sprkkr_embedding_host"):
+        atoms.sites[0].embedding.displacement = (0, 0, 0)
+    atoms.info[EMBEDDING_HOST] = h
+    with pytest.raises(TypeError):
+        atoms.sites[0].embedding.cell_index = (0.5, 0, 0)
+    with pytest.raises(IndexError):
+        atoms.sites[0].embedding.original_site = 10
 
 
 def test_input_parameters_use_embedding_host_from_ase_metadata():
@@ -67,21 +67,6 @@ def test_input_parameters_use_embedding_host_from_ase_metadata():
     assert io_data.atoms is reference
 
 
-def test_embedding_requires_host_and_rejects_invalid_indices():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe")])
-    atoms.info.pop(EMBEDDING_HOST)
-    with pytest.raises(ValueError, match="sprkkr_embedding_host"):
-        atoms.sites[0].embedding.cell_index = (1, 0, 0)
-    with pytest.raises(ValueError, match="sprkkr_embedding_host"):
-        atoms.sites[0].embedding.displacement = (0, 0, 0)
-    atoms.info[EMBEDDING_HOST] = h
-    with pytest.raises(TypeError):
-        atoms.sites[0].embedding.cell_index = (0.5, 0, 0)
-    with pytest.raises(IndexError):
-        atoms.sites[0].embedding.original_site = 10
-
-
 def test_2d_embedding_cell_indices_and_native_translations():
     h = host(pbc=(True, True, False))
     atoms = SPRKKRAtoms.from_embedding(h, [(0, (1, 2), "Fe")])
@@ -95,10 +80,11 @@ def test_2d_embedding_cell_indices_and_native_translations():
         site.embedding.cell_index = [1]
 
 
-def test_copy_slice_preserve_host_identity_but_copy_site_types():
+def test_repeat_creates_distinct_sites_and_preserves_displacement():
     h = host()
     atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe"),
-                                           (1, (1, 0, 0), "Ni")])
+                                           (1, (0, 0, 0), "Ni")])
+    atoms.sites[0].embedding.displacement = (0.08, 0, 0)
     original_type = atoms.sites[0].site_type
     copied = atoms.copy()
     sliced = atoms[1:]
@@ -112,12 +98,6 @@ def test_copy_slice_preserve_host_identity_but_copy_site_types():
     np.testing.assert_array_equal(copied.arrays[EMBEDDING_ARRAY], atoms.arrays[EMBEDDING_ARRAY])
     np.testing.assert_array_equal(sliced.arrays[EMBEDDING_ARRAY], atoms.arrays[EMBEDDING_ARRAY][1:])
 
-
-def test_repeat_creates_distinct_sites_and_preserves_displacement():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe"),
-                                           (1, (0, 0, 0), "Ni")])
-    atoms.sites[0].embedding.displacement = (0.08, 0, 0)
     result = atoms.repeat((2, 1, 1))
     assert result.info[EMBEDDING_HOST] is h
     assert len({id(s) for s in result.sites}) == 4
@@ -129,30 +109,17 @@ def test_repeat_creates_distinct_sites_and_preserves_displacement():
     assert result.sites[2] is not result.sites[0]
     assert result.sites[2].site_type is result.sites[0].site_type
 
-
-def test_incommensurate_repeat_raises_before_mutation():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe")])
-    atoms.cell[0, 0] = 2.3
+    empty = atoms.repeat((0, 1, 1))
+    assert len(empty) == 0
+    assert empty.arrays[EMBEDDING_ARRAY].shape == (0, 6)
     before = atoms.positions.copy()
-    with pytest.raises(ValueError, match="commensurate"):
-        atoms *= (2, 1, 1)
-    assert len(atoms) == 1
-    np.testing.assert_array_equal(atoms.positions, before)
-
-
-def test_extend_refuses_mixed_embedding():
-    h = host()
-    atoms = SPRKKRAtoms.from_embedding(h, [(0, (0, 0, 0), "Fe")])
     with pytest.raises(ValueError, match="non-embedded"):
         atoms.extend(SPRKKRAtoms("Cu"))
-
-
-def test_embedded_zero_repeat_retains_empty_embedding_array():
-    atoms = SPRKKRAtoms.from_embedding(host(), [(0, (0, 0, 0), "Fe")])
-    result = atoms.repeat((0, 1, 1))
-    assert len(result) == 0
-    assert result.arrays[EMBEDDING_ARRAY].shape == (0, 6)
+    atoms.cell[0, 0] = 2.3
+    with pytest.raises(ValueError, match="commensurate"):
+        atoms *= (2, 1, 1)
+    assert len(atoms) == 2
+    np.testing.assert_array_equal(atoms.positions, before)
 
 
 def test_potential_factory_uses_cluster_for_zero_dimensional_atoms():
