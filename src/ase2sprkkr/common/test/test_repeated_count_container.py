@@ -62,7 +62,7 @@ class TestRepeatedCountParsing:
         data = "PARENT\n\tN=3\n\tITEM\n\t\t1\n\t"
         assert root.read_from_string(data).PARENT.ITEM.VAL() == 1
         with pytest.raises(Exception):
-            parent.parse(data + "ITEM\n\t\t20\n")
+            parent.parse("PARENT\n\tITEM\n\t\t10\n\tITEM\n\t\t20\n")
 
     @pytest.mark.parametrize(("count", "parent_values", "values"), [
         (None, {"N": 2}, (10, 20, 30)),
