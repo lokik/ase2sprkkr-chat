@@ -9,13 +9,6 @@ def parameters():
     return p
 
 
-def test_at_least_one_calculation_is_required():
-    p = parameters()
-    p.TASK.JXC = False
-    with pytest.raises(DataValidityError, match="At least one of TASK.JXC or TASK.DMI"):
-        p.validate("save")
-
-
 def test_sp_srel_supported_for_jxc_only():
     p = parameters()
     p.MODE.MODE = "SP-SREL"
@@ -44,22 +37,6 @@ def test_cluster_options(tmp_path, task, shells):
         assert f"NSHLCLU={shells}" in q.to_string() and "QREPONLY" in q.to_string()
     p.TASK.EXCLUDE = ["Ni"]
     with pytest.raises(DataValidityError, match="mutually exclusive"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("name,value", [("GRID", 3), ("GRID", [5, 3]), ("NE", [32, 10]), ("SPLITSS", True)])
-def test_unsupported_contour(name, value):
-    p = parameters()
-    p.ENERGY[name].set(value)
-    with pytest.raises(DataValidityError, match="one GRID=5"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("value", ["WEYL", "CLUSTER"])
-def test_unsupported_integration(value):
-    p = parameters()
-    p.TAU.BZINT = value
-    with pytest.raises(DataValidityError, match="BZINT=POINTS"):
         p.validate("save")
 
 

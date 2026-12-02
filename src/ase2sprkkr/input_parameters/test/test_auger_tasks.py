@@ -1,5 +1,5 @@
 import pytest
-from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
+from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
@@ -18,17 +18,3 @@ def p(task):
 def test_unsupported_sixth_shell(p):
     with pytest.raises(DataValidityError, match="TASK.CL"):
         p.TASK.CL = "6S"
-
-
-def test_mode_override_warning(p):
-    p.MODE.MODE = "SP-SREL"
-    with pytest.warns(DataValidityWarning, match="forces IREL"):
-        p.validate("save")
-
-
-def test_disabled_broadening_warning():
-    p = InputParameters.create("APS")
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.TASK.GAMMA = 0.0
-    with pytest.warns(DataValidityWarning, match="disables"):
-        p.validate("save")

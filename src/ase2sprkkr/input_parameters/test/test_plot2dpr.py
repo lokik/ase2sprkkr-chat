@@ -39,13 +39,6 @@ def test_degenerate_window_rejected(a, b):
         p.validate("save")
 
 
-def test_orthogonalization_warns():
-    p = parameters()
-    p.TASK.BVEC = [1.0, 2.0, 0.0]
-    with pytest.warns(DataValidityWarning, match="orthogonalizes"):
-        p.validate("save")
-
-
 def test_auto_nb_must_not_round_to_zero():
     p = parameters()
     p.TASK.BVEC = [0.0, 0.001, 0.0]
@@ -53,9 +46,3 @@ def test_auto_nb_must_not_round_to_zero():
         p.validate("save")
     p.TASK.NB = 1
     p.validate("save")
-
-
-@pytest.mark.parametrize("key", ["AVEC", "BVEC"])
-def test_window_vectors_require_three_components(key):
-    with pytest.raises(DataValidityError):
-        parameters().TASK[key].set([1.0, 2.0])

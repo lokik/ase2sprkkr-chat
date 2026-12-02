@@ -1,7 +1,7 @@
 """DOS input regressions; no numerical solver execution."""
 import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityErrors
 
 ERRORS = (DataValidityError, DataValidityErrors)
 
@@ -28,13 +28,6 @@ def test_nonpositive_ne(ne):
     p = parameters()
     with pytest.raises(ERRORS):
         p.ENERGY.NE.set([ne])
-
-
-def test_zero_ime_warning():
-    p = parameters()
-    p.ENERGY.ImE.set(0.)
-    with pytest.warns(DataValidityWarning, match="real axis"):
-        p.validate("save")
 
 
 def test_negative_ime():

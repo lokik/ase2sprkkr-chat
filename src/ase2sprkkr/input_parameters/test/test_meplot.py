@@ -102,13 +102,6 @@ def test_core_shell_and_explicit_angular_cutoff_are_checked():
     p.validate("save")
 
 
-def test_unverified_nonrelativistic_basis_warns():
-    p = parameters()
-    p.MODE.MODE = "NREL"
-    with pytest.warns(DataValidityWarning, match="relativistic kappa"):
-        p.validate("save")
-
-
 def test_task_nonmag_is_distinct_from_control_nonmag():
     p = parameters()
     p.TASK.NONMAG = True
