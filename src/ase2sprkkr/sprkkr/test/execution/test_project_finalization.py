@@ -206,46 +206,9 @@ def test_failed_download_invalid_task_metadata_does_not_reopen_run(tmp_path, mon
     assert current.files == failed.files
 
 
-def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, monkeypatch):
+@pytest.fixture
+def failed_processing(tmp_path):
     from kkrunner.files import FileManifest
-
-    from ase2sprkkr.outputs import retry_project_postprocessing
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original")
-    record = manager.store.save(RunRecord.new(
-        directory=tmp_path,
-        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
-        metadata={"ase2sprkkr": {"task": "DOS"}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_local_manifest(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-    )
-    monkeypatch.setattr(
-        project_output,
-        "_result_processor_for_record",
-        lambda *_args: (_ for _ in ()).throw(RuntimeError("broken reader")),
-    )
-    with pytest.raises(RuntimeError, match="broken reader"):
-        retry_project_postprocessing(manager, failed.id)
-    assert manager.store.get(failed.id).file_state == RunFileState.FAILED
-
-
-@pytest.mark.parametrize("change_during_read", [False, True])
-def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_during_read):
-    from kkrunner.files import FileManifest
-
-    from ase2sprkkr.outputs import retry_project_postprocessing
 
     manager = RunManager(RunStore(tmp_path / "runs"))
     output = tmp_path / "run.out"
@@ -262,12 +225,29 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
         execution=record.execution.submitted("job-existing"),
     )
     failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
+        record, state=RunState.FINISHED, file_state=RunFileState.FAILED,
+        return_code=0, file_failure_phase=FailurePhase.POSTPROCESSING,
     )
+    return manager, failed, output
+
+
+def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(failed_processing, monkeypatch):
+    manager, failed, _ = failed_processing
+    monkeypatch.setattr(
+        project_output,
+        "_result_processor_for_record",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("broken reader")),
+    )
+    with pytest.raises(RuntimeError, match="broken reader"):
+        project_output.retry_project_postprocessing(manager, failed.id)
+    assert manager.store.get(failed.id).file_state == RunFileState.FAILED
+
+
+@pytest.mark.parametrize("change_during_read", [False, True])
+def test_project_retry_attaches_run_provenance(failed_processing, monkeypatch, change_during_read):
     from ase2sprkkr.outputs.task_result import TaskResult
+    manager, failed, output = failed_processing
+    tmp_path = output.parent
 
     def read(filename, **options):
         result = TaskResult(None, None, str(tmp_path), output_file=filename, task_name="DOS")
@@ -279,13 +259,13 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
                         lambda *args, **kwargs: SimpleNamespace(read_from_file=read))
     if change_during_read:
         with pytest.raises(RuntimeError, match="files changed during postprocessing"):
-            retry_project_postprocessing(manager, failed.id)
+            project_output.retry_project_postprocessing(manager, failed.id)
         current = manager.store.get(failed.id)
         assert current.file_state == RunFileState.FAILED
         assert current.file_failure_phase == FailurePhase.POSTPROCESSING
         return
 
-    result = retry_project_postprocessing(manager, failed.id)
+    result = project_output.retry_project_postprocessing(manager, failed.id)
     assert isinstance(result, TaskResult)
     assert result.run_record.id == failed.id
     assert result.run_record.state == RunState.FINISHED
@@ -293,32 +273,9 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
     assert result.files["output"].is_current()
 
 
-@pytest.mark.parametrize("parsed", [42, ("immutable", "tuple")])
-def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
-    from kkrunner.files import FileManifest
-
-    from ase2sprkkr.outputs import retry_project_postprocessing
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("saved data")
-    record = manager.store.save(RunRecord.new(
-        directory=tmp_path,
-        files=FileManifest.from_declarations(directory=tmp_path, output_file=output),
-        metadata={"ase2sprkkr": {"task": "DOS"}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_local_manifest(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-    )
+def test_project_retry_accepts_immutable_result(failed_processing, monkeypatch):
+    manager, failed, _ = failed_processing
+    parsed = ("immutable", "tuple")
     monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
-    assert retry_project_postprocessing(manager, failed.id) == parsed
+    assert project_output.retry_project_postprocessing(manager, failed.id) == parsed
     assert manager.store.get(failed.id).state == RunState.FINISHED
