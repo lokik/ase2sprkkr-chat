@@ -51,6 +51,8 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     assert schema._task_definition is None
     assert spleed._definition is InputParameters.input_parameters_registry["SPLEED"]
     assert spleed._definition is not schema
+    assert spleed._definition._task_definition is InputParameters.task_registry["SPLEED"]
+    assert InputParameters.task_registry["ARPES"].input_parameters_definition_name == schema.name.upper()
     assert spleed.requested_task_name == "SPLEED"
     assert spleed.TASK.TASK() == "SPLEED"
     assert not spleed.TASK.TASK.is_set()
@@ -78,6 +80,10 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert "BSF" not in InputParameters.task_registry
     assert ek._definition is schema
     assert kk._definition is schema
+    assert ek.task_definition is not kk.task_definition
+    for view in (ek, kk):
+        assert InputParameters.input_parameters_registry.definition_for_task(view.task_definition) is schema
+        assert view.task_definition.output_reader_name == "BSF"
     assert ek.requested_task_name == "BSFEK"
     assert kk.requested_task_name == "BSFKK"
     assert ek.ENERGY.NE()[0] > 1
@@ -106,12 +112,18 @@ def test_input_and_task_registry_namespaces_are_distinct():
     assert "BSFEK" not in input_names
     assert "BSF" not in task_names
     assert {"ARPES", "SPLEED", "BSFEK", "BSFKK"} <= task_names
+    canonical = {schema.name.upper() for schema in InputParameters.input_parameters_registry.iter_canonical_values()}
+    for name in ("ARPES", "AIPES", "BAND", "SPLEED", "CLPES"):
+        assert name in task_names and name in canonical
+        parameters = InputParameters.for_task(name)
+        assert parameters.task_name == parameters._definition.display_name == name
 
 
 def test_input_parameters_factory_entry_points():
     scf_schema = InputParameters.definition("SCF")
     task = InputParameters.task_registry["SCF"]
     assert scf_schema._task_definition is task
+    assert scf_schema.name.upper() == "SCF"
     assert task.input_parameters_definition_name == "SCF"
     assert InputParameters.input_parameters_registry.definition_for_task(task) is scf_schema
     assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
@@ -129,8 +141,10 @@ def test_input_parameters_factory_entry_points():
     bsf_schema = InputParameters.definition("BSF")
     assert InputParameters.definition("BSFEK") is bsf_schema
     assert InputParameters.definition("BSFKK") is bsf_schema
-    assert InputParameters.for_definition("BSF")._definition is bsf_schema
-    assert InputParameters.create("BSF")._definition is bsf_schema
+    for view in (bsf_schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
+        assert view._definition is bsf_schema and view.task_name == "BSFKK" and view.name == "bsf"
+    view.ENERGY.NE = [200]
+    assert view.task_name == view.task_definition.name == "BSFEK"
     with pytest.raises(RegistryEntryNotFound):
         InputParameters.for_task("BSF")
     with pytest.raises(RegistryEntryNotFound):
@@ -162,8 +176,8 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert parameters.task_name == name
     assert parameters.requested_task_name == name
     assert parameters.task_definition is task
-    if name == "DMI":
-        assert parameters.TASK.DMI() and not parameters.TASK.JXC()
+    assert parameters.TASK.DMI() == (name == "DMI")
+    assert parameters.TASK.JXC() == (name == "JXC")
     assert parameters.ENERGY.EMIN() == -0.35
     assert parameters.ENERGY.EMIN.default_value == -0.35
     assert not parameters.ENERGY.EMIN.is_set()
@@ -180,7 +194,7 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
         assert not copied.ENERGY.EMIN.is_set()
 
     restored = pickle.loads(pickle.dumps(parameters))
-    assert restored.requested_task_name == name
+    assert restored.requested_task_name == restored.task_name == name
     assert restored.ENERGY.EMIN() == -0.35
     assert restored.ENERGY.EMIN.default_value == -0.35
     assert not restored.ENERGY.EMIN.is_set()
