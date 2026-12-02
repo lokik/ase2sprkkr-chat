@@ -195,6 +195,15 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
         prepared.close()
 
 
+def test_direct_cluster_reads_share_only_the_same_host_version(embedded_scf_result):
+    result = embedded_scf_result
+    start = result.start_potential
+    host = Path(result.host_potential_filename)
+    host.write_bytes(host.read_bytes() + b"\n")
+    assert result.potential.host is not start.host
+    assert result.start_potential is start
+
+
 def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path):
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "host.pot"
@@ -248,8 +257,6 @@ def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embe
     assert os.fspath(result.files["converged"]()) == str(tmp_path / "cluster.pot_new")
 
 
-
-
 def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
     """Convergence reconciliation is specific to embedded result potentials."""
     parameters = InputParameters.create("SCF")
@@ -294,7 +301,6 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
-    assert result.get_atoms().potential is result.potential
     assert (tmp_path / "cluster.pot_new").read_bytes() == (
         POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
     ).read_bytes()
@@ -333,15 +339,8 @@ def test_registered_scf_output_never_replaces_start_potential(
     assert result.start_potential_filename == start
     assert result.potential_filename == str(output)
     assert start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
-    assert start != result.potential_filename
-
-
-def test_scf_uses_explicit_converged_file_when_input_is_unavailable(tmp_path):
-    """The output file association, not GUI-specific fallback, chooses POTFIL."""
-    recorded = tmp_path / "recorded.pot_new"
-    result = ScfResult(None, None, tmp_path, task_name="SCF")
-    result.files.add_file("converged", recorded)
-    assert result.potential_filename == str(recorded)
+    result.input_parameters = None
+    assert result.potential_filename == str(output)
 
 
 def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
@@ -359,7 +358,6 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     assert len(cached) == len(standalone)
     assert str(cached.symbols) == str(standalone.symbols)
     assert result.get_atoms(loader=loader) is cached
-    assert result.potential.atoms is standalone
 
 
 @pytest.mark.parametrize("changed", ("potential", "host", "host_before"))

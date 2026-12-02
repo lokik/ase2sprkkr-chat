@@ -46,6 +46,7 @@ class TaskResult:
         task_name=None,
     ):
         self._workspace = None
+        self._host_potential = None
         self.run_record = None
         self.file_manifest = None
         self._imported_manifest = False
@@ -150,12 +151,6 @@ class TaskResult:
             raise MissingPotentialError("An embedded calculation needs a host POTFIL")
         return os.path.join(self.directory, os.fspath(filename))
 
-    @cached_property
-    def host_potential(self):
-        """Parse the shared host once for input and converged CLUPOT files."""
-        path = self.host_potential_filename
-        return Potential.from_file(path, check_file_unchanged=self.require_current_file(path, original_input=True))
-
     def _input_potential_filename(self):
         """Native POTFIL used as input, independent of any produced file."""
         parameters = self.input_parameters
@@ -198,13 +193,17 @@ class TaskResult:
 
         primary = self.require_current_file(filename, original_input=original_input)
         host_version = self.require_current_file(host, original_input=True) if host is not None else None
-        if loader is None:
-            from ..potentials.cluster_potentials import ClusterPotential
-            kind = ClusterPotential if host is not None else Potential
-            potential = kind.from_file(filename, host=self.host_potential if host is not None else None,
-                                       check_file_unchanged=primary)
-        else:
+        if loader is not None:
             potential = loader.potential(filename, host=host, fingerprints=(primary, host_version))
+        elif host is None:
+            potential = Potential.from_file(filename, check_file_unchanged=primary)
+        else:
+            from ..potentials.cluster_potentials import ClusterPotential
+            cached = self._host_potential
+            if cached is None or cached[0] != host_version:
+                cached = self._host_potential = (
+                    host_version, Potential.from_file(host, check_file_unchanged=host_version))
+            potential = ClusterPotential.from_file(filename, host=cached[1], check_file_unchanged=primary)
         if not original_input:
             potential = self._interpret_potential(potential)
         result = potential.atoms if atoms else potential
