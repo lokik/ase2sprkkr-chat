@@ -21,6 +21,8 @@ def test_scf_declares_new_potential_as_output(tmp_path):
     )
     assert not files[0].optional
     assert files[1].optional
+    assert not parameters.result_files(str(tmp_path))
+    assert not any(file.scientific for file in files)
 
     # FULLPOT adds an optional shape-function cache for the same SCF task.
     parameters.SCF.FULLPOT = True
@@ -59,10 +61,10 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "unrelated"
 
-    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (
-        str(tmp_path / "Fe.pot_ex_sprkkr"),
-        str(tmp_path / "Fe.pot.only_coulomb_new"),
-    )
+    expected = (str(tmp_path / "Fe.pot_ex_sprkkr"),
+                str(tmp_path / "Fe.pot.only_coulomb_new"))
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == expected
+    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected
 
 
 def test_jxc_output_files_change_with_relativistic_mode(tmp_path):
@@ -99,49 +101,44 @@ def test_spec_inputs_follow_native_flags(tmp_path):
         )
 
 
-def test_spec_outputs_follow_polarization_and_task(tmp_path):
-    for task in ("ARPES", "AIPES", "CLPES"):
-        parameters = InputParameters.create(task)
-        parameters.CONTROL.DATASET = "Fe"
-        outputs = (
-            str(tmp_path / f"Fe_{task}_SPEC.out"),
-            str(tmp_path / f"Fe_{task}_data.spc"),
-        )
+@pytest.mark.parametrize("task", ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED"))
+def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
+    p = InputParameters.create(task)
+    p.CONTROL.DATASET = "Fe"
+    prefix = f"Fe_{task}"
+    directory = str(tmp_path)
+
+    def check(suffixes):
+        spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
+        expected = (str(tmp_path / (prefix + "_SPEC.out")), *spectra)
         if task == "CLPES":
-            outputs += (str(tmp_path / "Fe_CLPES_corewf"),)
-        assert {str(file) for file in parameters.output_files(str(tmp_path)) if file.collect} == set(outputs)
+            expected += (str(tmp_path / "Fe_CLPES_corewf"),)
+        outputs = p.output_files(directory)
+        collected = tuple(str(file) for file in outputs if file.collect)
+        if task == "CLPES" or suffixes == ("_data.spc",) and task in ("ARPES", "AIPES"):
+            assert set(collected) == set(expected)
+        else:
+            assert collected == expected
+        assert tuple(map(str, p.result_files(directory))) == spectra
+        assert {file.pathname for file in outputs if file.scientific} == set(spectra)
+        assert {file.pathname for file in outputs if not file.collect} == {
+            str(tmp_path / (prefix + ".dos")),
+        }
+        if task == "SPLEED":
+            assert all(not file.optional for file in outputs)
 
-        # Selecting S polarization does not itself enable two output channels.
-        parameters.SPEC_PH.POL_P = "S"
-        assert {str(file) for file in parameters.output_files(str(tmp_path)) if file.collect} == set(outputs)
-
+    check(("_data.spc",))
+    if task in ("ARPES", "AIPES", "CLPES"):
+        p.SPEC_PH.POL_P = "S"
+        check(("_data.spc",))
         if task != "CLPES":
             for npol in (0, 3):
-                parameters.SPEC_PH.NPOL = npol
-                output_files = parameters.output_files(str(tmp_path))
-                expected = (
-                    str(tmp_path / f"Fe_{task}_SPEC.out"),
-                    str(tmp_path / f"Fe_{task}_data_pol1.spc"),
-                    str(tmp_path / f"Fe_{task}_data_pol2.spc"),
-                )
-                assert tuple(str(file) for file in output_files if file.collect) == expected
-
-    parameters = InputParameters.create("BAND")
-    parameters.CONTROL.DATASET = "Fe"
-    assert tuple(str(file) for file in parameters.output_files(str(tmp_path)) if file.collect) == (
-        str(tmp_path / "Fe_BAND_SPEC.out"), str(tmp_path / "Fe_BAND_data.spc"),
-    )
-
-    parameters = InputParameters.create("SPLEED")
-    parameters.CONTROL.DATASET = "Fe"
-    for diagram in (0, 1, 2):
-        parameters.SPEC_EL.TYP = diagram
-        declared = parameters.output_files(str(tmp_path))
-        assert tuple(map(str, (f for f in declared if f.collect))) == (
-            str(tmp_path / "Fe_SPLEED_SPEC.out"), str(tmp_path / "Fe_SPLEED_data.spc"),
-        )
-        assert all(not f.optional for f in declared)
-        assert {str(file) for file in declared if not file.collect} == {str(tmp_path / "Fe_SPLEED.dos")}
+                p.SPEC_PH.NPOL = npol
+                check(("_data_pol1.spc", "_data_pol2.spc"))
+    elif task == "SPLEED":
+        for diagram in (0, 1, 2):
+            p.SPEC_EL.TYP = diagram
+            check(("_data.spc",))
 
 
 def test_scf_invalid_grid_and_mixing_are_rejected():
@@ -223,7 +220,7 @@ def test_embedded_jxc_requires_frel_in_current_native_audit():
 
 def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
     directory = str(tmp_path)
-    for task in ("DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED"):
+    for task in ("DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT"):
         parameters = InputParameters.create(task)
         parameters.CONTROL.DATASET = "Fe"
         results = parameters.result_files(directory)
@@ -233,44 +230,6 @@ def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
         assert {file.pathname for file in outputs if file.scientific} == {
             file.pathname for file in results if file.collect
         }, task
-        if task in ("ARPES", "AIPES", "BAND", "CLPES", "SPLEED"):
-            assert all(str(file).endswith(".spc") for file in results)
-
-
-def test_scf_potential_is_output_but_not_a_scientific_result(tmp_path):
-    p = InputParameters.create("SCF")
-    p.CONTROL.POTFIL = "Fe.pot"
-    outputs = p.output_files(str(tmp_path))
-    assert str(tmp_path / "Fe.pot_new") in set(map(str, outputs))
-    assert p.result_files(str(tmp_path)) == ()
-    assert not any(file.scientific for file in outputs)
-
-
-def test_spec_result_declarations_obey_polarization(tmp_path):
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "Fe"
-    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (
-        str(tmp_path / "Fe_ARPES_data.spc"),
-    )
-    parameters.SPEC_PH.NPOL = 0
-    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (
-        str(tmp_path / "Fe_ARPES_data_pol1.spc"),
-        str(tmp_path / "Fe_ARPES_data_pol2.spc"),
-    )
-
-
-def test_spec_output_manifest_contains_collision_only_dos(tmp_path):
-    p = InputParameters.create("ARPES")
-    p.CONTROL.DATASET = "Fe"
-    outputs = p.output_files(str(tmp_path))
-    assert {str(f): f.collect for f in outputs} == {
-        str(tmp_path / "Fe_ARPES_SPEC.out"): True,
-        str(tmp_path / "Fe_ARPES_data.spc"): True,
-        str(tmp_path / "Fe_ARPES.dos"): False,
-    }
-    assert tuple(str(f) for f in p.result_files(str(tmp_path))) == (
-        str(tmp_path / "Fe_ARPES_data.spc"),
-    )
 
 
 @pytest.mark.parametrize(
@@ -286,17 +245,6 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     expected = str(tmp_path / diagnostic)
     assert expected in tuple(map(str, outputs))
     assert expected not in tuple(map(str, results))
-
-
-def test_phagen_export_is_a_result_not_a_temporary_cache(tmp_path):
-    p = InputParameters.create("PHAGEN")
-    p.CONTROL.POTFIL = "Fe.pot"
-    expected = (
-        str(tmp_path / "Fe.pot_ex_sprkkr"),
-        str(tmp_path / "Fe.pot.only_coulomb_new"),
-    )
-    assert tuple(map(str, p.result_files(str(tmp_path)))) == expected
-    assert tuple(map(str, p.output_files(str(tmp_path)))) == expected
 
 
 def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(tmp_path):
@@ -353,7 +301,9 @@ def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, 
     assert manifest.input.local_path == str(tmp_path / "run.inp")
     assert any(item.local_path == str(tmp_path / "generated.dat") and item.write
                for item in manifest.inputs)
-    assert manifest.outputs.uncollected
+    collision = str(tmp_path / "Fe_ARPES.dos")
+    assert tuple(entry.local_path for entry in manifest.outputs.uncollected) == (collision,)
+    assert collision not in {entry.local_path for entry in manifest.outputs.entries}
 
 
 def test_task_file_is_not_implicitly_a_path():
