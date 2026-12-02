@@ -221,7 +221,8 @@ def test_batch_preserves_good_results_after_one_bad_file(tmp_path, monkeypatch):
     assert batch.failures[0].path == missing
 
 
-def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tie", (False, True))
+def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monkeypatch, tie):
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
     consumer = _output(tmp_path / "dos.out", scf=False)
@@ -229,6 +230,9 @@ def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monke
     misleading = _output(tmp_path / "misleading.out")
     os.utime(correct, ns=(1_000_000_000, 1_000_000_000))
     os.utime(misleading, ns=(2_000_000_000, 2_000_000_000))
+    if tie:
+        tied = _output(tmp_path / "tied.out")
+        os.utime(tied, ns=(1_000_000_000, 1_000_000_000))
 
     class OtherSCF(_SCF):
         @property
@@ -252,9 +256,12 @@ def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monke
     loader = ResultLoader()
     dos = loader.load_file(consumer)
     found = loader.companion_scf(dos)
-    assert found is not None
-    assert Path(found.path_to("output")) == correct.resolve()
-    assert reads == ["dos.out", "misleading.out", "correct.out"]
+    if tie:
+        assert found is None
+        assert reads == ["dos.out", "misleading.out"]
+    else:
+        assert Path(found.path_to("output")) == correct.resolve()
+        assert reads == ["dos.out", "misleading.out", "correct.out"]
 
 
 def test_companion_rejects_disagreement_between_registered_file_and_result(tmp_path, monkeypatch):
