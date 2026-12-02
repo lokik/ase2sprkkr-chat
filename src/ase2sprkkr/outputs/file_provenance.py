@@ -87,9 +87,7 @@ def register_declared_result_files(result, declarations, manifest):
     locally (for persistent/remote runs, after result-file retrieval).
     """
     from ..result_files import ResultFile
-
-    if not any(role == "output" for role, _ in declarations):
-        return
+    from .readers.arpes import ArpesResult
 
     directory = Path(result.directory).expanduser().absolute()
 
@@ -123,15 +121,41 @@ def register_declared_result_files(result, declarations, manifest):
                 return "dmi"
         return filename
 
-    # The ARPES/SPEC result family already owns SPC registration (including
-    # multiple polarizations, BAND formats, and header-only SPLEED). Let it
-    # decide what is a useful spectrum rather than creating duplicate entries.
-    special_spc_tasks = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
-
     from kkrunner.files.paths import declaration_matches
     captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
                      if entry.local_path is not None and entry.kind == "file"
                      and entry.availability_state == "available")
+
+    def register(path, key, file_type, *, spectrum=False):
+        if path in registered:
+            key = registered[path]
+            option = result.files[key]
+            if file_type and (spectrum or not option.file_type):
+                result.files.set_file_type(key, file_type)
+            return option
+        if key in result.files:
+            # Distinct paths may share a basename or a conventional accessor.
+            candidate = os.path.relpath(path, directory)
+            key, index = candidate, 2
+            while key in result.files:
+                key = f"{candidate} ({index})"
+                index += 1
+        option = result.files.add_file(key, str(path), file_type)
+        registered[path] = key
+        return option
+
+    # SPC is scientifically interpreted by its reader, but participates in
+    # the same path-based registration as every other captured output.
+    spectral = isinstance(result, ArpesResult)
+    if spectral:
+        file_type = result._spectrum_file_type()
+        result._spectral_files = ()
+        if file_type is not None:
+            spectra = sorted({path for path in captured if path.suffix.lower() == ".spc"})
+            result._spectral_files = tuple(
+                register(path, "SPC" if index == 0 else f"SPC_{index + 1}", file_type, spectrum=True)
+                for index, path in enumerate(spectra)
+            )
 
     for role, declaration in declarations:
         if role != "output" or not declaration.collect:
@@ -144,26 +168,8 @@ def register_declared_result_files(result, declarations, manifest):
         hint = declaration.type
         file_type = hint.lower() if hint and hint.lower() in known_formats else None
         for path in found:
-            if path in registered:
-                if file_type and not result.files[registered[path]].file_type:
-                    result.files.set_file_type(registered[path], file_type)
-                continue
-            if task in special_spc_tasks and path.suffix.lower() == ".spc":
-                continue
-
-            key = result_key(path)
-            if key in result.files:
-                # Different directories can contain files with the same name.
-                # Keep the filename recognizable without shadowing an entry.
-                key = os.path.relpath(path, directory)
-                candidate = key
-                index = 2
-                while candidate in result.files:
-                    key = f"{candidate} ({index})"
-                    index += 1
-
-            result.files.add_file(key, str(path), file_type)
-            registered[path] = key
+            if not spectral or path.suffix.lower() != ".spc":
+                register(path, result_key(path), file_type)
 
 
 
@@ -204,6 +210,12 @@ def import_declarations(result, parameters, declarations, *, output_path=None, p
             kind=declaration.kind, collect=declaration.collect)
     if parameters is not None:
         add(parameters.CONTROL.POTFIL(), "input")
+    else:
+        from .readers.arpes import ArpesResult
+
+        if isinstance(result, ArpesResult):
+            for filename in result._inferred_spectrum_names():
+                add(filename, "output", optional=True)
 
     primary = None if result.input_file is None else absolute(result.input_file)
     for name, option in result.files.items().items():

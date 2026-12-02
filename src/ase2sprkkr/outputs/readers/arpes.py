@@ -14,39 +14,28 @@ class ArpesResult(TaskResult):
     containing the results of Angle resolved photoelectron electroscopy,
     using the :py:attr:`~spc` property."""
 
-    @cached_property
+    _spectral_files = ()
+
+    def _inferred_spectrum_names(self):
+        """Optional native filenames for importing SPEC stdout without an input."""
+        if self.output_file is not None:
+            output = os.path.basename(os.fspath(self.output_file))
+            if output.endswith("_SPEC.out"):
+                dataset = output[:-len("_SPEC.out")]
+                return tuple(dataset + suffix for suffix in (
+                    "_data.spc", "_data_pol1.spc", "_data_pol2.spc",
+                ))
+        return ()
+
+    def _spectrum_file_type(self):
+        return {"band": "band_spc", "spleed": "spleed_spc"}.get(self.task_name, "spc")
+
+    @property
     def spc_filenames(self):
-        """Native SPC outputs; recorded calculations use only captured membership."""
-        from ..file_provenance import result_file_manifest
+        """Native spectra selected when the scientific result was assembled."""
+        return tuple(file.path() for file in self._spectral_files)
 
-        manifest = result_file_manifest(self)
-        if manifest is not None:
-            if manifest.outputs.captured_at is None:
-                return ()
-            return tuple(sorted({
-                entry.local_path for entry in manifest.outputs.entries
-                if entry.version is not None and entry.local_path.endswith(".spc")
-            }))
-        parameters = self.input_parameters
-        if parameters is not None:
-            return tuple(
-                os.fspath(path) for path in parameters.output_files(self.directory)
-                if os.fspath(path).endswith(".spc") and os.path.isfile(path)
-            )
-        if self.output_file is None:
-            return ()
-        output = os.path.basename(os.fspath(self.output_file))
-        if not output.endswith("_SPEC.out"):
-            return ()
-        dataset = output[:-len("_SPEC.out")]
-        candidates = (
-            os.path.join(self.directory, dataset + suffix)
-            for suffix in ("_data.spc", "_data_pol1.spc", "_data_pol2.spc")
-        )
-        found = tuple(path for path in candidates if os.path.isfile(path))
-        return found
-
-    @cached_property
+    @property
     def spc_filename(self):
         """First SPC output, retained as a convenience for older callers."""
         return next(iter(self.spc_filenames), None)
@@ -57,7 +46,7 @@ class ArpesResult(TaskResult):
 
         A single-polarization calculation still returns a one-element tuple.
         """
-        return tuple(file.parsed_file() for file in self._register_spc_files())
+        return tuple(file.parsed_file() for file in self._spectral_files)
 
     @property
     def spc(self):
@@ -79,33 +68,10 @@ class ArpesResult(TaskResult):
         return self.spc
 
     @property
-    def output_values(self):
-        self._register_spc_files()
-        return super().output_values
-
-    def _register_spc_files(self):
-        filenames = self.spc_filenames
-        if not filenames:
-            return ()
-        entries = []
-        task = self._task_name or (self.input_parameters.task_name if self.input_parameters is not None else None)
-        file_type = {"band": "band_spc", "spleed": "spleed_spc"}.get(
-            str(task).lower(), "spc"
-        )
-        for index, filename in enumerate(filenames):
-            key = "SPC" if index == 0 else f"SPC_{index + 1}"
-            if key not in self.files:
-                entries.append(self.files.add_file(key, filename, file_type))
-            else:
-                entries.append(self.files.set_file_type(key, file_type))
-        return tuple(entries)
-
-    @cached_property
     def _spc_file(self):
-        files = self._register_spc_files()
-        if not files:
+        if not self._spectral_files:
             raise FileNotFoundError("No SPC output file could be identified")
-        return files[0]
+        return self._spectral_files[0]
 
 
 

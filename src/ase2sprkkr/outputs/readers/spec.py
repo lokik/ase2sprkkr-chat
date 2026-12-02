@@ -77,16 +77,15 @@ class SpecResult(ArpesResult):
         with open(filename, encoding="utf-8", errors="replace") as stream:
             return SpecOutputParser.parse_spleed_intensity(stream)
 
-    @property
-    def spc_filenames(self):
+    def _spectrum_file_type(self):
         """SPLEED's header-only SPC is not a separate spectrum."""
         if self.task_name == "spleed":
             parameters = self.input_parameters
             if parameters is not None and str(parameters.SPEC_EL.TYP()) == "0":
-                return ()
+                return None
             if self.spleed_intensity is not None:
-                return ()
-        return super().spc_filenames
+                return None
+        return super()._spectrum_file_type()
 
     @property
     def spectral_data(self) -> np.ndarray:
