@@ -120,8 +120,9 @@ def _sample(*, shifted=False, mesh=False, broken_occupation=False):
     return "\n".join(parts) + "\n"
 
 
-def test_cluster_grammar_preserves_newlines_as_significant():
-    grammar = cluster_definition.grammar()
+@pytest.mark.parametrize("embedded", (False, True))
+def test_potential_grammar_preserves_newlines_as_significant(embedded):
+    grammar = (cluster_definition if embedded else PeriodicPotential.potential_definition).grammar()
 
     def inspect(expression):
         assert "\n" not in expression.whiteChars
