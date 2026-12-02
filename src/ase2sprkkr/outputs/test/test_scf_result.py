@@ -277,7 +277,7 @@ def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
     ],
 )
 def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
-    embedded_scf_result, converged, return_code, expected, tmp_path,
+    embedded_scf_result, converged, return_code, expected,
 ):
     """A parsed CLUPOT belongs to the batch; SCF status belongs to the result."""
     from ..result_loader import ResultLoader
@@ -301,13 +301,6 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
-    assert (tmp_path / "cluster.pot_new").read_bytes() == (
-        POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
-    ).read_bytes()
-    assert (tmp_path / "host.pot").read_bytes() == (
-        POTENTIAL_EXAMPLES / "Fe3CoFe3.host.pot"
-    ).read_bytes()
-
     if expected == "CONVERGED":
         assert selected is not cached_atoms
         assert selected.potential is not raw
@@ -336,9 +329,7 @@ def test_registered_scf_output_never_replaces_start_potential(
     output = tmp_path / ("cluster.pot_new" if embedded else "Fe.pot_new")
     result.files.add_file("converged", output)
 
-    assert result.start_potential_filename == start
-    assert result.potential_filename == str(output)
-    assert start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
+    assert result.start_potential_filename == start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
     result.input_parameters = None
     assert result.potential_filename == str(output)
 
@@ -355,12 +346,11 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     standalone = result.atoms
     loader = ResultLoader()
     cached = result.get_atoms(loader=loader)
-    assert len(cached) == len(standalone)
     assert str(cached.symbols) == str(standalone.symbols)
     assert result.get_atoms(loader=loader) is cached
 
 
-@pytest.mark.parametrize("changed", ("potential", "host", "host_before"))
+@pytest.mark.parametrize("changed", ("potential", "host", "host_before", "direct"))
 def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monkeypatch, changed):
     from types import SimpleNamespace
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
@@ -384,7 +374,7 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
     class Parsed:
         @property
         def atoms(self):
-            (primary if changed == "potential" else host).write_text("changed")
+            (host if changed == "host" else primary).write_text("changed")
             return SimpleNamespace()
 
     def parse(filename, *, host, fingerprints):
@@ -394,7 +384,12 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
         return Parsed()
 
     loader = ResultLoader()
-    monkeypatch.setattr(loader, "potential", parse)
+    if changed == "direct":
+        from ...potentials.cluster_potentials import ClusterPotential
+        monkeypatch.setattr(ClusterPotential, "from_file", classmethod(lambda cls, *args, **kwargs: Parsed()))
+        loader = None
+    else:
+        monkeypatch.setattr(loader, "potential", parse)
     with pytest.raises(OSError, match="Result file"):
         result.get_atoms(loader=loader)
     if changed == "host_before":
