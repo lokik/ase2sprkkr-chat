@@ -340,27 +340,10 @@ def test_post_change_hook_cannot_mutate_its_configuration():
     assert "post-change hooks" in str(caught.value.exceptions[0])
     assert parameters.CONTROL.FIRST() == 2
     assert parameters.CONTROL.SECOND() == 1
-
-
-def test_rolled_back_savepoint_does_not_register_hook():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("FIRST", 1), V("SECOND", 2)]}
-    )
-    parameters = definition.create_object()
-
-    calls = []
-    parameters.CONTROL.FIRST.add_hook(lambda option: calls.append(option()))
-    parameters.CONTROL.SECOND.add_hook(lambda option: calls.append(option()))
-
-    with ConfigurationTransaction(parameters) as transaction:
-        parameters.CONTROL.FIRST.stage(transaction, 3)
-        with transaction.savepoint() as savepoint:
-            parameters.CONTROL.SECOND.stage(transaction, 4)
-            savepoint.rollback()
-
-    assert calls == [3]
+    assert ConfigurationTransaction.current(parameters.CONTROL.FIRST) is None
+    parameters.CONTROL.FIRST.add_hook(None)
+    parameters.CONTROL.FIRST.set(3)
     assert parameters.CONTROL.FIRST() == 3
-    assert parameters.CONTROL.SECOND() == 2
 
 
 def test_clear_is_validated_and_rolled_back():
@@ -432,7 +415,12 @@ def test_container_clear_skips_generated_setters():
         }
     )
     parameters = definition.create_object()
-    parameters.CONTROL.SOURCE = 1
+    assert parameters.CONTROL.GENERATED() is None
+    parameters.CONTROL.GENERATED.set(1)
+    assert parameters.CONTROL.SOURCE() == 1
+    assert parameters.CONTROL.GENERATED() == 1
+    assert generated_clears == [1]
+    generated_clears.clear()
 
     parameters.CONTROL.clear()
     assert parameters.CONTROL.SOURCE() is None

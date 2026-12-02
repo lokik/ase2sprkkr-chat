@@ -149,16 +149,6 @@ class TestInputParametersPickle:
 
         assert copied.validators == (_copy_validator,)
 
-    def test_length_definition_pickle(self):
-        definition = InputValueDefinition("NVALUES", Length("VALUES"))
-
-        restored = pickle.loads(pickle.dumps(definition))
-
-        assert restored.name == "NVALUES"
-        assert restored._length_of == ("VALUES",)
-        assert len(restored._modifiers) == 1
-        assert isinstance(restored._modifiers[0], Length)
-
     def test_length_behavior_survives_pickle(self):
         definition = InputParametersDefinition(
             [
@@ -172,7 +162,11 @@ class TestInputParametersPickle:
             ]
         )
 
-        restored = pickle.loads(pickle.dumps(definition)).create_object()
+        schema = pickle.loads(pickle.dumps(definition))
+        length = schema["CONTROL"]["NVALUES"]
+        assert length.name == "NVALUES" and length._length_of == ("VALUES",)
+        assert len(length._modifiers) == 1 and isinstance(length._modifiers[0], Length)
+        restored = schema.create_object()
         restored.CONTROL.VALUES.set([1, 2])
 
         assert restored.CONTROL.NVALUES() == 2

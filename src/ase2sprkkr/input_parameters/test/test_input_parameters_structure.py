@@ -395,27 +395,6 @@ def test_option_result_state_survives_rollback_and_pickle():
     assert option.default_value == 1
 
 
-def test_failed_post_change_hook_does_not_leave_transaction_active():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    section = definition.create_object().CONTROL
-    option = section["VALUE"]
-
-    def mutate_again(_option):
-        option.set(3)
-
-    option.add_hook(mutate_again)
-    with pytest.raises(PostChangeHookError, match="already committed"):
-        option.set(2)
-    assert option() == 2
-    assert ConfigurationTransaction.current(option) is None
-
-    option.add_hook(None)
-    option.set(3)
-    assert option() == 3
-
-
 def test_definition_storage_metadata():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {
@@ -448,28 +427,6 @@ def test_definition_storage_metadata():
 
     with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
         definition.read_from_string("CONTROL VALUES=1 2 3")
-
-
-def test_generated_option_uses_its_runtime_section():
-    def generated_getter(section, _key=None):
-        return section["SOURCE"]()
-
-    def generated_setter(section, value, _key=None):
-        transaction = ConfigurationTransaction.current(section)
-        section["SOURCE"].stage(transaction, value)
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("SOURCE", 1),
-                GeneratedValueDefinition("GENERATED", generated_getter, generated_setter),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-    assert parameters.CONTROL.GENERATED() == 1
-    parameters.CONTROL.GENERATED.set(2)
-    assert parameters.CONTROL.SOURCE() == 2
 
 
 def test_parse_validation_sees_keyword_assignments():
