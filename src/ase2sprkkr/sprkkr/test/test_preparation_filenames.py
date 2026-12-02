@@ -203,7 +203,7 @@ def test_automatic_output_name_follows_reused_input_basename(
         assert Path(saved_potential).is_file()
         assert Path(saved_input).read_bytes() == original
         assert Path(prepared.output_file.name) == tmp_path / output_name
-        assert Path(prepared.potential_file) == tmp_path / "case.pot"
+        assert Path(prepared.potential_file) == tmp_path / "potentials/case.pot"
     finally:
         prepared.close()
 
