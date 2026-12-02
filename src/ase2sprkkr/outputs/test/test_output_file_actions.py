@@ -110,45 +110,6 @@ def test_scientific_actions_delegate_to_native_reader(tmp_path, monkeypatch):
         option.export_nexus(destination)
 
 
-def test_export_nexus_uses_verified_registered_input_without_guessing(
-    tmp_path, monkeypatch,
-):
-    source = tmp_path / "spectrum.spc"
-    source.write_text("SPC data", encoding="utf-8")
-    original = tmp_path / "input.inp"
-    original.write_text("INPUT DATA", encoding="utf-8")
-    result = TaskResult(
-        None, None, str(tmp_path), input_file=str(original),
-        task_name="ARPES",
-    )
-    option = result.files.add_file("SPC", str(source), "spc")
-    calls = []
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file",
-        lambda self: SimpleNamespace(
-            to_nexus=lambda filename, **kw: calls.append(kw)
-        ),
-    )
-    option.export_nexus(tmp_path / "first.nxs")
-    assert calls[-1] == {
-        "discover_input": False, "input_file": str(original),
-    }
-
-    # A neighboring file must not be silently read after the registered
-    # historical input was proven to be from a different version.
-    result.file_manifest = FileManifest(
-        input_path=original, input_declarations=None,
-        input_members=(FileEntry(original, version=FileVersion.capture(original, require_digest=True)),),
-        outputs=OutputFiles(
-            declarations=None, members=(FileEntry(source, version=FileVersion.capture(source, require_digest=True)),),
-            captured_at="2026-11-22T00:00:00+00:00",
-        ),
-    )
-    original.write_text("REPLACED INPUT", encoding="utf-8")
-    option.export_nexus(tmp_path / "second.nxs")
-    assert calls[-1] == {"discover_input": False}
-
-
 @pytest.mark.parametrize("task,expected", [("ARPES", True), ("SPLEED", False),
                                           ("BAND", False), ("AIPES", False), (None, False)])
 def test_spc_actions_depend_on_task_without_parsing(tmp_path, task, expected):

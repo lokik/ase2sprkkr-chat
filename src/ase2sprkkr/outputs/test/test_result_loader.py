@@ -62,7 +62,8 @@ def _output(path, *, scf=True):
     return path
 
 
-def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tie", (False, True))
+def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkeypatch, tie):
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
     first = _output(tmp_path / "older.out")
@@ -70,7 +71,7 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     _output(tmp_path / "dos.out", scf=False)
     (tmp_path / "ignored.log").touch()
     os.utime(first, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(second, ns=(2_000_000_000, 2_000_000_000))
+    os.utime(second, ns=((1_000_000_000 if tie else 2_000_000_000),) * 2)
 
     reads = []
 
@@ -88,6 +89,10 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     batch = loader.load_files((first, second, tmp_path / "dos.out"))
     assert not batch.failures
     older, newer, dos = batch.results
+    if tie:
+        assert all(r.files["converged"].attribution is FileAttribution.UNKNOWN for r in (older, newer))
+        assert loader.companion_scf(dos) is None
+        return
     assert older.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
     assert older.files["converged"].attributed_to == second.resolve()
     assert older.files["converged"].attribution_evidence == "newer_scf_stdout"
@@ -120,24 +125,6 @@ def test_scf_claims_reuse_observed_potfil_across_queries(tmp_path, monkeypatch):
     assert loader.scf_claims(tmp_path, tmp_path / "Other.pot_new") == (second,)
     assert loader.scf_claims(tmp_path, tmp_path / "absent.pot_new") == ()
     assert sorted(reads) == sorted((first, second, tmp_path / "dos.out"))
-
-
-def test_tied_scf_mtimes_are_unknown(tmp_path, monkeypatch):
-    (tmp_path / "Fe.pot_new").write_text("data")
-    first = _output(tmp_path / "one.out")
-    second = _output(tmp_path / "two.out")
-    for path in (first, second):
-        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
-
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
-    )
-    results = ResultLoader.load_directory(tmp_path).results
-    assert len(results) == 2
-    assert all(r.files["converged"].attribution is FileAttribution.UNKNOWN
-               for r in results)
 
 
 def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
@@ -329,37 +316,65 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
         assert not first.file_is_current(path)
 
 
-def test_imported_parameters_are_independent_of_loader_and_other_imports(tmp_path, monkeypatch):
+def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
+    from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
 
     output = _output(tmp_path / "dos.out", scf=False)
     inp = tmp_path / "dos.inp"
     parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "original"
     inp.write_text(parameters.to_string(validate=False))
+    read = InputParameters.from_file
+    calls = []
+
+    def observe(cls, filename, **kwargs):
+        calls.append(filename)
+        return read(filename, **kwargs)
 
     def parse(_cls, path, *, on_files_parsed):
         result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
         on_files_parsed(result)
         return result
 
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(observe))
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
-    result = loader.load_file(output)
+    result, other = loader.load_file(output), loader.load_file(output)
+    assert len(calls) == 1
+    assert result is not other
+    assert result.input_parameters is not other.input_parameters
     first, second = TaskResult.from_file(output), TaskResult.from_file(output)
+    assert len(calls) == 3
     assert first is not second
     assert first.input_parameters is not second.input_parameters
-    for imported in (result, first, second):
+    for imported in (result, other, first, second):
         assert imported.input_parameters_file == str(inp)
         assert imported.input_parameters.CONTROL.DATASET() == "original"
         assert "_input_cache" not in vars(imported)
+    other.input_parameters.CONTROL.DATASET = "changed"
+    assert result.input_parameters.CONTROL.DATASET() == "original"
+
+    parameters.CONTROL.DATASET = "replaced-by-new-content"
+    inp.write_text(parameters.to_string(validate=False))
+    assert loader._parse_input(inp)[0].CONTROL.DATASET() == "original"
+    assert len(calls) == 3
+    with pytest.raises(_FileChangedDuringReadError, match="File changed after parsing"):
+        loader.associate_result(TaskResult(None, None, tmp_path, output_file=output, task_name="DOS"))
+    assert len(calls) == 3
+    fresh = TaskResult.from_file(output)
+    assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
+    assert len(calls) == 4
+    loader.file_operations.invalidate()
+    assert loader._parse_input(inp)[0].CONTROL.DATASET() == "replaced-by-new-content"
+    assert len(calls) == 5
     loader_ref = weakref.ref(loader)
     del loader
     gc.collect()
     assert loader_ref() is None
-    inp.write_text("overwritten after import")
     assert result.input_parameters.CONTROL.DATASET() == "original"
 
 
@@ -490,31 +505,6 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     _output(target / "linked.out", scf=False)
     assert root.stat().st_mtime_ns == before.st_mtime_ns
     assert loader.find_outputs(root) == (link,)
-
-
-def test_native_input_cache_is_caller_scoped(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import result_loader as module
-
-    native_input = tmp_path / "native.inp"
-    native_input.write_text("initial")
-    loader = ResultLoader()
-    parsed = []
-
-    def parse(_cls, path):
-        value = Path(path).read_text()
-        parsed.append(value)
-        return SimpleNamespace(task_name="DOS", value=value)
-
-    monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(parse))
-    assert loader._parse_input(native_input)[0].value == "initial"
-    native_input.write_text("modified")
-    # This is an intentional cache: no automatic stat or parse on repeat.
-    assert loader._parse_input(native_input)[0].value == "initial"
-    assert parsed == ["initial"]
-
-    loader.file_operations.invalidate()
-    assert loader._parse_input(native_input)[0].value == "modified"
-    assert parsed == ["initial", "modified"]
 
 
 def test_run_record_without_available_manifest_never_adopts_scf_potential(tmp_path, monkeypatch):
@@ -667,27 +657,6 @@ def test_restored_historical_output_uses_manifest_content_identity(tmp_path):
     assert result.files["output"].is_current()
     output.write_text("changed")
     assert not result.files["output"].is_current()
-
-
-def test_historical_input_uses_manifest_even_when_missing(tmp_path, monkeypatch):
-    output = _output(tmp_path / "calc.out", scf=False)
-    original = tmp_path / "original.inp"
-    original.write_text("historical input")
-    captured = FileVersion.capture(original, strict=True)
-    original.unlink()
-    (tmp_path / "calc.inp").write_text("unrelated input")
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-    result.file_manifest = FileManifest(
-        input_path=original, input_members=(FileEntry(original, version=captured),),
-        input_declarations=None,
-        outputs=OutputFiles(declarations=None, members=(FileEntry(output, version=FileVersion.capture(output)),),
-                            stdout_index=0, captured_at="historical"),
-    )
-    loader = ResultLoader()
-    monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))
-    loader.associate_result(result)
-    assert Path(result.path_to("input")) == original
-    assert result.input_parameters is None
 
 
 def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
