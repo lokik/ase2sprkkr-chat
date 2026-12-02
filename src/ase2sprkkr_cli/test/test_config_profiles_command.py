@@ -46,10 +46,12 @@ def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
     assert saved == [{"profiles": {"cluster": {"mpi_warning": False}}}]
 
     saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster.mpi", "8")
+    profile = config.profiles["cluster"]
     assert profile.mpi() == 8 and len(saved) == 1
     profile.executable_suffix.set(".x")
     saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster",
                              "{mpi: 4, executable_dir: /opt/sprkkr}")
+    profile = config.profiles["cluster"]
     assert profile.mpi() == 4 and profile.executable_dir() == "/opt/sprkkr"
     assert profile.executable_suffix() == ".x" and profile.mpi_warning() is False
     assert len(saved) == 1
@@ -64,7 +66,7 @@ def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
         assert not _run_with_config(monkeypatch, config, "--set", f"profiles.{name}",
                                     "{mpi: 7, executble_dir: /typo}")
         assert "Invalid configuration value" in capsys.readouterr().out
-    assert "bad" not in config.profiles and profile.mpi() == 4
+    assert "bad" not in config.profiles and config.profiles["cluster"].mpi() == 4
 
 
 @pytest.mark.parametrize(
