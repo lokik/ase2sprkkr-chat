@@ -68,22 +68,22 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected
 
 
-def test_jxc_output_files_change_with_relativistic_mode(tmp_path):
+@pytest.mark.parametrize("adsi,prefix", [(None, "Fe_JXC"), ("", "Fe")])
+def test_jxc_output_files_change_with_relativistic_mode(tmp_path, adsi, prefix):
     parameters = InputParameters.create("JXC")
     parameters.CONTROL.DATASET = "Fe"
+    if adsi is not None:
+        parameters.CONTROL.ADSI = adsi
     parameters.MODE.MODE = "FREL"
-
-    assert parameters.output_files(str(tmp_path)) == (
-        str(tmp_path / "Fe_JXC_XCPLTEN_Jij.dat"),
-        str(tmp_path / "Fe_JXC_XCPLTEN_Jij_*.agr"),
-        str(tmp_path / "Fe_JXC_XCPLTEN_Dij.dat"),
-        str(tmp_path / "Fe_JXC_XCPLTEN_Dij_[xyz]_*.agr"),
+    assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
+        str(tmp_path / (prefix + suffix)) for suffix in (
+            "_XCPLTEN_Jij.dat", "_XCPLTEN_Jij_*.agr",
+            "_XCPLTEN_Dij.dat", "_XCPLTEN_Dij_[xyz]_*.agr",
+        )
     )
-
     parameters.MODE.MODE = "SP-SREL"
-    assert parameters.output_files(str(tmp_path)) == (
-        str(tmp_path / "Fe_JXC_J_ij.dat"),
-        str(tmp_path / "Fe_JXC_Jij_*.agr"),
+    assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
+        str(tmp_path / (prefix + suffix)) for suffix in ("_J_ij.dat", "_Jij_*.agr")
     )
 
 
@@ -112,7 +112,12 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         )
         if task == "CLPES":
             outputs += (str(tmp_path / "Fe_CLPES_corewf"),)
-        assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        declared = parameters.output_files(str(tmp_path))
+        assert tuple(file for file in declared if file.collect) == outputs
+        assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (outputs[1],)
+        if task == "ARPES":
+            assert tuple(map(str, declared)) == outputs + (str(tmp_path / "Fe_ARPES.dos"),)
+            assert tuple(f.collect for f in declared) == (True, True, False)
 
         # Selecting S polarization does not itself enable two output channels.
         parameters.SPEC_PH.POL_P = "S"
@@ -128,6 +133,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
                     str(tmp_path / f"Fe_{task}_data_pol2.spc"),
                 )
                 assert tuple(file for file in output_files if file.collect) == expected
+                assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected[1:]
 
     parameters = InputParameters.create("BAND")
     parameters.CONTROL.DATASET = "Fe"
@@ -204,34 +210,6 @@ def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
         assert set(map(str, results)) <= set(map(str, outputs)), task
         if task in ("ARPES", "AIPES", "BAND", "CLPES", "SPLEED"):
             assert all(str(file).endswith(".spc") for file in results)
-
-
-def test_spec_result_declarations_obey_polarization(tmp_path):
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "Fe"
-    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (
-        str(tmp_path / "Fe_ARPES_data.spc"),
-    )
-    parameters.SPEC_PH.NPOL = 0
-    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (
-        str(tmp_path / "Fe_ARPES_data_pol1.spc"),
-        str(tmp_path / "Fe_ARPES_data_pol2.spc"),
-    )
-
-
-def test_spec_output_manifest_retains_native_order_and_collision_only_dos(tmp_path):
-    p = InputParameters.create("ARPES")
-    p.CONTROL.DATASET = "Fe"
-    outputs = p.output_files(str(tmp_path))
-    assert tuple(str(f) for f in outputs) == (
-        str(tmp_path / "Fe_ARPES_SPEC.out"),
-        str(tmp_path / "Fe_ARPES_data.spc"),
-        str(tmp_path / "Fe_ARPES.dos"),
-    )
-    assert tuple(f.collect for f in outputs) == (True, True, False)
-    assert tuple(str(f) for f in p.result_files(str(tmp_path))) == (
-        str(tmp_path / "Fe_ARPES_data.spc"),
-    )
 
 
 @pytest.mark.parametrize(
