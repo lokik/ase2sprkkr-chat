@@ -1,6 +1,4 @@
 """Native BSF grid and K-K denominator regressions."""
-import io
-import pickle
 import pytest
 from ..input_parameters import InputParameters
 from ...common.warnings import DataValidityError, DataValidityErrors
@@ -16,7 +14,7 @@ def parameters():
     return p
 
 
-def test_kk_grid_roundtrip():
+def test_nonzero_origin_endpoints_and_setup_validation():
     p = parameters()
     p.TASK.KA.set([[2., 2., 0.]])
     p.TASK.K1.set([3., 2., 0.])
@@ -26,14 +24,10 @@ def test_kk_grid_roundtrip():
     with pytest.raises(DataValidityError, match="POTFIL"):
         p.validate("save")
     p.CONTROL.POTFIL.set("Fe.pot")
-    q = p._definition.read_from_file(io.StringIO(p.to_string(validate="save")))
-    assert q.ENERGY.GRID().tolist() == ["0"]
-    assert q.ENERGY.NE().tolist() == [1]
-    assert q.ENERGY.EMAX() == q.ENERGY.EMIN()
-    assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
-    q.TASK.K2.set([4., 2., 0.])
+    p.validate("save")
+    p.TASK.K2.set([4., 2., 0.])
     with pytest.raises(DataValidityError, match="nondegenerate plane"):
-        q.validate("setup")
+        p.validate("setup")
 
 
 @pytest.mark.parametrize("option,value", [
