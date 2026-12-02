@@ -113,7 +113,7 @@ def test_shared_task_default_is_materialized_when_writing(requested):
     parameters = InputParameters.create(requested)
     parameters.CONTROL.POTFIL = "case.pot"
 
-    text = parameters.to_string(validate=False)
+    text = parameters.to_string(validate=True)
 
     assert re.search(rf"(?m)^TASK\s+{requested}\s*$", text)
 
@@ -122,6 +122,12 @@ def test_shared_task_default_is_materialized_when_writing(requested):
         task, StringIO(text)
     )
     assert parsed.task_name == requested
+    missing_selector = re.sub(rf"(?m)^(TASK\s+){requested}\b", r"\1", text, count=1)
+    assert missing_selector != text
+    with pytest.raises(pp.ParseBaseException):
+        InputParameters.definition(requested).read_from_string(missing_selector)
+    with pytest.raises(pp.ParseBaseException):
+        InputParameters.input_parameters_registry.read_for_task(task, StringIO(missing_selector))
     if requested == "SPLEED":
         with pytest.raises(TaskMismatchError):
             InputParameters.input_parameters_registry.read_for_task(InputParameters.task_registry["ARPES"], StringIO(text))

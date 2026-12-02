@@ -68,17 +68,6 @@ def test_direct_schema_objects_are_detached():
     assert parameters.copy().requested_task_name is None
 
 
-def test_canonical_schema_identity_does_not_imply_requested_task():
-    schema = InputParameters.input_parameters_registry["SCF"]
-    parameters = schema.create_object()
-
-    assert parameters.task_definition is InputParameters.task_registry["SCF"]
-    assert parameters.task_name == "SCF"
-    assert parameters.definition_name == "SCF"
-    assert parameters.requested_task_name is None
-    assert not hasattr(parameters, "execution_task_name")
-
-
 @pytest.mark.parametrize("schema,error,message", [
     (InputParametersDefinition.definition_from_dict({"TEST": []}), TypeError, "must be a string"),
     ("   ", ValueError, "must not be empty"),

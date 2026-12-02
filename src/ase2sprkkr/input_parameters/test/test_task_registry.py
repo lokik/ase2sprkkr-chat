@@ -33,6 +33,11 @@ def test_standard_task_comes_from_input_parameters_definition():
     assert task.input_parameters_definition_name == "SCF"
     assert InputParameters.input_parameters_registry.definition_for_task(task) is schema
     assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
+    parameters = schema.create_object()
+    assert parameters.task_definition is task
+    assert parameters.task_name == parameters.definition_name == "SCF"
+    assert parameters.requested_task_name is None
+    assert not hasattr(parameters, "execution_task_name")
 
 
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
@@ -53,7 +58,13 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     assert spleed.TASK.TASK.is_set()
     assert spleed.requested_task_name == "SPLEED"
     assert spleed.task_name == "ARPES"
-    assert spleed.task_definition.name == "ARPES"
+    assert spleed.task_definition is InputParameters.task_registry["ARPES"]
+    assert InputParameters.task_registry.task_for_parameters(spleed) is spleed.task_definition
+    arpes = InputParameters.create("ARPES")
+    assert arpes.task_name == arpes.requested_task_name == "ARPES"
+    arpes.TASK.TASK = "SPLEED"
+    assert InputParameters.task_registry.task_for_parameters(arpes) is arpes.task_definition is InputParameters.task_registry["SPLEED"]
+    assert arpes.task_name == "SPLEED" and arpes.requested_task_name == "ARPES"
 
 
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
@@ -122,9 +133,6 @@ def test_input_parameters_factory_entry_points():
     assert InputParameters.create("SCF").requested_task_name == "SCF"
 
     # The schema and task namespaces are deliberately different.
-    bsf_schema = InputParameters.definition("BSF")
-    assert InputParameters.for_definition("BSF")._definition is bsf_schema
-    assert InputParameters.create("BSF")._definition is bsf_schema
     with pytest.raises(RegistryEntryNotFound):
         InputParameters.for_task("BSF")
     with pytest.raises(RegistryEntryNotFound):
@@ -138,18 +146,6 @@ def test_input_parameters_factory_entry_points():
     assert InputParameters.create(filename).task_name == "SCF"
     with open(filename) as stream:
         assert InputParameters.create(stream).task_name == "SCF"
-
-
-def test_task_registry_resolves_task_from_values():
-    parameters = InputParameters.create("ARPES")
-    assert parameters.task_name == parameters.requested_task_name == "ARPES"
-    parameters.TASK.TASK = "SPLEED"
-
-    task = InputParameters.task_registry.task_for_parameters(parameters)
-
-    assert task is parameters.task_definition is InputParameters.task_registry["SPLEED"]
-    assert parameters.task_name == "SPLEED"
-    assert parameters.requested_task_name == "ARPES"
 
 
 @pytest.mark.parametrize("name", ["JXC", "DMI"])
@@ -235,15 +231,29 @@ def test_jxc_and_dmi_are_distinct_tasks_sharing_one_schema():
     assert InputParameters.task_registry["DMI"] is dmi
 
 
+def _schema_source(name, *, task=False):
+    return (
+        "from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition\n"
+        "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
+        "def input_parameters_definition():\n"
+        f"    definition = InputParametersDefinition({name!r}, [])\n"
+        + (f"    definition._task_definition = TaskDefinition({name.upper()!r})\n" if task else "")
+        + "    return definition\n"
+    )
+
+
+def _task_source(schema, name):
+    return (
+        "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
+        "def task_definition():\n"
+        f"    return TaskDefinition({schema!r}, name={name!r})\n"
+    )
+
+
 def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
     definitions = _package(
         tmp_path, monkeypatch, "_lazy_distinct_task_ipds", {
-            "shared": (
-                "from ase2sprkkr.input_parameters.input_parameters_definitions "
-                "import InputParametersDefinition\n"
-                "def input_parameters_definition():\n"
-                "    return InputParametersDefinition('shared', [])\n"
-            ),
+            "shared": _schema_source("shared"),
             "broken": (
                 "def input_parameters_definition():\n"
                 "    raise AssertionError('Unrelated IPD was constructed')\n"
@@ -251,16 +261,8 @@ def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
         },
     )
     tasks = _package(tmp_path, monkeypatch, "_lazy_distinct_task_entries", {
-        "first": (
-            "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-            "def task_definition():\n"
-            "    return TaskDefinition('SHARED', name='FIRST')\n"
-        ),
-        "second": (
-            "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-            "def task_definition():\n"
-            "    return TaskDefinition('SHARED', name='SECOND')\n"
-        ),
+        "first": _task_source("SHARED", "FIRST"),
+        "second": _task_source("SHARED", "SECOND"),
     })
     ip_registry = InputParametersRegistry(definitions)
     registry = TaskRegistry(ip_registry, tasks)
@@ -394,31 +396,14 @@ def test_task_enumeration_ignores_broken_schema_and_extra_task(
 
     definitions = _package(
         tmp_path, monkeypatch, "_tolerant_task_schemas", {
-            "good": (
-                "from ase2sprkkr.input_parameters.input_parameters_definitions "
-                "import InputParametersDefinition\n"
-                "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-                "def input_parameters_definition():\n"
-                "    definition = InputParametersDefinition('good', [])\n"
-                "    definition._task_definition = TaskDefinition('GOOD')\n"
-                "    return definition\n"
-            ),
+            "good": _schema_source("good", task=True),
             "marpes": "input_parameters = object()\n",
-            "shared": (
-                "from ase2sprkkr.input_parameters.input_parameters_definitions "
-                "import InputParametersDefinition\n"
-                "def input_parameters_definition():\n"
-                "    return InputParametersDefinition('shared', [])\n"
-            ),
+            "shared": _schema_source("shared"),
         },
     )
     tasks = _package(
         tmp_path, monkeypatch, "_tolerant_extra_tasks", {
-            "extra": (
-                "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-                "def task_definition():\n"
-                "    return TaskDefinition('SHARED', name='EXTRA')\n"
-            ),
+            "extra": _task_source("SHARED", "EXTRA"),
             "invalid": "task_definition = object()\n",
         },
     )
@@ -437,24 +422,12 @@ def test_task_enumeration_ignores_broken_schema_and_extra_task(
 def test_task_enumeration_detects_valid_name_collision(tmp_path, monkeypatch):
     definitions = _package(
         tmp_path, monkeypatch, "_duplicate_task_schema", {
-            "same": (
-                "from ase2sprkkr.input_parameters.input_parameters_definitions "
-                "import InputParametersDefinition\n"
-                "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-                "def input_parameters_definition():\n"
-                "    definition = InputParametersDefinition('same', [])\n"
-                "    definition._task_definition = TaskDefinition('SAME')\n"
-                "    return definition\n"
-            ),
+            "same": _schema_source("same", task=True),
         },
     )
     tasks = _package(
         tmp_path, monkeypatch, "_duplicate_task_extras", {
-            "same": (
-                "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-                "def task_definition():\n"
-                "    return TaskDefinition('SAME', name='SAME')\n"
-            ),
+            "same": _task_source("SAME", "SAME"),
         },
     )
     registry = TaskRegistry(InputParametersRegistry(definitions), tasks)
@@ -542,33 +515,6 @@ def test_cli_and_input_autodetection_with_broken_user_schema(tmp_path):
         )
         assert ("Skipping invalid registry entry" in completed.stderr) == should_warn
 
-
-
-@pytest.mark.parametrize("name", ("ARPES", "AIPES", "SPLEED", "BAND"))
-def test_spec_input_requires_explicit_task_selector(name):
-    import pyparsing as pp
-
-    task = InputParameters.task_registry[name]
-    definition = InputParameters.definition(name)
-    parameters = InputParameters.create(name)
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    text = parameters.to_string(validate=True)
-    assert "TASK" in text
-
-    # A present TASK section without its positional selector must be rejected.
-    missing_selector = text.replace("TASK     " + name, "TASK     ", 1)
-    if missing_selector == text:
-        import re
-        missing_selector = re.sub(
-            rf"(?m)^(TASK\s+){name}\b", r"\1", text, count=1
-        )
-    assert missing_selector != text
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string(missing_selector)
-    with pytest.raises(pp.ParseBaseException):
-        InputParameters.input_parameters_registry.read_for_task(
-            task, io.StringIO(missing_selector)
-        )
 
 
 def test_spec_native_dos_side_effect_is_reserved_but_not_collected(tmp_path):
