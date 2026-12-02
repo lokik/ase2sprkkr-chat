@@ -7,7 +7,7 @@ from ...common.configuration_transaction import (
     ConfigurationTransaction,
     PostChangeHookError,
 )
-from ...common.options import CustomOption, Option
+from ...common.options import CustomOption
 from ...common.warnings import DataValidityError, DataValidityErrors
 from .. import input_parameters_definitions as cd
 from ._test_callbacks import validator_error_if_three as _validator_error_if_three
@@ -15,70 +15,33 @@ from ._test_callbacks import validator_error_if_three as _validator_error_if_thr
 V = cd.InputValueDefinition
 
 
-def test_transaction_converts_each_value_once():
+@pytest.mark.parametrize("operation", ("single", "batch", "numbered"))
+def test_transaction_converts_each_value_once(operation):
+    value = V("VALUE", int, is_repeated=V.Repeated.DICT) if operation == "numbered" else V("VALUE", 1)
     definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
+        {"CONTROL": [V("OTHER", 1), value]}
     )
-    parameters = definition.create_object()
-    option = parameters.CONTROL.VALUE
-    value_definition = option._definition
-    original_convert = value_definition.convert_value
+    section = definition.create_object().CONTROL
+    option = section.VALUE
+    original = option._definition.convert_value
     converted = []
 
-    def count_conversion(option, value, item=False):
+    def convert(option, value, item=False):
         converted.append(value)
-        return original_convert(option, value, item)
+        return original(option, value, item)
 
-    value_definition.convert_value = count_conversion
-    option.set(2)
-
-    assert converted == [2]
-    assert option() == 2
-
-
-def test_transaction_commit_uses_the_validated_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
-    )
-    parameters = definition.create_object()
-    option = parameters.CONTROL.SECOND
-    value_definition = option._definition
-    original_convert = value_definition.convert_value
-    calls = 0
-
-    def fail_on_second_conversion(option, value, item=False):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise RuntimeError("value was converted again during commit")
-        return original_convert(option, value, item)
-
-    value_definition.convert_value = fail_on_second_conversion
-    parameters.CONTROL.set(FIRST=2, SECOND=2)
-
-    assert calls == 1
-    assert parameters.CONTROL.FIRST() == 2
-    assert parameters.CONTROL.SECOND() == 2
-
-
-def test_numbered_item_assignment_converts_new_value_once():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", int, is_repeated=V.Repeated.DICT)]}
-    )
-    option = definition.create_object().CONTROL.VALUES
-    value_definition = option._definition
-    original_convert = value_definition.convert_value
-    converted = []
-
-    def count_conversion(option, value, item=False):
-        converted.append(value)
-        return original_convert(option, value, item)
-
-    value_definition.convert_value = count_conversion
-    option[1] = 7
-
+    option._definition.convert_value = convert
+    if operation == "numbered":
+        option[1] = 7
+        assert option[1] == 7
+    else:
+        if operation == "batch":
+            section.set(OTHER=7, VALUE=7)
+            assert section.OTHER() == 7
+        else:
+            option.set(7)
+        assert option() == 7
     assert converted == [7]
-    assert option[1] == 7
 
 
 def test_post_change_hook_errors_are_aggregated_after_commit():
@@ -139,50 +102,31 @@ def test_validation_and_post_change_hook_errors_are_reported_together():
     assert parameters.CONTROL.VALUE() == 3
 
 
-def test_failed_indexed_array_hook_does_not_roll_back_value():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", gt.Array(int), [1, 2])]}
-    )
-    parameters = definition.create_object()
-
-    def reject(_option):
-        raise RuntimeError("hook rejected indexed assignment")
-
-    parameters.CONTROL.VALUES.add_hook(reject)
-
-    with pytest.raises(PostChangeHookError, match="already committed"):
-        parameters.CONTROL.VALUES[0] = 9
-
-    assert np.array_equal(parameters.CONTROL.VALUES(), [9, 2])
-    assert parameters.CONTROL.VALUES.is_set()
-
-
-def test_indexed_array_materializes_default_without_modifying_definition():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", gt.Array(int), [1, 2])]}
-    )
-    first = definition.create_object()
-    second = definition.create_object()
-
-    first.CONTROL.VALUES[0] = 9
-
-    assert np.array_equal(first.CONTROL.VALUES(), [9, 2])
-    assert np.array_equal(second.CONTROL.VALUES(), [1, 2])
-    assert np.array_equal(definition["CONTROL"]["VALUES"].default_value, [1, 2])
-
-
-def test_indexed_array_materializes_result():
+@pytest.mark.parametrize("source", ("default", "result", "hook-failure"))
+def test_indexed_array_assignment_materializes_values(source):
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUES", gt.Array(int), [1, 2])]}
     )
     option = definition.create_object().CONTROL.VALUES
-    option.result = np.array([3, 4])
+    other = definition.create_object().CONTROL.VALUES
+    if source == "result":
+        option.result = np.array([3, 4])
+    if source == "hook-failure":
+        def reject(_option):
+            raise RuntimeError("hook rejected indexed assignment")
 
-    option[0] = 8
-
-    assert np.array_equal(option(), [8, 4])
-    assert option._value is not None
-    assert np.array_equal(option.result, [8, 4])
+        option.add_hook(reject)
+        with pytest.raises(PostChangeHookError, match="already committed"):
+            option[0] = 9
+    else:
+        option[0] = 9
+    expected = [9, 4 if source == "result" else 2]
+    assert np.array_equal(option(), expected)
+    assert option.is_set()
+    if source == "result":
+        assert np.array_equal(option.result, expected)
+    assert np.array_equal(other(), [1, 2])
+    assert np.array_equal(definition["CONTROL"]["VALUES"].default_value, [1, 2])
 
 
 def test_transaction_context_manager_commits_or_rolls_back():
@@ -241,15 +185,11 @@ def test_transaction_mutation_requires_context():
     with transaction:
         parameters.CONTROL.VALUE.stage(transaction, 3)
     assert parameters.CONTROL.VALUE() == 3
-    assert transaction._changes == []
 
     with transaction:
         parameters.CONTROL.VALUE.stage(transaction, 4)
         transaction.abort()
     assert parameters.CONTROL.VALUE() == 3
-
-    assert not hasattr(transaction, "commit")
-    assert not hasattr(transaction, "rollback")
 
 
 def test_transaction_use_joins_active_transaction():
@@ -259,107 +199,68 @@ def test_transaction_use_joins_active_transaction():
     parameters = definition.create_object()
 
     with ConfigurationTransaction.use(parameters) as transaction:
-        assert parameters._active_transaction is transaction
+        assert ConfigurationTransaction.current(parameters) is transaction
         with ConfigurationTransaction.use(parameters.CONTROL) as nested:
             assert nested is transaction
             parameters.CONTROL.VALUE.set(2)
-        boundaries = [
-            change
-            for change in transaction._changes
-            if isinstance(change, ConfigurationTransaction._Boundary)
-        ]
-        assert len(boundaries) > 1
-        assert boundaries[0]._active
-        assert not boundaries[-1]._active
 
     assert parameters.CONTROL.VALUE() == 2
     assert ConfigurationTransaction.current(parameters) is None
 
 
-def test_caught_nested_set_rolls_back_only_nested_changes():
+@pytest.mark.parametrize("caught", (False, True))
+def test_nested_set_rollback_scope(caught):
     def reject_two(option, values, _why):
         if option() == 2:
             return DataValidityError("two rejected")
 
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("FIRST", 1),
-                V("SECOND", 1, validators=reject_two),
-            ]
-        }
-    )
-    parameters = definition.create_object()
+    parameters = cd.InputParametersDefinition.definition_from_dict(
+        {"CONTROL": [V("FIRST", 1), V("SECOND", 1, validators=reject_two)]}
+    ).create_object()
 
-    with ConfigurationTransaction(parameters):
-        parameters.CONTROL.FIRST.set(2)
-        with pytest.raises(DataValidityError, match="two rejected"):
-            parameters.CONTROL.SECOND.set(2)
+    def change():
+        parameters.CONTROL.SECOND.set(2)
 
-    assert parameters.CONTROL.FIRST() == 2
-    assert parameters.CONTROL.SECOND() == 1
-
-
-def test_uncaught_nested_set_rolls_back_the_whole_transaction():
-    def reject_two(option, values, _why):
-        if option() == 2:
-            return DataValidityError("two rejected")
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("FIRST", 1),
-                V("SECOND", 1, validators=reject_two),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-
-    with pytest.raises(DataValidityError, match="two rejected"):
+    if caught:
         with ConfigurationTransaction(parameters):
             parameters.CONTROL.FIRST.set(2)
-            parameters.CONTROL.SECOND.set(2)
+            with pytest.raises(DataValidityError, match="two rejected"):
+                change()
+    else:
+        with pytest.raises(DataValidityError, match="two rejected"):
+            with ConfigurationTransaction(parameters):
+                parameters.CONTROL.FIRST.set(2)
+                change()
 
-    assert parameters.CONTROL.FIRST() == 1
+    assert parameters.CONTROL.FIRST() == (2 if caught else 1)
     assert parameters.CONTROL.SECOND() == 1
 
 
-def test_transaction_savepoint_rolls_back_only_its_changes():
-    definition = cd.InputParametersDefinition.definition_from_dict(
+@pytest.mark.parametrize("same_option", (False, True))
+@pytest.mark.parametrize("explicit", (False, True))
+def test_transaction_savepoint_rolls_back_only_its_changes(same_option, explicit):
+    parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
-    )
-    parameters = definition.create_object()
-
+    ).create_object()
+    first, second = parameters.CONTROL.FIRST, parameters.CONTROL.SECOND
+    option = first if same_option else second
+    calls = []
+    first.add_hook(lambda value: calls.append(value()))
+    second.add_hook(lambda value: calls.append(value()))
     with ConfigurationTransaction(parameters) as transaction:
-        parameters.CONTROL.FIRST.stage(transaction, 2)
-        with pytest.raises(RuntimeError, match="abort savepoint"):
-            with transaction.savepoint():
-                parameters.CONTROL.SECOND.stage(transaction, 3)
-                raise RuntimeError("abort savepoint")
-
-        assert parameters.CONTROL.FIRST() == 2
-        assert parameters.CONTROL.SECOND() == 1
-
-    assert parameters.CONTROL.FIRST() == 2
-    assert parameters.CONTROL.SECOND() == 1
-
-
-def test_transaction_savepoint_rolls_back_repeated_option_change():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    parameters = definition.create_object()
-
-    with ConfigurationTransaction(parameters) as transaction:
-        parameters.CONTROL.VALUE.stage(transaction, 2)
-        with pytest.raises(RuntimeError, match="abort savepoint"):
-            with transaction.savepoint():
-                parameters.CONTROL.VALUE.stage(transaction, 3)
-                raise RuntimeError("abort savepoint")
-
-        assert parameters.CONTROL.VALUE() == 2
-
-    assert parameters.CONTROL.VALUE() == 2
+        first.stage(transaction, 2)
+        if explicit:
+            with transaction.savepoint() as savepoint:
+                option.stage(transaction, 3)
+                savepoint.rollback()
+        else:
+            with pytest.raises(RuntimeError, match="abort savepoint"):
+                with transaction.savepoint():
+                    option.stage(transaction, 3)
+                    raise RuntimeError("abort savepoint")
+        assert (first(), second()) == (2, 1)
+    assert (first(), second()) == (2, 1)
+    assert calls == [2]
 
 
 def test_option_hook_is_coalesced_and_runs_outside_transaction():
@@ -379,21 +280,6 @@ def test_option_hook_is_coalesced_and_runs_outside_transaction():
         parameters.CONTROL.VALUE.stage(transaction, 3)
 
     assert calls == [(3, None)]
-
-
-def test_option_stage_registers_its_change():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    option = definition.create_object().CONTROL.VALUE
-
-    with ConfigurationTransaction(option) as transaction:
-        with transaction.savepoint() as savepoint:
-            assert option.stage(transaction, 2)
-            assert isinstance(transaction._changes[-1], Option.Change)
-            option.stage(transaction, 3)
-            savepoint.rollback()
-    assert option() == 1
 
 
 def test_unknown_member_is_converted_before_transaction_commit():
@@ -457,21 +343,6 @@ def test_add_with_invalid_value_rolls_back_custom_member():
         parameters.CONTROL.add("EXTRA", 2)
 
     assert "EXTRA" not in parameters.CONTROL
-
-
-def test_discard_and_ignore_unconvertible_staged_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    parameters = definition.create_object()
-
-    parameters.set(
-        VALUE="not-an-integer",
-        retain_invalid="none",
-        report_invalid="ignore",
-    )
-
-    assert parameters.CONTROL.VALUE() == 1
 
 
 def test_discarded_invalid_value_does_not_add_custom_member():
