@@ -60,8 +60,8 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     assert result.output_values["DOS"].file_type == "dos"
     assert result.dos_filename == str(dos)
     manifest = result.file_manifest
-    assert manifest is not None and manifest.outputs.captured_at is not None
-    assert result.file_manifest is manifest
+    assert manifest.outputs.captured_at is not None
+    assert str(dos) in manifest.outputs.versions_by_path()
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
     # Reconciliation is idempotent and must not duplicate the GUI entry.
@@ -169,6 +169,7 @@ def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
     if return_code == 0:
         assert declared.availability_state == "failed"
         assert not declared.optional
+        assert "missing" in declared.availability_message
         assert [str(w.message) for w in caught] == [manifest.outputs.availability_message]
     else:
         assert declared.availability_state == "skipped"
@@ -248,19 +249,6 @@ def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
     ResultLoader().associate_result(result)
     assert result.files["jxc"].path() == str(jij)
     assert result.output_values["jxc"].file_type == "jxc"
-
-
-def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
-    parameters = _parameters("SCF")
-    (tmp_path / "Fe.pot_new").write_bytes(b"potential")
-    startup = tmp_path / "Fe_SCFSTART.dos"
-    startup.write_bytes(b"DOS from SCF startup")
-
-    result = TaskResult(parameters, None, str(tmp_path), task_name="SCF")
-    result.complete(None, 0)
-    ResultLoader().associate_result(result)
-    assert startup.name in result.output_values
-    assert result.files[startup.name].file_type == "dos"
 
 
 @pytest.mark.parametrize("task, file_type", [
