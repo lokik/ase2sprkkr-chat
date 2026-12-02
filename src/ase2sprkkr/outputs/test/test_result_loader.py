@@ -376,28 +376,36 @@ def test_native_input_is_available_after_files_header(tmp_path, monkeypatch, tas
 
 def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, monkeypatch):
     first = _output(tmp_path / "first.out", scf=False)
-    _output(tmp_path / "second.out", scf=False)
-    (tmp_path / "irrelevant.dat").write_bytes(b"skip")
+    second = _output(tmp_path / "second.out", scf=False)
+    for name in ("ambiguous.inp", "ambiguous.in", "irrelevant.dat", "large.pot"):
+        (tmp_path / name).touch()
     operations = FileOperations()
     loader = ResultLoader(file_operations=operations)
-    assert loader.file_operations is operations
-    scans = []
-    original_listdir = FileOperations.listdir
+    scans, examined = [], []
+    original_listdir, original_is_file = operations.listdir, operations.is_file
 
-    def listdir(self, directory, *, refresh=False):
+    def listdir(directory, **kwargs):
         scans.append(Path(directory))
-        return original_listdir(self, directory, refresh=refresh)
+        return original_listdir(directory, **kwargs)
 
-    monkeypatch.setattr(FileOperations, "listdir", listdir)
+    def is_file(path, **kwargs):
+        examined.append(Path(path).name)
+        return original_is_file(path, **kwargs)
+
+    def parse(cls, path, *, on_files_parsed):
+        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        on_files_parsed(result)
+        return result
+
+    monkeypatch.setattr(operations, "listdir", listdir)
+    monkeypatch.setattr(operations, "is_file", is_file)
     monkeypatch.setattr(operations, "invalidate", lambda: pytest.fail("Caller cache discarded"))
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
-        lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
-    ))
-    with loader._filesystem_batch():
-        batch = loader.load_files(loader.find_outputs(tmp_path))
-    assert len(batch.results) == 2
-    assert not batch.failures
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
+    batch = loader.load_files(path for path in (first, second))
+    assert len(batch.results) == 2 and not batch.failures
     assert scans == [tmp_path]
+    assert set(examined) == {"first.out", "second.out", "ambiguous.inp", "ambiguous.in"}
+    assert len(examined) == 4
     assert loader.load_file(first) is not batch.results[0]
 
 
@@ -410,24 +418,6 @@ def test_file_operations_loader_preserves_cache_until_explicit_invalidation(tmp_
     assert loader.find_outputs(tmp_path) == (first,)
     loader.file_operations.invalidate()
     assert loader.find_outputs(tmp_path) == (first, second)
-
-
-def test_directory_scan_stats_only_candidate_files(tmp_path, monkeypatch):
-    loader = ResultLoader()
-    _output(tmp_path / "task.out", scf=False)
-    (tmp_path / "task.inp").write_text("control")
-    (tmp_path / "bulk.dat").write_bytes(b"unrelated")
-    (tmp_path / "large.pot").write_bytes(b"unrelated")
-    examined = []
-    real_is_file = loader.file_operations.is_file
-
-    def observe(path, *, refresh=False):
-        examined.append(Path(path).name)
-        return real_is_file(path, refresh=refresh)
-
-    monkeypatch.setattr(loader.file_operations, "is_file", observe)
-    assert [path.name for path in loader.find_outputs(tmp_path)] == ["task.out"]
-    assert set(examined) == {"task.out", "task.inp"}
 
 
 def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):

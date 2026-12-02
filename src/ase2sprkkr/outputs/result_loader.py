@@ -79,8 +79,7 @@ class ResultLoader:
     def __init__(self, *, file_operations: FileOperations | None = None):
         self.file_operations = file_operations if file_operations is not None else FileOperations()
         self._inputs = {}
-        self._filesystem_batch_depth = 0
-        self._directories = {}
+        self._directories = None
         self._scf_probes = {}
         self._potentials = {}
 
@@ -115,15 +114,14 @@ class ResultLoader:
         a caller who passes an instance explicitly controls when it is
         invalidated. A new ResultLoader creates its own fresh observations.
         """
-        if not self._filesystem_batch_depth:
-            # Clear only the derived domain index, never the caller's cache.
-            # Rebuilding it uses FileOperations' cached physical observations.
-            self._directories.clear()
-        self._filesystem_batch_depth += 1
+        if self._directories is not None:
+            yield
+            return
+        self._directories = {}
         try:
             yield
         finally:
-            self._filesystem_batch_depth -= 1
+            self._directories = None
 
     @classmethod
     def load_directory(cls, directory):
@@ -133,9 +131,8 @@ class ResultLoader:
 
     def _directory(self, folder):
         folder = folder.expanduser().resolve()
-        cached = self._directories.get(folder)
-        if cached is not None:
-            return cached
+        if self._directories is not None and folder in self._directories:
+            return self._directories[folder]
         # Only candidates need a stat: large run directories may contain
         # many unrelated binary outputs and caches.
         paths = tuple(
@@ -150,7 +147,8 @@ class ResultLoader:
             tuple(sorted(str(p) for p in paths
                          if p.suffix.casefold() in {".inp", ".in"})),
         )
-        self._directories[folder] = cached
+        if self._directories is not None:
+            self._directories[folder] = cached
         return cached
 
     @_file_batch
@@ -272,7 +270,6 @@ class ResultLoader:
             # No POTFIL or an invalid external input does not invalidate OUT.
             return
 
-    @_file_batch
     def _assemble(self, result, *, output_version=None):
         """Capture a result whose native input selection is already complete."""
         if result_file_manifest(result) is not None:
