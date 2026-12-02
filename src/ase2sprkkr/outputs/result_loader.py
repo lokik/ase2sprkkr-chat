@@ -7,7 +7,6 @@ retain the resulting per-file attribution evidence.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from copy import deepcopy
 from dataclasses import dataclass
 from functools import wraps
 from heapq import heapify, heappop
@@ -106,11 +105,7 @@ class ResultLoader:
             if isinstance(parameters, Exception):
                 raise parameters
         # Parameters are mutable; every result receives its own detached copy.
-        if isinstance(parameters, input_parameters.InputParameters):
-            parameters = parameters.copy(copy_values=True)
-        else:
-            parameters = deepcopy(parameters)
-        return parameters, identity
+        return parameters.copy(copy_values=True), identity
 
     @contextmanager
     def _filesystem_batch(self):
@@ -322,6 +317,8 @@ class ResultLoader:
         for path, observed in versions.items():
             if (observed.fingerprint is not None or observed.digest is not None) and not observed.is_current(path):
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
+        for item in result.files.items().values():
+            item._discard_observation()
         result.file_manifest = manifest
         result._imported_manifest = True
         if message := manifest.outputs.availability_message:

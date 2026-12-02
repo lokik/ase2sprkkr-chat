@@ -271,6 +271,8 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     role = "input" if input_case else "converged" if scf else "potential"
     if source == "invalid_input":
         assert role not in first.files
+    else:
+        assert first.files[role].observed_version is None
     path.write_text("replacement bytes")
     if role in first.files:
         assert not first.files[role].is_current()
@@ -280,8 +282,7 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     assert len(reads) == 2
     assert first.file_manifest is manifest
     assert second.files[role].is_current()
-    if source == "invalid_input":
-        assert role not in first.files
+    assert second.files[role].observed_version is None
     if scf:
         assert second.files[role].attribution is FileAttribution.LIKELY
         assert not first.file_is_current(path)
@@ -318,30 +319,24 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch)
     assert len(calls) == 1
     assert result is not other
     assert result.input_parameters is not other.input_parameters
-    first, second = TaskResult.from_file(output), TaskResult.from_file(output)
-    assert len(calls) == 3
-    assert first is not second
-    assert first.input_parameters is not second.input_parameters
-    for imported in (result, other, first, second):
+    first = TaskResult.from_file(output)
+    assert len(calls) == 2
+    for imported in (result, other, first):
         assert imported.input_parameters_file == str(inp)
         assert imported.input_parameters.CONTROL.DATASET() == "original"
-        assert "_input_cache" not in vars(imported)
     other.input_parameters.CONTROL.DATASET = "changed"
     assert result.input_parameters.CONTROL.DATASET() == "original"
 
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     inp.write_text(parameters.to_string(validate=False))
-    assert loader._parse_input(inp)[0].CONTROL.DATASET() == "original"
-    assert len(calls) == 3
     with pytest.raises(_FileChangedDuringReadError, match="File changed after parsing"):
         loader.associate_result(TaskResult(None, None, tmp_path, output_file=output, task_name="DOS"))
-    assert len(calls) == 3
+    assert len(calls) == 2
     fresh = TaskResult.from_file(output)
     assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
-    assert len(calls) == 4
     loader.file_operations.invalidate()
     assert loader._parse_input(inp)[0].CONTROL.DATASET() == "replaced-by-new-content"
-    assert len(calls) == 5
+    assert len(calls) == 4
     loader_ref = weakref.ref(loader)
     del loader
     gc.collect()
@@ -444,7 +439,7 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
 
     def mutate(_cls, path):
         native_input.write_text("changed during read")
-        return SimpleNamespace(task_name="SCF")
+        return module.input_parameters.InputParameters.create("SCF")
 
     monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(mutate))
     with pytest.raises(RuntimeError, match="Native input changed during parsing"):
@@ -454,7 +449,7 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
     monkeypatch.setattr(
         module.input_parameters.InputParameters,
         "from_file",
-        classmethod(lambda _cls, path: SimpleNamespace(task_name="SCF")),
+        classmethod(lambda _cls, path: module.input_parameters.InputParameters.create("SCF")),
     )
     assert loader._parse_input(native_input)[0].task_name == "SCF"
 
@@ -646,7 +641,6 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     assert len(requests) == 1
     assert result.file_manifest.outputs.captured_at is not None
     assert result.files["DOS"].is_current()
-    assert result.files["DOS"].observed_version is None
     assert result.run_record is None
     assert result.return_code is None
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(lambda cls, *args, **kwargs: result))

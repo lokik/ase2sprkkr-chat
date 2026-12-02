@@ -252,7 +252,7 @@ class OutputFileOption(OutputOption):
 
     @property
     def observed_version(self):
-        """Version captured at import, not proof of original-run identity."""
+        """Provisional parser observation, consumed by manifest capture."""
         return self._file_evidence[2]
 
     def set_attribution(
@@ -263,6 +263,10 @@ class OutputFileOption(OutputOption):
             raise TypeError("attribution must be a FileAttribution")
         self._file_evidence = (attribution, evidence, observed_version, attributed_to)
         return self
+
+    def _discard_observation(self):
+        attribution, evidence, _, owner = self._file_evidence
+        self._file_evidence = (attribution, evidence, None, owner)
 
     def clear_attribution(self):
         return self.set_attribution(FileAttribution.UNKNOWN)
