@@ -10,6 +10,24 @@ from ase2sprkkr.outputs import FileAttribution, ResultLoader
 from ase2sprkkr.outputs.task_result import TaskResult
 
 
+def test_association_uses_already_registered_converged_file(tmp_path):
+    class ParsedSCF(TaskResult):
+        produces_potential = True
+
+        @property
+        def potential_filename(self):
+            pytest.fail("A registered potential does not need to be inferred again")
+
+    output = tmp_path / "run.out"
+    potential = tmp_path / "Fe.pot_new"
+    output.write_text("parsed")
+    potential.write_text("potential")
+    result = ParsedSCF(None, None, tmp_path, output_file=output, task_name="SCF")
+    result.files.add_file("converged", potential)
+    ResultLoader().associate_result(result)
+    assert result.files["converged"].is_current()
+
+
 def test_associate_incomplete_result_records_file_provenance(tmp_path):
     output = tmp_path / "incomplete.out"
     output.write_text("partial output")
