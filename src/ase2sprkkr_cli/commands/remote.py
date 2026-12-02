@@ -168,7 +168,10 @@ def _call_handle(identifier, method):
     from kkrunner.backends.support.messages import status_reply
 
     execution = _handle_execution(identifier)
-    status = status_executions(execution)[0] if method == "status" else cancel_native(execution)
+    if method == "status":
+        (_, status), = status_executions(execution)
+    else:
+        status = cancel_native(execution)
     return status_reply(status.state, status.return_code,
                         failure_phase=status.failure_phase, error=status.message,
                         output_pending=status.output_pending, file_error=status.file_error)
@@ -285,14 +288,11 @@ def _emit_to_sinks(stdout, stderr):
 def _follow(args):
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.client.backend_execution import follow_native
-        from kkrunner.support.client_loop import run_on_client_loop_sync
+        from kkrunner.client.backend_execution import follow_saved_execution
 
         def observe(stdout, stderr):
-            offset = 0 if args.from_start else None
-            return run_on_client_loop_sync(
-                follow_native, _handle_execution(identifier), _emit_to_sinks(stdout, stderr), subscription=None,
-                stdout_offset=offset, stderr_offset=offset,
+            return follow_saved_execution(
+                _handle_execution(identifier), _emit_to_sinks(stdout, stderr), from_start=args.from_start,
                 stdout_path=args.stdout_path, stderr_path=args.stderr_path,
             )
     else:

@@ -63,9 +63,10 @@ def test_direct_follow_accepts_both_stream_paths(monkeypatch, paths_first):
 
     calls = []
     async def follow(self, operation, identifier, callback, **kwargs):
+        from kkrunner.execution import ExecutionStatus, RunState
         assert operation.method == "follow"
         calls.append(kwargs)
-        return {"state": "finished"}
+        return ExecutionStatus(RunState.FINISHED), {"output_drained": True}
     monkeypatch.setattr(LocalTarget, "follow", follow)
     paths = ("--stdout-path", "stdout.out", "--stderr-path", "stderr.out")
     identity = ("--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"}))
@@ -295,7 +296,7 @@ def test_unavailable_output_has_no_scf_progress(tmp_path, monkeypatch, terminal)
     if terminal:
         output.write_text("original")
         record.files = FileManifest(outputs=OutputFiles(declarations=None,
-            members=(FileEntry(str(output), version=FileVersion.capture(output, require_digest=True)),),
+            members=(FileEntry(str(output), version=FileVersion.capture(output, strict=True)),),
             stdout_index=0, captured_at="2026-11-30T00:00:00+00:00"))
         output.write_text("replacement output")
 

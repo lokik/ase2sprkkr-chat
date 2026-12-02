@@ -57,7 +57,7 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
     files = FileManifest(
         input_path=source,
         input_members=(FileEntry(source, availability_state="available",
-                                 version=FileVersion.capture(source, require_digest=True)),),
+                                 version=FileVersion.capture(source, strict=True)),),
         input_declarations=None,
         outputs=OutputFiles(declarations=(FileEntry(output),), stdout_index=0),
     )
@@ -130,7 +130,7 @@ def test_failed_download_recovery(tmp_path, monkeypatch, broken_processor):
         processing_required=True,
     ))
     record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
+        record, state=RunState.FINISHED, file_state=RunFileState.FINALIZING, execution=record.execution.submitted("existing-backend-id")
     )
     failed = save_snapshot(
         record,

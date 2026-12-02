@@ -368,9 +368,11 @@ class ResultLoader:
         from kkrunner.runs.processing import read_captured_files
 
         def read(input_file):
-            return TaskResult._parse_file(
+            result = TaskResult._parse_file(
                 files.outputs.stdout.local_path, file_manifest=files, input_file=input_file,
             )
+            result._imported_manifest = True
+            return result
 
         return read_captured_files(files, read, primary_only=True)
 

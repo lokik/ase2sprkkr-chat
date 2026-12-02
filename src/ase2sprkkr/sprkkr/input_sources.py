@@ -66,7 +66,7 @@ def load_existing_potential_input(parameters, directory):
     files = existing_potential_files(parameters, directory)
     host_path, cluster_path = files["POTFIL"], files.get("POTFIL_CLU")
     paths = (cluster_path, host_path) if cluster_path else (host_path,)
-    versions = tuple((path, FileVersion.capture(path, require_digest=True)) for path in paths)
+    versions = tuple((path, FileVersion.capture(path, strict=True)) for path in paths)
 
     potential = PeriodicPotential.from_file(host_path)
     if cluster_path:
