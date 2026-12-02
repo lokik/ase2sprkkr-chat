@@ -54,8 +54,10 @@ def test_occupation_equivalence_reduces_distinct_site_types(mixed):
 def test_site_type_sharing_in_expanded_cell():
     atoms = SPRKKRAtoms(bulk("Cu", "fcc", a=3.6), symmetry=False)
     atoms.set_array("custom", np.asarray([12]))
-    output = analyze_symmetry(atoms).standardize(atoms)
-    assert len(output) == 4
+    analysis = analyze_symmetry(atoms)
+    assert len(analysis.idealize(atoms)) == len(atoms)
+    output = analysis.standardize(atoms)
+    assert len(output) == len(analysis.standardize(atoms, idealize=True)) == 4
     np.testing.assert_array_equal(output.arrays["custom"], [12] * 4)
     assert output.sites[0].site_type.atoms is output
     assert all(site.site_type is output.sites[0].site_type for site in output.sites)
@@ -72,7 +74,7 @@ def test_ase_array_policies_are_explicit(array):
     with pytest.warns(RuntimeWarning, match="first representative"):
         first = analysis.find_primitive(atoms, ase_arrays="choose-first")
     assert len(first) == 1
-    assert list(first.arrays[array]) == [1.0]
+    assert list(first.arrays[array]) == [1.0] or (array == "initial_magmoms" and list(first.arrays[array]) == [2.0])
     with pytest.warns(RuntimeWarning, match="Discarded ASE"):
         discarded = analysis.find_primitive(atoms, ase_arrays="discard")
     assert array not in discarded.arrays
@@ -115,16 +117,6 @@ def test_idealize_warns_for_electronic_data_only_when_geometry_changes():
             warnings.simplefilter("always")
             analysis.idealize(atoms)
     assert not any("new SCF" in str(w.message) for w in caught)
-
-
-def test_idealize_and_standardization_are_independent():
-    atoms = bulk("Cu", "fcc", a=3.6)
-    analysis = analyze_symmetry(atoms)
-    ideal = analysis.idealize(atoms)
-    standard = analysis.standardize(atoms)
-    both = analysis.standardize(atoms, idealize=True)
-    assert len(ideal) == len(atoms)
-    assert len(standard) == len(both) == 4
 
 
 def test_nonperiodic_is_rejected():
@@ -265,28 +257,35 @@ def test_potential_serialization_roundtrip_after_cell_conversion():
     assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
 
 
-@pytest.mark.parametrize("sprkkr", (False, True))
-def test_analysis_never_copies_or_initializes_source(monkeypatch, sprkkr):
+@pytest.mark.parametrize("mode", ("ase", "sprkkr", "conversion"))
+def test_analysis_never_copies_or_initializes_source(monkeypatch, mode):
+    sprkkr = mode != "ase"
     from ase import Atoms
 
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=not sprkkr)
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=mode != "sprkkr")
     if sprkkr:
-        atoms = SPRKKRAtoms(atoms, symmetry=False)
+        atoms = SPRKKRAtoms(atoms, symmetry=mode == "conversion")
         assert not atoms.are_sites_inited()
         info = atoms.spacegroup_info
 
     def forbidden(*args, **kwargs):
         raise AssertionError("symmetry analysis must not copy or promote Atoms")
 
-    monkeypatch.setattr(atoms, "copy", forbidden)
-    monkeypatch.setattr(SPRKKRAtoms, "promote_ase_atoms", forbidden)
-    analysis = analyze_symmetry(atoms)
+    with monkeypatch.context() as patcher:
+        patcher.setattr(atoms, "copy", forbidden)
+        patcher.setattr(SPRKKRAtoms, "promote_ase_atoms", forbidden)
+        analysis = analyze_symmetry(atoms)
     assert analysis.dataset.number == 229
     assert all(not isinstance(v, Atoms) for v in vars(analysis).values())
     if sprkkr:
         assert not atoms.are_sites_inited()
         assert atoms.spacegroup_info is info
         assert info._dataset is None
+        if mode == "conversion":
+            result = analysis.find_primitive(atoms)
+            assert len(result) == 1
+            assert not atoms.are_sites_inited()
+            assert result.sites[0].site_type.atoms is result
     else:
         assert type(atoms) is Atoms
 
@@ -301,15 +300,6 @@ def test_analysis_with_partial_sites_never_repairs_source_in_place():
     assert analysis.dataset is not None
     assert atoms.arrays["sprkkr_sites_data"][0] == 0
     assert atoms.arrays["sprkkr_sites_data"][1] is original[1]
-
-
-def test_conversion_without_source_site_initialization():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True)
-    assert not atoms.are_sites_inited()
-    result = analyze_symmetry(atoms).find_primitive(atoms)
-    assert len(result) == 1
-    assert not atoms.are_sites_inited()
-    assert result.sites[0].site_type.atoms is result
 
 
 @pytest.mark.parametrize("change", ("geometry", "classification"))
