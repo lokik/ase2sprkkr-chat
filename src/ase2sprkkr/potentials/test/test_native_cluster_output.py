@@ -16,9 +16,9 @@ HOST = EXAMPLES / "Fe3CoFe3.host.pot"
 
 
 @pytest.mark.parametrize("reader", [Potential, EmbeddedPotential])
-def test_read_computed_cluster_potential(reader):
-    cluster = reader.from_file(CLUSTER)
-
+def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
+    host = Potential.from_file(HOST)
+    cluster = reader.from_file(CLUSTER, host=host)
     assert isinstance(cluster, EmbeddedPotential)
     assert cluster.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert cluster.SCF_INFO.SCF_ITER() == 34
@@ -30,11 +30,6 @@ def test_read_computed_cluster_potential(reader):
     assert cluster.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 0
     for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
         assert [block.TYPE() for block in getattr(cluster, name).values()] == [3, 4, 5]
-
-
-def test_computed_cluster_atoms_and_radial_round_trip(tmp_path):
-    host = Potential.from_file(HOST)
-    cluster = Potential.from_file(CLUSTER, host=host)
     atoms = cluster.atoms
 
     assert len(atoms) == 7
