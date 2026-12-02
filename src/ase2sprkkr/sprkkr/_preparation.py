@@ -22,6 +22,7 @@ from kkrunner.files.versions import FileVersion
 
 from ..ase.symbols import filename_from_symbols
 from ..bindings.empty_spheres import add_empty_spheres
+from ..common.file_utils import calculation_path
 from ..common.temporary import temporary_option_value
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.potentials import Potential
@@ -135,11 +136,6 @@ class TemporaryNamedFile:
             self.close()
         except Exception:
             pass
-
-
-def calculation_path(path, directory):
-    """Resolve a user path relative to the concrete calculation directory."""
-    return os.path.abspath(os.path.join(directory, os.fspath(path)))
 
 
 def named_file_name(value):
