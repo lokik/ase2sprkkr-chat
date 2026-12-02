@@ -1,5 +1,4 @@
 """Native momentum-density input contracts for COMPTON and POSANI."""
-import io
 import pickle
 import pytest
 from ..input_parameters import InputParameters
@@ -25,6 +24,14 @@ def test_defaults_and_discovery(p, tmp_path):
     if not split:
         assert "\tRDTAU\n" in text
     assert "EMAX=" not in text and "ImE=0.01" in text
+    p.TASK.PNVEC.set([0., 0., 1.])
+    p.TASK.PPVEC1.set([1., 0., 0.])
+    p.TAU.TAUDIR.set("Fe.tau.dir")
+    p.TAU.TAUPATH.set("cache")
+    p.TASK.MEMODE.set(2)
+    p.CONTROL.NONMAG.set(True)
+
+    text = p.to_string()
     filename = tmp_path / "compton.in"
     filename.write_text(text)
     q = InputParameters.from_file(filename)
@@ -32,6 +39,9 @@ def test_defaults_and_discovery(p, tmp_path):
     assert q.TASK.NPMAX() == 250
     assert pickle.loads(pickle.dumps(q)).to_string() == text
     assert q.task_definition.mpi is True
+    assert q.TASK.PNVEC().tolist() == [0., 0., 1.]
+    assert q.TAU.TAUPATH() == "cache"
+    assert q.CONTROL.NONMAG()
 
 
 def test_default_zero_warning(p):
@@ -39,18 +49,6 @@ def test_default_zero_warning(p):
     with pytest.warns(DataValidityWarning, match="one point"):
         p.validate("save")
 
-
-def test_vectors_and_paths_roundtrip(p):
-    p.TASK.PNVEC.set([0., 0., 1.])
-    p.TASK.PPVEC1.set([1., 0., 0.])
-    p.TAU.TAUDIR.set("Fe.tau.dir")
-    p.TAU.TAUPATH.set("cache")
-    p.TASK.MEMODE.set(2)
-    p.CONTROL.NONMAG.set(True)
-    q = p._definition.read_from_file(io.StringIO(p.to_string()))
-    assert q.TASK.PNVEC().tolist() == [0., 0., 1.]
-    assert q.TAU.TAUPATH() == "cache"
-    assert q.CONTROL.NONMAG()
 
 
 @pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])

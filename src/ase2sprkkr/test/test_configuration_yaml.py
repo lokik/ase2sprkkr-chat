@@ -98,38 +98,6 @@ def test_yaml_round_trip_named_profiles(tmp_path, monkeypatch):
     assert loaded.profiles["local"].executable_dir() == "/opt/sprkkr"
 
 
-def test_yaml_persists_legacy_backing_profile(tmp_path):
-    path = tmp_path / "config.yaml"
-    config = fresh_config()
-    with pytest.warns(FutureWarning, match="config.executables.dir is deprecated"):
-        config.running.mpi.set(8)
-    config.running.mpi_warning.set(False)
-    config.executables.dir.set("/opt/legacy")
-    config.executables.suffix.set("_v")
-
-    save_configuration_yaml(config, path)
-    data = load_yaml_document(path)
-
-    assert data["profiles"]["legacy"] == {
-        "mpi": 8,
-        "mpi_warning": False,
-        "executable_dir": "/opt/legacy",
-        "executable_suffix": "_v",
-    }
-    assert "running" not in data or "mpi" not in data["running"]
-    assert "running" not in data or "mpi_warning" not in data["running"]
-    assert "executables" not in data or "dir" not in data["executables"]
-
-    loaded = fresh_config()
-    load_configuration_yaml(loaded, path)
-    assert loaded.running.mpi() == 8
-    assert loaded.running.mpi_warning() is False
-    assert loaded.executables.dir() == "/opt/legacy"
-    assert loaded.executables.suffix() == "_v"
-    with pytest.raises(TypeError, match="read-only"):
-        loaded.profiles["legacy"].mpi.set(2)
-
-
 def test_set_permanent_writes_typed_yaml(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     monkeypatch.setattr(configuration, "user_preferences_file", lambda: str(path))

@@ -30,7 +30,8 @@ def ase_config(command="kkrscf", **values):
     return SimpleNamespace(parser=parser)
 
 
-def test_legacy_profile_is_created_backed_and_removed_on_clear():
+def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
+    from ase2sprkkr.configuration_yaml import save_configuration_yaml, load_configuration_yaml, load_yaml_document
     config = fresh_config()
 
     assert config.running.mpi() == "auto"
@@ -74,6 +75,30 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear():
     config.profiles.remove("new")
     assert config.as_dict(only_changed="explicit")["profiles"]["legacy"]["mpi"] == 8
 
+    config.executables.suffix.set("_v")
+    path = tmp_path / "config.yaml"
+    save_configuration_yaml(config, path)
+    data = load_yaml_document(path)
+
+    assert data["profiles"]["legacy"] == {
+        "mpi": 8,
+        "mpi_warning": False,
+        "executable_dir": "/opt/sprkkr",
+        "executable_suffix": "_v",
+    }
+    assert "running" not in data or "mpi" not in data["running"]
+    assert "running" not in data or "mpi_warning" not in data["running"]
+    assert "executables" not in data or "dir" not in data["executables"]
+
+    loaded = fresh_config()
+    load_configuration_yaml(loaded, path)
+    assert loaded.running.mpi() == 8
+    assert loaded.running.mpi_warning() is False
+    assert loaded.executables.dir() == "/opt/sprkkr"
+    assert loaded.executables.suffix() == "_v"
+    with pytest.raises(TypeError, match="read-only"):
+        loaded.profiles["legacy"].mpi.set(2)
+    config.executables.suffix.set(None)
     config.running.mpi.set(None)
     config.running.mpi_warning.set(None)
     config.executables.dir.set(None)

@@ -6,15 +6,6 @@ from ..input_parameters import InputParameters
 from ...common.warnings import DataValidityError, DataValidityErrors
 
 
-def parameters():
-    p = InputParameters.create("CHIXAS")
-    p.CONTROL.POTFIL.set("Fe.pot")
-    p.TASK.NEF.set([[1., 2., 3.]])
-    p.TASK.CHISPN.set([1.])
-    p.TASK.CHIVV.set([0.2])
-    return p
-
-
 def test_defaults_and_data_roundtrip():
     p = InputParameters.create("CHIXAS")
     p.CONTROL.POTFIL.set("Fe.pot")
@@ -32,9 +23,7 @@ def test_defaults_and_data_roundtrip():
     assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
     assert p.task_definition.executable == "kkrchi" and p.task_definition.mpi is False
 
-
-def test_two_types_roundtrip():
-    p = parameters()
+    # The same schema also supports multiple data types.
     p.TASK.NEF.set([[1., 2.], [3., 4.]])
     p.TASK.CHISPN.set([1., 2.])
     p.TASK.CHIVV.set([0.2, 0.3])
