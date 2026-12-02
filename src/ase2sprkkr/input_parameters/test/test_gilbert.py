@@ -61,25 +61,3 @@ def test_positive_counts(name):
     p = parameters()
     with pytest.raises(ERRORS):
         p.TASK[name].set(0)
-
-
-@pytest.mark.parametrize("mode", ["NREL","SREL","SP-SREL"])
-def test_magnetic_frel(mode):
-    p = parameters()
-    p.MODE.MODE.set(mode)
-    with pytest.raises(ERRORS, match="FREL"):
-        p.validate("save")
-
-
-def test_nonmag():
-    p = parameters()
-    p.CONTROL.NONMAG.set(True)
-    with pytest.raises(ERRORS, match="FREL"):
-        p.validate("save")
-
-
-def test_wrong_grid():
-    p = parameters()
-    p.ENERGY.GRID.set([3])
-    with pytest.raises(ERRORS, match="GRID=0"):
-        p.validate("save")

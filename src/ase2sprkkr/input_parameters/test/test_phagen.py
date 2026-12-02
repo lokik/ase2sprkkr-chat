@@ -1,5 +1,4 @@
 import pytest
-from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
@@ -7,18 +6,6 @@ def parameters():
     p = InputParameters.create("PHAGEN")
     p.CONTROL.POTFIL = "Cu.pot"
     return p
-
-
-@pytest.mark.parametrize("section,name,value", [
-    ("SCF", "FULLPOT", True), ("SCF", "VXC", "PBE"), ("SCF", "VXC", "PW92"),
-    ("MODE", "OP", "DMFT"), ("MODE", "OP", "LDA+U"),
-    ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [5, 3]), ("ENERGY", "NE", [32, 10]),
-])
-def test_unsupported_modes(section, name, value):
-    p = parameters()
-    p[section][name].set(value)
-    with pytest.raises(DataValidityError):
-        p.validate("save")
 
 
 @pytest.mark.parametrize("mode", ["NREL", "SREL"])

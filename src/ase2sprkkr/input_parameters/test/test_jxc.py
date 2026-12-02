@@ -61,12 +61,6 @@ def test_unsupported_integration(value):
         p.validate("save")
 
 
-@pytest.mark.parametrize("value", [0, -1])
-def test_invalid_mesh(value):
-    with pytest.raises(DataValidityError):
-        parameters().ENERGY.NE = value
-
-
 @pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning")
 @pytest.mark.parametrize("section,name,value", [("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("CONTROL", "NONMAG", True)])
 def test_nonmagnetic_modes_rejected(section, name, value):

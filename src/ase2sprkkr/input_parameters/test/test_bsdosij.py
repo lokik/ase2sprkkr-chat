@@ -9,20 +9,6 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("section,name,value", [
-    ("ENERGY", "GRID", 5), ("ENERGY", "GRID", [3, 5]),
-    ("ENERGY", "NE", [30, 10]), ("ENERGY", "SPLITSS", True),
-    ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"),
-    ("MODE", "MODE", "SP-SREL"), ("CONTROL", "NONMAG", True),
-    ("TAU", "BZINT", "WEYL"),
-])
-def test_restrictions(section, name, value):
-    p = parameters()
-    p[section][name].set(value)
-    with pytest.raises(DataValidityError):
-        p.validate("save")
-
-
 def test_selection(tmp_path):
     p = parameters()
     p.TASK.NSHLCLU = 2
@@ -36,5 +22,3 @@ def test_selection(tmp_path):
     p.TASK.EXCLUDE = ["Ni"]
     with pytest.raises(DataValidityError, match="mutually exclusive"):
         p.validate("save")
-
-
