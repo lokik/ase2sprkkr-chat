@@ -37,6 +37,8 @@ def test_custom_energy_defaults_use_the_same_precedence_as_arpes():
 def test_absolute_task_defaults_are_preserved(task, emin, emax):
     p = InputParameters.create(task)
     assert p.ENERGY.EMIN() == emin
+    if task == "bsfek":
+        assert p.ENERGY.GRID().tolist() == ["3"]
     if emax is not None:
         assert p.ENERGY.EMAX() == emax
     p.ENERGY.EMINEV = -2.

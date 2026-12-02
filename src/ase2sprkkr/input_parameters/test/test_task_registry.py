@@ -83,6 +83,11 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert ek.task_name == "BSFKK"
 
     assert InputParameters.is_task_name("BSF") is False
+    assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema
+    for view in (schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
+        assert view._definition is schema and view.task_name == "BSFKK" and view.name == "bsf"
+    view.ENERGY.NE = [200]
+    assert view.task_name == view.task_definition.name == "BSFEK"
 
 
 def test_input_and_task_registry_namespaces_are_distinct():
