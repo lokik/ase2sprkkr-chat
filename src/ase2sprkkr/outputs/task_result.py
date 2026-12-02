@@ -48,7 +48,8 @@ class TaskResult:
         self.file_manifest = None
         self._imported_manifest = False
         self.return_code = None
-        self._input_parameters = input_parameters
+        if input_parameters is not None:
+            self.input_parameters = input_parameters
         self._calculator = calculator
         self._task_name = (
             str(task_name).strip().lower() if task_name is not None else None
@@ -112,14 +113,17 @@ class TaskResult:
 
     @cached_property
     def input_parameters(self):
-        if self._input_parameters is not None:
-            return self._input_parameters
         source = self.input_parameters_file
         if source is None:
             return None
         # Parsing a registered input is independent of import caches.
         # Explicit input errors stay observable to the caller.
         return input_parameters.InputParameters.from_file(source)
+
+    @property
+    def known_input_parameters(self):
+        """Already available parameters, without reading the native input file."""
+        return vars(self).get("input_parameters")
 
     @property
     def input_parameters_file(self):
