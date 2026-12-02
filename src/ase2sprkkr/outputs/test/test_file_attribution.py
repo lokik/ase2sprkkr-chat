@@ -80,6 +80,10 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path, digest):
         assert option.attribution_evidence == "recorded_file_missing"
     with pytest.raises(HistoricalFileMismatchError):
         option.require_current()
+    option.remove()
+    assert "saved" not in result.files and not result.file_is_current(path)
+    with pytest.raises(HistoricalFileMismatchError):
+        result.require_current_file(path)
 
 
 def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
@@ -258,8 +262,12 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         change()
         assert option.path() == str(new)
         assert not option.is_current()
+        # A manual live association cannot override a captured manifest.
         option.set_attribution(FileAttribution.LIKELY, evidence="manual_reference")
+        assert option.attribution_evidence == "not_in_manifest"
+        result.run_record = None
         assert result.files.add_file("curve", str(new)) is option
         assert option.attribution_evidence == "manual_reference"
         option.set("third.dat")
+        assert option.attribution is FileAttribution.UNKNOWN
         assert option.observed_version is None and option.recorded_version is None
