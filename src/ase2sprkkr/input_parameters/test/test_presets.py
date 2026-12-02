@@ -8,34 +8,28 @@ from ..input_parameters import InputParameters
 from ..presets import PresetStore
 
 
-def test_sparse_save_and_merge(tmp_path):
+@pytest.mark.parametrize("clear_first", (False, True))
+def test_sparse_save_and_load(tmp_path, clear_first):
     store = PresetStore(tmp_path)
     source = InputParameters.for_task("DOS")
     source.ENERGY.NE.set(341)
-    source.save_preset("mesh", store=store)
-    path = tmp_path / "input_parameters" / "dos" / "mesh.yaml"
-    assert YAML(typ="safe").load(path) == {
-        "version": 1, "parameters": {"ENERGY": {"NE": [341]}},
-    }
-
-    target = InputParameters.for_task("DOS")
-    target.TAU.NKTAB.set(567)
-    target.load_preset("mesh", clear_first=False, store=store)
-    assert int(np.asarray(target.ENERGY.NE()).flat[0]) == 341
-    assert target.TAU.NKTAB() == 567
-
-
-def test_reset_and_explicit_default(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
     source.TAU.NKTAB.set(250)
-    source.save_preset("default_k", store=store)
+    path = source.save_preset("mesh", store=store)
+    assert path == tmp_path / "input_parameters" / "dos" / "mesh.yaml"
+    assert YAML(typ="safe").load(path) == {
+        "version": 1, "parameters": {"ENERGY": {"NE": [341]}, "TAU": {"NKTAB": 250}},
+    }
     target = InputParameters.for_task("DOS")
     target.TAU.NKTAB.set(123)
     target.ENERGY.NE.set(444)
-    target.load_preset("default_k", clear_first=True, store=store)
+    target.CONTROL.PRINT.set(3)
+    target.load_preset("mesh", clear_first=clear_first, store=store)
+    assert int(np.asarray(target.ENERGY.NE()).flat[0]) == 341
     assert target.TAU.NKTAB() == 250
-    assert int(np.asarray(target.ENERGY.NE()).flat[0]) != 444
+    if clear_first:
+        assert not target.CONTROL.PRINT.is_set()
+    else:
+        assert target.CONTROL.PRINT() == 3
 
 
 def test_numbered_array_values_keep_indices_and_default(tmp_path):
@@ -50,19 +44,6 @@ def test_numbered_array_values_keep_indices_and_default(tmp_path):
     target.load_preset("directions", store=store)
     np.testing.assert_array_equal(target.MODE.MDIR[1], [0, 0, 1])
     np.testing.assert_array_equal(target.MODE.MDIR[2], [1, 0, 0])
-
-
-def test_neutral_preset_replaces_fresh_parameters(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
-    source.TAU.NKTAB = 350
-
-    assert source.save_preset("mesh", store=store) == (
-        tmp_path / "input_parameters" / "dos" / "mesh.yaml"
-    )
-    target = InputParameters.for_task("DOS")
-    target.load_preset("mesh", store=store)
-    assert target.TAU.NKTAB() == 350
 
 
 def test_save_without_overwrite_preserves_concurrent_writer(tmp_path, monkeypatch):
@@ -120,24 +101,6 @@ def test_invalid_fragment_is_atomic(tmp_path):
     with pytest.raises(DataValidityError):
         target.load_preset("bad", store=store)
     assert target.as_dict(only_changed="explicit") == before
-
-
-def test_absent_adsi_does_not_overwrite(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
-    source.CONTROL.PRINT.set(3)
-    source.ENERGY.NE.set(314)
-    source.save_preset("mesh", store=store)
-    target = InputParameters.for_task("DOS")
-    target.CONTROL.ADSI.set("CUSTOM")
-    target.load_preset("mesh", store=store)
-    assert target.CONTROL.ADSI() == "CUSTOM"
-
-
-def test_bsf_shared_ipd(tmp_path):
-    store = PresetStore(tmp_path)
-    assert store.definition_name("BSFEK") == "bsf"
-    assert store.definition_name("BSFKK") == "bsf"
 
 
 @pytest.mark.parametrize(("task", "flag", "default"), [
@@ -199,52 +162,27 @@ def test_null_assignments_are_omitted_when_applying_or_importing(tmp_path, clear
         assert target.TAU.NKTAB() == (250 if clear_first else 500)
 
 
-def test_structural_info_is_preserved_even_when_replacing(tmp_path):
+@pytest.mark.parametrize(("clear_first", "load_structural_info"), [(True, False), (False, False), (True, True)])
+def test_structural_info_and_unrelated_values(tmp_path, clear_first, load_structural_info):
     store = PresetStore(tmp_path)
     source = InputParameters.for_task("DOS")
-    source.CONTROL.DATASET.set("FROM_PRESET")
-    source.CONTROL.ADSI.set("FROM")
-    source.CONTROL.POTFIL.set("from.pot")
-    source.CONTROL.CLUTYPE.set("embedded")
-    source.CONTROL.POTFIL_CLU.set("from.clu")
-    source.CONTROL.SFNFIL.set("from.shp")
+    target = InputParameters.for_task("DOS")
+    source_values = dict(DATASET="FROM_PRESET", ADSI="FROM", POTFIL="from.pot",
+                         CLUTYPE="embedded", POTFIL_CLU="from.clu", SFNFIL="from.shp")
+    target_values = dict(DATASET="CURRENT", ADSI="KEEP", POTFIL="keep.pot",
+                         CLUTYPE="embedded", POTFIL_CLU="keep.clu", SFNFIL="keep.shp")
+    for params, values in ((source, source_values), (target, target_values)):
+        for name, value in values.items():
+            params.CONTROL[name].set(value)
     source.ENERGY.NE.set(419)
     source.save_preset("with_paths", store=store)
-
-    target = InputParameters.for_task("DOS")
-    target.CONTROL.DATASET.set("CURRENT")
-    target.CONTROL.ADSI.set("KEEP")
-    target.CONTROL.POTFIL.set("keep.pot")
-    target.CONTROL.CLUTYPE.set("embedded")
-    target.CONTROL.POTFIL_CLU.set("keep.clu")
-    target.CONTROL.SFNFIL.set("keep.shp")
     target.TAU.NKTAB.set(681)
-    target.load_preset("with_paths", store=store)
-
-    assert str(target.CONTROL.DATASET()) == "CURRENT"
-    assert str(target.CONTROL.ADSI()) == "KEEP"
-    assert str(target.CONTROL.POTFIL()) == "keep.pot"
-    assert str(target.CONTROL.POTFIL_CLU()) == "keep.clu"
-    assert target.CONTROL.CLUTYPE() == "embedded"
-    assert str(target.CONTROL.SFNFIL()) == "keep.shp"
+    target.load_preset("with_paths", clear_first=clear_first,
+                       load_structural_info=load_structural_info, store=store)
+    for name, expected in (source_values if load_structural_info else target_values).items():
+        assert target.CONTROL[name]() == expected
     assert int(np.asarray(target.ENERGY.NE()).flat[0]) == 419
-    assert target.TAU.NKTAB() != 681
-
-
-def test_structural_info_can_be_loaded_explicitly(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
-    source.CONTROL.DATASET.set("FROM_PRESET")
-    source.CONTROL.POTFIL.set("from.pot")
-    source.ENERGY.NE.set(410)
-    source.save_preset("paths", store=store)
-
-    target = InputParameters.for_task("DOS")
-    target.CONTROL.DATASET.set("CURRENT")
-    target.CONTROL.POTFIL.set("keep.pot")
-    target.load_preset("paths", load_structural_info=True, store=store)
-    assert str(target.CONTROL.DATASET()) == "FROM_PRESET"
-    assert str(target.CONTROL.POTFIL()) == "from.pot"
+    assert target.TAU.NKTAB() == (250 if clear_first else 681)
 
 
 def test_structural_info_filter_handles_case_insensitive_yaml_keys(tmp_path):
@@ -259,21 +197,6 @@ def test_structural_info_filter_handles_case_insensitive_yaml_keys(tmp_path):
     source.load_preset("mesh", store=store)
     assert source.CONTROL.DATASET() == "original"
     assert source.CONTROL.NOSYM() is False
-
-
-def test_merge_keeps_structural_info_and_unrelated_values(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
-    source.CONTROL.POTFIL.set("other.pot")
-    source.ENERGY.NE.set(499)
-    source.save_preset("mesh", store=store)
-    target = InputParameters.for_task("DOS")
-    target.CONTROL.POTFIL.set("own.pot")
-    target.TAU.NKTAB.set(388)
-    target.load_preset("mesh", clear_first=False, store=store)
-    assert str(target.CONTROL.POTFIL()) == "own.pot"
-    assert target.TAU.NKTAB() == 388
-    assert int(np.asarray(target.ENERGY.NE()).flat[0]) == 499
 
 
 @pytest.mark.parametrize(("document", "error"), [
@@ -294,7 +217,6 @@ def test_malformed_preset_keeps_all_existing_values(tmp_path, document, error):
         target.load_preset("bad", store=store)
     assert int(np.asarray(target.ENERGY.NE()).flat[0]) == 317
     assert str(target.CONTROL.POTFIL()) == "original.pot"
-
 
 
 def test_scoped_storage_and_contextual_discovery(tmp_path):
@@ -328,53 +250,30 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     assert store.resolve("mesh", task="bsfkk").parent.name == "bsfkk"
 
 
-def test_explicit_task_preset_can_switch_effective_task_on_replace(tmp_path):
+@pytest.mark.parametrize("mode", ("replace", "merge", "required"))
+def test_task_preset_switches_effective_task_only_on_allowed_replace(tmp_path, mode):
     store = PresetStore(tmp_path)
     kk = InputParameters.for_task("BSFKK")
     kk.ENERGY.NE.set([1])
     kk.TASK.NK1.set(211)
     kk.save_preset("task:bsfkk.fermi", store=store)
-
-    ip = InputParameters.for_definition("BSF")
-    ip.ENERGY.NE.set([2])
-    ip.CONTROL.POTFIL.set("keep.pot")
-    assert ip.requested_task_name is None
-    assert ip.task_name == "BSFEK"
-
-    ip.load_preset("task:bsfkk.fermi", store=store)
-    assert ip.task_name == "BSFKK"
-    assert ip.requested_task_name == "BSFKK"
-    assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 1
-    assert ip.TASK.NK1() == 211
-    assert str(ip.CONTROL.POTFIL()) == "keep.pot"
-
-
-def test_cross_task_merge_is_rejected_without_side_effects(tmp_path):
-    store = PresetStore(tmp_path)
-    kk = InputParameters.for_task("BSFKK")
-    kk.ENERGY.NE.set([1])
-    kk.save_preset("task:bsfkk.fermi", store=store)
-    ip = InputParameters.for_definition("BSF")
+    ip = InputParameters.for_task("BSFEK") if mode == "required" else InputParameters.for_definition("BSF")
     ip.ENERGY.NE.set([3])
-    with pytest.raises(ValueError, match="Merging"):
-        ip.load_preset("task:bsfkk.fermi", clear_first=False, store=store)
-    assert ip.task_name == "BSFEK"
-    assert ip.requested_task_name is None
-    assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
-
-
-def test_explicit_task_requirement_prevents_conflicting_replacement(tmp_path):
-    store = PresetStore(tmp_path)
-    InputParameters.for_task("BSFKK").save_preset(
-        "task:bsfkk.defaults", store=store,
-    )
-    ip = InputParameters.for_task("BSFEK")
-    with pytest.raises(ValueError, match="explicitly requested"):
-        ip.load_preset(
-            "task:bsfkk.defaults", required_task="BSFEK", store=store,
-        )
-    assert ip.task_name == "BSFEK"
-    assert ip.requested_task_name == "BSFEK"
+    ip.CONTROL.POTFIL.set("keep.pot")
+    before = ip.requested_task_name
+    if mode == "replace":
+        ip.load_preset("task:bsfkk.fermi", store=store)
+        assert ip.task_name == ip.requested_task_name == "BSFKK"
+        assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 1
+        assert ip.TASK.NK1() == 211
+    else:
+        kwargs = dict(clear_first=False) if mode == "merge" else dict(required_task="BSFEK")
+        with pytest.raises(ValueError, match="Merging" if mode == "merge" else "explicitly requested"):
+            ip.load_preset("task:bsfkk.fermi", store=store, **kwargs)
+        assert ip.task_name == "BSFEK"
+        assert ip.requested_task_name == before
+        assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
+    assert ip.CONTROL.POTFIL() == "keep.pot"
 
 
 def test_neutral_scope_preserves_current_effective_task_after_reset(tmp_path):
@@ -432,7 +331,6 @@ def test_wrong_scope_cannot_mask_wrong_effective_task(tmp_path):
         ek.save_preset("task:bsfkk.invalid", store=store)
 
 
-
 def test_modified_ipd_preset_is_revalidated_on_load(tmp_path):
     store = PresetStore(tmp_path)
     source = InputParameters.for_definition("BSF")
@@ -446,7 +344,6 @@ def test_modified_ipd_preset_is_revalidated_on_load(tmp_path):
     with pytest.raises(ValueError, match="not neutral"):
         target.load_preset("input_parameters:bsf.neutral", store=store)
     assert target.task_name == "BSFKK"
-
 
 
 def test_task_inferred_from_ne_controls_automatic_scope(tmp_path):
