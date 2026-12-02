@@ -160,6 +160,7 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     host = Potential.from_atoms(Atoms("Cu", positions=[[0., 0., 0.]], cell=[2., 2., 2.], pbc=True))
     atoms = SPRKKRAtoms.from_embedding(host, [(0, (1, 0, 0), "Fe")])
     atoms.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
+    assert isinstance(Potential(), PeriodicPotential)
     assert isinstance(host, PeriodicPotential)
     cluster = Potential.from_atoms(atoms)
     assert isinstance(cluster, ClusterPotential) and isinstance(cluster, EmbeddedPotential)

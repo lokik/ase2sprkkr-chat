@@ -25,7 +25,15 @@ def _package(tmp_path, monkeypatch, name, modules):
 
 
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
-    schema = InputParameters.input_parameters_registry["ARPES"]
+    input_registry = InputParameters.input_parameters_registry
+    task_names = set(InputParameters.task_registry.names())
+    canonical = {schema.name.upper() for schema in input_registry.iter_canonical_values()}
+    spec_names = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
+    assert spec_names <= task_names & canonical & set(input_registry.names())
+    for name in spec_names:
+        parameters = InputParameters.for_task(name)
+        assert parameters.task_name == parameters._definition.display_name == name
+    schema = input_registry["ARPES"]
     spleed = InputParameters.create("SPLEED")
 
     assert schema._task_definition is None
@@ -63,6 +71,8 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
 
     assert schema._task_definition is None
     assert "BSF" not in InputParameters.task_registry
+    assert "BSFEK" not in InputParameters.input_parameters_registry.names()
+    assert {"BSFEK", "BSFKK"} <= set(InputParameters.task_registry.names())
     assert ek._definition is schema
     assert kk._definition is schema
     assert ek.task_definition is not kk.task_definition
@@ -84,22 +94,6 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
         assert view._definition is schema and view.task_name == "BSFKK" and view.name == "bsf"
     view.ENERGY.NE = [200]
     assert view.task_name == view.task_definition.name == "BSFEK"
-
-
-def test_input_and_task_registry_namespaces_are_distinct():
-    input_names = set(InputParameters.input_parameters_registry.names())
-    task_names = set(InputParameters.task_registry.names())
-
-    assert {"ARPES", "BSF"} <= input_names
-    assert {"SPLEED", "AIPES", "BAND"} <= input_names
-    assert "BSFEK" not in input_names
-    assert "BSF" not in task_names
-    assert {"ARPES", "SPLEED", "BSFEK", "BSFKK"} <= task_names
-    canonical = {schema.name.upper() for schema in InputParameters.input_parameters_registry.iter_canonical_values()}
-    for name in ("ARPES", "AIPES", "BAND", "SPLEED", "CLPES"):
-        assert name in task_names and name in canonical
-        parameters = InputParameters.for_task(name)
-        assert parameters.task_name == parameters._definition.display_name == name
 
 
 def test_input_parameters_factory_entry_points():

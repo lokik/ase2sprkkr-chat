@@ -82,18 +82,6 @@ def test_class_vs_instance_from_file():
     assert conventional.task_name == "JXC"
 
 
-def test_explicit_ipd_never_autodetects(monkeypatch):
-    from unittest.mock import Mock
-
-    scf = InputParameters.definition("SCF")
-    parse = Mock(return_value=object())
-    monkeypatch.setattr(scf, "read_from_file", parse)
-    expected = scf.from_file(io.StringIO("TASK ARPES"))
-    assert expected is parse.return_value
-    parse.assert_called_once()
-    assert parse.call_args.args[0].read() == "TASK ARPES"
-
-
 @pytest.fixture
 def small_input_limit(monkeypatch):
     # Preserve the configured production cap but use a tiny boundary for
@@ -242,10 +230,13 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type)
         return original(value, mapping)
 
     monkeypatch.setattr(mod, "_scan_task_selectors", scan)
-    for parser in (InputParametersDefinition, InputParameters.definition("SCF")):
+    for parser, expected_scans in ((InputParametersDefinition, [text]),
+                                   (InputParameters.definition("SCF"), [])):
+        calls.clear()
         parsed = parser.from_file(source)
         assert parsed.original_filename == str(source)
         assert parsed.definition_name == "SCF"
+        assert calls == expected_scans
 
     calls.clear()
     stream = CountedStream(text if stream_type is io.StringIO else text.encode("utf-8"))
@@ -255,6 +246,17 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type)
     assert parsed.definition_name == "SCF"
     assert stream.calls == 1
     assert calls == [text]
+
+    # An explicitly selected schema must not redispatch even on a different selector.
+    from unittest.mock import Mock
+    scf = InputParameters.definition("SCF")
+    parse = Mock(return_value=object())
+    monkeypatch.setattr(scf, "read_from_file", parse)
+    calls.clear()
+    assert scf.from_file(io.StringIO("TASK ARPES")) is parse.return_value
+    parse.assert_called_once()
+    assert parse.call_args.args[0].read() == "TASK ARPES"
+    assert calls == []
 
 
 def test_scalar_task_selector_and_registration_immutability_contract():
