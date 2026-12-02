@@ -91,7 +91,7 @@ def test_from_run_uses_application_adapter(monkeypatch):
 
 def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     manager, record, output = stored_run(tmp_path, file_state=RunFileState.WAITING)
-    expected = object()
+    expected = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     readers = []
 
     def reader_factory(run, input_file, **kwargs):
@@ -112,6 +112,13 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     assert captured["process_result"](ExecutionOutcome(files=files, return_code=0,
                                                        state=RunState.FINISHED)) is expected
     assert readers == [None]
+    from dataclasses import replace
+    committed = replace(record, files=files, file_state=RunFileState.POSTPROCESSED, return_code=None)
+    monkeypatch.setattr(manager.store, "get", lambda *_: pytest.fail("Completion must not re-read history"))
+    captured["callback"](committed, expected)
+    assert expected.run_record is committed and expected.captured_sources_are_current()
+    output.write_text("replacement")
+    assert not expected.captured_sources_are_current()
 
 
 def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_path):

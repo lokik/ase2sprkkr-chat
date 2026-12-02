@@ -51,7 +51,7 @@ def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path, monkeypatch
         captured_at="2026-11-22T00:00:00+00:00",
     ))
     path.write_text("new contents")
-    assert option.actions() == ("open_directory",)
+    assert option.actions() == ("open_unverified", "open_directory")
     monkeypatch.setattr("ase2sprkkr.outputs.result_options._open_system_path",
                         lambda *_: pytest.fail("overwritten file opened"))
     destination.unlink()

@@ -27,6 +27,11 @@ class OutputMatch(Enum):
     YES = "yes"
 
 
+def run_result_version(record):
+    """Identify the immutable capture, independently of lifecycle and availability."""
+    return record.key, record.created_at, record.files.outputs.captured_at, record.return_code
+
+
 class TaskResult:
     """A base class for a result of a runned task (kkrscf executable)"""
 
@@ -68,6 +73,34 @@ class TaskResult:
 
         input_filename = filename_from_file(input_file, None)
         self.input_file = self.files.add_file("input", input_filename)() if input_filename is not None else None
+
+    def _bind_run_record(self, record):
+        """Bind committed provenance; return_code remains the parser's exit status."""
+        self.run_record, self.file_manifest = record, None
+        return self
+
+    @property
+    def native_result_version(self):
+        """Parsed evidence, not a live filesystem or native-state observation.
+
+        A late native state refinement alone does not undo a completed parse;
+        the exit code used by the parser must still match the bound record.
+        """
+        record = self.run_record
+        if record is not None and self.return_code == record.return_code:
+            return run_result_version(record)
+
+    def captured_sources_are_current(self):
+        """Check only the recorded OUT and the input actually selected for parsing."""
+        from .file_provenance import result_file_manifest
+        from .output_only_result import OutputOnlyResult
+        from kkrunner.files.versions import current_input_file
+
+        manifest = result_file_manifest(self)
+        return (manifest is not None and "output" in self.files and self.files["output"].is_current()
+                and (isinstance(self, OutputOnlyResult) or
+                     current_input_file(manifest) == (None if self.input_file is None
+                                                      else os.fspath(self.input_file))))
 
     def _own_workspace(self, workspace):
         """Keep application-owned temporary files until this result is released."""

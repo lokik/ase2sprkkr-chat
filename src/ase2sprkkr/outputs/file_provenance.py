@@ -116,8 +116,7 @@ def register_declared_result_files(result, declarations, manifest):
 
     directory = Path(result.directory)
     captured = tuple(Path(entry.local_path) for entry in manifest.outputs.entries
-                     if entry.kind == "file" and entry.local_path is not None
-                     and entry.availability_state == "available")
+                     if entry.kind == "file" and entry.local_path is not None)
     registered = {}
     for option in result.files.items().values():
         path = Path(option.path())

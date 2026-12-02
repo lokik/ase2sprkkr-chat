@@ -85,7 +85,8 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
     assert calls == []
     if stale:
         source.write_text("replacement")
-    assert manager.retry_postprocessing(ready, processor) == "native output"
+    completed, result = manager.retry_postprocessing(ready, processor)
+    assert result == "native output" and completed.file_state == RunFileState.POSTPROCESSED
     assert calls == [None if stale else str(source)]
 
 

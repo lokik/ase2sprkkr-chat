@@ -175,7 +175,7 @@ def test_raw_cancelled_outcome_reaches_application_callback_without_provenance(p
     outcome = ExecutionOutcome(state=RunState.CANCELLED)
     try:
         # Model the raw terminal result delivered by the execution subsystem.
-        runner.callback(outcome)
+        runner.callback(runner.record, outcome)
         assert completed == [outcome]
         assert not hasattr(outcome, "run_record")
         assert not hasattr(outcome, "file_manifest")

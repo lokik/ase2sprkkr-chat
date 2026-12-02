@@ -308,34 +308,44 @@ class OutputFileOption(OutputOption):
         return self.actions_with_reason()[0]
 
     def actions_with_reason(self):
-        """Return permitted actions and the reason for unusable bytes, if any."""
         path = self.path()
-        directory_action = (
-            ["open_directory"]
-            if os.path.isdir(os.path.dirname(path))
-            else []
-        )
-        # Opening, copying and scientific processing must only use verified
-        # current bytes; directory navigation does not read those bytes.
-        _, reason, usable = self._assess_file()
-        if not usable:
-            return tuple(directory_action), reason or "not_attributed"
-        out = ["open", *directory_action, "copy_to"]
-        file_type = self.file_type
-        if file_type == "agr":
-            out.append("plot")
-        elif file_type:
-            result_class = ResultFile.definitions[file_type].result_class
+        directory_action = ["open_directory"] if os.path.isdir(os.path.dirname(os.path.abspath(path))) else []
+        attribution, reason, usable = self._assess_file()
+        if not usable and not os.path.isfile(path):
+            return tuple(directory_action), reason
+        out = (["open", *directory_action, "copy_to"] if usable
+               else ["open_unverified", *directory_action])
+        plot_action = "plot" if usable else "plot_unverified"
+        if self.file_type == "agr":
+            out.append(plot_action)
+        elif self.file_type:
+            result_class = self.definition().result_class
             if result_class.can_be_plotted():
-                out.append("plot")
-            if result_class.additional_actions:
+                out.append(plot_action)
+            if usable and result_class.additional_actions:
                 owner = self._container.result
                 try:
                     task = owner.task_name if owner is not None else None
                 except ValueError:
                     task = None
                 out.extend(result_class.additional_actions_for_task(task))
-        return tuple(out), None
+        if usable:
+            owner = self._container.result
+            reason = ("imported_provenance" if owner is not None and owner.run_record is None
+                      and self.name.casefold() != "output" and attribution is not FileAttribution.VERIFIED
+                      and owner._imported_manifest else None)
+        return tuple(out), reason
+
+    def open_unverified(self):
+        """Inspect the current pathname without attributing it to this result."""
+        path = self.path()
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        _open_system_path(path)
+
+    def plot_unverified(self, *args, **kwargs):
+        """Plot current data independently, never with the old result's potential."""
+        return read_plottable_file(self.path(), try_only=self.file_type).plot(*args, **kwargs)
 
     def __getattr__(self, name):
         if not name.startswith("_") and self.file_type:

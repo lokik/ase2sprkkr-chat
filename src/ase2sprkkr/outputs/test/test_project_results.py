@@ -200,7 +200,8 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     else:
         # Directory navigation is safe, but scientific/file operations must
         # remain unavailable for missing, replaced or unrecorded artifacts.
-        assert option.actions() == ("open_directory",)
+        assert option.actions() == (("open_directory",) if auxiliary_state == "missing"
+                                    else ("open_unverified", "open_directory", "plot_unverified"))
         destination = tmp_path / "copied.agr"
         for operation in (option.parsed_file, option.open, lambda: option.copy_to(destination)):
             with pytest.raises(OSError, match="Result file"):
@@ -275,8 +276,8 @@ def test_attach_rejects_files_only_finalization(tmp_path, file_state):
         attach_project_run(_Manager(record), record.id)
 
 
-def test_historical_cache_observes_auxiliary_before_parser_runs(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import ResultLoader, project_results
+def test_historical_auxiliary_change_does_not_invalidate_parsed_output(tmp_path, monkeypatch):
+    from ase2sprkkr.outputs import project_results
     from ase2sprkkr.outputs.task_result import TaskResult
 
     output, auxiliary = tmp_path / "run.out", tmp_path / "run.dos"
@@ -300,5 +301,4 @@ def test_historical_cache_observes_auxiliary_before_parser_runs(tmp_path, monkey
 
     monkeypatch.setattr(project_results, "_reader_for_record", lambda *args, **kwargs: Reader())
     result = project_results.load_project_result(_Manager(record), record.id)
-    assert result.files["output"].is_current()
-    assert not ResultLoader().sources_are_current(result)
+    assert result.captured_sources_are_current()

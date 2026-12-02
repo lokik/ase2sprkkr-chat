@@ -29,7 +29,7 @@ class OutputOnlyResult(TaskResult):
             output_file=stdout.local_path,
             task_name=metadata.get("task") or "unknown",
         )
-        self.run_record = record
+        self._bind_run_record(record)
         self.return_code = record.return_code
         self.parse_error = f"{type(parse_error).__name__}: {parse_error}"
 

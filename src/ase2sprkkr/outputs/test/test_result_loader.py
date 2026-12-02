@@ -276,6 +276,7 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     path.write_text("replacement bytes")
     if role in first.files:
         assert not first.files[role].is_current()
+        assert "open_unverified" in first.files[role].actions()
     loader.file_operations.invalidate()
     second = loader.load_file(output)
     assert second is not first

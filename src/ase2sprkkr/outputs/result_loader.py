@@ -250,6 +250,7 @@ class ResultLoader:
             if task is not None:
                 result._task_name = task.lower()
             item = result.files.add_file("input", filename)
+        result.input_file = item.path()
         result.input_parameters = parameters
         item.set_attribution(FileAttribution.LIKELY, observed_version=FileVersion(identity))
 
