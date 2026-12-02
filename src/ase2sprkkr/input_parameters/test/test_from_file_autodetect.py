@@ -90,8 +90,11 @@ def test_class_vs_instance_from_file():
 
 def test_missing_task_selects_scf_and_not_adsi():
     path = _EXAMPLES / "scf.in"
-    text = path.read_text()
-    assert InputParameters.from_file(io.StringIO(text)).definition_name == "SCF"
+    text = path.read_text().replace("ADSI=SCF", "ADSI=CUSTOM").replace("NITER=200", "NITER=80")
+    parsed = InputParameters.from_file(io.StringIO(text))
+    assert parsed.definition_name == parsed.task_name == "SCF"
+    assert parsed.CONTROL.ADSI() == "CUSTOM"
+    assert parsed.SCF.NITER() == 80
 
 
 def test_explicit_ipd_never_autodetects(monkeypatch):
