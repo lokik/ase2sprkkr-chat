@@ -93,7 +93,10 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
 
 
 @pytest.mark.parametrize("tracked", (False, True))
-def test_completion_releases_resources_and_attaches_provenance(prepared, tracked, monkeypatch):
+def test_completion_releases_resources_and_attaches_provenance(tmp_path, prepared, tracked, monkeypatch):
+    prepared.input_file.close()
+    prepared.input_file = prepared._file_resources.enter_context((tmp_path / "run.inp").open("w+"))
+    prepared.input_file.write("print('buffered')\n")
     completed = []
     manager = RunManager(MemoryRunStore()) if tracked else None
     runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
@@ -110,7 +113,9 @@ def test_completion_releases_resources_and_attaches_provenance(prepared, tracked
             finalized(record, result)
 
     runner.callback = complete
+    assert (tmp_path / "run.inp").read_text() == ""
     result = runner.run()
+    assert (tmp_path / "run.out").read_text().strip() == "buffered"
     assert completed == [result]
     assert runner.state is RunState.FINISHED
     assert prepared.closed
@@ -123,30 +128,6 @@ def test_completion_releases_resources_and_attaches_provenance(prepared, tracked
     else:
         assert result.file_manifest is runner.record.files
         assert runner.record.store is None
-
-
-def test_unstarted_runner_never_acquires_prepared_files(prepared):
-    runner = _create_run(prepared)
-    try:
-        runner.close()
-        runner.close()
-        assert not prepared.closed
-        assert not prepared.input_file.closed
-        assert not prepared.output_file.closed
-    finally:
-        prepared.close()
-
-
-def test_prepared_input_handle_is_flushed_under_reservation(tmp_path, prepared):
-    prepared.input_file.close()
-    prepared.input_file = prepared._file_resources.enter_context((tmp_path / "run.inp").open("w+"))
-    prepared.input_file.write("print('buffered')\n")
-    manager = RunManager(MemoryRunStore())
-    runner = _create_run(prepared, execution_manager=manager)
-    assert (tmp_path / "run.inp").read_text() == ""
-    runner.run()
-    assert (tmp_path / "run.out").read_text().strip() == "buffered"
-    assert manager.store.get(runner.id).state is RunState.FINISHED
 
 
 @pytest.mark.parametrize("role", ["input_file", "output_file"])

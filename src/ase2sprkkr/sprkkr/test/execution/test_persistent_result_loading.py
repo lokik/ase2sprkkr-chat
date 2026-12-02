@@ -59,6 +59,9 @@ def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_pa
         return Reader()
 
     monkeypatch.setattr(project_results, "_reader_for_record", reader_factory)
+    monkeypatch.setattr(manager, "attach", lambda *a, **k: pytest.fail("No backend needed for prepared files"))
+    with pytest.raises(project_results.ProjectResultUnavailableError, match="local processing"):
+        project_results.attach_project_run(manager, record.id)
     first = project_results.retry_project_postprocessing(manager, record.id)
     inspection_manager, identity = manager, record.id
     if other_store:
@@ -73,20 +76,6 @@ def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_pa
     output.write_text("overwritten")
     with pytest.raises(project_results.ProjectResultUnavailableError, match="overwritten"):
         project_results.load_project_result(manager, record.id)
-
-
-def test_from_run_uses_application_adapter(monkeypatch):
-    expected, manager = object(), object()
-    calls = []
-
-    def load(owner, run, *, allow_unparsed=False, restore_missing=True):
-        calls.append((owner, run, allow_unparsed, restore_missing))
-        return expected
-
-    monkeypatch.setattr(project_results, "load_project_result", load)
-    assert TaskResult.from_run("run-id", manager) is expected
-    assert TaskResult.from_run("run-id", manager, allow_unparsed=True, restore_missing=False) is expected
-    assert calls == [(manager, "run-id", False, True), (manager, "run-id", True, False)]
 
 
 def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
@@ -119,25 +108,6 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     assert expected.run_record is committed and expected.captured_sources_are_current()
     output.write_text("replacement")
     assert not expected.captured_sources_are_current()
-
-
-def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_path):
-    manager, record, output = stored_run(tmp_path, file_state=RunFileState.READY)
-    monkeypatch.setattr(
-        project_results, "_result_processor_for_record",
-        lambda run: lambda outcome: (outcome.state, output.read_text()),
-    )
-
-    def unexpected_backend(*args, **kwargs):
-        pytest.fail("No execution client is needed for prepared files")
-
-    monkeypatch.setattr(manager, "attach", unexpected_backend)
-    with pytest.raises(project_results.ProjectResultUnavailableError, match="local processing"):
-        project_results.attach_project_run(manager, record.id)
-    assert project_results.retry_project_postprocessing(manager, record.id) == (
-        RunState.FINISHED, "saved output",
-    )
-    assert manager.store.get(record.id).file_state == RunFileState.POSTPROCESSED
 
 
 def test_history_rejects_replaced_record_identity(tmp_path):

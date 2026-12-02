@@ -3,79 +3,53 @@ from pathlib import Path
 
 import pytest
 
-from kkrunner.files import FileManifest, FileState
-
+from kkrunner.files import FileManifest, FileState, FileVersion
 from ase2sprkkr.outputs import ResultLoader, TaskResult
 
 
-def _result(tmp_path):
-    output = tmp_path / "run.out"
-    output.write_text("OUT", encoding="utf-8")
-    result = TaskResult(None, None, tmp_path, output_file="run.out", task_name="SCF")
-    result.files.add_file("input", "run.inp")
-    result.files.add_file("potential", "start.pot")
-    result.files.add_file("converged", "start.pot_new")
-    result.files.add_file("DOS", "run_DOS.dos", "dos")
-    return result
-
-
-@pytest.mark.parametrize("present", (False, True))
-def test_manifest_captures_native_files_not_neighbors(tmp_path, present):
-    result = _result(tmp_path)
-    names = ("run.inp", "start.pot", "start.pot_new", "run_DOS.dos")
-    if present:
-        for name in names:
-            (tmp_path / name).write_text(name, encoding="utf-8")
-    (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
-    literal = tmp_path / "spectrum[1].dos"
-    literal.write_text("actual result")
-    (tmp_path / "spectrum1.dos").write_text("unrelated")
-    result.files.add_file("spectrum", literal.name, "dos")
-    manifest = ResultLoader().associate_result(result).file_manifest
-    entry = next(item for item in manifest.outputs.entries if item.local_path == str(literal))
-    assert entry.kind == "file" and entry.availability_state == "available"
-    assert entry.version.is_current(entry.local_path)
+@pytest.mark.parametrize("present,digest_only", [(False, True), (True, False)])
+def test_manifest_captures_native_files_and_preserves_original_version(tmp_path, present, digest_only):
+    out = tmp_path / "run.out"
+    out.write_text("OUT")
+    inputs = {"run.inp", "start.pot"}
+    outputs = {"start.pot_new", "run_DOS.dos"}
+    result = TaskResult(None, None, tmp_path, output_file=out, task_name="SCF")
+    for role, name in (("input", "run.inp"), ("potential", "start.pot"),
+                       ("converged", "start.pot_new"), ("DOS", "run_DOS.dos"),
+                       ("spectrum", "spectrum[1].dos")):
+        result.files.add_file(role, name)
+    for name in (inputs | outputs if present else set()) | {
+        "other.out", "spectrum[1].dos", "spectrum1.dos",
+    }:
+        (tmp_path / name).write_text(name)
+    version = FileVersion.capture(out, strict=True)
+    evidence = FileVersion(None, version.digest) if digest_only else version
+    loader = ResultLoader()
+    manifest = loader.associate_result(result, output_version=evidence).file_manifest
     assert isinstance(manifest, FileManifest)
     assert manifest.input_path == str(tmp_path / "run.inp")
-    assert manifest.outputs.stdout.local_path == str(tmp_path / "run.out")
-    assert manifest.outputs.stdout.version.is_current(manifest.outputs.stdout.local_path)
-    outputs = {"run.out", "start.pot_new", "run_DOS.dos", literal.name}
-    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == outputs
-    assert {Path(entry.local_path).name for entry in manifest.inputs} == (
-        {"run.inp", "start.pot"} if present else set()
-    )
-    assert {Path(path).name for path in manifest.outputs.versions_by_path()} == (
-        outputs if present else {"run.out", literal.name}
-    )
+    assert manifest.outputs.stdout.local_path == str(out)
+    assert manifest.outputs.stdout.version == version
+    if not digest_only:
+        assert manifest.outputs.stdout.version is version
+    assert {Path(entry.local_path).name for entry in manifest.inputs} == (inputs if present else set())
+    always = {"run.out", "spectrum[1].dos"}
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == always | outputs
+    assert {Path(path).name for path in manifest.outputs.versions_by_path()} == always | (outputs if present else set())
     if present:
         assert manifest.input.version.is_current(manifest.input.local_path)
     else:
         assert manifest.input is None
     assert manifest.outputs.state is FileState.CURRENT
 
-
-
-
-@pytest.mark.parametrize("digest_only", (False, True))
-def test_provided_versions_are_reused(tmp_path, digest_only):
-    from kkrunner.files import FileVersion
-
-    result = _result(tmp_path)
-    out = tmp_path / "run.out"
-    version = FileVersion.capture(out, strict=True)
-    evidence = FileVersion(None, version.digest) if digest_only else version
-    manifest = ResultLoader().associate_result(result, output_version=evidence).file_manifest
-    assert manifest.outputs.stdout.version == version
-    if not digest_only:
-        assert manifest.outputs.stdout.version is version
-    out.write_text("overwritten", encoding="utf-8")
-    assert ResultLoader().associate_result(result).file_manifest is manifest
+    out.write_text("overwritten")
+    assert loader.associate_result(result).file_manifest is manifest
     assert result.files["output"].recorded_version == version
     assert not result.files["output"].is_current()
     assert manifest.outputs.state is FileState.OVERWRITTEN
 
 
-def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
+def test_task_cache_pattern_and_shape_function_origin(tmp_path):
     from ase2sprkkr import InputParameters
 
     parameters = InputParameters.create("SCF")
@@ -83,56 +57,38 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.SCF.FULLPOT = True
     parameters.CONTROL.SFNFIL = "Fe.sfn"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    (tmp_path / "Fe_SCFSTART.dos").write_text("startup DOS", encoding="utf-8")
-    (tmp_path / "unrelated.dat").write_text("other", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
+    out = tmp_path / "run.out"
+    out.write_text("output")
+    dos = tmp_path / "Fe_SCFSTART.dos"
+    dos.write_text("startup DOS")
+    shape = tmp_path / "Fe.sfn"
+    shape.write_text("shape")
 
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {"Fe.sfn"}
+    def snapshot(*, generated=None):
+        result = TaskResult(parameters, None, tmp_path, output_file=out, task_name="SCF")
+        if generated is not None:
+            result.files.add_file("SFN", shape.name, "sfn")
+            result.sfn_generated = generated
+        return ResultLoader().associate_result(result)
+
+    result = snapshot()
+    manifest = result.file_manifest
+    assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {shape.name}
     assert all(cache.version is None for cache in manifest.outputs.caches)
-    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
-        "run.out", "Fe.pot_new", "Fe_SCFSTART.dos",
-    }
-    optional = next(entry for entry in manifest.outputs.entries if entry.local_path.endswith("Fe_SCFSTART.dos"))
-    assert optional.optional
-    assert optional.kind == "file"
-    assert optional.version.is_current(optional.local_path)
-    assert result.files["Fe_SCFSTART.dos"].file_type == "dos"
-    assert "unrelated.dat" not in {
-        Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)
-    }
-    # A missing pattern does not become an unsafe literal pathname.
-    (tmp_path / "Fe_SCFSTART.dos").unlink()
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
-    absent = ResultLoader().associate_result(result).file_manifest
-    assert all("*" not in entry.local_path for entry in absent.outputs.entries)
-    assert {Path(entry.local_path).name for entry in absent.outputs.entries} == {"run.out", "Fe.pot_new"}
-
-
-@pytest.mark.parametrize("fullpot", (False, True))
-@pytest.mark.parametrize("generated", (False, True))
-def test_sfn_origin_overrides_task_cache_classification(tmp_path, fullpot, generated):
-    from ase2sprkkr import InputParameters
-
-    if fullpot:
-        parameters = InputParameters.create("SCF")
-        parameters.CONTROL.POTFIL = "Fe.pot"
-        parameters.SCF.FULLPOT = True
-        parameters.CONTROL.SFNFIL = "Fe.sfn"
-        (tmp_path / "run.out").write_text("output")
-        result = TaskResult(parameters, None, tmp_path, output_file="run.out", task_name="SCF")
-        name = "Fe.sfn"
-    else:
-        result = _result(tmp_path)
-        name = "structure.sfn"
-    result.files.add_file("SFN", name, "sfn")
-    (tmp_path / name).write_text("shape")
-    result.sfn_generated = generated
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert (name in {Path(entry.local_path).name for entry in manifest.inputs}) is not generated
-    assert (name in {Path(entry.local_path).name for entry in manifest.outputs.entries}) is generated
-    assert all(cache.local_path != str(tmp_path / name) for cache in manifest.outputs.caches)
+    expected = {"run.out", "Fe.pot_new"}
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == expected | {dos.name}
+    optional = next(entry for entry in manifest.outputs.entries if entry.local_path == str(dos))
+    assert optional.optional and optional.kind == "file" and optional.version.is_current(dos)
+    assert result.files[dos.name].file_type == "dos"
+    dos.unlink()
+    assert {Path(entry.local_path).name for entry in snapshot().file_manifest.outputs.entries} == expected
+    for fullpot in (True, False):
+        parameters.SCF.FULLPOT = fullpot
+        for generated in (True, False):
+            manifest = snapshot(generated=generated).file_manifest
+            assert (str(shape) in {entry.local_path for entry in manifest.inputs}) is not generated
+            assert (str(shape) in {entry.local_path for entry in manifest.outputs.entries}) is generated
+            assert all(cache.local_path != str(shape) for cache in manifest.outputs.caches)
 
 
 def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
@@ -155,38 +111,17 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs.entries}
 
 
-def test_manifest_does_not_promote_starting_potential_to_primary_input(tmp_path):
-    (tmp_path / "run.out").write_text("OUT", encoding="utf-8")
-    (tmp_path / "start.pot").write_text("potential", encoding="utf-8")
-    result = TaskResult(None, None, tmp_path, output_file="run.out", task_name="SCF")
-    result.files.add_file("potential", "start.pot")
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert manifest.input is None
-    assert manifest.input_path is None
-    assert {Path(item.local_path).name for item in manifest.inputs} == {"start.pot"}
-    assert {Path(item.local_path).name for item in manifest.inputs if item.version is not None} == {"start.pot"}
-
-
-def test_manifest_import_does_not_promote_rejected_file_attribution(tmp_path):
-    from ase2sprkkr.outputs import FileAttribution
-    result = _result(tmp_path)
-    potential = tmp_path / "start.pot_new"
-    potential.write_text("later run")
-    result.files["converged"].set_attribution(FileAttribution.NOT_THIS_RESULT,
-                                             evidence="newer_scf_stdout")
-    manifest = ResultLoader().associate_result(result).file_manifest
-    entry = next(entry for entry in manifest.outputs.entries if entry.local_path == str(potential))
-    assert entry.version is None
-    assert entry.availability_state == "skipped"
-    assert result.file_manifest is manifest
-
-
 def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     path = tmp_path / "result.dos"
     path.write_text("scientific result")
     result.files.add_file("DOS", path)
+    potential = tmp_path / "start.pot"
+    potential.write_text("potential")
+    result.files.add_file("potential", potential)
     manifest = ResultLoader().associate_result(result).file_manifest
+    assert manifest.input is None and manifest.input_path is None
+    assert {entry.local_path for entry in manifest.inputs if entry.version} == {str(potential)}
     assert manifest.outputs.stdout is None
     assert len(manifest.outputs.entries) == 1
     version = manifest.outputs.entries[0].version

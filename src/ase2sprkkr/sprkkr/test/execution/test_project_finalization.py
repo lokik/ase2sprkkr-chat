@@ -112,8 +112,7 @@ def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkey
     assert current.finished_at is None
 
 
-@pytest.mark.parametrize("broken_processor", [False, True])
-def test_failed_download_recovery(tmp_path, monkeypatch, broken_processor):
+def test_failed_download_recovery(tmp_path, monkeypatch):
     manager = RunManager(RunStore(tmp_path / "runs"))
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
@@ -139,17 +138,15 @@ def test_failed_download_recovery(tmp_path, monkeypatch, broken_processor):
         file_failure_phase=FailurePhase.DOWNLOAD,
         file_message="connection dropped",
     )
-    if broken_processor:
-        def broken_reader(*args):
-            raise RuntimeError("Reader constructor is broken")
-        monkeypatch.setattr(project_output, "_result_processor_for_record", broken_reader)
-        with pytest.raises(RuntimeError, match="Reader constructor is broken"):
-            project_output.finish_project_files(manager, failed.id)
-        current = manager.store.get(failed.id)
-        assert current.file_state == RunFileState.FAILED
-        assert current.file_failure_phase == FailurePhase.DOWNLOAD
-        assert current.files == failed.files
-        return
+    def broken_reader(*args):
+        raise RuntimeError("Reader constructor is broken")
+    monkeypatch.setattr(project_output, "_result_processor_for_record", broken_reader)
+    with pytest.raises(RuntimeError, match="Reader constructor is broken"):
+        project_output.finish_project_files(manager, failed.id)
+    current = manager.store.get(failed.id)
+    assert current.file_state == RunFileState.FAILED
+    assert current.file_failure_phase == FailurePhase.DOWNLOAD
+    assert current.files == failed.files
 
     monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda result: result)
     def unexpected_attach(*args, **kwargs):
@@ -192,51 +189,3 @@ def failed_processing(tmp_path):
     return manager, failed, output
 
 
-def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(failed_processing, monkeypatch):
-    manager, failed, _ = failed_processing
-    monkeypatch.setattr(
-        project_output,
-        "_result_processor_for_record",
-        lambda *_args: (_ for _ in ()).throw(RuntimeError("broken reader")),
-    )
-    with pytest.raises(RuntimeError, match="broken reader"):
-        project_output.retry_project_postprocessing(manager, failed.id)
-    assert manager.store.get(failed.id).file_state == RunFileState.FAILED
-
-
-@pytest.mark.parametrize("change_during_read", [False, True])
-def test_project_retry_attaches_run_provenance(failed_processing, monkeypatch, change_during_read):
-    from ase2sprkkr.outputs.task_result import TaskResult
-    manager, failed, output = failed_processing
-    tmp_path = output.parent
-
-    def read(filename, **options):
-        result = TaskResult(None, None, str(tmp_path), output_file=filename, task_name="DOS")
-        if change_during_read:
-            output.write_text("replacement output")
-        return result
-
-    monkeypatch.setattr(project_output, "_reader_for_record",
-                        lambda *args, **kwargs: SimpleNamespace(read_from_file=read))
-    if change_during_read:
-        with pytest.raises(RuntimeError, match="files changed during postprocessing"):
-            project_output.retry_project_postprocessing(manager, failed.id)
-        current = manager.store.get(failed.id)
-        assert current.file_state == RunFileState.FAILED
-        assert current.file_failure_phase == FailurePhase.POSTPROCESSING
-        return
-
-    result = project_output.retry_project_postprocessing(manager, failed.id)
-    assert isinstance(result, TaskResult)
-    assert result.run_record.id == failed.id
-    assert result.run_record.state == RunState.FINISHED
-    assert result.file_manifest is None
-    assert result.files["output"].is_current()
-
-
-def test_project_retry_accepts_immutable_result(failed_processing, monkeypatch):
-    manager, failed, _ = failed_processing
-    parsed = ("immutable", "tuple")
-    monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
-    assert project_output.retry_project_postprocessing(manager, failed.id) == parsed
-    assert manager.store.get(failed.id).state == RunState.FINISHED

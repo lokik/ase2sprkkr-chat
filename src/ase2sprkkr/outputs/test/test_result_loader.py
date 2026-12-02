@@ -87,6 +87,9 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert older.files["converged"].attributed_to == second.resolve()
     assert older.files["converged"].attribution_evidence == "newer_scf_stdout"
     assert older.files["converged"].recorded_version is None
+    rejected = next(entry for entry in older.file_manifest.outputs.entries
+                    if entry.local_path == str(potential))
+    assert rejected.version is None and rejected.availability_state == "skipped"
     assert newer.files["converged"].attribution_details() == (FileAttribution.LIKELY, "import_manifest")
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
     with pytest.raises(OSError, match="Result file"):

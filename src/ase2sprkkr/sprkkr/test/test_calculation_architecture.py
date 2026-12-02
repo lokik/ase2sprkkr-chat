@@ -44,6 +44,13 @@ def test_preparation_snapshots_parameters_and_effective_task(tmp_path, fe_bulk, 
         original_ne = snapshot.ENERGY.NE()
         parameters.ENERGY.NE = original_ne + 1
         assert snapshot.ENERGY.NE() == original_ne
+        runner = prepared.create_run(result_context=calculator, profile=calculator.profile)
+        assert runner.spec.directory == str(tmp_path)
+        assert runner.spec.files.input_path == prepared.input_file.name
+        assert runner.spec.argv == (snapshot.task_definition.executable,)
+        runner.close()
+        runner.close()
+        assert not prepared.closed and not prepared.input_file.closed
     finally:
         prepared.close()
 
@@ -58,26 +65,6 @@ def test_preparation_requires_task_definition(monkeypatch, tmp_path, fe_bulk):
 
     with pytest.raises(RuntimeError, match="detached parameters cannot be prepared"):
         calculator.prepare(output_file=False, allow_temporary_files=True)
-
-
-def test_prepared_calculation_constructs_its_runner(tmp_path, fe_bulk):
-    calculator = _calculator(fe_bulk, directory=tmp_path)
-    prepared = calculator.prepare(output_file=False)
-
-    task = prepared.input_parameters.task_definition_required()
-    runner = prepared.create_run(
-        result_context=calculator,
-        profile=calculator.profile,
-    )
-
-    assert runner.spec.directory == str(tmp_path)
-    assert runner.spec.files.input_path == prepared.input_file.name
-    assert runner.spec.argv == (task.executable,)
-
-    runner.close()
-    assert not prepared.closed
-    prepared.close()
-    assert prepared.closed
 
 
 @pytest.mark.parametrize("temporary", (False, True))
