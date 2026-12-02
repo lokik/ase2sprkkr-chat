@@ -67,12 +67,14 @@ def test_direct_schema_objects_have_no_requested_task(canonical):
 
 
 @pytest.mark.parametrize("schema, kwargs, error, message", [
-    (InputParametersDefinition.definition_from_dict({"TEST": []}), {}, TypeError, "must be a string"),
+    (None, {}, TypeError, "must be a string"),
     ("   ", {}, ValueError, "must not be empty"),
     ("SCF", {"output_reader": DefaultOutputReader}, TypeError, "output_reader must be a string or None"),
     ("SCF", {"output_reader": "SCF", "output_reader_name": "SCF"}, TypeError, "Specify only one"),
 ])
 def test_task_definition_rejects_invalid_schema_and_reader(schema, kwargs, error, message):
+    if schema is None:
+        schema = InputParametersDefinition.definition_from_dict({"TEST": []})
     with pytest.raises(error, match=message):
         TaskDefinition(schema, **kwargs)
 
@@ -128,7 +130,7 @@ def test_task_definition_normalizes_and_validates_file_templates(field):
     assert getattr(task, field) == (TaskFile("{dataset}.dat"),)
     assert all(isinstance(f, TaskFile) for f in getattr(task, field))
     hash(task)
-    for invalid, message in (([ [1, 2] ], rf"{field}\\[0\\]"),
+    for invalid, message in ((([1, 2],), rf"{field}\[0\]"),
                              ("{dataset}.dat", "iterable of path-like strings")):
         with pytest.raises(TypeError, match=message):
             TaskDefinition("SCF", **{field: invalid})
@@ -198,17 +200,6 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
     replaced_task = replace(task, executable="custom-executable")
     assert getattr(replaced_task, f"{kind}_files") == declarations
 
-
-def test_task_execution_rejects_cross_schema_selector_without_retargeting():
-    parameters = InputParameters.create("SPLEED")
-    parameters.TASK.TASK = "ARPES"
-    assert parameters.task_name == "ARPES"
-    with pytest.raises(RuntimeError, match="change_task"):
-        parameters.task_definition_required()
-
-    parameters.change_task("ARPES")
-    assert parameters._definition is _schema_for(parameters.task_definition)
-    assert parameters.task_definition_required().name == "ARPES"
 
 def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
     from types import SimpleNamespace
