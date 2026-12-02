@@ -189,3 +189,48 @@ def failed_processing(tmp_path):
     return manager, failed, output
 
 
+@pytest.mark.parametrize("kind", ["task-result", "changed-output", "tuple"])
+def test_project_retry_publishes_result(failed_processing, monkeypatch, kind):
+    from ase2sprkkr.outputs.task_result import TaskResult
+
+    manager, failed, output = failed_processing
+
+    def broken_reader(*args):
+        raise RuntimeError("broken reader")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(project_output, "_result_processor_for_record", broken_reader)
+        with pytest.raises(RuntimeError, match="broken reader"):
+            project_output.retry_project_postprocessing(manager, failed.id)
+        assert manager.store.get(failed.id).file_state == RunFileState.FAILED
+
+    parsed = ("immutable", "tuple") if kind == "tuple" else TaskResult(
+        None, None, output.parent, output_file=output, task_name="DOS")
+
+    def read(filename, **options):
+        if kind == "changed-output":
+            output.write_text("replacement output")
+        return parsed
+
+    if kind == "tuple":
+        monkeypatch.setattr(project_output, "_result_processor_for_record",
+                            lambda *_: lambda outcome: parsed)
+    else:
+        monkeypatch.setattr(project_output, "_reader_for_record",
+                            lambda *args, **kwargs: SimpleNamespace(read_from_file=read))
+    if kind == "changed-output":
+        with pytest.raises(RuntimeError, match="files changed during postprocessing"):
+            project_output.retry_project_postprocessing(manager, failed.id)
+        current = manager.store.get(failed.id)
+        assert current.file_state == RunFileState.FAILED
+        assert current.file_failure_phase == FailurePhase.POSTPROCESSING
+        return
+    result = project_output.retry_project_postprocessing(manager, failed.id)
+    assert result is parsed
+    current = manager.store.get(failed.id)
+    assert current.state == RunState.FINISHED
+    assert current.file_state == RunFileState.POSTPROCESSED
+    if kind == "task-result":
+        assert result.run_record == current
+        assert result.file_manifest is None
+        assert result.files["output"].is_current()
