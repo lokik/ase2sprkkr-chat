@@ -15,7 +15,7 @@ from ...potentials.potentials import Potential
 from ..readers.bsf import BsfResult
 from ..readers.dos import DosResult
 from ..readers.jxc import JxcOutputReader
-from ..readers.scf import ScfResult, atomic_types_definition
+from ..readers.scf import ScfResult
 from ..task_result import TaskResult
 
 
@@ -72,19 +72,6 @@ class TestOutput:
         no_output.files.add_file("output", filename)
         assert no_output.output_file is no_output.files["output"]()
 
-    def test_scf_atomic_types(self):
-        atomic_types_definition.parse(
-            """  33 E= 0.6083 0.0000          IT=   1  Li_1
-         DOS      NOS     P_spin   m_spin    P_orb    m_orb    B_val      B_core
-  s    0.4387   0.0296    0.0000   0.0000   0.00000  0.00000    0.00 s      0.00
-  p    1.2579   0.0962    0.0000   0.0000   0.00000  0.00000    0.00 ns     0.00
-  d    0.6886   0.0926    0.0000   0.0000   0.00000  0.00000    0.00 cor    0.00
-  f    0.3427   0.0476    0.0000   0.0000   0.00000  0.00000    0.00
- sum   2.7279   0.2660    0.0000   0.0000   0.00000  0.00000    0.00 v+c    0.00
- E_band         0.11559127 [Ry]
-dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000000000000"""
-        )
-
     def test_output(self):
         directory = os.path.realpath(EXAMPLES)
         filename = FilePath("scf.out", directory)
@@ -93,7 +80,11 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         assert os.fspath(result.output_file) == result.path_to("output") == os.path.join(directory, "scf.out")
 
         assert result.iterations[-1]["energy"]["EMIN"]() == -0.5
-        assert len(result.iterations[-1]["atomic_types"]) == 2
+        atomic_types = result.iterations[-1]["atomic_types"]
+        assert len(atomic_types) == 2
+        for atom in atomic_types.values():
+            assert len(atom.orbitals()) >= 4
+            assert len(atom["dipole moment"]()[1]) == 3
         assert result.iterations[0].converged() is False
         assert result.iterations[-1].converged() is True
         values = result.output_values

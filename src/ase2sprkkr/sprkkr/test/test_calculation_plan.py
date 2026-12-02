@@ -110,13 +110,24 @@ def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, materiali
     work = tmp_path / "work"
     work.mkdir()
     calculator = _calculator(work)
-    with open("outside.inp", "w+") as input_file, open("outside.out", "w+b") as output_file:
+    from ...input_parameters.input_parameters import InputParameters
+
+    with (open("outside.inp", "w+") as input_file,
+          open("outside.pot", "w+") as potential_file,
+          open("outside.out", "w+b") as output_file):
         prepare = calculator.prepare if materialize else calculator.plan
-        plan = prepare(input_file=input_file, potential_file="case.pot", output_file=output_file)
+        plan = prepare(input_file=input_file, potential_file=potential_file, output_file=output_file)
         runner = plan.create_run(profile=calculator.profile)
         try:
             files = runner.record.files
             assert files.input_path == str(tmp_path / "outside.inp") and files.input.write
+            assert plan.potential_file == str(tmp_path / "outside.pot")
+            assert str(tmp_path / "outside.pot") in {entry.local_path for entry in files.inputs}
+            if materialize:
+                assert plan.input_file is input_file
+                input_file.flush()
+                saved = InputParameters.from_file("outside.inp")
+                assert saved.CONTROL.POTFIL() == "../outside.pot"
             assert files.outputs.stdout.local_path == str(tmp_path / "outside.out")
             assert files.outputs.stderr.local_path == str(tmp_path / "outside.out.err")
             assert not (work / "outside.inp").exists()
@@ -207,5 +218,3 @@ def test_reused_input_changed_after_planning_is_rejected_before_writes(tmp_path,
         assert not (tmp_path / "new.out").exists()
     finally:
         plan.close()
-
-
