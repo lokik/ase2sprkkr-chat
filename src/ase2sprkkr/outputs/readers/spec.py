@@ -10,7 +10,8 @@ from typing import Dict
 
 from ..task_result import KkrOutputReader
 from .arpes import ArpesResult
-from .default import DefaultOutputParser, ObservedHeaderStream
+from .default import DefaultOutputParser
+from ...common.process_output_reader import ObservedLineStream
 from ...common.decorators import cached_property
 
 
@@ -185,7 +186,7 @@ class SpecOutputParser(DefaultOutputParser):
                 if on_line is not None:
                     on_line(line)
 
-            await self.read_commons(ObservedHeaderStream(stdout, observe), result)
+            await self.read_commons(ObservedLineStream(stdout, observe), result)
             result._body_offset = capture.tell()
             async for line in stdout:
                 observe(line.decode("utf-8"))

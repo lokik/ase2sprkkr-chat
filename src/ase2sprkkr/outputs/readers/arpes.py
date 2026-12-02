@@ -1,7 +1,8 @@
 """The ARPES reader and result."""
 
 from ..task_result import TaskResult, KkrOutputReader
-from .default import DefaultOutputParser, ObservedHeaderStream
+from .default import DefaultOutputParser
+from ...common.process_output_reader import LineProgressParser, ObservedLineStream
 from ...common.decorators import cached_property
 import warnings
 import re
@@ -195,31 +196,12 @@ class ArpesOutputParser(DefaultOutputParser):
             self.emit_info("arpes_finished", None)
 
     async def read_output(self, stdout, result):
-        await self.read_commons(ObservedHeaderStream(stdout, self.observe_line), result)
-        result.output_lines = []
-        async for raw_line in stdout:
-            line = raw_line.decode("utf-8", errors="replace").rstrip()
-            result.output_lines.append(line)
-            self.observe_line(line)
-        return result
+        await self.read_commons(ObservedLineStream(stdout, self.observe_line), result)
+        return await self.read_output_lines(stdout, result, self.observe_line)
 
 
-class ArpesProgressParser(ArpesOutputParser):
+class ArpesProgressParser(LineProgressParser, ArpesOutputParser):
     """Incremental INFO parsing for live stdout and stored-job replays."""
-
-    def __init__(self, on_info=None, print_info=False):
-        super().__init__(print_info=print_info, on_info=on_info)
-        self._partial = ""
-
-    def feed(self, text):
-        *lines, self._partial = (self._partial + text).split("\n")
-        for line in lines:
-            self.observe_line(line)
-
-    def finish(self):
-        if self._partial:
-            self.observe_line(self._partial)
-            self._partial = ""
 
 
 class ArpesOutputReader(KkrOutputReader):

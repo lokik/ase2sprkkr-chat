@@ -5,7 +5,9 @@ import threading
 import pytest
 
 from ..async_utils import run_coro_sync
-from ..process_output_reader import AsyncioFileReader, ProcessOutputParser
+from ..process_output_reader import (
+    AsyncioFileReader, ProcessOutputParser, LineProgressParser, ObservedLineStream,
+)
 
 
 class _OutputParser(ProcessOutputParser):
@@ -114,3 +116,33 @@ def test_explicit_exit_status_is_preserved(return_code):
     assert _OutputParser().read_from_file(output, error, return_code=return_code) == (
         b"out\n", b"err\n", return_code,
     )
+
+def test_observed_line_stream_preserves_structured_reads():
+    async def check():
+        source = asyncio.StreamReader()
+        source.feed_data(b"first  \nraw table ENDlast\n")
+        source.feed_eof()
+        observed = []
+        stream = ObservedLineStream(source, observed.append)
+        assert await stream.readline() == b"first  \n"
+        assert await stream.readuntil(b"END") == b"raw table END"
+        assert await stream.readline() == b"last\n"
+        assert await stream.readline() == b""
+        assert observed == ["first  \n", "last\n"]
+
+    asyncio.run(check())
+
+
+def test_progress_line_framing_keeps_partial_text_and_flushes_once():
+    class Parser(LineProgressParser, ProcessOutputParser):
+        def observe_line(self, line):
+            self.emit_info("line", line)
+
+    lines = []
+    parser = Parser(lambda **event: lines.append(event["data"]))
+    parser.feed("one\n\ntw")
+    parser.feed("o\nlast")
+    assert lines == ["one", "", "two"]
+    parser.finish()
+    parser.finish()
+    assert lines == ["one", "", "two", "last"]

@@ -4,6 +4,7 @@ import warnings
 import re
 from dataclasses import dataclass
 
+from ...common.process_output_reader import LineProgressParser
 from ..task_result import TaskResult, KkrOutputReader
 from ..sprkkr_output_reader import SprKkrOutputParser
 from ...common.decorators import cached_property
@@ -220,22 +221,11 @@ class JxcOutputParser(SprKkrOutputParser):
         # prints it only when DGEEV succeeds. Do not warn on valid output.
 
 
-class JxcProgressParser(JxcOutputParser):
+class JxcProgressParser(LineProgressParser, JxcOutputParser):
     """Incremental JXC INFO reader for raw output chunks and remote replays."""
 
-    def __init__(self, on_info=None, print_info=False):
-        super().__init__(print_info=print_info, on_info=on_info)
-        self._partial = ""
-
-    def feed(self, text):
-        *lines, self._partial = (self._partial + text).split("\n")
-        for line in lines:
-            self._consume_line(line.encode("utf8"))
-
-    def finish(self):
-        if self._partial:
-            self._consume_line(self._partial.encode("utf8"))
-            self._partial = ""
+    def observe_line(self, line):
+        self._consume_line(line.encode("utf8"))
 
 
 class JxcOutputReader(KkrOutputReader):

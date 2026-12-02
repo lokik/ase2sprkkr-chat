@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
+from ...common.process_output_reader import LineProgressParser
 from .spec import SpecOutputParser, SpecOutputReader, SpleedDiagram, SpleedIntensity
 
 
@@ -89,22 +90,8 @@ class SpleedOutputParser(SpecOutputParser):
         return result
 
 
-class SpleedProgressParser(SpleedOutputParser):
+class SpleedProgressParser(LineProgressParser, SpleedOutputParser):
     """Consume arbitrary stdout chunks, including attached-run replays."""
-
-    def __init__(self, on_info=None, print_info=False):
-        super().__init__(print_info=print_info, on_info=on_info)
-        self._partial = ""
-
-    def feed(self, text):
-        *lines, self._partial = (self._partial + text).split("\n")
-        for line in lines:
-            self.observe_line(line)
-
-    def finish(self):
-        if self._partial:
-            self.observe_line(self._partial)
-            self._partial = ""
 
 
 class SpleedOutputReader(SpecOutputReader):
