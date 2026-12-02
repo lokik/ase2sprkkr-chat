@@ -18,7 +18,7 @@ def saved_run(tmp_path):
     output.write_text("VERSION SPR-KKR\nSCF iteration 1\n")
     files = FileManifest(
         outputs=OutputFiles(
-            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, strict=True)),),
             stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
@@ -149,7 +149,7 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
     output.write_text("SPR-KKR output was truncated before the FILES section\n")
     files = FileManifest(
         outputs=OutputFiles(
-            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, strict=True)),),
             stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
