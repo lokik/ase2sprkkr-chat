@@ -360,43 +360,18 @@ class TaskResult:
         task_files.update({name: value for name, value in visible.items() if not value.file_type})
         return task_files
 
-    def to_file_manifest(
-        self,
-        *,
-        output_path=None,
-        potential_path=None,
-        result_files=None,
-        output_version=None,
-        selection=None,
-    ):
-        """Return the authoritative manifest, capturing standalone results once.
+    def to_file_manifest(self, *, output_path=None, potential_path=None,
+                         result_files=None, output_version=None):
+        """Return the authoritative manifest, assembling an external result once."""
+        from .file_provenance import result_file_manifest
+        from .result_loader import ResultLoader
 
-        A standalone snapshot records present bytes, not proof of their original
-        calculation provenance. The result owns that snapshot thereafter; it
-        never creates a run. Use capture_result_file_manifest for an unbound
-        snapshot of a result still being assembled.
-        """
-        from .file_provenance import (capture_result_file_manifest, result_file_manifest,
-                                      task_file_declarations, register_declared_result_files)
-
-        existing = result_file_manifest(self)
-        if existing is not None:
-            return existing
-        task_declarations = task_file_declarations(self) if selection is None else None
-        manifest = capture_result_file_manifest(
-            self,
-            output_path=output_path,
-            potential_path=potential_path,
-            result_files=result_files,
-            output_version=output_version,
-            selection=selection,
-            task_declarations=task_declarations,
-        )
-        self.file_manifest = manifest
-        self._imported_manifest = True
-        if task_declarations is not None:
-            register_declared_result_files(self, task_declarations[1].get("output", ()), manifest)
-        return manifest
+        if result_file_manifest(self) is None and self.run_record is None:
+            ResultLoader().associate_result(
+                self, output_path=output_path, potential_path=potential_path,
+                result_files=result_files, output_version=output_version,
+            )
+        return result_file_manifest(self)
 
     @classmethod
     def from_file(cls, file):

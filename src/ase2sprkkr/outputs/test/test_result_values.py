@@ -48,7 +48,7 @@ def test_dos_data_is_presented_but_log_and_input_are_not(tmp_path, monkeypatch):
     monkeypatch.setattr(InputParameters, "output_files", unexpected)
     monkeypatch.setattr(p.input_parameters_registry, "files_for_task", unexpected)
     assert list(result.result_values) == ["DOS"]
-    assert set(result.output_values) == {"DOS", "output", "input"}
+    assert set(result.output_values) == {"DOS", "output", "input", "potential"}
 
 
 def test_jxc_result_patterns_include_multiple_agr_outputs(tmp_path):
@@ -73,7 +73,7 @@ def test_result_values_deduplicates_parser_aliases_for_same_output(tmp_path):
     result.files.add_file("DOS", "Fe_DOS.dos", "dos")
     result.files.add_file("alias", "Fe_DOS.dos", "dos")
     _assemble(result)
-    assert len(result.output_values) == 2
+    assert len([file for file in result.output_values.values() if file.path().endswith('.dos')]) == 2
     assert len(result.result_values) == 1
     assert next(iter(result.result_values)) == "DOS"
 

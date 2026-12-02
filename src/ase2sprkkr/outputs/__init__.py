@@ -1,7 +1,6 @@
 """SPR-KKR output readers and project-result reconstruction helpers."""
 
 from .file_provenance import (
-    capture_result_file_manifest,
     result_file_version,
 )
 from .output_detection import looks_like_scf_output
@@ -30,7 +29,6 @@ __all__ = [
     "OutputMatch",
     "attach_project_run",
     "finish_project_files",
-    "capture_result_file_manifest",
     "load_project_result",
     "looks_like_scf_output",
     "retry_project_postprocessing",

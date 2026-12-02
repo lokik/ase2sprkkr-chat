@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 import os
@@ -255,42 +254,4 @@ def import_declarations(result, parameters, declarations, *, output_path=None, p
     )
 
 
-def capture_result_file_manifest(
-    result: TaskResult, *, output_path=None, potential_path=None,
-    result_files: Mapping[str, FileVersion] | None = None,
-    output_version: FileVersion | None = None,
-    selection: FileManifest | None = None,
-    task_declarations=None,
-) -> FileManifest:
-    """Capture external members with the same materializer as a real run."""
-    from kkrunner.files.availability import capture_local_manifest
-
-    existing = result_file_manifest(result)
-    if existing is not None:
-        return existing
-    directory = Path(result.directory).expanduser().absolute()
-
-    def absolute(path):
-        return os.path.abspath(directory / Path(path).expanduser())
-
-    known = {absolute(path): version for path, version in (result_files or {}).items()}
-    output = output_path if output_path is not None else result.output_file
-    if output is not None and output_version is not None:
-        known[absolute(output)] = output_version
-    excluded = set()
-    for option in result.files.items().values():
-        path = absolute(option.path())
-        if not option.is_current():
-            excluded.add(path)
-        elif option.observed_version is not None:
-            known.setdefault(path, option.observed_version)
-    if selection is None:
-        if task_declarations is None:
-            task_declarations = task_file_declarations(result)
-        selection = import_declarations(result, *task_declarations,
-                                        output_path=output_path, potential_path=potential_path, extra_paths=known)
-    return capture_local_manifest(selection, versions=known, excluded=excluded,
-                                  require_outputs=result.return_code in (None, 0))
-
-
-__all__ = ["capture_result_file_manifest", "manifest_file_version", "result_file_version"]
+__all__ = ["manifest_file_version", "result_file_version"]
