@@ -1,9 +1,18 @@
 """Scientifically meaningful result tabs are selected by task metadata."""
+from pathlib import Path
+
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.outputs.task_result import TaskResult
 
 
+def _assemble(result):
+    for option in result.files.items().values():
+        Path(option.path()).touch()
+    result.to_file_manifest()
+
+
 def _result(parameters, directory):
+    parameters.CONTROL.POTFIL = "Fe.pot"
     return TaskResult(
         parameters, None, str(directory), task_name=parameters.task_name
     )
@@ -16,12 +25,13 @@ def test_scf_potential_and_command_log_remain_managed_but_not_result_tabs(tmp_pa
     result.files.add_file("potential-new", "Fe.pot_new")
     result.files.add_file("output", "Fe_SCF.out")
 
+    _assemble(result)
     assert "potential-new" in result.output_values
     assert "output" in result.output_values
     assert result.result_values == {}
 
 
-def test_dos_data_is_presented_but_log_and_input_are_not(tmp_path):
+def test_dos_data_is_presented_but_log_and_input_are_not(tmp_path, monkeypatch):
     p = InputParameters.create("DOS")
     p.CONTROL.DATASET = "Fe"
     result = _result(p, tmp_path)
@@ -29,6 +39,14 @@ def test_dos_data_is_presented_but_log_and_input_are_not(tmp_path):
     result.files.add_file("output", "Fe_DOS.out")
     result.files.add_file("input", "Fe_DOS.inp")
 
+    _assemble(result)
+
+    def unexpected(*args):
+        raise AssertionError("Presentation must not resolve scientific declarations")
+
+    monkeypatch.setattr(InputParameters, "result_files", unexpected)
+    monkeypatch.setattr(InputParameters, "output_files", unexpected)
+    monkeypatch.setattr(p.input_parameters_registry, "files_for_task", unexpected)
     assert list(result.result_values) == ["DOS"]
     assert set(result.output_values) == {"DOS", "output", "input"}
 
@@ -43,6 +61,7 @@ def test_jxc_result_patterns_include_multiple_agr_outputs(tmp_path):
     result.files.add_file("plot2", "Fe_JXC_XCPLTEN_Jij_y.agr", "agr")
     result.files.add_file("unrelated", "Fe_JXC_tmp.dat")
 
+    _assemble(result)
     assert set(result.result_values) == {"jxc", "plot1", "plot2"}
     assert "unrelated" in result.output_values
 
@@ -53,6 +72,7 @@ def test_result_values_deduplicates_parser_aliases_for_same_output(tmp_path):
     result = _result(p, tmp_path)
     result.files.add_file("DOS", "Fe_DOS.dos", "dos")
     result.files.add_file("alias", "Fe_DOS.dos", "dos")
+    _assemble(result)
     assert len(result.output_values) == 2
     assert len(result.result_values) == 1
     assert next(iter(result.result_values)) == "DOS"

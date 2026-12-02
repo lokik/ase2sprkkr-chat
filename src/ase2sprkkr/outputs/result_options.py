@@ -75,6 +75,8 @@ class FileAttribution(Enum):
 
 
 class OutputFileOption(OutputOption):
+    scientific = False
+
     def __init__(self, definition, container=None, value=None):
         super().__init__(definition, container, value)
         self.clear_attribution()

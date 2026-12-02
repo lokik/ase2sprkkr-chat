@@ -87,7 +87,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     late.write_bytes(b"unrelated DOS")
     declaration = SimpleNamespace(
         pathname=str(tmp_path / "*.dos" if kind == "pattern" else late),
-        kind=kind, optional=True, type="dos", collect=True,
+        kind=kind, optional=True, type="dos", collect=True, scientific=True,
     )
     monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: (declaration,))
     reader = parameters.output_reader(directory=str(tmp_path))
@@ -107,6 +107,9 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     paths = {item.path() for item in result.files.items().values()}
     assert str(late) not in paths
     assert (str(selected) in paths) == (kind == "pattern")
+    assert {file.path() for file in result.result_values.values()} == (
+        {str(selected)} if kind == "pattern" else set()
+    )
 
 
 @pytest.mark.parametrize("return_code", (0, 1))
@@ -266,6 +269,7 @@ def test_recorded_spectra_do_not_adopt_later_files(tmp_path, monkeypatch):
     reopened = reader.read_from_file(output, file_manifest=files)
     assert reopened.spc_filenames == (str(selected),)
     assert reopened.files["native-spectrum"].file_type == "spc"
+    assert tuple(reopened.result_values) == ("native-spectrum",)
     assert "SPC" not in reopened.files
     assert reopened.output_values["native-spectrum"].actions() == ("open_directory",)
 

@@ -459,6 +459,8 @@ class InputParametersRegistry(ModuleRegistry):
             for value in schema_files
         )
         files = (*declared, *schema_files)
+        if kind == "result":
+            return tuple(replace(file, scientific=True) for file in files)
         if kind == "output":
             # Scientific-result declarations are also ordinary outputs.
             # If an output was already declared explicitly, do not add a
@@ -466,8 +468,11 @@ class InputParametersRegistry(ModuleRegistry):
             # Duplicate declarations within one role remain validation errors.
             result_files = self.files_for_task(task, parameters, directory, "result")
             explicit_paths = {file.pathname for file in files}
-            return (*files, *(file for file in result_files
-                              if file.pathname not in explicit_paths))
+            scientific_paths = {file.pathname for file in result_files if file.collect}
+            return (*(replace(file, scientific=True)
+                      if file.collect and file.pathname in scientific_paths else file
+                      for file in files),
+                    *(file for file in result_files if file.pathname not in explicit_paths))
         return files
 
 

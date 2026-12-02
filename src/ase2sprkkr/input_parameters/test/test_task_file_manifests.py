@@ -226,6 +226,9 @@ def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
         outputs = parameters.output_files(directory)
         assert results, task
         assert set(map(str, results)) <= set(map(str, outputs)), task
+        assert {file.pathname for file in outputs if file.scientific} == {
+            file.pathname for file in results if file.collect
+        }, task
         if task in ("ARPES", "AIPES", "BAND", "CLPES", "SPLEED"):
             assert all(str(file).endswith(".spc") for file in results)
 
@@ -236,6 +239,7 @@ def test_scf_potential_is_output_but_not_a_scientific_result(tmp_path):
     outputs = p.output_files(str(tmp_path))
     assert str(tmp_path / "Fe.pot_new") in set(map(str, outputs))
     assert p.result_files(str(tmp_path)) == ()
+    assert not any(file.scientific for file in outputs)
 
 
 def test_spec_result_declarations_obey_polarization(tmp_path):
