@@ -355,7 +355,10 @@ class TaskResult:
         from .reader_registry import reader_registry
 
         filename = os.fspath(file)
-        task = reader_registry.detect(filename)
+        if file_manifest is not None or input_file is not None:
+            task = reader_registry.detect(filename, input_candidates=(input_file,) if input_file is not None else ())
+        else:
+            task = reader_registry.detect(filename)
         reader_class = reader_registry.class_for_task_name(task)
         reader = reader_class(
             None,

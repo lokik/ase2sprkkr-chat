@@ -183,6 +183,9 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
     )
 
     assert reader_registry.detect(output) == "SPLEED"
+    # Historical reads may only use their selected original input.
+    assert reader_registry.detect(output, input_candidates=()) == "DOS"
+    assert reader_registry.detect(output, input_candidates=(inp,)) == "SPLEED"
 
     # A definite native fingerprint wins even if the paired INP disagrees.
     output.write_bytes(

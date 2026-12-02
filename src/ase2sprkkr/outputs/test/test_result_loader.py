@@ -494,28 +494,34 @@ def test_standalone_from_file_uses_a_new_loader_each_time(tmp_path, monkeypatch)
     assert "_input_cache" not in vars(first)
 
 
-def test_native_input_is_available_after_files_header(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("task", "native_task", "matches"), (
+    ("DOS", "DOS", True), ("BSFEK", "BSF", True), ("BSFKK", "BSF", True),
+    ("SCF", "DOS", False),
+))
+def test_native_input_is_available_after_files_header(tmp_path, monkeypatch, task, native_task, matches):
     from ase2sprkkr import InputParameters
 
     output = _output(tmp_path / "dos.out", scf=False)
     native_input = tmp_path / "dos.inp"
-    parameters = InputParameters.create("DOS")
+    parameters = InputParameters.create(task)
+    parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "prepared"
     native_input.write_text(parameters.to_string(validate=False))
     observed = []
 
     def parse(_cls, path, *, on_files_parsed=None):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        result = _DOS(None, None, tmp_path, output_file=path, task_name=native_task)
         assert result.input_parameters is None
         assert on_files_parsed is not None
         on_files_parsed(result)
-        observed.append(result.input_parameters.CONTROL.DATASET())
+        observed.append(result.input_parameters.CONTROL.DATASET() if matches else result.input_parameters)
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     result = ResultLoader().load_file(output)
-    assert observed == ["prepared"]
-    assert result.input_parameters_file == str(native_input)
+    assert observed == ["prepared" if matches else None]
+    assert result.input_parameters_file == (str(native_input) if matches else None)
+    assert result.task_name == (task if matches else native_task).lower()
 
 
 def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch):
