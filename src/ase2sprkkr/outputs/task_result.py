@@ -5,6 +5,8 @@ from enum import Enum
 from ..common.decorators import cached_property, maybeclassmethod
 from ..common.file_utils import FilePath, filename_from_file
 from ..potentials.potentials import Potential
+from kkrunner.files import FileVersion
+import stat
 from ..input_parameters import input_parameters as input_parameters
 from .result_options import OutputFileOption, create_files_section
 
@@ -152,8 +154,7 @@ class TaskResult:
     def host_potential(self):
         """Parse the shared host once for input and converged CLUPOT files."""
         path = self.host_potential_filename
-        self.require_current_file(path, original_input=True)
-        return Potential.from_file(path, check_file_unchanged=True)
+        return Potential.from_file(path, check_file_unchanged=self.require_current_file(path, original_input=True))
 
     def _input_potential_filename(self):
         """Native POTFIL used as input, independent of any produced file."""
@@ -196,18 +197,18 @@ class TaskResult:
         host = self.host_potential_filename if self.is_embedded else None
 
         def verify():
-            self.require_current_file(filename, original_input=original_input)
-            if host is not None:
-                self.require_current_file(host, original_input=True)
+            primary = self.require_current_file(filename, original_input=original_input)
+            host_version = self.require_current_file(host, original_input=True) if host is not None else None
+            return primary, host_version
 
-        verify()
+        fingerprints = verify()
         if loader is None:
             from ..potentials.cluster_potentials import ClusterPotential
             kind = ClusterPotential if host is not None else Potential
             potential = kind.from_file(filename, host=self.host_potential if host is not None else None,
-                                       check_file_unchanged=True)
+                                       check_file_unchanged=fingerprints[0])
         else:
-            potential = loader.potential(filename, host=host)
+            potential = loader.potential(filename, host=host, fingerprints=fingerprints)
         if not original_input:
             potential = self._interpret_potential(potential)
         result = potential.atoms if atoms else potential
@@ -245,13 +246,8 @@ class TaskResult:
             if option.path() == requested
         )
 
-    def file_is_current(self, path, *, original_input=False):
-        """Whether the current contents can be used by this result.
-
-        A registered file delegates its attribution and version check to
-        OutputFileOption. Only unregistered dependencies (e.g. a cluster's
-        host potential) use the manifest fallback here.
-        """
+    def _observe_file(self, path, *, original_input=False):
+        """Return the usable current fingerprint, retaining each role's attribution."""
         from .file_provenance import result_file_manifest, manifest_file_version
 
         manifest = result_file_manifest(self)
@@ -259,16 +255,28 @@ class TaskResult:
         if not (original_input and recorded):
             options = self._file_options(path)
             if options:
-                return all(option.is_current() for option in options)
-        if not recorded:
-            return os.path.isfile(path)
+                fingerprints = {option._assess_file()[2] for option in options}
+                return next(iter(fingerprints)) if len(fingerprints) == 1 else None
         version = manifest_file_version(manifest, path, original_input=original_input)
-        return version is not None and version.is_current(path)
+        if recorded and version is None:
+            return None
+        try:
+            observed = FileVersion.capture(path, expected=version, digest=version is not None and version.digest is not None)
+        except OSError:
+            return None
+        fingerprint = observed.fingerprint
+        return fingerprint if fingerprint is not None and stat.S_ISREG(fingerprint.mode) else None
+
+    def file_is_current(self, path, *, original_input=False):
+        """Whether the current contents can be used by this result."""
+        return self._observe_file(path, original_input=original_input) is not None
 
     def require_current_file(self, path, *, original_input=False):
-        """Validate the selected file role without a second pathname lookup."""
-        if not self.file_is_current(path, original_input=original_input):
+        """Validate the selected file role and return its current fingerprint."""
+        fingerprint = self._observe_file(path, original_input=original_input)
+        if fingerprint is None:
             raise OSError(f"Result file is missing, overwritten, or not attributed: {path}")
+        return fingerprint
 
     def parse_result_file(self, file, potential=None):
         """Parse a registered structured result file in this calculation context."""

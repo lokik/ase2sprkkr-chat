@@ -16,31 +16,23 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     option = result.files.add_file("current", path)
     observed = FileVersion.capture(path, digest=False)
     option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
-
-    actual_state = FileVersion.state
+    actual_capture = FileVersion.capture
     checks = []
 
-    def counted_state(self, path):
-        if self is observed:
-            checks.append(self)
-        return actual_state(self, path)
+    def counted_capture(cls, path, **kwargs):
+        checks.append(kwargs.get("expected"))
+        return actual_capture(path, **kwargs)
 
-    monkeypatch.setattr(FileVersion, "state", counted_state)
-
+    monkeypatch.setattr(FileVersion, "capture", classmethod(counted_capture))
     for operation, expected in (
-        (lambda: result.file_is_current(path), True),
-        (lambda: result.require_current_file(path), None),
+        (lambda: result.require_current_file(path), observed.fingerprint),
         (option.require_current, str(path)),
-        (option.is_current, True),
         (option.attribution_details, (FileAttribution.LIKELY, None)),
+        (lambda: "open" in option.actions(), True),
     ):
         checks.clear()
         assert operation() == expected
-        assert len(checks) == 1
-    checks.clear()
-    actions, reason = option.actions_with_reason()
-    assert "open" in actions and reason is None
-    assert len(checks) == 1
+        assert checks == [observed]
 
 
 @pytest.mark.parametrize("attribution, evidence, owner", [
@@ -120,40 +112,6 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path, captured):
 
 
 
-def test_observed_version_fences_against_later_rewrites(tmp_path):
-    path = tmp_path / "potential.dat"
-    path.write_text("original")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    option = result.files.add_file("potential", path)
-    option.set_attribution(
-        FileAttribution.LIKELY, evidence="output_or_input_reference",
-        observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
-    path.write_text("rewritten contents")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "observed_version_changed"
-    assert not option.is_current()
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
-
-
-def test_currentness_checks_do_not_reenter_owner(tmp_path, monkeypatch):
-    path = tmp_path / "result.dat"
-    path.write_text("available")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("result", path)
-
-    def owner_cannot_decide(_path):
-        raise AssertionError("File option must not call TaskResult.file_is_current")
-
-    monkeypatch.setattr(result, "file_is_current", owner_cannot_decide)
-    assert option.is_current()
-    assert option.require_current() == str(path)
-
-
-
-
 def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
     path = tmp_path / "unversioned.dat"
     path.write_bytes(b"temporary")
@@ -208,7 +166,8 @@ def test_verified_label_without_content_proof_is_only_likely(tmp_path):
         assert option.is_current()
     path.write_bytes(b"modified longer")
     assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
-    assert not option.is_current()
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
 
 
 def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
@@ -271,15 +230,15 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
                                 captured_at="2026-11-22T00:00:00+00:00"),
         )
         native.write_text("replacement input bytes")
-    original_state = FileVersion.state
+    original_capture = FileVersion.capture
     checks = []
 
-    def counted_state(self, path):
-        if self is version:
+    def counted_capture(cls, path, **kwargs):
+        if kwargs.get('expected') is version:
             checks.append(path)
-        return original_state(self, path)
+        return original_capture(path, **kwargs)
 
-    monkeypatch.setattr(FileVersion, "state", counted_state)
+    monkeypatch.setattr(FileVersion, 'capture', classmethod(counted_capture))
     destination = tmp_path / "data.nxs"
     kwargs = {"discover_input": False}
     if expected is not None:

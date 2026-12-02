@@ -9,7 +9,7 @@ import functools
 from enum import Enum, auto
 from typing import Any, Tuple
 
-from kkrunner.files import FileState
+from kkrunner.files import FileVersion, FileVersionCaptureError
 
 from ..common.container_definitions import SectionDefinition
 from ..common.generated_configuration_definitions import GeneratedValueDefinition
@@ -173,62 +173,54 @@ class OutputFileOption(OutputOption):
         return None
 
     def _assess_file(self):
-        """Return (attribution, evidence, usable) from one currentness check.
-
-        Only the version/attribution evidence held by this file option decides
-        whether its bytes may be used. TaskResult does not make a second
-        decision for registered paths, and no filesystem state is retained.
-        """
-        original = self._file_attribution
-        evidence = self._file_attribution_evidence
-        observed = self.observed_version
-        owner = self._container.result
+        """Return attribution, evidence and the usable current fingerprint."""
         from .file_provenance import result_file_manifest
 
+        owner = self._container.result
         manifest = result_file_manifest(owner) if owner is not None else None
         recorded = self._version_from_manifest(manifest)
+        rejected = self._rejected_attribution()
+        if recorded is None:
+            if rejected:
+                return (*rejected, None)
+            if manifest is not None or (owner is not None and owner.run_record is not None):
+                return FileAttribution.UNKNOWN, "not_in_manifest", None
 
-        if recorded is not None:
-            if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
-                return FileAttribution.UNKNOWN, "not_regular_file", False
-            state = recorded.state(self.path())
-            if state is not FileState.CURRENT:
-                return (
-                    FileAttribution.NOT_THIS_RESULT if recorded.available and state is FileState.OVERWRITTEN
-                    else FileAttribution.UNKNOWN,
-                    {
-                        FileState.OVERWRITTEN: "recorded_version_changed",
-                        FileState.MISSING: "recorded_file_missing",
-                        FileState.UNAVAILABLE: "recorded_file_unavailable",
-                    }[state], False,
-                )
-            if recorded.available:
-                return (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
-                    FileAttribution.VERIFIED, "run_manifest_digest", True)
-            if rejected := self._rejected_attribution():
-                return (*rejected, False)
-            return FileAttribution.LIKELY, evidence or (
-                "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), True
-
-        if rejected := self._rejected_attribution():
-            return (*rejected, False)
-        if manifest is not None or (owner is not None and owner.run_record is not None):
-            return FileAttribution.UNKNOWN, "not_in_manifest", False
-
-        if (observed is not None and observed.fingerprint is not None
-                and not stat.S_ISREG(observed.fingerprint.mode)):
-            return FileAttribution.UNKNOWN, "not_regular_file", False
-        if observed is not None and observed.state(self.path()) is not FileState.CURRENT:
-            return FileAttribution.UNKNOWN, "observed_version_changed", False
-        if observed is not None:
-            # Observation alone is not a run-time digest-based proof.
-            return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
-                    evidence, True)
-        if not os.path.isfile(self.path()):
-            return FileAttribution.UNKNOWN, "missing", False
-        # A manually supplied label without an identity cannot prove bytes.
-        return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
-                evidence, True)
+        expected = recorded if recorded is not None else self.observed_version
+        if expected is not None and expected.fingerprint is not None and not stat.S_ISREG(expected.fingerprint.mode):
+            return FileAttribution.UNKNOWN, "not_regular_file", None
+        try:
+            fingerprint = FileVersion.capture(
+                self.path(), expected=expected,
+                digest=expected is not None and expected.digest is not None,
+            ).fingerprint
+        except FileNotFoundError:
+            reason = "recorded_file_missing"
+        except FileVersionCaptureError:
+            reason = "recorded_version_changed"
+        except OSError:
+            reason = "recorded_file_unavailable"
+        else:
+            if fingerprint is not None and stat.S_ISREG(fingerprint.mode):
+                if recorded is not None:
+                    if recorded.available:
+                        return ((FileAttribution.LIKELY, "import_manifest", fingerprint)
+                                if owner._imported_manifest else
+                                (FileAttribution.VERIFIED, "run_manifest_digest", fingerprint))
+                    if rejected:
+                        return (*rejected, None)
+                    return FileAttribution.LIKELY, self._file_attribution_evidence or (
+                        "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), fingerprint
+                original = self._file_attribution
+                return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
+                        self._file_attribution_evidence, fingerprint)
+            reason = "missing"
+        if recorded is None:
+            reason = "observed_version_changed" if expected is not None else "missing"
+        attribution = (FileAttribution.NOT_THIS_RESULT
+                       if recorded is not None and recorded.available and reason == "recorded_version_changed"
+                       else FileAttribution.UNKNOWN)
+        return attribution, reason, None
 
     @property
     def attribution(self):
@@ -290,7 +282,7 @@ class OutputFileOption(OutputOption):
 
     def is_current(self):
         """Can this file's *current bytes* be used by its owning result?"""
-        return self._assess_file()[2]
+        return self._assess_file()[2] is not None
 
     def require_current(self):
         """Validate this file once, raising for missing or wrong bytes."""
