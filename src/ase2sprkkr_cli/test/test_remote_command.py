@@ -102,14 +102,6 @@ def _record(*, state="running", filename=None, task="SCF"):
     )
 
 
-def test_status_only_does_not_snapshot(monkeypatch, capsys):
-    record = _record(state="finished")
-    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, record))
-    monkeypatch.setattr(remote, "_snapshot_progress", lambda *args: pytest.fail("unexpected snapshot"))
-    remote.run(_parse("status", "run-123", "--status-only"), None)
-    assert "scf" not in json.loads(capsys.readouterr().out)
-
-
 @pytest.mark.parametrize("backend", ("psij", "direct"))
 def test_direct_status_avoids_persistence_and_uses_handle_backend(monkeypatch, capsys, backend):
     from kkrunner.remote.handles import encode_handle
@@ -284,6 +276,9 @@ def test_running_scf_status_reads_an_observational_snapshot(tmp_path, monkeypatc
     assert len(seen) == 1
     assert not seen[0].exists()  # the observational copy is temporary
     assert not output.exists()  # no ordinary result synchronization
+    monkeypatch.setattr(remote, "_snapshot_progress", lambda *args: pytest.fail("unexpected snapshot"))
+    remote.run(_parse("status", record.id, "--status-only"), None)
+    assert "scf" not in json.loads(capsys.readouterr().out)
 
 
 @pytest.mark.parametrize("terminal", [False, True])

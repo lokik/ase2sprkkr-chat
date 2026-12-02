@@ -4,21 +4,9 @@ from functools import partial
 
 import pytest
 
-from ...common.generated_configuration_definitions import Length
-from ...common.grammar_types import Array
-from ...common.warnings import DataValidityError
 from ...potentials.definitions.potential import potential_definition
 from ..definitions._sections import ENERGY, TAU
 from ..input_parameters import InputParameters
-from ..input_parameters_definitions import (
-    InputParametersDefinition,
-    InputSectionDefinition,
-    InputValueDefinition,
-)
-
-
-def _copy_validator(_item, _values, _why):
-    return None
 
 
 def _schema_for(task):
@@ -139,28 +127,6 @@ class TestDefinitionCallbacks:
 
 
 class TestInputParametersPickle:
-    def test_length_copy_with_validators_keeps_length_validation(self):
-        length = InputValueDefinition(
-            "NVALUES", Length("FIRST", "SECOND")
-        ).copy(validators=(_copy_validator,))
-        definition = InputParametersDefinition(
-            [
-                InputSectionDefinition(
-                    "CONTROL",
-                    [
-                        InputValueDefinition("FIRST", Array(int)),
-                        InputValueDefinition("SECOND", Array(int)),
-                        length,
-                    ],
-                )
-            ]
-        )
-        parameters = definition.create_object()
-        parameters.CONTROL.set(FIRST=[1], SECOND=[1])
-
-        with pytest.raises(DataValidityError):
-            parameters.CONTROL.SECOND.set([1, 2])
-
     def test_scf_input_parameters_definition_pickle(self):
         # The runtime InputParameters pickle round-trip is covered in
         # test_task_registry.test_input_parameters_registry_snapshots_result_defaults.

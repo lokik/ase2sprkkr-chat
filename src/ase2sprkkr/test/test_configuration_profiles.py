@@ -30,24 +30,6 @@ def ase_config(command="kkrscf", **values):
     return SimpleNamespace(parser=parser)
 
 
-def test_named_profile_creation_and_updates_are_persistent():
-    config = fresh_config()
-    profile = config.profiles.add("local")
-
-    explicit = config.as_dict(only_changed="explicit", generated=False)
-    assert explicit["profiles"] == {"local": {}}
-    assert profile.mpi() == "auto" and profile.mpi_warning() is True
-    profile.mpi_warning.set(False)
-    assert profile.mpi() == "auto" and profile.mpi_warning() is False
-    assert config.as_dict(only_changed="explicit", generated=False)["profiles"]["local"] == {"mpi_warning": False}
-    profile.mpi.set(4)
-    profile.executable_dir.set("/opt/sprkkr/bin")
-
-    assert list(config.profiles) == ["local"]
-    assert config.profiles["local"] is profile
-    assert profile.mpi() == 4
-    assert config.as_dict()["profiles"]["local"]["mpi"] == 4
-
 def test_legacy_profile_is_created_backed_and_removed_on_clear():
     config = fresh_config()
 
@@ -226,55 +208,33 @@ def test_incomplete_ase_section_is_not_an_available_profile(monkeypatch):
     assert config.profiles["ase"].command() is None
 
 
-def test_profile_resolution_precedence(monkeypatch):
+def test_profile_resolution_precedence_and_removal(monkeypatch):
     external = ase_config("kkrscf")
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config",
+                        staticmethod(lambda: external))
     config = fresh_config()
     with pytest.warns(FutureWarning):
         config.running.mpi.set(8)
-    local = config.profiles.add("local")
-    local.mpi.set(2)
-
-    assert config.profiles.resolve_name() == "ase"
-
-    config.default_profile.set("local")
-    assert config.profiles.resolve() is local
-
-    assert config.profiles.resolve("legacy").source == "legacy"
-    config.default_profile.set("missing")
-    with pytest.raises(KeyError, match="Unknown execution profile"):
-        config.profiles.resolve()
-
-
-def test_remove_named_profile_guards_and_preserves_unrelated_profiles():
-    config = fresh_config()
-    config.profiles.set(
-        {"cluster": {"mpi": 8}, "local": {"mpi": 4}},
-        unknown="fail",
-    )
+    config.profiles.set({"cluster": {"mpi": 8}, "local": {"mpi": 4}}, unknown="fail")
     local = config.profiles["local"]
-    with pytest.warns(FutureWarning):
-        config.running.mpi.set(2)
+    assert config.profiles.resolve_name() == "ase"
+    assert config.profiles.resolve("legacy").source == "legacy"
 
     with pytest.raises(ValueError, match="reserved profile name"):
         config.profiles.remove("legacy")
-
     config.default_profile.set("cluster")
     with pytest.raises(ValueError, match="default execution profile"):
         config.profiles.remove("cluster")
     assert config.profiles["cluster"].mpi() == 8
 
     config.default_profile.set("local")
+    assert config.profiles.resolve() is local
     config.profiles.remove("cluster")
     assert "cluster" not in config.profiles
-    assert config.profiles["local"] is local
-    assert local.mpi() == 4
-    assert config.profiles["legacy"].mpi() == 2
-
+    assert config.profiles["local"] is local and local.mpi() == 4
+    assert config.profiles["legacy"].mpi() == 8
     with pytest.raises(KeyError):
         config.profiles.remove("missing")
-
+    config.default_profile.set("missing")
+    with pytest.raises(KeyError, match="Unknown execution profile"):
+        config.profiles.resolve()

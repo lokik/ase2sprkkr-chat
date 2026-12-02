@@ -15,12 +15,18 @@ def _calculator(tmp_path):
 
 
 @pytest.mark.parametrize("temporary", (False, True))
-def test_plan_resolves_paths_before_materializing(tmp_path, temporary):
+def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypatch):
+    from ase2sprkkr.sprkkr import _preparation
+
+    calls = []
+    monkeypatch.setattr(_preparation, "add_empty_spheres",
+                        lambda atoms, **kwargs: calls.append(atoms))
     calculator = _calculator(tmp_path)
     if temporary:
         calculator.input_file = calculator.potential_file = calculator.output_file = True
     names = (False, False, False) if temporary else ("case.inp", "case.pot", "case.out")
-    plan = calculator.plan(input_file=names[0], potential_file=names[1], output_file=names[2])
+    plan = calculator.plan(input_file=names[0], potential_file=names[1], output_file=names[2],
+                           empty_spheres=True)
     paths = (*plan.written_inputs, *((plan.output_file,) if plan.output_file else ()))
     try:
         assert len(paths) == (2 if temporary else 3)
@@ -35,7 +41,9 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary):
         if temporary:
             plan.create_run(profile=calculator.profile).close()
             assert not any(Path(path).exists() for path in paths)
+        assert not calls
         prepared = plan.prepare()
+        assert calls == [plan.resolved_potential.atoms]
         assert prepared.input_file.name == plan.input_file
         assert prepared.potential_file == plan.potential_file
         assert prepared.temporary_potential == temporary
@@ -48,29 +56,6 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary):
         plan.close()
     if temporary:
         assert not any(Path(path).exists() for path in paths)
-
-
-def test_save_input_cannot_overwrite_reserved_potential(tmp_path):
-    from kkrunner import FileManifest, RunManager, RunStore
-    from kkrunner.runs import DuplicateSubmissionError
-
-    calculator = _calculator(tmp_path)
-    potential = tmp_path / "case.pot"
-    potential.write_text("original")
-    files = FileManifest.from_declarations(directory=tmp_path, input_files=(FileSpec(potential, write=True),))
-    manager = RunManager(RunStore(tmp_path / "history"))
-    with manager.preprocessing_reservation(files):
-        # Even the default manager sees the process-wide temporary reservation.
-        with pytest.raises(DuplicateSubmissionError):
-            calculator.save_input(input_file="case.inp", potential_file="case.pot",
-                                  output_file=False)
-    assert potential.read_text() == "original"
-    assert not (tmp_path / "case.inp").exists()
-    calculator.save_input(input_file="case.inp", potential_file="case.pot",
-                          output_file=False, run_manager=manager)
-    assert (tmp_path / "case.inp").is_file()
-    assert potential.read_text() != "original"
-    assert not manager.store.runs()
 
 
 def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization(tmp_path):
@@ -88,8 +73,18 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
         (tmp_path / name).write_text("original")
     names = dict(input_file="case.inp", potential_file="case.pot", output_file="case.out")
     calculator.plan(**names).close()
+    files = FileManifest.from_declarations(directory=tmp_path,
+        input_files=(FileSpec(tmp_path / "case.pot", write=True),))
+    with persistent.preprocessing_reservation(files):
+        with pytest.raises(DuplicateSubmissionError):
+            calculator.save_input(**{**names, "output_file": False})
     assert all((tmp_path / name).read_text() == "original"
-               for name in ("case.inp", "case.pot", "case.out"))
+               for name in ("case.inp", "case.pot", "case.out", "case.out.err"))
+    calculator.save_input(**{**names, "output_file": False}, run_manager=persistent)
+    assert (tmp_path / "case.pot").read_text() != "original"
+    assert not disk.runs()
+    for name in ("case.inp", "case.pot", "case.out", "case.out.err"):
+        (tmp_path / name).write_text("original")
     runner = calculator.create_run(**names, execution_manager=manager)
     assert runner.manager.store is memory
     try:
@@ -112,7 +107,8 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
 
 @pytest.mark.parametrize("borrowed", ("input", "output"))
 def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, borrowed):
-    from kkrunner import RunManager, MemoryRunStore
+    from kkrunner import RunManager, MemoryRunStore, FileManifest
+    from kkrunner.runs import DuplicateSubmissionError
 
     monkeypatch.chdir(tmp_path)
     work = tmp_path / "work"
@@ -120,8 +116,11 @@ def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, borrowed)
     calculator = _calculator(work)
     manager = RunManager(MemoryRunStore())
     path = tmp_path / ("outside.inp" if borrowed == "input" else "outside.out")
-    with open(path.name, "w+" if borrowed == "input" else "w+b") as handle:
+    if borrowed == "input":
+        path.write_text("original")
+    with open(path.name, "r+" if borrowed == "input" else "w+b") as handle:
         if borrowed == "input":
+            handle.write("buffered")
             owner = calculator.plan(input_file=handle, potential_file="case.pot", output_file=False)
             assert owner.input_file == str(path)
         else:
@@ -133,35 +132,20 @@ def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, borrowed)
                 assert runner.record.files.input.write
                 assert str(work / path.name) not in {entry.local_path for entry in runner.record.files.inputs}
                 assert not (work / path.name).exists()
+                with manager.preprocessing_reservation(
+                    FileManifest.from_declarations(directory=work, input_files=(FileSpec(path, write=True),))
+                ):
+                    with pytest.raises(DuplicateSubmissionError):
+                        runner.run()
+                    assert not handle.closed and path.read_text() == "original"
             else:
                 assert runner.spec.files.outputs.stdout.local_path == str(path)
                 assert runner.spec.files.outputs.stderr.local_path == str(path) + ".err"
         finally:
             runner.close()
             owner.close()
-
-
-def test_rejected_plan_does_not_close_or_flush_borrowed_stream(tmp_path):
-    from kkrunner import FileManifest, RunManager, MemoryRunStore
-    from kkrunner.runs import DuplicateSubmissionError
-
-    manager = RunManager(MemoryRunStore())
-    path = tmp_path / "input.inp"
-    path.write_text("original")
-    with path.open("r+") as handle:
-        handle.write("buffered")
-        calculator = _calculator(tmp_path)
-        plan = calculator.plan(input_file=handle, potential_file="case.pot", output_file=False)
-        runner = plan.create_run(profile=calculator.profile, execution_manager=manager)
-        with manager.preprocessing_reservation(
-            FileManifest.from_declarations(directory=tmp_path, input_files=(FileSpec(path, write=True),))
-        ):
-            with pytest.raises(DuplicateSubmissionError):
-                runner.run()
-            assert not handle.closed
-            assert path.read_text() == "original"
-        runner.close()
-        assert not handle.closed
+            if borrowed == "input":
+                assert not handle.closed
 
 
 def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypatch):
@@ -258,17 +242,3 @@ def test_reused_input_changed_after_planning_is_rejected_before_writes(tmp_path,
         plan.close()
 
 
-def test_empty_sphere_generation_belongs_to_materialization(tmp_path, monkeypatch):
-    from ase2sprkkr.sprkkr import _preparation
-
-    calls = []
-    monkeypatch.setattr(_preparation, "add_empty_spheres",
-                        lambda atoms, **kwargs: calls.append(atoms))
-    plan = _calculator(tmp_path).plan(input_file="case.inp", potential_file="case.pot",
-                                     empty_spheres=True)
-    try:
-        assert calls == []
-        plan.prepare()
-        assert calls == [plan.resolved_potential.atoms]
-    finally:
-        plan.close()
