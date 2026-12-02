@@ -81,6 +81,26 @@ class ProcessOutputParser:
         return self.result(out_result, err_result, return_code)
 
 
+class ObservedLineStream:
+    """Observe readline calls without changing the bytes returned to the parser.
+
+    Bulk reads are delegated unchanged, as required by structured SCF sections.
+    """
+
+    def __init__(self, source, on_line):
+        self.source = source
+        self.on_line = on_line
+
+    async def readline(self):
+        line = await self.source.readline()
+        if line:
+            self.on_line(line.decode("utf-8", errors="replace"))
+        return line
+
+    async def readuntil(self, separator=b"\n"):
+        return await self.source.readuntil(separator)
+
+
 class AsyncioFileReader:
     """File reader that mimics asyncio StreamReader.
 
