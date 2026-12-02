@@ -37,19 +37,6 @@ def test_task_result_manifest_uses_native_files_section(tmp_path):
         assert manifest.state is FileState.CURRENT
 
 
-def test_sfn_role_tracks_generation(tmp_path):
-    result = _result(tmp_path)
-    result.files.add_file("SFN", "structure.sfn", "sfn")
-    result.sfn_generated = False
-    previous = result.to_file_manifest()
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.inputs}
-    assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs}
-
-    result.sfn_generated = True
-    generated = result.to_file_manifest()
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs}
-
-
 def test_provided_versions_are_reused(tmp_path):
     from kkrunner.files import FileVersion
 

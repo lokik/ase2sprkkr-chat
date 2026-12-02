@@ -155,6 +155,9 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
     assert result.parse_result_file(valid) is parsed
     with pytest.raises(HistoricalFileMismatchError):
         result.parse_result_file(rejected)
+    other = TaskResult(None, None, tmp_path, task_name="DOS")
+    with pytest.raises(ValueError, match="belong to this TaskResult"):
+        result.parse_result_file(other.files.add_file("plot", path))
 
 
 def test_modified_observed_file_cannot_remain_verified_without_digest(tmp_path):
@@ -191,16 +194,6 @@ def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
     assert option.actions() == ("open_directory",)
 
 
-def test_parse_result_file_rejects_foreign_file_option(tmp_path):
-    path = tmp_path / "a.agr"
-    path.write_text("@type xy\\n0 1\\n&\\n")
-    owner = TaskResult(None, None, tmp_path, task_name="SCF")
-    other = TaskResult(None, None, tmp_path, task_name="DOS")
-    foreign = other.files.add_file("plot", path)
-    with pytest.raises(ValueError, match="belong to this TaskResult"):
-        owner.parse_result_file(foreign)
-
-
 def test_nexus_export_checks_file_state_once(tmp_path, monkeypatch):
     from ase2sprkkr import result_files
 
@@ -231,9 +224,12 @@ def test_nexus_export_checks_file_state_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(FileVersion, "state", counted_state)
     destination = tmp_path / "saved.nxs"
-    assert option.export_nexus(destination) == destination
-    assert exports == [(destination, {"discover_input": False})]
+    assert option.export_nexus(destination, metadata={"source": "test"}) == destination
+    assert exports == [(destination, {"metadata": {"source": "test"}, "discover_input": False})]
     assert len(checks) == 1
+    monkeypatch.setattr(result_files, "read_plottable_file", lambda *a, **kw: SimpleNamespace())
+    with pytest.raises(ValueError, match="NeXus export is unavailable"):
+        option.export_nexus(destination)
 
 @pytest.mark.parametrize("rollback", (False, True))
 def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollback):

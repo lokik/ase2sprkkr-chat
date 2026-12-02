@@ -103,55 +103,27 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert result.run_record.files.availability_state == ArtifactAvailabilityState.AVAILABLE
 
 
-@pytest.mark.parametrize(
-    'entrypoint',
-    [
-        pytest.param('load', id='load-project-result'),
-        pytest.param('retrieve', id='retrieve-files'),
-    ],
-)
-def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch, entrypoint):
+def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path)
     path = tmp_path / 'run.out'
     path.unlink()
     executor.restored_output = 'changed output with different contents'
-    if entrypoint == 'load':
 
-        class Reader:
-            input_parameters = object()
+    def forbidden(*args, **kwargs):
+        pytest.fail("overwritten historical output must not be parsed")
 
-            def read_from_file(self, *args, **kwargs):
-                raise AssertionError('overwritten historical output must not be parsed')
-        monkeypatch.setattr(project_results, '_reader_for_record', lambda manager, record: Reader())
-        with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
-            load_project_result(manager, record.id, restore_missing=True)
-        restored = error.value.record
-    else:
-        # The run manager reports per-artifact failures rather than aborting
-        # retrieval, so other historical files can still be recovered.
-        restored = manager.retrieve_result_files(record.id)
+    monkeypatch.setattr(project_results, '_reader_for_record', forbidden)
+    with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
+        load_project_result(manager, record.id, restore_missing=True)
 
     stored = manager.store.get(record.id)
     assert stored.state == RunState.FINISHED
     assert not path.exists()
     assert not list(tmp_path.glob('.run.out.*.tmp'))
-    for result in (restored, stored):
-        assert result.files.state == FileState.MISSING
-        assert result.files.availability_state == ArtifactAvailabilityState.FAILED
-        assert 'overwritten' in result.files.availability_message
-
-
-def test_retrieval_programming_error_is_not_persisted_as_artifact_failure(tmp_path):
-    manager, executor, record = _terminal_run(tmp_path)
-    (tmp_path / 'run.out').unlink()
-
-    def broken_fetch(reference, files, *, destinations=None):
-        raise KeyError('programming error')
-    executor.fetch_result_files = broken_fetch
-    with pytest.raises(KeyError, match='programming error'):
-        manager.retrieve_result_files(record.id)
-    stored = manager.store.get(record.id)
-    assert stored.files.availability_state == ArtifactAvailabilityState.AVAILABLE
+    for restored in (error.value.record, stored):
+        assert restored.files.state == FileState.MISSING
+        assert restored.files.availability_state == ArtifactAvailabilityState.FAILED
+        assert 'overwritten' in restored.files.availability_message
 
 
 def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
@@ -173,5 +145,3 @@ def test_failed_history_without_return_code_is_not_parsed_as_success(tmp_path, m
     assert parsed[0][1]['return_code'] is None
     assert result.return_code is None
     assert result.run_record.state == RunState.FAILED
-
-

@@ -172,27 +172,45 @@ def test_file_attribution_reset_when_repointed(tmp_path):
     assert file.attribution is FileAttribution.UNKNOWN
 
 
-def test_reuse_invalidated_when_input_changes_without_output_change(tmp_path, monkeypatch):
-    output = _output(tmp_path / "dos.out", scf=False)
-    inp = tmp_path / "dos.inp"
-    inp.write_text("old")
+@pytest.mark.parametrize("role", ("input", "missing-potential", "rewritten-potential"))
+def test_changed_source_invalidates_cached_result(tmp_path, monkeypatch, role):
+    scf = role == "rewritten-potential"
+    output = _output(tmp_path / "calc.out", scf=scf)
+    source = tmp_path / ("calc.inp" if role == "input" else "Fe.pot_new")
+    if role != "missing-potential":
+        source.write_text("before")
     reads = []
 
     def parse(_cls, path, *, on_files_parsed=None):
         reads.append(path)
-        return TaskResult(None, None, tmp_path, output_file=path,
-                          input_file=inp, task_name="DOS")
+        cls = _SCF if scf else _DOS
+        return cls(None, None, tmp_path, output_file=path,
+                   input_file=source if role == "input" else None,
+                   task_name="SCF" if scf else "DOS")
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
-    original = loader.load_file(output)
-    assert loader.load_file(output) is original
-    assert len(reads) == 1
-    inp.write_text("newer input parameters")
+    first = loader.load_file(output)
+    assert loader.load_file(output) is first and len(reads) == 1
+    assert ResultLoader().sources_are_current(first)
+    if scf:
+        option = first.files["converged"]
+        assert option.attribution is FileAttribution.LIKELY
+        assert first.file_is_current(source)
+    source.write_text("replacement content")
+    assert not ResultLoader().sources_are_current(first)
+    if scf:
+        assert option.attribution is FileAttribution.UNKNOWN
+        assert option.attribution_evidence == "observed_version_changed"
+        assert not option.is_current() and not first.file_is_current(source)
+        with pytest.raises(HistoricalFileMismatchError):
+            first.require_current_file(source)
     loader.file_operations.invalidate()
-    changed = loader.load_file(output)
-    assert changed is not original
-    assert len(reads) == 2
+    second = loader.load_file(output)
+    assert second is not first and len(reads) == 2
+    assert ResultLoader().sources_are_current(second)
+    if scf:
+        assert second.files["converged"].attribution is FileAttribution.LIKELY
 
 
 def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monkeypatch):
@@ -274,38 +292,6 @@ def test_cached_unmatched_input_is_rediscovered_after_repair(tmp_path, monkeypat
     assert loader.load_file(output) is second
 
 
-def test_reparse_after_potential_rewrite_drops_cached_task_result(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("before")
-    output = _output(tmp_path / "scf.out")
-    reads = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        reads.append(path)
-        return _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
-    first = loader.load_file(output)
-    assert loader.load_file(output) is first
-    assert len(reads) == 1
-    option = first.files["converged"]
-    assert option.attribution is FileAttribution.LIKELY
-    assert first.file_is_current(potential)
-    potential.write_text("after rewrite")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "observed_version_changed"
-    assert not option.is_current()
-    assert not first.file_is_current(potential)
-    with pytest.raises(HistoricalFileMismatchError):
-        first.require_current_file(potential)
-    loader.file_operations.invalidate()
-    second = loader.load_file(output)
-    assert second is not first
-    assert len(reads) == 2
-    assert second.files["converged"].attribution is FileAttribution.LIKELY
-
-
 def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch):
     import gc
     import weakref
@@ -318,7 +304,12 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
     inp.write_text(parameters.to_string(validate=False))
 
     def parse(_cls, path, *, on_files_parsed=None):
-        return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        if on_files_parsed is not None:
+            assert result.input_parameters is None
+            on_files_parsed(result)
+            assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
+        return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
@@ -347,82 +338,46 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
     assert result.input_parameters.CONTROL.DATASET() == standalone.input_parameters.CONTROL.DATASET() == "original"
 
 
-def test_native_input_is_available_after_files_header(tmp_path, monkeypatch):
-    from ase2sprkkr import InputParameters
-
-    output = _output(tmp_path / "dos.out", scf=False)
-    native_input = tmp_path / "dos.inp"
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "prepared"
-    native_input.write_text(parameters.to_string(validate=False))
-    observed = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
-        assert result.input_parameters is None
-        assert on_files_parsed is not None
-        on_files_parsed(result)
-        observed.append(result.input_parameters.CONTROL.DATASET())
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    result = ResultLoader().load_file(output)
-    assert observed == ["prepared"]
-    assert result.input_parameters_file == str(native_input)
-
-
 def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch):
-    first = _output(tmp_path / "one.out", scf=False)
-    second = _output(tmp_path / "two.out", scf=False)
+    first = _output(tmp_path / "first.out", scf=False)
+    second = _output(tmp_path / "second.out", scf=False)
+    (tmp_path / "irrelevant.dat").write_bytes(b"skip")
     operations = FileOperations()
     loader = ResultLoader(file_operations=operations)
-    assert loader.file_operations is operations
-    assert loader.inputs._file_operations is operations
+    assert loader.file_operations is loader.inputs._file_operations is operations
 
-    def parse(_cls, path, *, on_files_parsed=None):
-        return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    scans, invalidations = [], []
+    listdir = operations.listdir
+    invalidate = operations.invalidate
 
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    invalidations = []
-    original_invalidate = operations.invalidate
+    def scan(directory, *, refresh=False):
+        scans.append(Path(directory))
+        return listdir(directory, refresh=refresh)
 
-    def invalidate():
+    def clear():
         invalidations.append(1)
-        original_invalidate()
+        invalidate()
 
-    monkeypatch.setattr(operations, "invalidate", invalidate)
+    monkeypatch.setattr(operations, "listdir", scan)
+    monkeypatch.setattr(operations, "invalidate", clear)
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
+        lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    ))
     missing = tmp_path / "missing.out"
-    batch = loader.load_files((first, missing, second))
-    assert len(batch.results) == 2
+    with loader._filesystem_batch():
+        assert loader.find_outputs(tmp_path) == (first, second)
+        batch = loader.load_files((first, missing, second))
+        assert scans == [tmp_path]
+    assert len(batch.results) == 2 and len(batch.failures) == 1
+    assert batch.failures[0].path == missing
     assert all(result.task_name == "dos" for result in batch.results)
-    assert len(batch.failures) == 1 and batch.failures[0].path == missing
-    # Neither nested nor independent calls may discard a supplied cache.
-    assert len(invalidations) == 0
-
     assert loader.load_file(first) is batch.results[0]
-    assert len(invalidations) == 0
-
-
-def test_file_operations_loader_preserves_cache_until_explicit_invalidation(tmp_path, monkeypatch):
-    loader = ResultLoader()
-    first = _output(tmp_path / "first.out", scf=False)
-    (tmp_path / "task.inp").write_text("control")
-    (tmp_path / "bulk.dat").write_bytes(b"unrelated")
-    (tmp_path / "artifact.pot").write_bytes(b"ignore")
-    examined = []
-    is_file = loader.file_operations.is_file
-
-    def observe(path, *, refresh=False):
-        examined.append(Path(path).name)
-        return is_file(path, refresh=refresh)
-
-    monkeypatch.setattr(loader.file_operations, "is_file", observe)
-    assert loader.find_outputs(tmp_path) == (first,)
-    assert set(examined) == {"first.out", "task.inp"}
-    second = _output(tmp_path / "second.out", scf=False)
-    assert loader.find_outputs(tmp_path) == (first,)
-    loader.file_operations.invalidate()
+    assert not invalidations
+    third = _output(tmp_path / "third.out", scf=False)
     assert loader.find_outputs(tmp_path) == (first, second)
+    operations.invalidate()
+    assert loader.find_outputs(tmp_path) == (first, second, third)
+    assert invalidations == [1]
 
 
 def test_loader_rejects_stdout_rewritten_while_parsing(tmp_path, monkeypatch):
@@ -501,8 +456,7 @@ def test_load_directory_scans_candidates_once_across_nested_calls(tmp_path, monk
                     _DOS(None, None, tmp_path, output_file=path, task_name="DOS"))
     )
     batch = ResultLoader.load_directory(tmp_path)
-    assert len(batch.results) == 2
-    assert not batch.failures
+    assert len(batch.results) == 2 and not batch.failures
     assert scans == [tmp_path]
 
 def test_native_input_cache_is_caller_scoped(tmp_path, monkeypatch):
@@ -545,28 +499,6 @@ def test_run_record_without_available_manifest_never_adopts_scf_potential(tmp_pa
     option = result.files["converged"]
     assert option.attribution is FileAttribution.UNKNOWN
     assert not result.file_is_current(potential)
-
-
-def test_source_validation_shared_with_cache_detects_new_missing_file(tmp_path, monkeypatch):
-    output = _output(tmp_path / "dos.out", scf=False)
-    potential = tmp_path / "Fe.pot_new"
-    reads = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        reads.append(path)
-        return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
-    first = loader.load_file(output)
-    assert ResultLoader().sources_are_current(first)
-    potential.write_text("now available")
-    assert not ResultLoader().sources_are_current(first)
-    loader.file_operations.invalidate()
-    second = loader.load_file(output)
-    assert second is not first
-    assert ResultLoader().sources_are_current(second)
-    assert len(reads) == 2
 
 
 def test_cached_scf_ownership_is_recomputed_only_on_fresh_import(tmp_path, monkeypatch):
