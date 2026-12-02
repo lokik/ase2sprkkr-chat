@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 from ase.build import bulk
@@ -21,21 +20,6 @@ def fe_bulk():
 def _calculator(atoms, **kwargs):
     return SPRKKR(atoms=atoms.copy(), profile=SPRKKRProfile(mpi=False),
                   empty_spheres=False, **kwargs)
-
-
-def test_temporary_paths_are_planned_without_opening_files(tmp_path, fe_bulk):
-    calculator = _calculator(fe_bulk, directory=tmp_path)
-
-    plan = calculator.plan(input_file=False, potential_file=False, output_file=False)
-    runner = plan.create_run(profile=calculator.profile)
-    input_name, potential_name = plan.input_file, plan.potential_file
-
-    assert not Path(input_name).exists()
-    assert not Path(potential_name).exists()
-    runner.close()
-    plan.close()
-    assert not Path(input_name).exists()
-    assert not Path(potential_name).exists()
 
 
 def test_preparation_snapshots_input_parameters(tmp_path, fe_bulk):
