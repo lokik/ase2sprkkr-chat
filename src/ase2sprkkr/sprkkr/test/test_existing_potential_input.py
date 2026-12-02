@@ -28,16 +28,18 @@ def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_po
     params.CONTROL.CLUTYPE = "embedded"
     params.CONTROL.POTFIL = "host.pot"
     params.CONTROL.POTFIL_CLU = "cluster.pot"
+    params.CONTROL.SFNFIL = "shape.dat"
+    shape = tmp_path / "shape.dat"
+    shape.write_text("existing shape input")
+    assert set(existing_potential_files(params, tmp_path)) == {"POTFIL", "POTFIL_CLU", "SFNFIL"}
     source = load_existing_potential_input(params, tmp_path)
 
-    assert len(source.versions) == 2
-    assert {version.path for version in source.versions} == {
-        tmp_path / "host.pot", tmp_path / "cluster.pot",
-    }
-    assert all(version.is_current() for version in source.versions)
+    assert tuple(path for path, _ in source.versions) == (tmp_path / "cluster.pot", tmp_path / "host.pot")
+    assert all(version.is_current(path) for path, version in source.versions)
     assert source.parameters.CONTROL.POTFIL() == str(tmp_path / "host.pot")
     assert source.parameters.CONTROL.POTFIL_CLU() == str(tmp_path / "cluster.pot")
     assert params.CONTROL.POTFIL() == "host.pot"
+    assert source.parameters.CONTROL.SFNFIL() == str(shape)
     from ase2sprkkr.input_parameters.task_file import TaskFile
 
     inputs = source.parameters.input_files(tmp_path)
@@ -46,7 +48,7 @@ def test_embedded_input_loads_and_declares_both_potentials(tmp_path, embedded_po
     assert source.potential.atoms.embedding_host is not None
 
     (tmp_path / "host.pot").write_text("overwritten")
-    assert not source.versions[0].is_current()
+    assert not source.versions[1][1].is_current(tmp_path / "host.pot")
 
 
 def test_existing_input_requires_both_embedded_files(tmp_path):
@@ -91,7 +93,7 @@ def test_existing_source_loading_is_not_task_applicability_validation(tmp_path, 
 def test_source_loading_rejects_potential_changed_during_parse(
     tmp_path, embedded_potential_files, monkeypatch,
 ):
-    """Loading must not attach structure parsed from an earlier file version."""
+    """Restoring the original bytes does not make an interrupted read safe."""
     from ase2sprkkr.potentials.cluster_potentials import EmbeddedPotential
 
     host, _cluster = embedded_potential_files
@@ -101,10 +103,13 @@ def test_source_loading_rejects_potential_changed_during_parse(
     parameters.CONTROL.POTFIL_CLU = "cluster.pot"
 
     parse = EmbeddedPotential.from_file
+    replacement = host.with_suffix(".replacement")
+    replacement.write_bytes(host.read_bytes())
 
     def parse_and_replace_host(*args, **kwargs):
         parsed = parse(*args, **kwargs)
-        host.write_text("host overwritten while loading cluster")
+        # Same bytes, different filesystem object. A digest check alone accepts it.
+        replacement.replace(host)
         return parsed
 
     monkeypatch.setattr(EmbeddedPotential, "from_file", parse_and_replace_host)
