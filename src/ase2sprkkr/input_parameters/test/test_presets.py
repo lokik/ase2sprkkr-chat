@@ -96,6 +96,12 @@ def test_ambiguous_name_and_cross_schema_rejected(tmp_path):
     with pytest.raises(ValueError, match="ambiguous"):
         store.resolve("same")
     assert store.resolve("dos.same").name == "same.yaml"
+    orphan = tmp_path / "task" / "removed_task" / "old.yaml"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("version: 1\nparameters: {}\n")
+    assert "task:removed_task.old" in store.list()
+    store.resolve("task:removed_task.old").unlink()
+    assert not orphan.exists()
     with pytest.raises(ValueError, match="Invalid"):
         dos.save_preset("../escape", store=store)
     with pytest.raises(FileNotFoundError, match="incompatible"):
