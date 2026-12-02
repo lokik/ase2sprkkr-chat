@@ -56,6 +56,11 @@ def test_linux_only_system_config_path_raises(tmp_path, monkeypatch):
     assert system_file.read_text() == original
     assert not user_file.exists()
 
+    assert storage.ase_config_target(system=True) == system_file
+    storage.write_ase_sprkkr({"command": "/updated/kkrscf"}, system=True)
+    assert "command = /updated/kkrscf" in system_file.read_text()
+    assert not user_file.exists()
+
 
 def test_linux_user_symlink_into_system_config_is_rejected(tmp_path, monkeypatch):
     system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
@@ -215,7 +220,7 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
     first, second, third = (
         tmp_path / name for name in ("first.ini", "second.ini", "third.ini")
     )
-    first.write_text("[sprkkr]\ncommand = /first/kkrscf\n")
+    first.write_text("[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n")
     second.write_text("[espresso]\ncommand = pw.x\n")
     third.write_text("[other]\nsetting = value\n")
     monkeypatch.setenv(
@@ -232,40 +237,36 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
     # Another [sprkkr] section at a higher priority wins, even when it
     # supplies only one setting and inherits command from the first file.
     second.write_text("[sprkkr]\nmpi = 4\n")
+    import configparser
+    parser = configparser.ConfigParser()
+    parser.read([first, second, third])
+    assert parser["sprkkr"]["command"] == "/updated/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
     assert storage.ase_config_target() == second
     storage.write_ase_sprkkr({"command": "/second/kkrscf"})
     assert "command = /second/kkrscf" in second.read_text()
     assert "command = /updated/kkrscf" in first.read_text()
     assert third.read_text() == "[other]\nsetting = value\n"
+    parser.read([first, second, third])
+    assert parser["sprkkr"]["command"] == "/second/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
 
 
-def test_no_sprkkr_section_uses_highest_priority_path_even_if_others_exist(
-    tmp_path, monkeypatch
-):
-    first, second, third = (
-        tmp_path / name for name in ("first.ini", "second.ini", "third.ini")
-    )
-    first.write_text("[espresso]\ncommand = pw.x\n")
-    second.write_text("[abinit]\ncommand = abinit\n")
-    monkeypatch.setenv(
-        "ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third)))
-    )
-
+@pytest.mark.parametrize("existing", [False, True])
+def test_no_sprkkr_section_uses_highest_priority_path(tmp_path, monkeypatch, existing):
+    first, second, third = (tmp_path / name for name in ("first.ini", "second.ini", "third.ini"))
+    if existing:
+        first.write_text("[espresso]\ncommand = pw.x\n")
+        second.write_text("[abinit]\ncommand = abinit\n")
+    monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third))))
     assert storage.ase_config_target() == third
     storage.write_ase_sprkkr({"command": "/new/kkrscf"})
     assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
-    assert first.read_text() == "[espresso]\ncommand = pw.x\n"
-    assert second.read_text() == "[abinit]\ncommand = abinit\n"
-
-
-def test_create_highest_priority_only_when_none_exists(tmp_path, monkeypatch):
-    first, second, last = (tmp_path / name for name in ("a.ini", "b.ini", "c.ini"))
-    monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, last))))
-    assert storage.ase_config_target() == last
-    storage.write_ase_sprkkr({"command": "/sprkkr/kkrscf"})
-    assert last.is_file()
-    assert not first.exists() and not second.exists()
-    assert "command = /sprkkr/kkrscf" in last.read_text()
+    if existing:
+        assert first.read_text() == "[espresso]\ncommand = pw.x\n"
+        assert second.read_text() == "[abinit]\ncommand = abinit\n"
+    else:
+        assert not first.exists() and not second.exists()
 
 
 def test_no_configured_path_does_not_write_somewhere_else(monkeypatch):
@@ -335,26 +336,3 @@ def test_append_missing_option_after_unterminated_line():
     original = "[sprkkr]\ncommand = kkrscf"
     updated = storage._rewrite_section(original, {"mpi": "4"})
     assert "command = kkrscf\nmpi = 4" in updated
-
-def test_multiple_ase_files_merge_and_later_values_win(tmp_path, monkeypatch):
-    import configparser
-    earlier = tmp_path / "first.ini"
-    later = tmp_path / "second.ini"
-    earlier.write_text(
-        "[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n"
-        "[espresso]\ncommand = pw.x\n"
-    )
-    later.write_text("[sprkkr]\nmpi = 4\n")
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(earlier) + ":" + str(later))
-
-    parser = configparser.ConfigParser()
-    parser.read([earlier, later])
-    assert parser["sprkkr"]["command"] == "/first/kkrscf"
-    assert parser["sprkkr"]["mpi"] == "4"
-    assert storage.ase_config_target() == later
-    storage.write_ase_sprkkr({"command": "/updated/kkrscf"})
-    parser = configparser.ConfigParser()
-    parser.read([earlier, later])
-    assert parser["sprkkr"]["command"] == "/updated/kkrscf"
-    assert parser["sprkkr"]["mpi"] == "4"
-    assert "[espresso]" in earlier.read_text()
