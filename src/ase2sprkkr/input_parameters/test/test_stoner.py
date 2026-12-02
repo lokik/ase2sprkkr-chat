@@ -1,5 +1,4 @@
 """Regression tests for the EF workflow and native Stoner constraints."""
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -11,7 +10,7 @@ def parameters():
     return p
 
 
-def test_defaults_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert not p.task_definition.mpi and p.task_definition.executable == "kkrgen"
     assert p.ENERGY.GRID().tolist() == ["0"]
@@ -19,10 +18,6 @@ def test_defaults_round_trip(tmp_path):
     assert p.ENERGY.ImE() == 0
     text = p.to_string(validate=True)
     assert "EMIN=" not in text and "EMAX=" not in text
-    path = tmp_path / "stoner.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
 
 
 @pytest.mark.parametrize("name,value", [("GRID", 3), ("NE", 2), ("ImE", .01),

@@ -324,10 +324,10 @@ class TestDefinitions:
     @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose EMIN for the bottom of the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose integration bounds for the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
-    def test_defaults(self):
+    def test_defaults(self, tmp_path):
         for name in InputParameters.task_registry.names():
             ip = InputParameters.for_task(name)
-            ip.CONTROL.POTFIL = "xxx"
+            ip.CONTROL.POTFIL = "Fe.pot"
             definition = ip._definition
             try:
                 out = ip.to_string(validate=True)
@@ -353,7 +353,19 @@ class TestDefinitions:
                 if name == "BSFEK":
                     raise Exception("This tasks should not be runnable using the defaults argument")
 
-            ip2 = definition.read_from_string(out)
+            if name in {
+                "AES", "BONDING", "BSDOSIJ", "CLXPS", "EKREL", "FSCAT",
+                "PHAGEN", "PLOT2DPR", "PLOTPRS", "PSHIFT", "SOCPAR", "STONER",
+                "T1", "TORQUE", "VBPES", "XAS", "XES", "XRS",
+            }:
+                path = tmp_path / (name.lower() + ".in")
+                ip.save_to_file(path, atoms=False)
+                ip2 = InputParameters.from_file(path)
+                assert ip2.to_string() == out
+                assert pickle.loads(pickle.dumps(ip)).to_string() == out
+                assert ip.copy(copy_values=True).to_string() == out
+            else:
+                ip2 = definition.read_from_string(out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
 
             if name == "SCF":

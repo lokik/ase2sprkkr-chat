@@ -1,5 +1,4 @@
 """EKREL defaults, numbered paths and separation of search energies."""
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -11,19 +10,14 @@ def parameters():
     return p
 
 
-def test_defaults_and_round_trip(tmp_path):
+def test_native_defaults():
     p = parameters()
     assert p.task_definition.executable == "kkrgen" and p.task_definition.mpi
     assert p.TASK.NK() == 1000 and p.TASK.NE() == 501
     assert p.TASK.EMIN() == 0.01 and p.TASK.EMAX() == 1
     assert p.TASK.ESLICE() is None and p.TASK.NKDIR() == 0
-    text = p.to_string(validate=True)
     for key in ("NK", "NE", "EMIN", "EMAX", "ESLICE", "KPATH", "NKDIR"):
         assert f"\t{key}=" not in p.TASK.to_string()
-    path = tmp_path / "ekrel.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
 
 
 def test_manual_path_round_trip():
