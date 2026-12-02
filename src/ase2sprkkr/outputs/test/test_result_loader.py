@@ -11,18 +11,6 @@ from ase2sprkkr.outputs.task_result import TaskResult
 from kkrunner.runs import HistoricalFileMismatchError
 
 
-def test_associate_incomplete_result_records_file_provenance(tmp_path):
-    output = tmp_path / "incomplete.out"
-    output.write_text("partial output")
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-
-    (tmp_path / "incomplete.inp").write_text("TASK\n  TASK=INVALID_TASK_SELECTOR\n")
-    assert ResultLoader().associate_result(result) is result
-    assert "input" not in result.files
-    assert result.files["output"].observed_version.is_current()
-    assert result.return_code is None
-
-
 class _SCF(TaskResult):
     produces_potential = True
 
@@ -257,6 +245,8 @@ def test_cached_unmatched_input_is_rediscovered_after_repair(tmp_path, monkeypat
     monkeypatch.setattr(loader.inputs, "parse", parse_input)
     first = loader.load_file(output)
     assert "input" not in first.files
+    assert first.files["output"].observed_version.is_current()
+    assert first.return_code is None
     assert loader.load_file(output) is first
     assert ResultLoader().sources_are_current(first)
     inp.write_text("repaired native input")

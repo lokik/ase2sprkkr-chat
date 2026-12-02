@@ -104,6 +104,14 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         result = ScfResult(None, None, None)
         ScfOutputParser.read_from_file(path, read_args=[result])
 
+        from ..readers.scf import ScfProgressParser
+
+        latest = ScfProgressParser.latest_from_file(path)
+        last = result.last_iteration
+        assert latest["iteration"] == last.iteration()
+        assert latest["error"] == last.error()
+        assert latest["moment"]["spin"] == last.moment.spin()
+        assert latest["converged"] == last.converged()
         assert result.iterations[-1]["energy"]["EMIN"]() == -0.5
         assert len(result.iterations[-1]["atomic_types"]) == 2
         assert result.iterations[0].converged() is False

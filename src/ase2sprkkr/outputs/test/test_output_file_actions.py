@@ -89,39 +89,7 @@ def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch):
     assert calls == [{"show": False, "color": "black"}]
 
 
-def test_export_nexus_prefers_owned_parameters_and_respects_overrides(
-    tmp_path, monkeypatch,
-):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-    params = InputParameters.create("ARPES")
-    result = TaskResult(params, None, str(tmp_path), task_name="ARPES")
-    source = tmp_path / "spectrum.spc"
-    source.write_text("not parsed by mock", encoding="utf-8")
-    option = result.files.add_file("SPC", str(source), "spc")
-    calls = []
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file",
-        lambda self: SimpleNamespace(
-            to_nexus=lambda filename, **kw: calls.append((filename, kw))
-        ),
-    )
-    destination = tmp_path / "target.nxs"
-    option.export_nexus(destination)
-    assert calls == [(destination, {
-        "discover_input": False, "input_parameters": params,
-    })]
-
-    other = InputParameters.create("ARPES")
-    option.export_nexus(
-        destination, input_parameters=other, discover_input=True,
-    )
-    assert calls[-1] == (destination, {
-        "discover_input": True, "input_parameters": other,
-    })
-
-
-def test_export_nexus_uses_verified_registered_input_without_guessing(
+def test_export_nexus_preserves_owned_input_and_explicit_overrides(
     tmp_path, monkeypatch,
 ):
     source = tmp_path / "spectrum.spc"
@@ -161,6 +129,10 @@ def test_export_nexus_uses_verified_registered_input_without_guessing(
     original.unlink()
     option.export_nexus(tmp_path / "cached.nxs")
     assert calls[-1] == {"input_parameters": known, "discover_input": False}
+
+    other = InputParameters.create("ARPES")
+    option.export_nexus(tmp_path / "override.nxs", input_parameters=other, discover_input=True)
+    assert calls[-1] == {"input_parameters": other, "discover_input": True}
 
 
 @pytest.mark.parametrize("task,expected", [(None, False), ("ARPES", True), ("SPLEED", False),
