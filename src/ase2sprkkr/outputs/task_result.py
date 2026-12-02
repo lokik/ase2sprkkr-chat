@@ -241,7 +241,7 @@ class TaskResult:
         requested = os.path.abspath(os.fspath(path))
         return tuple(
             option for option in self.files.items().values()
-            if os.path.abspath(os.fspath(option.path())) == requested
+            if option.path() == requested
         )
 
     def file_is_current(self, path, *, original_input=False):
@@ -251,16 +251,17 @@ class TaskResult:
         OutputFileOption. Only unregistered dependencies (e.g. a cluster's
         host potential) use the manifest fallback here.
         """
-        from .file_provenance import result_file_manifest, result_file_version
+        from .file_provenance import result_file_manifest, manifest_file_version
 
-        recorded = result_file_manifest(self) is not None or self.run_record is not None
+        manifest = result_file_manifest(self)
+        recorded = manifest is not None or self.run_record is not None
         if not (original_input and recorded):
             options = self._file_options(path)
             if options:
                 return all(option.is_current() for option in options)
         if not recorded:
             return os.path.isfile(path)
-        version = result_file_version(self, path, original_input=original_input)
+        version = manifest_file_version(manifest, path, original_input=original_input)
         return version is not None and version.is_current(path)
 
     def require_current_file(self, path, *, original_input=False):
@@ -275,11 +276,11 @@ class TaskResult:
 
         if not isinstance(file, OutputFileOption) or file._container.result is not self:
             raise ValueError("A parsed result file must belong to this TaskResult")
-        file.require_current()
+        path = file.require_current()
         # An associated result provides the authoritative potential lazily.
         # Merely asking for its filename must not parse the potential either.
         return read_plottable_file(
-            file.path(),
+            path,
             try_only=file.file_type,
             potential=potential,
             potential_source=self if potential is None else None,
