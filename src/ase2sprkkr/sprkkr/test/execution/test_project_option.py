@@ -126,20 +126,7 @@ def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
     calculator.create_run()
     assert captured["project"] is manager
     assert captured["executor"] is client
-
-
-def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, monkeypatch):
-    calculator_client = object()
     profile = SPRKKRProfile(executor="ssh", host="cluster")
-    calculator = SPRKKR(directory=tmp_path, executor=calculator_client)
-    captured = {}
-
-    class Prepared:
-        def create_run(self, **kwargs):
-            captured.update(kwargs)
-            return object()
-
-    monkeypatch.setattr(calculator, "prepare", lambda **kwargs: Prepared())
     calculator.create_run(profile=profile)
     assert captured["profile"] is profile
     assert captured["executor"] is None

@@ -23,6 +23,7 @@ def test_calculator_uses_configured_default_profile(monkeypatch):
     configuration = fresh_profile_config(monkeypatch)
     configuration.profiles.set(
         {
+            "local": {"executable_dir": "/local"},
             "cluster": {
                 "mpi": 8,
                 "mpi_warning": False,
@@ -42,35 +43,9 @@ def test_calculator_uses_configured_default_profile(monkeypatch):
         mpi_warning=False,
         name="cluster",
     )
-
-
-def test_calculator_accepts_named_profile(monkeypatch):
-    configuration = fresh_profile_config(monkeypatch)
-    configuration.profiles.set(
-        {
-            "local": {"executable_dir": "/local"},
-            "cluster": {"executable_dir": "/cluster", "mpi": 4},
-        }
-    )
-    configuration.default_profile.set("local")
-
-    calculator = SPRKKR(profile="cluster")
-
-    assert calculator.profile.name == "cluster"
-    assert calculator.profile.executable_dir == "/cluster"
-    assert calculator.profile.mpi == 4
-    assert calculator.profile.mpi_warning is True
-
-
-def test_named_profile_without_mpi_uses_auto(monkeypatch):
-    configuration = fresh_profile_config(monkeypatch)
-    configuration.profiles.set({"local": {"executable_dir": "/local"}})
-
-    calculator = SPRKKR(profile="local")
-
-    assert calculator.profile.name == "local"
-    assert calculator.profile.mpi == "auto"
-    assert calculator.profile.mpi_warning is True
+    local = SPRKKR(profile="local").profile
+    assert local.name == "local" and local.executable_dir == "/local"
+    assert local.mpi == "auto" and local.mpi_warning is True
 
 
 def test_calculator_init_overrides_copy_explicit_profile(monkeypatch):

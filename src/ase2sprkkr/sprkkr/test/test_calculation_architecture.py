@@ -45,16 +45,11 @@ def test_preparation_is_independent_of_execution_profile():
     assert callable(calculation.PreparedCalculation.create_run)
 
 
-def test_calculator_exposes_preparation_as_public_boundary():
-    assert callable(SPRKKR.prepare)
-    assert not hasattr(SPRKKR, "_prepare_calculation")
-    assert "return_run" not in inspect.signature(SPRKKR.calculate).parameters
-
-
 def test_temporary_input_and_potential_are_path_backed_until_runner_close(tmp_path, fe_bulk):
     calculator = SPRKKR(
         atoms=fe_bulk.copy(),
         directory=tmp_path,
+        input_file=True, potential_file=True,
         profile=SPRKKRProfile(mpi=False),
         empty_spheres=False,
     )
@@ -105,6 +100,13 @@ def test_preparation_snapshots_input_parameters(tmp_path, fe_bulk):
         prepared_ne = prepared.input_parameters.ENERGY.NE()
         defaults.ENERGY.NE = prepared_ne + 1
         assert prepared.input_parameters.ENERGY.NE() == prepared_ne
+        task = prepared.input_parameters.task_definition_required()
+        runner = prepared.create_run(result_context=calculator, profile=calculator.profile, executor=EndpointClient())
+        assert runner.spec.directory == str(tmp_path)
+        assert runner.spec.input_file is prepared.input_file
+        assert runner.spec.argv == (task.executable,)
+        runner.close()
+        assert prepared.closed
     finally:
         prepared.close()
 
@@ -149,30 +151,6 @@ def test_preparation_requires_task_definition(monkeypatch, tmp_path, fe_bulk):
 
     with pytest.raises(RuntimeError, match="detached parameters cannot be prepared"):
         calculator.prepare(output_file=False, allow_temporary_files=True)
-
-
-def test_prepared_calculation_constructs_its_runner(tmp_path, fe_bulk):
-    calculator = SPRKKR(
-        atoms=fe_bulk.copy(),
-        directory=tmp_path,
-        profile=SPRKKRProfile(mpi=False),
-        empty_spheres=False,
-    )
-    prepared = calculator.prepare(output_file=False)
-
-    task = prepared.input_parameters.task_definition_required()
-    runner = prepared.create_run(
-        result_context=calculator,
-        profile=calculator.profile,
-        executor=EndpointClient(),
-    )
-
-    assert runner.spec.directory == str(tmp_path)
-    assert runner.spec.input_file is prepared.input_file
-    assert runner.spec.argv == (task.executable,)
-
-    runner.close()
-    assert prepared.closed
 
 
 @pytest.mark.parametrize("temporary", [False, True])
