@@ -34,6 +34,7 @@ def test_native_mode_restriction(task, option, value, message):
     for value in (0,-1)
 ] + [
     ("BONDING","ENERGY","NE",1),
+    ("AES","TASK","CL","6S"),
     *((task,"ENERGY","NE",0) for task in ("JALF","JORB","FMAG")),
     *(("AES","TASK","NEME",value) for value in (0,1,2)),
     *(("EKREL","TASK",key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
@@ -95,4 +96,139 @@ def test_gilbert_save_restriction(section, option, value, message):
     p.CONTROL.POTFIL.set("Fe.pot")
     p[section][option].set(value)
     with pytest.raises((DataValidityError, DataValidityErrors), match=message):
+        p.validate("save")
+
+
+@pytest.mark.parametrize("task,option,value,message", [
+    *(("OPTABS", *case) for case in [
+        ("TASK.TEMPEL", 0., "KBT"),
+        ("TASK.TEMPEL", 1., "KBT"),
+        ("TASK.OMEGA2", 0., "OMEGA2"),
+        ("TASK.OMEGA2", float("nan"), "OMEGA2"),
+        ("TASK.OMEGA1", 1., "OMEGA1"),
+        ("TASK.NOMEGA", 3, "overflow"),
+        ("TASK.NEB", 2, None),
+        ("SCF.FULLPOT", True, "FULLPOT"),
+        ("MODE.MODE", "SREL", "FREL"),
+        ("ENERGY.GRID", [3], "initialization"),
+        ("ENERGY.ImE", 0., "ImE"),
+    ]),
+    *(("SIGMA", *case) for case in [
+        ("TASK.SIGSPROJ", [2, 1], "first"),
+        ("TASK.SIGSPROJ", [1, 1], "duplicates"),
+        ("TASK.SIGSPROJ", [1, 17], None),
+        ("ENERGY.NE", [30], "GRID=5"),
+        ("ENERGY.GRID", [5], "GRID=5"),
+        ("ENERGY.SPLITSS", True, "SPLITSS"),
+        ("ENERGY.ImE", 0., "ImE"),
+        ("ENERGY.ImE", float("nan"), "ImE"),
+        ("SCF.FULLPOT", True, "ASA"),
+        ("MODE.MODE", "SREL", "FREL"),
+        ("TAU.BZINT", "TETRA", "POINTS"),
+    ]),
+    *(("ARPES", *case, None) for case in [
+        ("SPEC_EL.NT", 0), ("SPEC_EL.NP", -1),
+        ("SPEC_EL.NK1", 0), ("SPEC_STR.N_LAYER", 0),
+        ("SPEC_STR.NLAT_G_VEC", -1), ("SPEC_STR.N_LAYDBL", [1]),
+        ("ENERGY.EWORK_EV", -1.), ("ENERGY.IMV_INI_EV", float("nan")),
+        ("SPEC_PH.EPHOT", 0.), ("TASK.INPVER", 2),
+    ]),
+    *(("BSFKK", *case, None) for case in [
+        ("TASK.NK1", 1), ("TASK.NK2", 1),
+        ("TASK.K2", [float("nan"), 1., 0.]),
+        ("ENERGY.NE", [0]),
+    ]),
+    *(("SCF", *case, None) for case in [
+        ("SCF.ALG", "PULAY"), ("SCF.NITER", 0),
+        ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
+        ("SCF.MIX", float("nan")), ("SCF.TOL", 0.),
+        ("SCF.EFGUESS", float("inf")), ("ENERGY.NE", [0]),
+    ]),
+    *(("CHIXAS", *case) for case in [
+        ("TASK.ITXRAY", 2, "type count"),
+        ("TASK.CHIVV", [1., 2.], "same contiguous"),
+        ("TASK.NEF", [[1.], [2.]], "same contiguous"),
+        ("TASK.NEF", [[-1.]], "nonnegative"),
+        ("TASK.CHISPN", [float("nan")], "finite"),
+        ("ENERGY.NE", [1], None),
+        ("ENERGY.GRID", [5], "spectral mesh"),
+        ("ENERGY.ImE", 0., "ImE"),
+        ("SCF.FULLPOT", True, "FULLPOT"),
+        ("MODE.MODE", "SREL", "FREL"),
+    ]),
+    *((task, *case) for task in ("CHI", "CHILANDAU") for case in [
+        ("MODE.MODE", "SREL", "FREL"),
+        ("SCF.FULLPOT", True, "FULLPOT"),
+        ("TAU.BZINT", "TETRA", "POINTS"),
+        ("ENERGY.GRID", [3], "GRID=5"),
+        ("ENERGY.SPLITSS", True, "GRID=5"),
+        ("ENERGY.NE", [0], None),
+    ]),
+    ("CHI", "MODE.OP", "DMFT", "OP=NONE"),
+    ("CHI", "MODE.NCHIITER", 2, None),
+    ("CHILANDAU", "TASK.CLURAD", -1., "CLURAD"),
+    ("CHILANDAU", "TASK.CLURAD", float("nan"), "CLURAD"),
+    *((task, option, value, None)
+    for tasks, option, value in [
+        (("AIPES","CLPES","SPLEED"), "SPEC_EL.NT", 2),
+        (("AIPES","CLPES","SPLEED"), "ENERGY.EWORK_EV", -1.),
+        (("AIPES","BAND"), "ENERGY.SPLITSS", True),
+        (("AIPES","BAND"), "ENERGY.NE", [0]),
+        (("AIPES","SPLEED"), "SPEC_EL.K1", [1.,0.]),
+        (("AIPES",), "SPEC_EL.NP", 0),
+        (("AIPES",), "SPEC_EL.THETA", [0.,45.]),
+        (("AIPES",), "ENERGY.IMV_FIN_EV", float("nan")),
+        (("AIPES",), "SPEC_PH.EPHOT", 0.),
+        (("BAND",), "SPEC_BAND.EIG_IME", 0.),
+        (("BAND",), "SPEC_BAND.EIG_IME", float("nan")),
+        (("BAND",), "SPEC_BAND.NEIGMAX", 0),
+        (("BAND",), "SPEC_EL.NK1", 0),
+        (("BAND",), "SPEC_EL.K3", [1.,0.]),
+        (("BAND",), "ENERGY.IMV_INI_EV", -1.),
+        (("CLPES",), "SPEC_CL.CL", "1P"),
+        (("CLPES",), "SPEC_CL.IT", 0),
+        (("CLPES",), "SPEC_PH.NPOL", 0),
+        (("CLPES",), "SPEC_PH.NPOL", 3),
+        (("SPLEED",), "ENERGY.EMINEV", -1.),
+        (("SPLEED",), "ENERGY.EMAXEV", 5.),
+        (("SPLEED",), "ENERGY.EMIN", 1.),
+        (("SPLEED",), "ENERGY.NE", [1]),
+        (("SPLEED",), "SPEC_EL.THETA", [40.,50.]),
+        (("SPLEED",), "SPEC_EL.POL0", [0,0,1]),
+    ] for task in tasks
+    ),
+    *(("TDOBS", option, value, None) for option, value in [("ENERGY.NE", [0]), ("ENERGY.NE", [1]), ("ENERGY.ImE", -1.), ("ENERGY.EMIN", float("nan"))]),
+])
+def test_native_input_domain(task, option, value, message):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = "Fe.pot"
+    if task == "BSFKK":
+        p.TASK.NK1.set(10)
+        p.TASK.NK2.set(10)
+        p.TASK.K1.set([1., 0., 0.])
+        p.TASK.K2.set([0., 1., 0.])
+    elif task == "CHIXAS":
+        p.TASK.NEF.set([[1., 2., 3.]])
+        p.TASK.CHISPN.set([1.])
+        p.TASK.CHIVV.set([0.2])
+    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=message):
+        p.set({option: value})
+        p.validate("save")
+
+
+@pytest.mark.parametrize("task,section,option,value,message", [
+    ("AES", "ENERGY", "NE", 2, "three TAU energies"),
+    ("AES", "TASK", "CL", "4F", "STRME"),
+    ("T1", "CONTROL", "PRINT", 0, "NN/MM"),
+    ("T1", "CONTROL", "RUNELOOP", False, "initialize TAUT"),
+    ("T1", "SITES", "NL", 6, "10 kappa labels"),
+    ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
+    *((task, "TASK", "CL", "1P", "l < n") for task in ("AES", "APS", "NRAES")),
+    *((task, "ENERGY", "NE", 1, "two DOS energies") for task in ("APS", "NRAES")),
+])
+def test_native_save_diagnostic(task, section, option, value, message):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = "Fe.pot"
+    p[section][option].set(value)
+    with pytest.raises(DataValidityError, match=message):
         p.validate("save")

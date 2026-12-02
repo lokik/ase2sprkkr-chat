@@ -28,37 +28,11 @@ def test_nonmag_allowed(p):
     p.validate("save")
 
 
-@pytest.mark.parametrize("option,value,match", [
-    ("MODE.MODE", "SREL", "FREL"),
-    ("SCF.FULLPOT", True, "FULLPOT"),
-    ("TAU.BZINT", "TETRA", "POINTS"),
-    ("ENERGY.GRID", [3], "GRID=5"),
-    ("ENERGY.SPLITSS", True, "GRID=5"),
-    ("ENERGY.NE", [0], None),
-])
-def test_invalid(p, option, value, match):
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=match):
-        p.set({option: value})
-        p.validate("save")
-
-
 @pytest.mark.parametrize("p", ["CHILANDAU"], indirect=True)
 def test_exclusive_selectors(p):
     p.TASK.SELECT.set(["Fe"])
     p.TASK.EXCLUDE.set(["Co"])
     with pytest.raises((DataValidityError, DataValidityErrors), match="mutually exclusive"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("p,option,value,match", [
-    ("CHI", "MODE.OP", "DMFT", "OP=NONE"),
-    ("CHI", "MODE.NCHIITER", 2, None),
-    ("CHILANDAU", "TASK.CLURAD", -1., "CLURAD"),
-    ("CHILANDAU", "TASK.CLURAD", float("nan"), "CLURAD"),
-], indirect=["p"])
-def test_task_specific_invalid(p, option, value, match):
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=match):
-        p.set({option: value})
         p.validate("save")
 
 

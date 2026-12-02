@@ -24,6 +24,9 @@ def test_defaults_roundtrip_pickle():
 
 def test_single_k_point_roundtrip():
     p = parameters()
+    p.SPEC_EL.K1.set([1., 0.])
+    with pytest.raises((DataValidityError, DataValidityErrors), match="requires NK1"):
+        p.validate("save")
     p.SPEC_EL.K1.set([0., 0.])
     p.SPEC_EL.NK1.set(1)
     q = p._definition.read_from_file(io.StringIO(p.to_string()))
@@ -45,27 +48,6 @@ def test_crystal_vector_flag_matches_native_presence_semantics(task):
     q.read_from_file(io.StringIO(text))
     assert q.TASK.CRYS_VECS() is True
     assert q.task_name == task
-
-
-def test_missing_k_count():
-    p = parameters()
-    p.SPEC_EL.K1.set([1., 0.])
-    with pytest.raises((DataValidityError, DataValidityErrors), match="requires NK1"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("option,value", [
-    ("SPEC_EL.NT", 0), ("SPEC_EL.NP", -1),
-    ("SPEC_EL.NK1", 0), ("SPEC_STR.N_LAYER", 0),
-    ("SPEC_STR.NLAT_G_VEC", -1), ("SPEC_STR.N_LAYDBL", [1]),
-    ("ENERGY.EWORK_EV", -1.), ("ENERGY.IMV_INI_EV", float("nan")),
-    ("SPEC_PH.EPHOT", 0.), ("TASK.INPVER", 2),
-])
-def test_invalid(option, value):
-    p = parameters()
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        p.set({option: value})
-        p.validate("save")
 
 
 def test_ignored_extra_k_directions():

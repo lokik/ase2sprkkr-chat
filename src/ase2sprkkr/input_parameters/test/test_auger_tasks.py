@@ -24,12 +24,6 @@ def test_explicit_options_round_trip(p, task):
     assert p._definition.read_from_string(text).to_string() == text
 
 
-def test_invalid_shell(p):
-    p.TASK.CL = "1P"
-    with pytest.raises(DataValidityError, match="l < n"):
-        p.validate("save")
-
-
 def test_unsupported_sixth_shell(p):
     with pytest.raises(DataValidityError, match="TASK.CL"):
         p.TASK.CL = "6S"
@@ -46,10 +40,4 @@ def test_disabled_broadening_warning():
     p.CONTROL.POTFIL = "Fe.pot"
     p.TASK.GAMMA = 0.0
     with pytest.warns(DataValidityWarning, match="disables"):
-        p.validate("save")
-
-
-def test_capacity_rejected(p):
-    p.ENERGY.NE = 1
-    with pytest.raises(DataValidityError, match="two DOS energies"):
         p.validate("save")
