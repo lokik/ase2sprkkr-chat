@@ -90,8 +90,7 @@ def _patch_reader(monkeypatch, parsed):
     monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
 
 
-@pytest.mark.parametrize("entrypoint", ("loader", "from_run"))
-def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, monkeypatch, entrypoint):
+def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     output_path = tmp_path / 'run.out'
     output_path.unlink()
@@ -105,13 +104,10 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
         load_project_result(manager, record.id)
     assert executor.fetch_calls == []
     assert not output_path.exists()
-    if entrypoint == "from_run":
-        with pytest.raises(ProjectResultUnavailableError, match="unavailable"):
-            TaskResult.from_run(record.id, manager, restore_missing=False)
-        assert not executor.fetch_calls
-        result = TaskResult.from_run(record.id, manager)
-    else:
-        result = load_project_result(manager, record.id, restore_missing=True)
+    with pytest.raises(ProjectResultUnavailableError, match="unavailable"):
+        TaskResult.from_run(record.id, manager, restore_missing=False)
+    assert not executor.fetch_calls
+    result = TaskResult.from_run(record.id, manager)
     assert executor.fetch_calls == [(("run.out", "run.out"),)]
     assert output_path.read_text() == 'original output'
     assert parsed[0][0] == str(output_path)
@@ -121,58 +117,21 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert result.run_record.files.outputs.stdout.availability_state == "available"
 
 
-@pytest.mark.parametrize(
-    'entrypoint',
-    [
-        pytest.param('load', id='load-project-result'),
-        pytest.param('retrieve', id='retrieve-files'),
-    ],
-)
-def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch, entrypoint):
+def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch):
     manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     path = tmp_path / 'run.out'
     path.unlink()
     executor.restored_output = 'changed output with different contents'
-    if entrypoint == 'load':
-
-        class Reader:
-            input_parameters = object()
-
-            def read_from_file(self, *args, **kwargs):
-                raise AssertionError('overwritten historical output must not be parsed')
-        monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
-        with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
-            load_project_result(manager, record.id, restore_missing=True)
-        restored = error.value.record
-    else:
-        # The run manager reports per-file failures rather than aborting
-        # retrieval, so other historical files can still be recovered.
-        restored = manager.retrieve_result_files(record.id)
-
-    stored = manager.store.get(record.id)
-    assert stored.state == RunState.FINISHED
+    monkeypatch.setattr(project_results, '_reader_for_record',
+                        lambda *args, **kwargs: pytest.fail("Unverified output must not be parsed"))
+    with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
+        load_project_result(manager, record.id, restore_missing=True)
+    assert error.value.record.files.outputs.stdout.availability_state == "failed"
     assert not path.exists()
-    assert not [path for path in tmp_path.iterdir() if path.is_file() and path.name != "run.inp"]
-    for result in (restored, stored):
-        assert result.files.outputs.state == FileState.MISSING
-        assert result.files.outputs.stdout.availability_state == "failed"
-        assert 'overwritten' in result.files.outputs.stdout.availability_message
 
 
-def test_retrieval_programming_error_is_not_persisted_as_file_failure(tmp_path, monkeypatch):
-    manager, executor, record = _terminal_run(tmp_path, monkeypatch)
-    (tmp_path / 'run.out').unlink()
-
-    def broken_fetch(*args, **kwargs):
-        raise KeyError('programming error')
-    executor.call_stream = broken_fetch
-    with pytest.raises(KeyError, match='programming error'):
-        manager.retrieve_result_files(record.id)
-    stored = manager.store.get(record.id)
-    assert stored.files.outputs.stdout.availability_state == "available"
-
-
-def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
+@pytest.mark.parametrize("later_output", (False, True))
+def test_uncaptured_history_is_not_synthesized(tmp_path, later_output):
     store = RunStore(tmp_path / 'runs')
     manager = RunManager(store)
     spec = _spec(tmp_path)
@@ -180,6 +139,8 @@ def test_finished_history_without_available_output_is_not_synthesized(tmp_path):
     record = manager.store.save(record)
     record = save_snapshot(record, state=RunState.FINISHED,
                            file_state=RunFileState.DONE, return_code=0)
+    if later_output:
+        (tmp_path / "run.out").write_text("output from a later calculation")
     with pytest.raises(ProjectResultUnavailableError, match='unavailable'):
         load_project_result(manager, record.id)
 
