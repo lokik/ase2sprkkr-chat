@@ -114,7 +114,11 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
         if task == "CLPES":
             expected += (str(tmp_path / "Fe_CLPES_corewf"),)
         outputs = p.output_files(directory)
-        assert {str(file) for file in outputs if file.collect} == set(expected)
+        collected = tuple(str(file) for file in outputs if file.collect)
+        if task == "CLPES" or suffixes == ("_data.spc",) and task in ("ARPES", "AIPES"):
+            assert set(collected) == set(expected)
+        else:
+            assert collected == expected
         assert tuple(map(str, p.result_files(directory))) == spectra
         assert {file.pathname for file in outputs if file.scientific} == set(spectra)
         assert {file.pathname for file in outputs if not file.collect} == {
@@ -132,7 +136,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
                 p.SPEC_PH.NPOL = npol
                 check(("_data_pol1.spc", "_data_pol2.spc"))
     elif task == "SPLEED":
-        for diagram in (1, 2):
+        for diagram in (0, 1, 2):
             p.SPEC_EL.TYP = diagram
             check(("_data.spc",))
 
