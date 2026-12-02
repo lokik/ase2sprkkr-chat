@@ -46,37 +46,17 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch):
     assert profile.output_sync == "always"
     assert profile.mpi == 16
 
-    assert isinstance(profile.target, SshTarget)
-    assert profile.backend_config.name == "psij"
-
-
-def test_local_profile_uses_direct_client():
-    profile = SPRKKRProfile()
-    assert isinstance(profile.target, LocalTarget)
-    assert profile.backend_config.name == "direct"
-    assert SPRKKRProfile(executor="psij").backend_config.name == "psij"
-    assert dict(SPRKKRProfile(executor="psij").backend_config.options) == {
-        "executor_name": "slurm", "url": None,
-    }
-
-
-def test_ssh_profile_does_not_embed_staging_into_transport():
-    profile = SPRKKRProfile(
-        executor="ssh", host="user@cluster",
-        local_root="/home/user/work", remote_root="/scratch/user/work",
-        ssh_options=("-p", "2222"), ssh_zstd=True,
-        input_sync="missing", output_sync="always",
-    )
     assert profile.target == SshTarget(
-        "user@cluster", options=("-p", "2222"), compression="zstd"
+        "user@cluster", options=("-p", "2222"), compression="zstd",
+        python_command=("python3",),
     )
-    input_file = SimpleNamespace(name="/home/user/work/test.inp")
+    assert profile.backend_config.name == "psij"
     spec = profile.create_execution(
-        "kkrscf", input_file, "/home/user/work/out",
-        "/home/user/work", mpi_supported=True,
+        "kkrscf", SimpleNamespace(name="/home/user/work/test.inp"),
+        "/home/user/work/out", "/home/user/work", mpi_supported=True,
     )
-    assert spec.mapping.local_root == "/home/user/work"
-    assert spec.mapping.remote_root == "/scratch/user/work"
+    assert spec.mapping.local_root == profile.local_root
+    assert spec.mapping.remote_root == profile.remote_root
     assert spec.files.input_sync == "missing"
     assert spec.files.output_sync == "always"
     other = replace(profile, local_root="/another/local", remote_root="/another/remote",
@@ -92,15 +72,13 @@ def test_ssh_profile_requires_host():
         SPRKKRProfile(executor="ssh", host="cluster", remote_command=("custom-agent",)).target
 
 
-def test_psij_profile_creates_configured_backend():
-    profile = SPRKKRProfile(
-        executor="psij", psij_backend="slurm", psij_url="local://scheduler",
-    )
+@pytest.mark.parametrize(("executor", "url"), [("local", None), ("psij", None), ("psij", "local://scheduler")])
+def test_local_target_uses_selected_backend(executor, url):
+    profile = SPRKKRProfile(executor=executor, psij_backend="slurm", psij_url=url)
     assert isinstance(profile.target, LocalTarget)
-    assert profile.backend_config.name == "psij"
-    assert dict(profile.backend_config.options) == {
-        "executor_name": "slurm", "url": "local://scheduler",
-    }
+    assert profile.backend_config.name == ("direct" if executor == "local" else "psij")
+    if executor == "psij":
+        assert dict(profile.backend_config.options) == {"executor_name": "slurm", "url": url}
 
 
 def test_unknown_runtime_executor_is_rejected():
