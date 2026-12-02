@@ -61,7 +61,7 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     assert manifest_file_version(manifest, unrelated) is None
     assert recorded[1].state() is FileState.OVERWRITTEN
     assert recorded[2].state() is FileState.MISSING
-    assert result.files["curve"].actions() == ("open_directory",)
+    assert result.files["curve"].actions() == ("open_unverified", "open_directory", "plot_unverified")
 
 
 def test_captured_result_supersedes_input_version_but_not_original_input_role(tmp_path):

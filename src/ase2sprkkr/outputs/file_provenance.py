@@ -41,13 +41,8 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     if files is None or files.outputs.captured_at is None:
         return None
     path = os.path.abspath(os.fspath(path))
-    version = next((entry.version for entry in files.inputs
-                    if entry.version is not None and entry.local_path == path), None)
-    if not original_input:
-        for entry in files.outputs.collected():
-            if entry.local_path == path and entry.version is not None:
-                version = entry.version
-    return version
+    return next((entry.version for entry in files.versioned_entries(original_input=original_input)
+                 if entry.local_path == path), None)
 
 
 def task_file_declarations(result, *, kinds=("input", "cache", "output")):
@@ -86,11 +81,12 @@ def task_file_declarations(result, *, kinds=("input", "cache", "output")):
 
 
 def register_declared_result_files(result, *, warn_missing=True, file_operations: FileOperations | None = None):
-    """Add existing task-declared outputs to the parsed result file registry.
+    """Register task-declared file names independently of captured availability.
 
     The native OUT FILES table is authoritative for observed names and types.
     A task declaration fills gaps but never overrides a file already registered
-    by the parser. Absent files are not registered; required ones can warn.
+    by the parser. Concrete expected names remain inspectable even when
+    initially absent; unresolved wildcard names are never invented.
     This must run after the calculation's outputs have been made available
     locally (for persistent/remote runs, after result-file retrieval).
     """
@@ -147,8 +143,8 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
     if manifest is not None:
         from kkrunner.files.paths import declaration_matches
         captured = (
-            tuple(Path(entry.local_path) for entry in manifest.outputs.collected()
-                  if entry.local_path is not None and entry.version is not None)
+            tuple(Path(entry.local_path) for entry in manifest.outputs.entries
+                  if entry.local_path is not None and entry.kind == "file")
             if manifest.outputs.captured_at is not None else ()
         )
 
@@ -162,9 +158,11 @@ def register_declared_result_files(result, *, warn_missing=True, file_operations
             paths = (local_path(match) for match in glob.glob(pattern))
         else:
             paths = (declared,)
-        found = [path for path in paths if operations.is_file(path)]
+        found = list(paths) if manifest is not None else [path for path in paths if operations.is_file(path)]
         if not found and not declaration.optional:
             missing_required.add(pattern)
+        if not found and declaration.kind == "file":
+            found = [declared]
 
         hint = declaration.type
         file_type = hint.lower() if hint and hint.lower() in known_formats else None

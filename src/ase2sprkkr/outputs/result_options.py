@@ -187,7 +187,7 @@ class OutputFileOption(OutputOption):
         if recorded is not None:
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
-            state = recorded.state()
+            state = recorded.state(self.path())
             if recorded.available:
                 current = (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
                     FileAttribution.VERIFIED, "run_manifest_digest", True)
@@ -220,8 +220,9 @@ class OutputFileOption(OutputOption):
         if (observed is not None and observed.fingerprint is not None
                 and not stat.S_ISREG(observed.fingerprint.mode)):
             return FileAttribution.UNKNOWN, "not_regular_file", False
-        if observed is not None and observed.state() is not FileState.CURRENT:
-            return FileAttribution.UNKNOWN, "observed_version_changed", False
+        if observed is not None and observed.state(self.path()) is not FileState.CURRENT:
+            return FileAttribution.UNKNOWN, ("not_observed_at_import" if observed.fingerprint is None
+                                             else "observed_version_changed"), False
         if observed is not None:
             # Observation alone is not a run-time digest-based proof.
             return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
@@ -321,33 +322,47 @@ class OutputFileOption(OutputOption):
         return os.path.basename(self.path())
 
     def actions(self):
-        # Navigating to a calculation's directory remains useful even when
-        # its historical file is missing or has been overwritten.
+        return self.actions_with_reason()[0]
+
+    def actions_with_reason(self):
         path = self.path()
-        directory_action = (
-            ["open_directory"]
-            if os.path.isdir(os.path.dirname(os.path.abspath(path)))
-            else []
-        )
-        # Opening, copying and scientific processing must only use verified
-        # current bytes; directory navigation does not read those bytes.
-        if not os.path.isfile(path) or not self.is_current():
-            return tuple(directory_action)
-        out = ["open", *directory_action, "copy_to"]
+        directory_action = ["open_directory"] if os.path.isdir(os.path.dirname(os.path.abspath(path))) else []
+        attribution, reason, usable = self._assess_file()
+        if not usable and not os.path.isfile(path):
+            return tuple(directory_action), reason
+        out = (["open", *directory_action, "copy_to"] if usable
+               else ["open_unverified", *directory_action])
+        plot_action = "plot" if usable else "plot_unverified"
         if self.file_type == "agr":
-            out.append("plot")
+            out.append(plot_action)
         elif self.file_type:
             result_class = self.definition().result_class
             if result_class.can_be_plotted():
-                out.append("plot")
-            if result_class.additional_actions:
+                out.append(plot_action)
+            if usable and result_class.additional_actions:
                 owner = self._container.result
                 try:
                     task = owner.task_name if owner is not None else None
                 except ValueError:
                     task = None
                 out.extend(result_class.additional_actions_for_task(task))
-        return tuple(out)
+        if usable:
+            owner = self._container.result
+            reason = ("imported_provenance" if owner is not None and owner.run_record is None
+                      and self.name.casefold() != "output" and attribution is not FileAttribution.VERIFIED
+                      and (owner._imported_manifest or self.observed_version is not None) else None)
+        return tuple(out), reason
+
+    def open_unverified(self):
+        """Inspect the current pathname without attributing it to this result."""
+        path = self.path()
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        _open_system_path(path)
+
+    def plot_unverified(self, *args, **kwargs):
+        """Plot current data independently, never with the old result's potential."""
+        return read_plottable_file(self.path(), try_only=self.file_type).plot(*args, **kwargs)
 
     def __getattr__(self, name):
         if not name.startswith("_") and self.file_type:
