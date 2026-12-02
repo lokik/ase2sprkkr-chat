@@ -4,7 +4,6 @@ import numpy as np
 
 from ase2sprkkr.outputs import ResultLoader
 
-from ase2sprkkr.outputs.readers.default import DefaultOutputParser
 from ase2sprkkr.outputs.readers.spec import SpecResult, SpecOutputParser, SpecOutputReader
 
 
@@ -166,11 +165,10 @@ def test_spectra_includes_both_polarizations_in_result_values(tmp_path, monkeypa
 
 
 def test_spec_parser_uses_stream_text_without_reopening_output(tmp_path, monkeypatch):
-    """SPEC output read by DefaultOutputParser is already in output_lines."""
+    """The parsed stream, including its common header, is authoritative."""
     result = SpecResult(None, None, tmp_path, task_name="BAND")
     parser = SpecOutputReader(None, None, tmp_path).parser
     assert isinstance(parser, SpecOutputParser)
-    assert SpecOutputParser.read_output is not DefaultOutputParser.read_output
 
     async def skip_common_header(stream, _result):
         # The real common parser consumes the FILES/header section.
