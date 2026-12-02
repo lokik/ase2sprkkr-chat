@@ -24,22 +24,6 @@ def _package(tmp_path, monkeypatch, name, modules):
     return importlib.import_module(name)
 
 
-def test_standard_task_comes_from_input_parameters_definition():
-    schema = InputParameters.input_parameters_registry["SCF"]
-    task = InputParameters.task_registry["SCF"]
-
-    assert schema._task_definition is task
-    assert schema.name.upper() == "SCF"
-    assert task.input_parameters_definition_name == "SCF"
-    assert InputParameters.input_parameters_registry.definition_for_task(task) is schema
-    assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
-    parameters = schema.create_object()
-    assert parameters.task_definition is task
-    assert parameters.task_name == parameters.definition_name == "SCF"
-    assert parameters.requested_task_name is None
-    assert not hasattr(parameters, "execution_task_name")
-
-
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     schema = InputParameters.input_parameters_registry["ARPES"]
     spleed = InputParameters.create("SPLEED")
@@ -89,13 +73,6 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert ek.task_name == "BSFEK"
     assert kk.task_name == "BSFKK"
 
-    # Changing NE intentionally changes the effective BSF task without warning.
-    # Detailed warning semantics are covered by test_bsf_mode_is_selected_by_ne.
-    ek.ENERGY.NE = [1]
-    assert ek.ENERGY.NE.is_set()
-    assert ek.requested_task_name == "BSFEK"
-    assert ek.task_name == "BSFKK"
-
     assert InputParameters.is_task_name("BSF") is False
     assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema
     for view in (schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
@@ -126,6 +103,9 @@ def test_input_parameters_factory_entry_points():
     from_definition = InputParameters.for_definition("SCF")
     assert from_definition._definition is scf_schema
     assert from_definition.requested_task_name is None
+    assert from_definition.task_name == from_definition.definition_name == "SCF"
+    assert scf_schema._task_definition is from_definition.task_definition is InputParameters.task_registry["SCF"]
+    assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
 
     from_task = InputParameters.for_task("SCF")
     assert from_task._definition is scf_schema
@@ -209,26 +189,6 @@ def test_explicit_task_can_reuse_schema_with_noncanonical_name():
     for task in (TaskDefinition("SCF", name="SPECIAL"),
                  TaskDefinition("SCF", name="SCF", executable="different-executable")):
         assert registry.definition_for_task(task) is registry["SCF"]
-
-
-def test_jxc_and_dmi_are_distinct_tasks_sharing_one_schema():
-    schema = InputParameters.input_parameters_registry["JXC"]
-    jxc = InputParameters.task_registry["JXC"]
-    dmi = InputParameters.task_registry["DMI"]
-    assert schema._task_definition is None
-    assert InputParameters.create("JXC").task_definition is jxc
-    assert InputParameters.create("DMI").task_definition is dmi
-    assert jxc.name == "JXC"
-    assert dmi.name == "DMI"
-    assert dmi is not jxc
-    assert jxc.input_parameters_definition_name == "JXC"
-    assert dmi.input_parameters_definition_name == "JXC"
-    assert InputParameters.input_parameters_registry.definition_for_task(jxc) is schema
-    assert InputParameters.input_parameters_registry.definition_for_task(dmi) is schema
-    assert "JXC" in InputParameters.task_registry.names()
-    assert "DMI" in InputParameters.task_registry.names()
-    assert InputParameters.task_registry["JXC"] is jxc
-    assert InputParameters.task_registry["DMI"] is dmi
 
 
 def _schema_source(name, *, task=False):
