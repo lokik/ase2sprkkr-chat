@@ -384,9 +384,6 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     assert result.potential.atoms is standalone
 
 
-@pytest.mark.parametrize("changed", ["potential", "host"])
-
-
 @pytest.mark.parametrize("changed", ("potential", "host", "host_before"))
 def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monkeypatch, changed):
     from types import SimpleNamespace
