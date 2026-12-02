@@ -95,6 +95,7 @@ def test_source_loading_rejects_potential_changed_during_parse(
 ):
     """Restoring the original bytes does not make an interrupted read safe."""
     from ase2sprkkr.potentials.cluster_potentials import EmbeddedPotential
+    from ase2sprkkr.potentials.potential_base import PotentialFileChanged
 
     host, _cluster = embedded_potential_files
     parameters = InputParameters.for_task("DOS")
@@ -113,5 +114,5 @@ def test_source_loading_rejects_potential_changed_during_parse(
         return parsed
 
     monkeypatch.setattr(EmbeddedPotential, "from_file", parse_and_replace_host)
-    with pytest.raises(ValueError, match="changed while being loaded"):
+    with pytest.raises(PotentialFileChanged, match="changed while it was being read"):
         load_existing_potential_input(parameters, tmp_path)

@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kkrunner.files import FileVersion
-from kkrunner.files.fingerprints import file_fingerprint
 
 from ..common.file_utils import calculation_path
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.potentials import PeriodicPotential, Potential
+from ..potentials.potential_base import require_unchanged_potential
 from ..potentials.cluster_potentials import EmbeddedPotential
 
 
@@ -80,6 +80,6 @@ def load_existing_potential_input(parameters, directory):
     atoms = potential.atoms
     if not prepared.CONTROL.DATASET.is_set():
         prepared.CONTROL.DATASET = atoms.get_chemical_formula(empirical=True)
-    if any(file_fingerprint(path) != version.fingerprint for path, version in versions):
-        raise ValueError("A source potential changed while being loaded.")
+    for path, version in versions:
+        require_unchanged_potential(path, version.fingerprint)
     return ExistingPotentialInput(potential, prepared, versions)
