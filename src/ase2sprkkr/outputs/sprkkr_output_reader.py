@@ -62,8 +62,7 @@ class SprKkrOutputParser(ProcessOutputParser):
                         rhs = rhs.split(")", 1)[1].strip()
 
                     role = name.casefold()
-                    if not ((role == "output" and result.output_file is not None)
-                            or (role == "input" and captured)):
+                    if role != "output" and (not captured or role != "input"):
                         result.files.add_file(name, rhs)
 
                 line = (await stdout.readline()).decode("utf8").strip()

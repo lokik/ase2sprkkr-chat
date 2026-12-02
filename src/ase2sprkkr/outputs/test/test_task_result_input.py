@@ -83,7 +83,6 @@ def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
     source.write_text(parameters.to_string(validate=False))
     result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
     assert result.input_parameters_file is None
-    assert result.path_to("output") == str(output)
     ResultLoader().associate_result(result)
     assert result.input_parameters_file == str(source)
     assert result.input_parameters.task_name == "ARPES"
@@ -204,3 +203,4 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path, monk
     assert result.input_parameters is None
     assert result.path_to("input") == str(original)
     assert result.input_parameters_file is None
+    assert result.path_to("output") == str(output)

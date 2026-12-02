@@ -4,7 +4,7 @@ import os
 import stat
 from enum import Enum
 from ..common.decorators import cached_property, maybeclassmethod
-from ..common.file_utils import FilePath, filename_from_file
+from ..common.file_utils import filename_from_file
 from ..potentials.potentials import Potential
 from kkrunner.files import FileVersion
 from ..input_parameters import input_parameters as input_parameters
@@ -67,9 +67,7 @@ class TaskResult:
             self.files.add_file("output", output_filename)
 
         input_filename = filename_from_file(input_file, None)
-        self.input_file = FilePath(input_filename, self.directory) if input_filename is not None else None
-        if self.input_file is not None:
-            self.files.add_file("input", self.input_file)
+        self.input_file = self.files.add_file("input", input_filename)() if input_filename is not None else None
 
     def _own_workspace(self, workspace):
         """Keep application-owned temporary files until this result is released."""
