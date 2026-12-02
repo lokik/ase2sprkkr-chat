@@ -245,25 +245,14 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
         result.parse_result_file(rejected)
 
 
-def test_verified_label_without_content_proof_is_only_likely(tmp_path):
-    path = tmp_path / "unverified.dat"
-    path.write_bytes(b"bytes")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("unverified", path)
-    option.set_attribution(FileAttribution.VERIFIED)
-    assert option.attribution is FileAttribution.LIKELY
-    assert option.is_current()
-    option.set_attribution(
-        FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
-
-
 def test_modified_observed_file_cannot_remain_verified_without_digest(tmp_path):
     path = tmp_path / "observed.dat"
     path.write_bytes(b"original")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("observed", path)
+    option.set_attribution(FileAttribution.VERIFIED)
+    assert option.attribution is FileAttribution.LIKELY
+    assert option.is_current()
     option.set_attribution(
         FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
     )

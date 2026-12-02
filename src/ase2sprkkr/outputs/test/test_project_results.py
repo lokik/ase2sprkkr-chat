@@ -73,44 +73,34 @@ def test_project_attach_does_not_parse_stale_input(tmp_path):
     assert isinstance(reader, DosOutputReader)
     assert reader.input_parameters is None
 
-def test_project_attach_rejects_unknown_task(tmp_path):
-    record = _record(tmp_path, 'UNKNOWN_TASK', input_definition='dos')
-    with pytest.raises(ProjectResultUnavailableError, match="unknown persisted task 'UNKNOWN_TASK'"):
+@pytest.mark.parametrize("task,schema,with_input,message", [
+    ("UNKNOWN_TASK", "dos", False, "unknown persisted task 'UNKNOWN_TASK'"),
+    ("DOS", "UNKNOWN_SCHEMA", True, "unknown persisted input definition 'UNKNOWN_SCHEMA'"),
+    ("SCF", "dos", True, "persisted task does not match historical input"),
+])
+def test_project_attach_rejects_invalid_identity(tmp_path, task, schema, with_input, message):
+    input_file = _input_file(tmp_path, "DOS") if with_input else None
+    record = _record(tmp_path, task, input_definition=schema, input_file=input_file)
+    with pytest.raises(ProjectResultUnavailableError, match=message):
         attach_project_run(_Manager(record), record.id)
 
-def test_project_attach_rejects_unknown_input_definition(tmp_path):
-    input_file = _input_file(tmp_path, 'DOS')
-    record = _record(tmp_path, 'DOS', input_definition='UNKNOWN_SCHEMA', input_file=input_file)
-    with pytest.raises(ProjectResultUnavailableError, match="unknown persisted input definition 'UNKNOWN_SCHEMA'"):
-        attach_project_run(_Manager(record), record.id)
 
-def test_project_attach_rejects_input_with_different_task(tmp_path):
-    input_file = _input_file(tmp_path, 'DOS')
-    record = _record(tmp_path, 'SCF', input_definition='dos', input_file=input_file)
-    with pytest.raises(ProjectResultUnavailableError, match='persisted task does not match historical input'):
-        attach_project_run(_Manager(record), record.id)
-
-def test_project_attach_does_not_hide_task_registry_programming_errors(monkeypatch, tmp_path):
-
+@pytest.mark.parametrize("error,expected", [
+    (KeyError("broken task definition"), KeyError),
+    (RegistryEntryNotFound("DOS"), ProjectResultUnavailableError),
+])
+def test_project_attach_translates_only_missing_task_entries(monkeypatch, tmp_path, error, expected):
     class BrokenRegistry:
-
         def __getitem__(self, name):
-            raise KeyError(f'broken task definition for {name}')
-    monkeypatch.setattr(InputParameters, 'task_registry', BrokenRegistry())
-    record = _record(tmp_path, 'DOS', input_definition='dos')
-    with pytest.raises(KeyError, match='broken task definition'):
+            raise error
+
+    monkeypatch.setattr(InputParameters, "task_registry", BrokenRegistry())
+    record = _record(tmp_path, "DOS", input_definition="dos")
+    with pytest.raises(expected) as caught:
         attach_project_run(_Manager(record), record.id)
+    if expected is KeyError:
+        assert caught.value is error
 
-def test_project_attach_only_translates_missing_task_entries(monkeypatch, tmp_path):
-
-    class MissingRegistry:
-
-        def __getitem__(self, name):
-            raise RegistryEntryNotFound(name)
-    monkeypatch.setattr(InputParameters, 'task_registry', MissingRegistry())
-    record = _record(tmp_path, 'DOS', input_definition='dos')
-    with pytest.raises(ProjectResultUnavailableError):
-        attach_project_run(_Manager(record), record.id)
 
 def test_project_attach_passes_executor_to_manager(tmp_path):
     record = _record(tmp_path, 'BSFEK', input_definition='bsf')

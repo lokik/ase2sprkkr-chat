@@ -1,3 +1,4 @@
+import pytest
 from types import SimpleNamespace
 
 from ase2sprkkr import InputParameters
@@ -72,11 +73,12 @@ def test_jxc_continuation_uses_source_result_energy(tmp_path):
     assert continuation.input_parameters.task_definition.name == "JXC"
     assert continuation.input_parameters.ENERGY.EMIN() == -0.35
 
-def test_autodetect_single_matching_native_input_file(tmp_path):
+@pytest.mark.parametrize("suffix", [".inp", ".in"])
+def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
     parameters = InputParameters.create("ARPES")
     parameters.CONTROL.DATASET = "sample"
     parameters.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / "sample_SPEC.inp"
+    source = tmp_path / ("sample_SPEC" + suffix)
     source.write_text(parameters.to_string(validate=False))
     result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
     assert result.input_parameters_file is None
@@ -99,19 +101,6 @@ def test_no_result_task_identity_raises_clear_error(tmp_path):
     assert result.input_parameters is None
     with pytest.raises(ValueError, match="Cannot determine the task"):
         _ = result.task_name
-
-
-def test_historical_input_autodetect_accepts_in_suffix(tmp_path):
-    params = InputParameters.create("ARPES")
-    params.CONTROL.DATASET = "sample"
-    params.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / "sample_SPEC.in"
-    source.write_text(params.to_string(validate=False))
-    result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
-    assert result.input_parameters_file is None
-    ResultLoader().associate_result(result)
-    assert result.input_parameters_file == str(source)
-    assert result.input_parameters.task_name == "ARPES"
 
 
 def test_loader_input_cache_parses_once_and_returns_detached_parameters(
