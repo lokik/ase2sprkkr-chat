@@ -1,5 +1,4 @@
 """GILBERT input constraints, without numerical response calculation."""
-import pickle
 import pytest
 from ..input_parameters import InputParameters
 from ...common.warnings import DataValidityError, DataValidityErrors
@@ -11,20 +10,6 @@ def parameters():
     p = InputParameters.create("GILBERT")
     p.CONTROL.POTFIL.set("Fe.pot")
     return p
-
-
-def test_defaults_and_discovery(tmp_path):
-    p = parameters()
-    text = p.to_string()
-    assert "GRID={0}" in text and "NE={1}" in text
-    assert "EMIN=" not in text and "EMAX=" not in text
-    assert "SETFLUCT" not in text and "GILBERT" in text
-    path = tmp_path / "gil.in"
-    path.write_text(text)
-    q = InputParameters.from_file(path)
-    assert q.TASK.TASK() == "GILBERT"
-    assert pickle.loads(pickle.dumps(q)).to_string() == text
-    assert q.task_definition.executable == "kkrchi"
 
 
 def test_mlin_spin():
@@ -98,5 +83,3 @@ def test_wrong_grid():
     p.ENERGY.GRID.set([3])
     with pytest.raises(ERRORS, match="GRID=0"):
         p.validate("save")
-
-

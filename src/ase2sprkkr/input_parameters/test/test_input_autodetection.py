@@ -73,30 +73,6 @@ def test_from_file_jxc_example_with_preceding_dmi_flag():
 
 
 
-def test_jxc_and_dmi_default_flags_and_secondary_switch():
-    jxc = InputParameters.create("JXC")
-    dmi = InputParameters.create("DMI")
-    assert jxc.definition_name == dmi.definition_name == "JXC"
-    assert jxc.task_definition is not dmi.task_definition
-    assert jxc.requested_task_name == "JXC"
-    assert dmi.requested_task_name == "DMI"
-    assert jxc.task_name == "JXC"
-    assert dmi.task_name == "DMI"
-    assert jxc.TASK.JXC() and not jxc.TASK.DMI()
-    assert not dmi.TASK.JXC() and dmi.TASK.DMI()
-    assert jxc.TASK.TASK() == "JXC"
-    assert dmi.TASK.TASK() == "DMI"
-
-    # Enabling the secondary native calculation must retain the primary one.
-    jxc.TASK.DMI = True
-    dmi.TASK.JXC = True
-    assert jxc.TASK.JXC() and jxc.TASK.DMI()
-    assert dmi.TASK.JXC() and dmi.TASK.DMI()
-    assert jxc.task_name == dmi.task_name == "JXC"
-    assert jxc.requested_task_name == "JXC"
-    assert dmi.requested_task_name == "DMI"
-
-
 @pytest.mark.parametrize(
     ("requested", "include_secondary_jxc", "expected_task"),
     (
@@ -110,11 +86,17 @@ def test_native_jxc_dmi_flags_roundtrip(
 ):
     params = InputParameters.create(requested)
     params.CONTROL.POTFIL = "Fe.pot"
+    assert params.requested_task_name == params.task_name == requested
+    assert params.TASK.JXC() == (requested == "JXC")
+    assert params.TASK.DMI() == (requested == "DMI")
     if requested == "JXC":
         params.TASK.DMI = True
     elif include_secondary_jxc:
         params.TASK.JXC = True
 
+    assert params.requested_task_name == requested
+    assert params.task_name == expected_task
+    assert params.TASK.DMI() and params.TASK.JXC() == (expected_task == "JXC")
     restored = _roundtrip(params)
 
     assert restored.definition_name == "JXC"

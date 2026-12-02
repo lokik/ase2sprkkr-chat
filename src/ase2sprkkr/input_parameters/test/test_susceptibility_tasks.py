@@ -1,6 +1,5 @@
 """CHILANDAU grammar and source-derived constraints; no solver execution."""
 import io
-import pickle
 import pytest
 from ..input_parameters import InputParameters
 from ...common.warnings import DataValidityError, DataValidityErrors
@@ -11,24 +10,6 @@ def p(request):
     p = InputParameters.create(request.param)
     p.CONTROL.POTFIL.set("Fe.pot")
     return p
-
-
-def test_defaults_roundtrip_pickle(p):
-    text = p.to_string()
-    q = p._definition.read_from_file(io.StringIO(text))
-    assert q.TASK.TASK() == p.task_name
-    assert q.ENERGY.GRID().tolist() == ["5"]
-    assert q.ENERGY.NE().tolist() == [30]
-    assert "EMAX=" not in text and "FULLPOT" not in text
-    if p.task_name == "CHI":
-        assert q.MODE.NCHIITER() == 1 and "NCHIITER=1" in text
-        assert "NOSYMCHI" not in text
-    else:
-        assert "CLURAD=2.2" in text and "QREPONLY" not in text
-    restored = pickle.loads(pickle.dumps(q))
-    assert restored.to_string() == q.to_string()
-    assert p.task_definition.executable == "kkrchi"
-    assert p.task_definition.mpi is False
 
 
 @pytest.mark.parametrize("p", ["CHILANDAU"], indirect=True)

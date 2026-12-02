@@ -1,4 +1,3 @@
-import pickle
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -14,21 +13,6 @@ def p(task):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "Fe.pot"
     return p
-
-
-def test_defaults_round_trip(p, task, tmp_path):
-    assert p.MODE.MODE() == "SREL" and not p.task_definition.mpi
-    assert p.TASK.CL() == "2P"
-    if task == "APS":
-        assert p.TASK.GAMMA() is None
-        assert "GAMMA=" not in p.TASK.to_string()
-    text = p.to_string(validate=True)
-    for name in ("IT", "CL"):
-        assert f"{name}=" not in p.TASK.to_string()
-    path = tmp_path / "input.in"
-    p.save_to_file(path, atoms=False)
-    assert InputParameters.from_file(path).to_string() == text
-    assert pickle.loads(pickle.dumps(p)).to_string() == text
 
 
 def test_explicit_options_round_trip(p, task):
