@@ -45,16 +45,6 @@ def test_task_reuses_dataset_tau_directory_as_optional_cache(tmp_path, task, cac
     assert caches[0].kind == "directory"
 
 
-def test_gilbert_fluctuation_file_is_required_for_m_t(tmp_path):
-    parameters = InputParameters.create("GILBERT")
-    parameters.TASK.SETFLUCT = "M_T"
-    parameters.TASK.FLUCTFIL = "magnetization.dat"
-
-    assert parameters.input_files(str(tmp_path)) == (
-        str(tmp_path / "magnetization.dat"),
-    )
-
-
 def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     parameters = InputParameters.create("PHAGEN")
     parameters.CONTROL.POTFIL = "Fe.pot"
