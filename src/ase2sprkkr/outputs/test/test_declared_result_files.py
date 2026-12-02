@@ -115,6 +115,22 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     assert ("selected-result" in result.files) == (kind == "pattern")
 
 
+def test_output_values_keep_typed_files_first_and_hide_internal_caches(tmp_path):
+    from kkrunner.files import FileEntry, FileManifest, OutputFiles
+
+    result = TaskResult(None, None, tmp_path, task_name="DOS")
+    result.files.add_file("output", "run.out")
+    result.files.add_file("cache", "internal.tmp")
+    result.files.add_file("TAUDIR", "tau")
+    result.files.add_file("first", "a.dos", "dos")
+    result.files.add_file("other", "other.txt")
+    result.files.add_file("second", "b.dos", "dos")
+    result.file_manifest = FileManifest(outputs=OutputFiles(
+        declarations=None, caches=(FileEntry(tmp_path / "internal.tmp"),),
+    ))
+    assert tuple(result.output_values) == ("first", "second", "output", "other")
+
+
 def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
     from ase2sprkkr.input_parameters.task_file import TaskFile
     from ase2sprkkr.outputs.file_provenance import match_result_declarations
