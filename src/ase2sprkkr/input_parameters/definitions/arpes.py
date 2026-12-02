@@ -3,6 +3,7 @@
 import numpy as np
 from ...common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, Array, flag
 from ._sections import CONTROL, TAU, ENERGY, SITES
+from ..tasks._spec_files import spec_result_files
 from ..input_parameters_definitions import (
     InputParametersDefinition as InputParameters,
     InputValueDefinition as V,
@@ -16,6 +17,8 @@ class ArpesInputParametersDefinition(InputParameters):
     """Shared SPEC_INPUT schema for ARPES-family tasks."""
 
     task_selectors = ("ARPES",)
+
+    result_files = staticmethod(spec_result_files)
 
     def task_definition_name(self, parameters):
         return str(parameters.TASK.TASK() or "ARPES").upper()

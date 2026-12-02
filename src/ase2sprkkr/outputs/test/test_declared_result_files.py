@@ -37,12 +37,13 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     dos.write_bytes(b"DOS data")
 
     # The same scientific declarations drive selection and registration.
-    declarations = InputParameters.output_files
+    declarations = InputParameters.file_declarations
     calls = []
-    def output_files(self, directory):
-        calls.append(directory)
-        return declarations(self, directory)
-    monkeypatch.setattr(InputParameters, "output_files", output_files)
+    def file_declarations(self, directory, *kinds):
+        if "output" in kinds:
+            calls.append(directory)
+        return declarations(self, directory, *kinds)
+    monkeypatch.setattr(InputParameters, "file_declarations", file_declarations)
 
     # Emulate a parsed OUT stream which does not list the declared DOS file.
     reader = parameters.output_reader(directory=str(tmp_path))
@@ -89,7 +90,8 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
         tmp_path / "*.dos" if kind == "pattern" else late,
         kind=kind, optional=True, type="dos", scientific=True, result_name="selected-result",
     )
-    monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: (declaration,))
+    monkeypatch.setattr(InputParameters, "file_declarations",
+                        lambda self, directory, *kinds: {kind: (declaration,) for kind in kinds})
     reader = parameters.output_reader(directory=str(tmp_path))
 
     def parse(output_stream, error_stream, results, code):

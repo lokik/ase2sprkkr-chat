@@ -194,9 +194,13 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
         parameters = InputParameters.create(task)
         parameters.CONTROL.DATASET = "Fe"
         parameters.CONTROL.CLUTYPE = "embedded"
+        parameters.CONTROL.POTFIL_CLU = "cluster.clupot"
 
         assert parameters.CONTROL.ADSI() == "JXC"
-        assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (
+        files = parameters.file_declarations(str(tmp_path), "input", "output", "cache")
+        assert str(tmp_path / "cluster.clupot") in tuple(map(str, files["input"]))
+        assert files["cache"] == parameters.cache_files(str(tmp_path))
+        assert tuple(map(str, files["output"])) == (
             str(tmp_path / "Fe_JXC_JJij.dat"),
             str(tmp_path / "Fe_JXC_Jij_*.agr"),
             str(tmp_path / "Fe_JXC_Dij_x.dat"),

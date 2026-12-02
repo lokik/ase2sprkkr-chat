@@ -17,30 +17,23 @@ def struc_inp(parameters):
     return "struc.inp" if parameters.TASK.STRVER() == 0 else None
 
 
-def _single_polarization(parameters):
-    # BAND/SPLEED never enter the photon-polarization output branch.
-    if parameters.TASK.TASK() in ("BAND", "SPLEED"):
-        return True
-
-    # NPOL selects the actual number of native outputs; POL_P specifies
-    # the polarization orientation, not the number of calculated channels.
-    # NPOL=0 (unpolarized/dichroism) and NPOL=3 (dichroism) use two.
-    return str(parameters.SPEC_PH.NPOL()) not in ("0", "3")
-
-
 _SPECTRUM_SUFFIXES = ("_data.spc", "_data_pol1.spc", "_data_pol2.spc")
 
 
-def data_spc(parameters):
-    return "{DATASET_ADSI}" + _SPECTRUM_SUFFIXES[0] if _single_polarization(parameters) else None
+def spec_result_files(parameters, directory):
+    """Select the native spectrum filenames once for the shared SPEC schema."""
+    from ..definitions._filenames import dataset_adsi
+    from ..definitions._file_manifests import resolve_file
 
-
-def data_pol1_spc(parameters):
-    return None if _single_polarization(parameters) else "{DATASET_ADSI}" + _SPECTRUM_SUFFIXES[1]
-
-
-def data_pol2_spc(parameters):
-    return None if _single_polarization(parameters) else "{DATASET_ADSI}" + _SPECTRUM_SUFFIXES[2]
+    # BAND/SPLEED do not use photon polarization. For the other tasks NPOL,
+    # not POL_P, determines whether one or two spectra are produced.
+    single = (parameters.TASK.TASK() in ("BAND", "SPLEED")
+              or str(parameters.SPEC_PH.NPOL()) not in ("0", "3"))
+    dataset = dataset_adsi(parameters)
+    if not dataset:
+        raise ValueError("Required SPEC file name has unset DATASET_ADSI")
+    return tuple(resolve_file(directory, dataset + suffix)
+                 for suffix in (_SPECTRUM_SUFFIXES[:1] if single else _SPECTRUM_SUFFIXES[1:]))
 
 
 def infer_spec_outputs(result):
@@ -79,7 +72,6 @@ SPEC_FILES = dict(
     output_files=("{DATASET_ADSI}_SPEC.out",
                   TaskFile("{DATASET_ADSI}.dos", collect=False,
                            info="Auxiliary DOS header written by KKRSPEC before SPECMAIN")),
-    result_files=(data_spc, data_pol1_spc, data_pol2_spc),
     infer_output_files=infer_spec_outputs,
     annotate_result_files=annotate_spec_outputs,
 )
