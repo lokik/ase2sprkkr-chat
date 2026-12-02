@@ -10,6 +10,7 @@ from numbers import Integral
 from ..task_result import TaskResult, KkrOutputReader, OutputMatch
 from ..progress import ProgressInfo
 from .default import DefaultOutputParser
+from ...common.process_output_reader import ObservedLineStream
 from ...common.decorators import cached_property
 from ...input_parameters.definitions._filenames import dataset_adsi
 
@@ -45,26 +46,6 @@ class DosEnergyInfo:
 
     index: int
     total: int | None
-
-
-class _DosHeaderStream:
-    """Include MPI metadata consumed by the standard FILES reader."""
-
-    def __init__(self, source, on_line):
-        self.source = source
-        self.on_line = on_line
-
-    async def readline(self):
-        line = await self.source.readline()
-        if line:
-            self.on_line(line.decode("utf8", errors="replace").rstrip())
-        return line
-
-    def __fspath__(self):
-        return os.fspath(self.source)
-
-    def __getattr__(self, name):
-        return getattr(self.source, name)
 
 
 class DosOutputParser(DefaultOutputParser):
@@ -189,17 +170,12 @@ class DosOutputParser(DefaultOutputParser):
 
     async def read_output(self, stdout, result):
         await self.read_commons(
-            _DosHeaderStream(stdout, self._consume_line), result
+            ObservedLineStream(stdout, lambda line: self._consume_line(line.rstrip())), result
         )
         if self.total_points is None:
             self.total_points = dos_total_points_from_parameters(result.input_parameters)
         self._note_started()
-        result.output_lines = []
-        async for raw_line in stdout:
-            line = raw_line.decode("utf8", errors="replace").rstrip()
-            result.output_lines.append(line)
-            self._consume_line(line)
-        return result
+        return await self.read_output_lines(stdout, result, self._consume_line)
 
 
 class DosProgressParser(DosOutputParser):
