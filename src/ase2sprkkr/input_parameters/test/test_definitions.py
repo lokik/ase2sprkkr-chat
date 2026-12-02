@@ -118,21 +118,15 @@ class TestDefinitions:
             else:
                 self.set_bsfkk_grid(ip)
                 ip.TASK.KA = [[0.0, 0.0, 0.0]]
-            parsed = definition.read_from_string(ip.to_string(validate=True))
+            text = ip.to_string(validate=True)
+            if name == "BSFEK":
+                assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
+            parsed = definition.read_from_string(text)
+            if name == "BSFEK":
+                assert parsed.TASK.KPATH() == "1"
             assert ip.name == "bsf"
             assert parsed.name == "bsf"
             np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
-
-    def test_bsfek_kpath_makes_generated_segments_optional_in_input(self):
-        ip = InputParameters.create("BSFEK")
-        ip.CONTROL.POTFIL = "x"
-        ip.TASK.KPATH = 1
-        text = ip.to_string(validate=True)
-        assert "NKDIR=" not in text
-        assert "KA1=" not in text
-        assert "KE1=" not in text
-        parsed = InputParameters.definition("BSF").read_from_string(text)
-        assert parsed.TASK.KPATH() == "1"
 
     def test_bsfek_explicit_segments_require_input_members(self):
         ip = InputParameters.create("BSFEK")

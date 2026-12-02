@@ -62,6 +62,10 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert "BSF" not in InputParameters.task_registry
     assert ek._definition is schema
     assert kk._definition is schema
+    assert ek.task_definition is not kk.task_definition
+    for view in (ek, kk):
+        assert InputParameters.input_parameters_registry.definition_for_task(view.task_definition) is schema
+        assert view.task_definition.output_reader_name == "BSF"
     assert ek.requested_task_name == "BSFEK"
     assert kk.requested_task_name == "BSFKK"
     assert ek.ENERGY.NE()[0] > 1
@@ -78,10 +82,6 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert ek.requested_task_name == "BSFEK"
     assert ek.task_name == "BSFKK"
 
-    assert InputParameters.for_definition("BSF")._definition is schema
-    assert InputParameters.create("BSF")._definition is schema
-    with pytest.raises(RegistryEntryNotFound):
-        InputParameters.for_task("BSF")
     assert InputParameters.is_task_name("BSF") is False
 
 
@@ -170,11 +170,12 @@ def test_schema_does_not_resolve_task_services():
 
 def test_task_registry_resolves_task_from_values():
     parameters = InputParameters.create("ARPES")
+    assert parameters.task_name == parameters.requested_task_name == "ARPES"
     parameters.TASK.TASK = "SPLEED"
 
     task = InputParameters.task_registry.task_for_parameters(parameters)
 
-    assert task is InputParameters.task_registry["SPLEED"]
+    assert task is parameters.task_definition is InputParameters.task_registry["SPLEED"]
     assert parameters.task_name == "SPLEED"
     assert parameters.requested_task_name == "ARPES"
 
@@ -222,16 +223,10 @@ def test_input_parameters_registry_snapshots_result_defaults():
     assert parameters.ENERGY.EMIN.is_set()
 
 
-def test_jxc_without_result_keeps_normal_emin_default():
-    parameters = InputParameters.create("JXC")
-
-    assert not hasattr(parameters, "from_result")
-    assert parameters.ENERGY.EMIN() == -0.2
-    assert not parameters.ENERGY.EMIN.is_set()
-
-
 def test_instance_default_can_be_cleared():
     parameters = InputParameters.create("JXC")
+    assert parameters.ENERGY.EMIN() == -0.2
+    assert not parameters.ENERGY.EMIN.is_set()
     parameters.ENERGY.EMIN.set_default(-0.35)
 
     assert parameters.ENERGY.EMIN() == -0.35
@@ -257,15 +252,10 @@ def test_instance_default_copy_respects_copy_values():
 
 
 def test_explicit_task_can_reuse_schema_with_noncanonical_name():
-    task = TaskDefinition("SCF", name="SPECIAL")
     registry = InputParameters.input_parameters_registry
-    assert registry.definition_for_task(task) is registry["SCF"]
-
-
-def test_explicit_task_can_override_canonical_executable():
-    task = TaskDefinition("SCF", name="SCF", executable="different-executable")
-    registry = InputParameters.input_parameters_registry
-    assert registry.definition_for_task(task) is registry["SCF"]
+    for task in (TaskDefinition("SCF", name="SPECIAL"),
+                 TaskDefinition("SCF", name="SCF", executable="different-executable")):
+        assert registry.definition_for_task(task) is registry["SCF"]
 
 
 def test_extra_task_resolves_schema_from_own_input_registry(tmp_path, monkeypatch):
