@@ -70,29 +70,37 @@ class ResultBatch:
         return tuple(result for _, result in self.entries)
 
 
-class _NativeInputCache:
-    """Parsed native inputs scoped to one ResultLoader (never to TaskResult)."""
+class ResultLoader:
+    """Short-lived, per-instance cache for filesystem result reconstruction.
 
-    def __init__(self, file_operations: FileOperations):
-        self._file_operations = file_operations
-        self._parameters = {}
+    Not thread-safe; use one instance per import worker. Recorded versions
+    (from a run manifest) and versions first seen during import are distinct.
+    """
 
-    def parse(self, filename):
+    def __init__(self, *, file_operations: FileOperations | None = None):
+        self.file_operations = file_operations if file_operations is not None else FileOperations()
+        self._inputs = {}
+        self._filesystem_batch_depth = 0
+        self._directories = {}
+        self._scf_probes = {}
+        self._potentials = {}
+
+    def _parse_input(self, filename):
         path = os.path.realpath(os.fspath(filename))
-        identity = self._file_operations.fingerprint(path)
-        entry = self._parameters.get(path)
+        identity = self.file_operations.fingerprint(path)
+        entry = self._inputs.get(path)
         if entry is None or entry[0] != identity:
             try:
                 parameters = input_parameters.InputParameters.from_file(path)
                 # A native input is shared between results.  Do not cache a
                 # partial or mixed parse if its contents changed in the middle
                 # of reading, even if a later output load is otherwise valid.
-                if self._file_operations.fingerprint(path, refresh=True) != identity:
+                if self.file_operations.fingerprint(path, refresh=True) != identity:
                     raise _FileChangedDuringReadError(f"Native input changed during parsing: {path}")
             except _INPUT_DISCOVERY_ERRORS as exc:
-                self._parameters[path] = (identity, exc)
+                self._inputs[path] = (identity, exc)
                 raise
-            self._parameters[path] = (identity, parameters)
+            self._inputs[path] = (identity, parameters)
         else:
             parameters = entry[1]
             if isinstance(parameters, Exception):
@@ -103,22 +111,6 @@ class _NativeInputCache:
         else:
             parameters = deepcopy(parameters)
         return parameters, identity
-
-
-class ResultLoader:
-    """Short-lived, per-instance cache for filesystem result reconstruction.
-
-    Not thread-safe; use one instance per import worker. Recorded versions
-    (from a run manifest) and versions first seen during import are distinct.
-    """
-
-    def __init__(self, *, file_operations: FileOperations | None = None):
-        self.file_operations = file_operations if file_operations is not None else FileOperations()
-        self.inputs = _NativeInputCache(self.file_operations)
-        self._filesystem_batch_depth = 0
-        self._directories = {}
-        self._scf_probes = {}
-        self._potentials = {}
 
     @contextmanager
     def _filesystem_batch(self):
@@ -184,10 +176,11 @@ class ResultLoader:
                 version = self.file_operations.fingerprint(output)
             except OSError:
                 continue
-            key = output, version
-            if key not in self._scf_probes:
-                self._scf_probes[key] = probe_scf_output(output, find_potential=True)[1]
-            if self._scf_probes[key] == expected:
+            entry = self._scf_probes.get(output)
+            if entry is None or entry[0] != version:
+                entry = version, probe_scf_output(output, find_potential=True)[1]
+                self._scf_probes[output] = entry
+            if entry[1] == expected:
                 found.append(output)
         return tuple(found)
 
@@ -228,7 +221,7 @@ class ResultLoader:
                     and result.__dict__.get("input_parameters") is None
                     and result.files["input"].is_current()):
                 try:
-                    parameters, identity = self.inputs.parse(filename)
+                    parameters, identity = self._parse_input(filename)
                 except _INPUT_DISCOVERY_ERRORS:
                     # An invalid explicitly named input remains registered so
                     # a later request can report its actual parse error.
@@ -246,25 +239,20 @@ class ResultLoader:
             candidates = self._directory(Path(result.directory)).inputs
         except (OSError, ValueError):
             return
-        if result.output_file is not None:
-            stem = Path(os.fspath(result.output_file)).stem
-            paired = None
-            for suffix in (".inp", ".in"):
-                name = str(Path(result.directory) / (stem + suffix))
-                if name in candidates:
-                    paired = name
-                    break
-            if paired:
-                candidates = (paired,)
-            elif len(candidates) != 1:
-                candidates = ()
-        elif len(candidates) != 1:
-            candidates = ()
+        stem = Path(os.fspath(result.output_file)).stem
+        for suffix in (".inp", ".in"):
+            name = str(Path(result.directory) / (stem + suffix))
+            if name in candidates:
+                candidates = (name,)
+                break
+        else:
+            if len(candidates) != 1:
+                return
         for filename in candidates:
             if not result.file_is_current(filename):
                 continue
             try:
-                parameters, identity = self.inputs.parse(filename)
+                parameters, identity = self._parse_input(filename)
             except _INPUT_DISCOVERY_ERRORS:
                 continue
             if (result._task_name is not None
@@ -482,7 +470,6 @@ class ResultLoader:
             return companion
         return None
 
-    @_file_batch
     def potential(self, filename, *, host=None):
         """Cache raw potentials without mutating shared SCF convergence state."""
         from ..potentials.potentials import Potential
@@ -491,15 +478,15 @@ class ResultLoader:
         version = self.file_operations.fingerprint(path, refresh=True)
         host_path = Path(host).expanduser().resolve() if host is not None else None
         host_version = self.file_operations.fingerprint(host_path, refresh=True) if host_path is not None else None
-        key = path, version, host_path, host_version
-        if key not in self._potentials:
-            host_pot = self.potential(host_path) if host_path else None
-            potential = Potential.from_file(
-                path, atoms=False, host=host_pot
-            )
-            if self.file_operations.fingerprint(path, refresh=True) != version or (
-                host_path is not None and self.file_operations.fingerprint(host_path, refresh=True) != host_version
-            ):
-                raise RuntimeError(f"Potential changed during parsing: {path}")
-            self._potentials[key] = potential
-        return self._potentials[key]
+        key, versions = (path, host_path), (version, host_version)
+        entry = self._potentials.get(key)
+        if entry is not None and entry[0] == versions:
+            return entry[1]
+        host_pot = self.potential(host_path) if host_path else None
+        potential = Potential.from_file(path, atoms=False, host=host_pot)
+        if self.file_operations.fingerprint(path, refresh=True) != version or (
+            host_path is not None and self.file_operations.fingerprint(host_path, refresh=True) != host_version
+        ):
+            raise RuntimeError(f"Potential changed during parsing: {path}")
+        self._potentials[key] = versions, potential
+        return potential
