@@ -117,7 +117,7 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, at
     from ase2sprkkr import result_files
 
     path = tmp_path / "shared.agr"
-    path.write_text("@type xy\\n0 1\\n&\\n")
+    path.write_text("@type xy\n0 1\n&\n")
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     valid = result.files.add_file("input_plot", path)
     rejected = result.files.add_file("output_plot", path)
