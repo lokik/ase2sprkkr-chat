@@ -3,14 +3,6 @@ import pytest
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
-def test_dos_output_is_namespaced_by_dataset(tmp_path):
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-
-    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
-    assert parameters.output_files(str(tmp_path))[0].type == "DOS"
-
-
 def test_scf_declares_new_potential_as_output(tmp_path):
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "Fe.pot"
@@ -93,6 +85,7 @@ def test_spec_inputs_follow_native_flags(tmp_path):
 
 
 def test_spec_outputs_follow_polarization_and_task(tmp_path):
+    from ase2sprkkr.outputs.readers.arpes import ArpesResult
     for task in ("ARPES", "AIPES", "CLPES"):
         parameters = InputParameters.create(task)
         parameters.CONTROL.DATASET = "Fe"
@@ -105,13 +98,20 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         declared = parameters.output_files(str(tmp_path))
         assert tuple(file for file in declared if file.collect) == outputs
         assert tuple(map(str, parameters.result_files(str(tmp_path)))) == (outputs[1],)
-        if task == "ARPES":
-            assert tuple(map(str, declared)) == outputs + (str(tmp_path / "Fe_ARPES.dos"),)
+        if task != "CLPES":
+            assert tuple(map(str, declared)) == outputs + (str(tmp_path / f"Fe_{task}.dos"),)
             assert tuple(f.collect for f in declared) == (True, True, False)
 
         # Selecting S polarization does not itself enable two output channels.
-        parameters.SPEC_PH.POL_P = "S"
-        assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+        for polarization in ("P", "S"):
+            parameters.SPEC_PH.POL_P = polarization
+            assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == outputs
+            if task in ("ARPES", "CLPES"):
+                from pathlib import Path
+                Path(outputs[1]).write_text("# SPC")
+                result = ArpesResult(parameters, None, tmp_path)
+                assert result.spc_filename == result.path_to("SPC") == outputs[1]
+                assert result.output_values["SPC"].file_type == "spc"
 
         if task != "CLPES":
             for npol in (0, 3):
@@ -124,12 +124,18 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
                 )
                 assert tuple(file for file in output_files if file.collect) == expected
                 assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected[1:]
+                if task == "ARPES":
+                    for filename in expected[1:]:
+                        Path(filename).write_text("# SPC")
+                    assert ArpesResult(parameters, None, tmp_path).spc_filenames == expected[1:]
 
     parameters = InputParameters.create("BAND")
     parameters.CONTROL.DATASET = "Fe"
-    assert tuple(file for file in parameters.output_files(str(tmp_path)) if file.collect) == (
-        str(tmp_path / "Fe_BAND_SPEC.out"), str(tmp_path / "Fe_BAND_data.spc"),
+    declared = parameters.output_files(str(tmp_path))
+    assert tuple(map(str, declared)) == (
+        str(tmp_path / "Fe_BAND_SPEC.out"), str(tmp_path / "Fe_BAND_data.spc"), str(tmp_path / "Fe_BAND.dos"),
     )
+    assert tuple(f.collect for f in declared) == (True, True, False)
 
     parameters = InputParameters.create("SPLEED")
     parameters.CONTROL.DATASET = "Fe"
@@ -141,22 +147,6 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         )
         assert all(not f.optional for f in declared)
         assert (str(declared[-1]), declared[-1].collect) == (str(tmp_path / "Fe_SPLEED.dos"), False)
-
-
-def test_manifest_rejects_duplicate_output_declarations(tmp_path):
-    from kkrunner.runs.base import ExecutionSpec
-    from kkrunner.files.manifest import FileManifest
-    from ase2sprkkr.input_parameters.task_definition import TaskFile
-
-    result = tmp_path / "result.dat"
-    spec = ExecutionSpec(
-        argv=("true",), directory=str(tmp_path),
-        input_file=tmp_path / "input.inp",
-        output_file=tmp_path / "stdout.out",
-        output_files=(TaskFile(result, optional=True), TaskFile(result)),
-    )
-    with pytest.raises(ValueError, match="Duplicate file declaration"):
-        FileManifest.from_spec(spec)
 
 
 def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):

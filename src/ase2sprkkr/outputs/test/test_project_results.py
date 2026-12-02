@@ -100,14 +100,6 @@ def test_project_attach_translates_only_missing_task_entries(monkeypatch, tmp_pa
         assert caught.value is error
 
 
-def test_project_attach_passes_executor_to_manager(tmp_path):
-    record = _record(tmp_path, 'BSFEK', input_definition='bsf')
-    executor = object()
-    attached = attach_project_run(_Manager(record), record.id, executor=executor)
-    assert attached.executor is executor
-    assert callable(attached.process_result)
-
-
 def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch):
     """Only the authoritative output is required to reconstruct an SCF result."""
     from ase2sprkkr.outputs import project_results

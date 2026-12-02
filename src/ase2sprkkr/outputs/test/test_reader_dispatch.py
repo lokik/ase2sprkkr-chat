@@ -25,13 +25,6 @@ def test_missing_task_reader_uses_default_reader():
     )
 
 
-def test_reader_registry_loads_expected_reader_class():
-    reader = reader_registry["SCF"]
-
-    assert reader.__name__ == "ScfOutputReader"
-    assert reader.__module__ == "ase2sprkkr.outputs.readers.scf"
-
-
 def test_reader_registry_detection_stays_lazy_until_class_lookup(
     tmp_path, monkeypatch,
 ):

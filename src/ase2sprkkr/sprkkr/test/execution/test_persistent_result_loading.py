@@ -65,9 +65,12 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     captured = {}
 
     def attach(run, **kwargs):
+        assert run.id == record.id
         captured.update(kwargs)
         return "attached"
 
     monkeypatch.setattr(manager, "attach", attach)
-    assert project_results.attach_project_run(manager, record.id) == "attached"
+    executor = object()
+    assert project_results.attach_project_run(manager, record.id, executor=executor) == "attached"
+    assert captured["client"] is executor
     assert captured["process_result"](ExecutionOutcome(output_file=str(output), return_code=0)) is expected
