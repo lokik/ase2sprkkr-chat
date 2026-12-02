@@ -120,81 +120,47 @@ class TestCommon:
             reader = AsyncioFileReader(tfile, buffersize=5)
             asyncio.run(check(reader))
 
-    def test_cached_property(self):
+    @pytest.mark.parametrize("custom,wrapped", [(False, False), (True, False), (False, True)])
+    def test_cached_property(self, custom, wrapped):
         from ..decorators import cached_property
-
-        class A:
-            u = 1
-
-            @cached_property
-            def a(self):
-                self.__class__.u += 1
-                return self.__class__.u
-
-        a = A()
-        assert a.a == 2
-        assert a.a == 2
-        a.a = 5
-        assert a.a == 5
-        assert a.a == 5
-        del a.a
-        assert a.a == 3
-        assert a.a == 3
-        a = A()
-        assert a.a == 4
-        assert a.a == 4
-
-        class A:
-            u = 1
-
-            @cached_property
-            def a(self):
-                self.__class__.u += 1
-                return self.__class__.u
-
-            @a.setter
-            def a(self, value):
-                self.__dict__["a"] = value + 10
-
-            @a.deleter
-            def a(self):
-                self.__dict__["a"] = 25
-
-        a = A()
-        assert a.a == 2
-        assert a.a == 2
-        a.a = 5
-        assert a.a == 15
-        assert a.a == 15
-        del a.a
-        assert a.a == 25
-        assert a.a == 25
-        a = A()
-        assert a.a == 3
-        assert a.a == 3
 
         def modifier(function):
             def wrap(self):
                 return function(self)
-
             return cached_property(wrap)
+
+        decorate = modifier if wrapped else cached_property
 
         class A:
             u = 1
 
-            @modifier
+            @decorate
             def a(self):
                 self.__class__.u += 1
                 return self.__class__.u
 
-            @modifier
+            @decorate
             def b(self):
                 self.__class__.u += 1
                 return self.__class__.u
 
+            if custom:
+                @a.setter
+                def a(self, value):
+                    self.__dict__["a"] = value + 10
+
+                @a.deleter
+                def a(self):
+                    self.__dict__["a"] = 25
+
         a = A()
+        assert a.a == a.a == 2
+        assert a.b == a.b == 3
         assert a.a == 2
-        assert a.a == 2
+        a.a = 5
+        assert a.a == a.a == (15 if custom else 5)
+        del a.a
+        assert a.a == a.a == (25 if custom else 4)
+        other = A()
+        assert other.a == other.a == (4 if custom else 5)
         assert a.b == 3
-        assert a.b == 3
-        assert a.a == 2
