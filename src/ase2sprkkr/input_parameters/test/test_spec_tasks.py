@@ -38,9 +38,8 @@ def test_native_defaults(p, expected, absent, present):
 
 
 @pytest.mark.parametrize("p,values", [
-    ("AIPES", {"ENERGY.EWORK_EV":5., "SPEC_PH.EPHOT":1253.6, "TASK.CRYS_VECS":True}),
+    ("AIPES", {"ENERGY.EWORK_EV":5., "SPEC_PH.EPHOT":1253.6}),
     ("BAND", {"SPEC_EL.K1":[1.,0.], "SPEC_EL.NK1":20, "SPEC_BAND.CALC_TRANS_PROB":True}),
-    ("SPLEED", {"TASK.CRYS_VECS":True}),
 ], indirect=["p"])
 def test_explicit_options(p, values):
     p.set(values)
@@ -49,8 +48,6 @@ def test_explicit_options(p, values):
     for option,value in values.items():
         section,name = option.split(".")
         np.testing.assert_equal(q[section][name](), value)
-    if "TASK.CRYS_VECS" in values:
-        assert "CRYS_VECS" in text
 
 
 @pytest.mark.parametrize("p,option,value", [

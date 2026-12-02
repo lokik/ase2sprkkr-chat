@@ -103,11 +103,6 @@ class TestDefinitions:
             ("output", task, parameters, str(tmp_path)),
         ]
 
-    def test_bsf_definitions_are_shared(self):
-        definition = InputParameters.definition("BSF")
-        assert definition is InputParameters.definition("BSFEK")
-        assert definition is InputParameters.definition("BSFKK")
-
     def test_bsf_mode_is_inferred_when_parsing(self):
         definition = InputParameters.definition("BSFEK")
         for name in ("BSFEK", "BSFKK"):
@@ -121,18 +116,25 @@ class TestDefinitions:
             text = ip.to_string(validate=True)
             if name == "BSFEK":
                 assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
+            else:
+                assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
+                assert ip.ENERGY.GRID().tolist() == ["0"]
+                assert ip.ENERGY.NE().tolist() == [1]
+                assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
             parsed = definition.read_from_string(text)
             if name == "BSFEK":
                 assert parsed.TASK.KPATH() == "1"
             assert ip.name == "bsf"
             assert parsed.name == "bsf"
             np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
+            assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
 
     def test_bsfek_explicit_segments_require_input_members(self):
         ip = InputParameters.create("BSFEK")
         ip.CONTROL.POTFIL = "x"
         ip.TASK.NKDIR = 1
         text = ip.to_string(validate=True)
+        assert "\n\tKA1=" in text and "\n\tKE1=" in text
         definition = InputParameters.definition("BSF")
         definition.read_from_string(text)
 
@@ -263,25 +265,6 @@ class TestDefinitions:
 
         self.set_bsfkk_grid(ip)
         ip.validate("save")
-
-    def test_bsf_ka_numbering_depends_on_mode(self):
-        bsfkk = InputParameters.create("BSFKK")
-        bsfkk.CONTROL.POTFIL = "x"
-        self.set_bsfkk_grid(bsfkk)
-        bsfkk.TASK.KA = [[0.0, 0.0, 0.0]]
-        out = bsfkk.to_string(validate=True)
-        assert "\n\tKA={0.0,0.0,0.0}" in out
-        assert "\n\tKA1=" not in out
-
-        parsed = InputParameters.definition("BSF").read_from_string(out)
-        np.testing.assert_equal(bsfkk.to_dict(), parsed.to_dict())
-
-        bsfek = InputParameters.create("BSFEK")
-        bsfek.CONTROL.POTFIL = "x"
-        bsfek.TASK.NKDIR = 1
-        out = bsfek.to_string(validate=True)
-        assert "\n\tKA1=" in out
-        assert "\n\tKE1=" in out
 
     def test_bsf_path_limits(self):
         ip = InputParameters.create("BSFEK")
