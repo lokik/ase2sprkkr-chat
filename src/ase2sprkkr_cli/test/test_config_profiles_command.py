@@ -38,52 +38,35 @@ def _run_with_config(monkeypatch, config, *argv):
     return saved
 
 
-def test_config_set_creates_profile_field(monkeypatch):
+def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
     config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster.mpi",
-        "8",
-    )
-
-    assert config.profiles["cluster"].mpi() == 8
-    assert len(saved) == 1
-
-
-def test_config_set_creates_whole_profile_from_yaml_mapping(monkeypatch):
-    config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster",
-        "{mpi: 8, executable_dir: /blablabla}",
-    )
-
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster.mpi_warning", "false")
     profile = config.profiles["cluster"]
-    assert profile.mpi() == 8
-    assert profile.executable_dir() == "/blablabla"
+    assert profile.mpi() == "auto" and profile.mpi_warning() is False
+    assert saved == [{"profiles": {"cluster": {"mpi_warning": False}}}]
+
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster.mpi", "8")
+    profile = config.profiles["cluster"]
+    assert profile.mpi() == 8 and len(saved) == 1
+    profile.executable_suffix.set(".x")
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster",
+                             "{mpi: 4, executable_dir: /opt/sprkkr}")
+    profile = config.profiles["cluster"]
+    assert profile.mpi() == 4 and profile.executable_dir() == "/opt/sprkkr"
+    assert profile.executable_suffix() == ".x" and profile.mpi_warning() is False
     assert len(saved) == 1
 
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.other",
+                             "{mpi: 8, executable_dir: /blablabla}")
+    assert config.profiles["other"].mpi() == 8
+    assert config.profiles["other"].executable_dir() == "/blablabla"
+    assert len(saved) == 1
 
-def test_config_set_profile_is_atomic_on_invalid_member(monkeypatch, capsys):
-    config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster",
-        "{mpi: 8, executble_dir: /typo}",
-    )
-
-    assert "cluster" not in config.profiles
-    assert saved == []
-    assert "Invalid configuration value" in capsys.readouterr().out
+    for name in ("bad", "cluster"):
+        assert not _run_with_config(monkeypatch, config, "--set", f"profiles.{name}",
+                                    "{mpi: 7, executble_dir: /typo}")
+        assert "Invalid configuration value" in capsys.readouterr().out
+    assert "bad" not in config.profiles and config.profiles["cluster"].mpi() == 4
 
 
 @pytest.mark.parametrize(
@@ -102,40 +85,15 @@ def test_config_set_rejects_reserved_legacy_profile(monkeypatch, capsys, field, 
     assert "reserved profile name" in capsys.readouterr().out
 
 
-def test_config_set_creates_profile_with_mpi_warning(monkeypatch):
-    config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch, config, "--set", "profiles.cluster.mpi_warning", "false",
-    )
-
-    profile = config.profiles["cluster"]
-    assert profile.mpi() == "auto"
-    assert profile.mpi_warning() is False
-    assert saved == [{"profiles": {"cluster": {"mpi_warning": False}}}]
-
-
-def test_config_set_profile_mapping_updates_existing_profile(monkeypatch):
-    config = definition.create_object()
-    profile = config.profiles.add("cluster")
-    profile.executable_suffix.set(".x")
-
-    saved = _run_with_config(
-        monkeypatch, config, "--set", "profiles.cluster",
-        "{mpi: 4, executable_dir: /opt/sprkkr}",
-    )
-
-    profile = config.profiles["cluster"]
-    assert profile.mpi() == 4
-    assert profile.executable_dir() == "/opt/sprkkr"
-    assert profile.executable_suffix() == ".x"
-    assert len(saved) == 1
-
-
 def test_config_default_profile_lifecycle(monkeypatch, capsys):
     config = definition.create_object()
     config.profiles.set({"cluster": {"mpi": 8}, "local": {"mpi": 4}}, unknown="fail")
     config.default_profile.set("cluster")
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.default.executable_suffix", "_v8")
+    assert config.default_profile() == "cluster"
+    assert config.profiles["cluster"].executable_suffix() == "_v8"
+    assert len(saved) == 1 and "default" not in saved[0]["profiles"]
+    _run_with_config(monkeypatch, config, "--unset", "profiles.cluster.executable_suffix")
 
     assert _run_with_config(monkeypatch, config, "--list-profiles") == []
     output = capsys.readouterr().out.splitlines()
@@ -241,18 +199,6 @@ def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
     assert "command = /installed/kkrscf" in target.read_text()
     assert config.profiles.resolve_name() == "ase"
 
-
-def test_default_profile_alias_uses_explicit_named_profile(monkeypatch):
-    config = definition.create_object()
-    config.profiles.set({"cluster": {"mpi": 4}}, unknown="fail", merge=True)
-    config.default_profile.set("cluster")
-    saved = _run_with_config(
-        monkeypatch, config, "--set", "profiles.default.executable_suffix", "_v8"
-    )
-    assert config.default_profile() == "cluster"
-    assert config.profiles["cluster"].executable_suffix() == "_v8"
-    assert len(saved) == 1
-    assert "default" not in saved[0]["profiles"]
 
 def test_cli_system_flag_requires_ase_profile(monkeypatch, capsys):
     config = definition.create_object()
