@@ -252,7 +252,7 @@ class OutputFileOption(OutputOption):
 
     @property
     def observed_version(self):
-        """Version captured at import, not proof of original-run identity."""
+        """Provisional parser observation, consumed by manifest capture."""
         return self._file_evidence[2]
 
     def set_attribution(
