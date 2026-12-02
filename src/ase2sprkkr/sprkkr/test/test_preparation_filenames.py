@@ -45,14 +45,8 @@ def test_explicit_parameters_do_not_initialize_default_scf(tmp_path):
     finally:
         prepared.close()
 
-
-def test_missing_explicit_parameters_still_initialize_default_scf(tmp_path):
-    calculator = _calculator(tmp_path)
-    assert calculator._input_parameters is None
-
     with pytest.raises(ValueError, match="Potential in the input parameters is not set"):
         calculator.prepare(potential=False)
-
     assert calculator._input_parameters.task_name == "SCF"
 
 
@@ -84,29 +78,6 @@ def test_nested_files_use_calculation_directory_for_serialized_references(
         assert saved.CONTROL.SFNFIL() == os.path.relpath(shape, work)
         assert (work / saved.CONTROL.POTFIL()).is_file()
         assert (work / saved.CONTROL.SFNFIL()).resolve() == shape
-    finally:
-        prepared.close()
-
-
-def test_reused_nested_input_resolves_potfil_against_calculation_directory(
-    tmp_path, li_bulk
-):
-    source = _calculator(tmp_path, li_bulk)
-    _, input_name, potential_name, _ = source.save_input(
-        input_file="inputs/source.inp",
-        potential_file="potentials/source.pot",
-        output_file=False,
-        create_subdirs=True,
-    )
-    original = Path(input_name).read_bytes()
-    prepared = _calculator(tmp_path).prepare(
-        input_parameters="inputs/source.inp", potential=False
-    )
-    try:
-        assert prepared.input_file.name == input_name
-        assert prepared.potential_file == potential_name
-        assert Path(prepared.potential_file).is_file()
-        assert Path(input_name).read_bytes() == original
     finally:
         prepared.close()
 
@@ -208,12 +179,14 @@ def test_automatic_output_name_follows_reused_input_basename(
     tmp_path, li_bulk, input_name, output_name
 ):
     source = _calculator(tmp_path, li_bulk)
-    source.save_input(
+    _, input_path, potential_path, _ = source.save_input(
         input_file="inputs/" + input_name,
-        potential_file="case.pot",
+        potential_file="potentials/case.pot",
         output_file=False,
         create_subdirs=True,
     )
+    original = Path(input_path).read_bytes()
+    mtime = Path(input_path).stat().st_mtime_ns
     prepared = _calculator(tmp_path).prepare(
         input_parameters="inputs/" + input_name,
         potential=False,
@@ -221,7 +194,11 @@ def test_automatic_output_name_follows_reused_input_basename(
     )
     try:
         assert Path(prepared.output_file.name) == tmp_path / output_name
-        assert Path(prepared.potential_file) == tmp_path / "case.pot"
+        assert prepared.input_file.name == input_path
+        assert prepared.potential_file == potential_path
+        assert Path(potential_path).is_file()
+        assert Path(input_path).read_bytes() == original
+        assert Path(input_path).stat().st_mtime_ns == mtime
     finally:
         prepared.close()
 
