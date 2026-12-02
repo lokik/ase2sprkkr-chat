@@ -86,7 +86,7 @@ def _result_task(result):
 
 def match_result_declarations(directory, declarations, paths):
     """Match scientific metadata to already selected paths, without discovery."""
-    from kkrunner.files.paths import declaration_matches
+    from kkrunner.files.paths import FileReference
 
     # Manifest paths are already absolute and normalized. Preserve their order
     # and lexical spelling, including on case-insensitive filesystems.
@@ -99,9 +99,10 @@ def match_result_declarations(directory, declarations, paths):
             if declared in paths:
                 yield paths[declared], declaration
             continue
-        for path in paths.values():
-            if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
-                                   directory=declaration.kind == "directory"):
+        reference = FileReference(declared, pattern=declaration.kind == "pattern",
+                                  directory=declaration.kind == "directory")
+        for name, path in paths.items():
+            if reference.matches(name):
                 yield path, declaration
 
 
@@ -158,7 +159,7 @@ def register_declared_result_files(result, declarations, manifest):
 
 def import_declarations(result, parameters, declarations):
     """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
-    from kkrunner.files.paths import declaration_matches
+    from kkrunner.files.paths import FileReference
 
     directory = Path(result.directory).expanduser().absolute()
 
@@ -179,8 +180,8 @@ def import_declarations(result, parameters, declarations):
              for role in ("input", "output", "cache")}
 
     def covers(path, spec):
-        return declaration_matches(path, spec.pathname,
-                                   pattern=spec.kind == "pattern", directory=spec.kind == "directory")
+        return FileReference(spec.pathname, pattern=spec.kind == "pattern",
+                             directory=spec.kind == "directory").matches(path)
 
     def add_reference(path, role, *, explicit=False, kind="file", optional=False):
         if path == output and not explicit:
