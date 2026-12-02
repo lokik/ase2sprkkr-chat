@@ -64,7 +64,7 @@ def _patch_reader(monkeypatch, parsed):
     class Reader:
         input_parameters = object()
 
-        def read_from_file(self, output, **kwargs):
+        def read_from_file(self, output, error=None, **kwargs):
             parsed.append((output, kwargs))
             result = TaskResult(None, None, Path(output).parent, output_file=output, task_name='DOS')
             result.return_code = kwargs['return_code']
