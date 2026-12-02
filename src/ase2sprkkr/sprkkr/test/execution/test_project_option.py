@@ -12,7 +12,6 @@ from kkrunner.projects import ProjectRunManager, ProjectRepository
 
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.task_definition import TaskDefinition
-from ase2sprkkr.sprkkr import calculation as calculation_module
 from ase2sprkkr.sprkkr.calculation import PreparedCalculation
 from ase2sprkkr.sprkkr.calculator import SPRKKR
 from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -80,7 +79,9 @@ def _project_record(parameters, tmp_path, monkeypatch):
     runner = _runner(parameters, tmp_path, manager)
     assert runner.id
     runner.run()
-    return manager.store.get(runner.id)
+    record = manager.store.get(runner.id)
+    assert record.project_id == manager.project_id
+    return record
 
 
 def test_project_persists_task_and_dataset(tmp_path, monkeypatch):
@@ -109,19 +110,11 @@ def test_distinct_task_identity_with_shared_schema(tmp_path, monkeypatch):
     assert record.metadata["ase2sprkkr"]["input_definition"] == "BSF"
 
 
-def test_bound_manager_is_used_as_persistence_authority(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch)
-    _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
-    runner = _runner(parameters, tmp_path, manager)
-    runner.run()
-    assert manager.store.get(runner.id).project_id == manager.project_id
-
-
 def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
     manager = _manager(tmp_path)
     client = object()
     calculator = SPRKKR(directory=tmp_path, executor=client, project=manager)
+    assert calculator.project is manager
     captured = {}
 
     class Prepared:
@@ -137,7 +130,6 @@ def test_calculator_forwards_persistence_settings(tmp_path, monkeypatch):
 
 def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, monkeypatch):
     calculator_client = object()
-    selected_client = object()
     profile = SPRKKRProfile(executor="ssh", host="cluster")
     calculator = SPRKKR(directory=tmp_path, executor=calculator_client)
     captured = {}
@@ -152,16 +144,14 @@ def test_explicit_run_profile_selects_client_over_calculator_client(tmp_path, mo
     assert captured["profile"] is profile
     assert captured["executor"] is None
 
-    monkeypatch.setattr(calculation_module, "executor_from_profile", lambda selected: selected_client)
-    assert calculation_module.executor_from_profile(profile) is selected_client
-
 
 def test_project_persists_selected_profile_provenance(tmp_path, monkeypatch):
     parameters = _parameters(monkeypatch)
     _use_python_as_test_executable(monkeypatch)
     manager = _manager(tmp_path)
+    data = {"guy4ase": {"profile_name": "cluster"}}
     runner = _runner(
-        parameters, tmp_path, manager,
+        parameters, tmp_path, manager, metadata=data,
         profile=SPRKKRProfile(name="cluster", mpi=False),
     )
     runner.run()
@@ -169,19 +159,7 @@ def test_project_persists_selected_profile_provenance(tmp_path, monkeypatch):
     record = manager.store.get(runner.id)
     assert record.metadata["ase2sprkkr"]["profile"] == "cluster"
     assert record.metadata["ase2sprkkr"]["task"] == "DOS"
-
-
-def test_project_persists_application_run_metadata(tmp_path, monkeypatch):
-    parameters = _parameters(monkeypatch)
-    _use_python_as_test_executable(monkeypatch)
-    manager = _manager(tmp_path)
-    data = {"guy4ase": {"profile_name": "cluster"}}
-    runner = _runner(parameters, tmp_path, manager, metadata=data)
-    runner.run()
-
-    record = manager.store.get(runner.id)
     assert record.metadata["guy4ase"] == {"profile_name": "cluster"}
-    assert record.metadata["ase2sprkkr"]["task"] == "DOS"
     assert data == {"guy4ase": {"profile_name": "cluster"}}
 
 
