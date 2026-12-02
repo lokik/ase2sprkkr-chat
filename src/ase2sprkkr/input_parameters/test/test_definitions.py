@@ -183,7 +183,7 @@ class TestDefinitions:
         ip.CONTROL.POTFIL = "x"
         ek = name == "BSFEK"
         with pytest.raises(DataValidityError, match=(
-            "TASK.KPATH or TASK.KA" if ek else "NK1.*NK2.*K1.*K2.*required"
+            "TASK.KPATH or TASK.KA" if ek else "TASK.NK1 is required"
         )):
             ip.validate("save")
         if ek:

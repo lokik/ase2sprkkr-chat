@@ -34,6 +34,19 @@ def _validate_energy_reference(section, _container, why):
         )
 
 
+def _validate_single_site_contour(section, _container, why):
+    if why not in ('setup', 'save') or not section._container.uses_separate_single_site_contour():
+        return
+    for name in ("GRID", "NE"):
+        if name in section:
+            values = section[name]()
+            if values is None or len(values) < 2 or values[1] is None:
+                yield DataValidityError(
+                    f"ENERGY.{name} requires a second value for the separate single-site contour.",
+                    path=("ENERGY", name, 1),
+                )
+
+
 def _sections_tau_bzint_default_value(option):
     return None if option._container.CLUSTER() or option._container.MOL() else "POINTS"
 
@@ -432,7 +445,7 @@ def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, 
     elif emax:
         vals += energy_bound("EMAX", emax)
     vals += add
-    return Section("ENERGY", vals, validators=_validate_energy_reference)
+    return Section("ENERGY", vals, validators=(_validate_energy_reference, _validate_single_site_contour))
 
 
 def xc(*args, **kwargs):

@@ -123,3 +123,9 @@ def test_optional_absolute_bounds_do_not_disable_relative_pair_validation():
     with pytest.raises(DataValidityError, match="must be supplied together") as error:
         p.validate("setup")
     assert error.value.path == ("ENERGY", "EMIN")
+    p.ENERGY.EMINEV.clear()
+    p.ENERGY.SPLITSS = True
+    assert {error.path for error in p.validate("setup", report_invalid="ignore")
+            if isinstance(error, DataValidityError)} == {("ENERGY", "GRID", 1), ("ENERGY", "NE", 1)}
+    p.ENERGY.set({"GRID": [3, 3], "NE": [32, 32]})
+    p.validate("setup")
