@@ -104,7 +104,9 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
             runner.run()
         assert all((tmp_path / name).read_text() == "original"
                    for name in ("case.inp", "case.pot", "case.out", "case.out.err"))
-        assert disk.runs() == (old,)
+        remaining, = disk.runs()
+        assert remaining.id == old.id
+        assert remaining.files == old.files
         assert not memory.runs()
     finally:
         runner.close()
@@ -168,8 +170,13 @@ def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypa
     from ase2sprkkr.sprkkr import _preparation
     from kkrunner.client import file_session
 
-    calculator = _calculator(tmp_path)
-    runner = calculator.create_run(input_file="case.inp", potential_file="case.pot",
+    from ...potentials.potentials import Potential
+
+    potential = Potential.from_file(Path(__file__).parents[2] / "potentials" / "examples" / "FePt.new.pot")
+    potential.SCF_INFO.SCFSTATUS = "START"
+    calculator = SPRKKR(directory=tmp_path, empty_spheres=False, mpi=False)
+    runner = calculator.create_run(potential=potential, input_parameters="SCF", task="DOS",
+                                   input_file="case.inp", potential_file="case.pot",
                                    output_file="case.out")
     opened = []
     original = _preparation.open_file
@@ -181,7 +188,7 @@ def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypa
     monkeypatch.setattr(_preparation, "open_file", record)
     def preflight(record, **kwargs):
         assert (tmp_path / "case.inp").is_file()
-        assert (tmp_path / "case.pot").is_file()
+        assert Potential.from_file(tmp_path / "case.pot").SCF_INFO.SCFSTATUS() == "CONVERGED"
         assert not (tmp_path / "case.out").exists()
         assert not (tmp_path / "case.out.err").exists()
         raise ValueError("stop after preprocessing")
@@ -189,6 +196,7 @@ def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypa
     monkeypatch.setattr(file_session, "prepare_submission", preflight)
     with pytest.raises(ValueError, match="stop after preprocessing"):
         runner.run()
+    assert potential.SCF_INFO.SCFSTATUS() == "START"
     assert set(opened) == {str(tmp_path / "case.inp"), str(tmp_path / "case.pot")}
     assert {entry.local_path for entry in runner.record.files.inputs if entry.write} == set(opened)
 
