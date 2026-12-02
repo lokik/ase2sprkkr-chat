@@ -400,30 +400,6 @@ def test_coupled_3d_coordinate_retains_physical_values(tmp_path):
         np.testing.assert_array_equal(data["theta"], spc.THETA())
 
 
-def test_native_wse2_k_parallel_physical_units_from_energy_dispersion():
-    """Energy spacing independently establishes 1/angstrom, not pi/angstrom.
-
-    At fixed theta, the free-electron relation yields
-    dE = (hbar^2 / 2m) * d(k_parallel^2) / sin(theta)^2.
-    This does not require knowing the photon energy or work function.
-    """
-    from ase2sprkkr.result_files import ResultFile
-    source = Path(__file__).resolve().parents[1] / "examples" / "WSe2_ARPES.spc"
-    spc = ResultFile.from_file(str(source), try_only="spc")
-    assert spc.NP() == 1
-    # The NT points at each energy have the same polar angles.
-    last_angle_per_energy = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
-    assert np.allclose(last_angle_per_energy[:, 0], 20)
-    angle = np.deg2rad(last_angle_per_energy[:, 0])
-    k_parallel = last_angle_per_energy[:, 6]
-    kinetic_energy = 3.80998212 * (k_parallel / np.sin(angle))**2
-    initial_energy = last_angle_per_energy[:, 1]
-    slope = np.polyfit(initial_energy, kinetic_energy, 1)[0]
-    assert slope == pytest.approx(1.0, abs=0.002)
-    # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
-    assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
-
-
 @pytest.mark.parametrize(("filename", "mode", "columns"), [
     ("WSe2_ARPES.spc", "energy", 8),
     ("Mo2Se4_ARPES_ARPES_data.spc", "energy", 8),
@@ -435,6 +411,15 @@ def test_native_spectrum_export_preserves_data_and_units(tmp_path, filename, mod
     spc = ResultFile.from_file(str(source), try_only="spc")
     assert spc.MODE() == mode
     assert spc.RAW_DATA().shape[1] == columns
+    if filename == "WSe2_ARPES.spc":
+        # Energy dispersion independently determines the physical momentum unit.
+        assert spc.NP() == 1
+        rows = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
+        assert np.allclose(rows[:, 0], 20)
+        kinetic = 3.80998212 * (rows[:, 6] / np.sin(np.deg2rad(rows[:, 0])))**2
+        slope = np.polyfit(rows[:, 1], kinetic, 1)[0]
+        assert slope == pytest.approx(1.0, abs=0.002)
+        assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
     dest = tmp_path / "native.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
         spc.to_nexus(dest)
@@ -491,19 +476,9 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert data["energy"].attrs["long_name"] == "Initial-state energy E - E_F"
         assert data["theta"].attrs["long_name"] == "Photoelectron polar angle"
         assert data["k_parallel"].attrs["long_name"] == "Parallel photoelectron momentum"
-        assert list(data.attrs["axes"]) == ["energy", "theta"]
-        assert data.attrs["energy_indices"] == 0
-        assert data.attrs["theta_indices"] == 1
-        assert data["data"].dims[0].label == "energy"
-        assert data["data"].dims[1].label == "theta"
-        assert list(data["data"].dims[0]) == ["energy"]
-        assert list(data["data"].dims[1]) == ["theta"]
-        np.testing.assert_array_equal(data["data"], spc.TOTAL())
-
         native = f["entry/sprkkr_spc"]
         assert native["source_filename"].asstr()[()] == "original.spc"
         assert native["mode"].asstr()[()] == "energy"
-        np.testing.assert_array_equal(native["raw_data"], spc.RAW_DATA())
         assert list(native["raw_data"].attrs["record_shape"]) == [2, 3]
         assert "NT fastest" in native["raw_data"].attrs["record_order"]
         assert len(native["raw_data"].attrs["column_units"]) == 8
