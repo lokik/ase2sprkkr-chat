@@ -113,6 +113,22 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     assert ("selected-result" in result.files) == (kind == "pattern")
 
 
+def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
+    from ase2sprkkr.input_parameters.task_file import TaskFile
+    from ase2sprkkr.outputs.file_provenance import match_result_declarations
+
+    first, second = tmp_path / "b.dos", tmp_path / "a.dos"
+    literal = TaskFile("a.dos")
+    pattern = TaskFile("*.dos", kind="pattern")
+    directory = TaskFile(".", kind="directory")
+    declarations = (literal, pattern, directory, TaskFile("missing.dos"),
+                    TaskFile("b.dos", collect=False))
+    assert list(match_result_declarations(tmp_path, declarations, (first, second))) == [
+        (second, literal), (first, pattern), (second, pattern),
+        (first, directory), (second, directory),
+    ]
+
+
 @pytest.mark.parametrize("return_code", (0, 1))
 def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
     import warnings
