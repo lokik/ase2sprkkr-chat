@@ -227,21 +227,6 @@ def test_unknown_add_does_not_replace_existing_member():
     assert parameters.CONTROL is original
 
 
-def test_transaction_uses_standard_container_access():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "OUTER",
-                [cd.InputSectionDefinition("INNER", [V("VALUE", 1)])],
-            )
-        ]
-    )
-    parameters = definition.create_object()
-
-    with ConfigurationTransaction(parameters):
-        assert parameters["OUTER"]["INNER"]["VALUE"]() == 1
-
-
 def test_post_change_hook_cannot_mutate_its_configuration():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
@@ -289,14 +274,11 @@ def test_clear_is_validated_and_rolled_back():
     parameters = definition.create_object()
     parameters.CONTROL.FIRST = 1
 
-    with pytest.raises(DataValidityError, match="missing value rejected"):
-        parameters.CONTROL.FIRST.clear()
-    assert parameters.CONTROL.FIRST() == 1
-
-    with pytest.raises(DataValidityError, match="missing value rejected"):
-        parameters.CONTROL.clear()
-    assert parameters.CONTROL.FIRST() == 1
-    assert parameters.CONTROL.SECOND() == 1
+    for clear in (parameters.CONTROL.FIRST.clear, parameters.CONTROL.clear):
+        with pytest.raises(DataValidityError, match="missing value rejected"):
+            clear()
+        assert parameters.CONTROL.FIRST() == 1
+        assert parameters.CONTROL.SECOND() == 1
 
     required_definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, None, is_required=True)]}
@@ -378,18 +360,6 @@ def test_repeated_clear_is_validated_and_rolled_back():
     assert parameters.ROWS[0].VALUE() == 2
 
 
-def test_option_validation_uses_its_container_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("MODE", 1),
-                V("DEPENDENT", int, 2, is_required=required_in_mode_one),
-            ]
-        }
-    )
-    definition.create_object().CONTROL.DEPENDENT.validate("save")
-
-
 def test_setting_selector_validates_dependent_required_values():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {
@@ -411,31 +381,26 @@ def test_setting_selector_validates_dependent_required_values():
         parameters.CONTROL.MODE = 1
 
     assert parameters.CONTROL.MODE() == 2
+    parameters.CONTROL.DEPENDENT = 2
+    parameters.CONTROL.MODE = 1
+    parameters.CONTROL.DEPENDENT.validate("save")
 
 
 def test_unconditional_required_values_are_save_time_completeness_checks():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, None), V("OTHER", 1)]}
-    )
+    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
+    disabled.condition = lambda _definition, _container: False
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [V("REQUIRED", int, None), V("OTHER", 1)]),
+        disabled,
+    ])
     parameters = definition.create_object()
 
     parameters.CONTROL.OTHER = 2
     assert parameters.CONTROL.OTHER() == 2
     with pytest.raises(DataValidityError, match="REQUIRED"):
         parameters.validate("save")
-
-
-def test_disabled_section_is_not_validated():
-    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
-    disabled.condition = lambda _definition, _container: False
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition("ACTIVE", [V("VALUE", 1)]),
-            disabled,
-        ]
-    )
-
-    definition.create_object().validate("save")
+    parameters.CONTROL.REQUIRED = 1
+    parameters.validate("save")
 
 
 def test_copy_does_not_revalidate_existing_values():
@@ -483,13 +448,10 @@ def test_repeated_and_generated_sets_are_transactional():
         ]
     ).create_object()
     repeated.ROWS.set([{"VALUE": 1}])
-    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-        repeated.ROWS.set([{"VALUE": 2}])
-    assert repeated.ROWS[0].VALUE() == 1
-
-    with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-        repeated.set(ROWS=[{"VALUE": 2}])
-    assert repeated.ROWS[0].VALUE() == 1
+    for set_rows in (repeated.ROWS.set, lambda rows: repeated.set(ROWS=rows)):
+        with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+            set_rows([{"VALUE": 2}])
+        assert repeated.ROWS[0].VALUE() == 1
 
     generated = cd.InputParametersDefinition.definition_from_dict(
         {

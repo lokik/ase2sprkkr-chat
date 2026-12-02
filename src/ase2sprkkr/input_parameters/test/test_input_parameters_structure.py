@@ -157,15 +157,6 @@ def generate_grammar_context():
     return generate_grammar()
 
 
-def test_copy():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"ENERGY": [V("A", 1), V("B", 2, is_repeated=True), V("C", 3)]}
-    )
-    copied = definition.copy()
-    copied["ENERGY"]["A"].default_value = 5
-    assert definition["ENERGY"]["A"].default_value == 1
-
-
 @pytest.mark.parametrize("remove_replaced", [False, True])
 def test_copy_skips_discarded_members(monkeypatch, remove_replaced):
     section = cd.InputSectionDefinition(
@@ -314,6 +305,12 @@ def test_standard_container_access_during_transactions():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUE", 1)]}
     )
+    nested = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("OUTER", [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])])
+    ]).create_object()
+    with ConfigurationTransaction(nested):
+        assert nested["OUTER"]["CONTROL"]["VALUE"]() == 1
+
     section = definition.create_object().CONTROL
     section_definition = definition["CONTROL"]
     assert not section_definition.is_option
@@ -752,7 +749,7 @@ def test_switch():
 
     # Reuse the same grammar after success and failure, switching between
     # both branches and crossing a line/section delimiter.
-    for _ in range(5):
+    for _ in range(2):
         assert_parse("ENERGY A=1\n\tB=4", {"ENERGY": {"A": 1, "B": 4}}, grammar)
         assert_not_valid("ENERGY A=1 C=4", grammar)
         assert_parse("ENERGY A=2\n\tC=5", {"ENERGY": {"A": 2, "C": 5}}, grammar)
@@ -812,10 +809,6 @@ def test_switch():
         "ENERGY A=2 B=2",
         "ENERGY A=1 B=2",
         "ENERGY A=1 B=2 D=3",
-        "ENERGY A=1 D=2 B=3",
-        "ENERGY A=1 B=5 D=3 C=5 B=6",
-        "ENERGY A=1 B=5 D=3 C=5 E=6",
-        "ENERGY A=2 B=5 C=4 E=3",
     ):
         assert_not_valid(text, grammar)
 

@@ -117,34 +117,12 @@ def test_failed_indexed_array_hook_does_not_roll_back_value():
     assert parameters.CONTROL.VALUES.is_set()
     assert np.array_equal(second.CONTROL.VALUES(), [1, 2])
     assert np.array_equal(definition["CONTROL"]["VALUES"].default_value, [1, 2])
-
-
-def test_indexed_array_materializes_result():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", gt.Array(int), [1, 2])]}
-    )
-    option = definition.create_object().CONTROL.VALUES
+    option = second.CONTROL.VALUES
     option.result = np.array([3, 4])
-
     option[0] = 8
-
-    assert np.array_equal(option(), [8, 4])
-    assert option._value is not None
-    assert np.array_equal(option.result, [8, 4])
-
-
-def test_direct_stage_uses_transaction_validation_policy():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", int, 1)]}
-    )
-    parameters = definition.create_object()
-    option = parameters.CONTROL.VALUE
-
-    with pytest.raises(DataValidityError):
-        with ConfigurationTransaction(parameters) as transaction:
-            option.stage(transaction, "not an integer")
-
-    assert option() == 1
+    assert option.is_set()
+    np.testing.assert_array_equal(option(), [8, 4])
+    np.testing.assert_array_equal(option.result, [8, 4])
 
 
 def test_transaction_mutation_requires_context():
@@ -153,6 +131,10 @@ def test_transaction_mutation_requires_context():
     )
     parameters = definition.create_object()
     transaction = ConfigurationTransaction(parameters)
+    with pytest.raises(DataValidityError):
+        with transaction:
+            parameters.CONTROL.VALUE.stage(transaction, "not an integer")
+    assert parameters.CONTROL.VALUE() == 1
 
     with pytest.raises(RuntimeError, match="context manager"):
         parameters.CONTROL.VALUE.stage(transaction, 2)
@@ -190,7 +172,7 @@ def test_transaction_use_joins_active_transaction():
     parameters = definition.create_object()
 
     with ConfigurationTransaction.use(parameters) as transaction:
-        assert parameters._active_transaction is transaction
+        assert ConfigurationTransaction.current(parameters) is transaction
         with ConfigurationTransaction.use(parameters.CONTROL) as nested:
             assert nested is transaction
             parameters.CONTROL.VALUE.set(2)
