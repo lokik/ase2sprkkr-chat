@@ -98,7 +98,7 @@ class TaskResult:
         >>> t.path_to("input")
         '/example/input.txt'
         """
-        return os.fspath(self.files[file]())
+        return self.files[file].path()
 
     @property
     def task_name(self):
