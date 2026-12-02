@@ -319,6 +319,8 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
             result = JxcOutputReader.read_from_file(output, directory=directory)
         assert result.path_to("output") == filename
         assert result.files["output"].path() == filename
+        assert result.file_manifest.outputs.stdout.local_path == filename
+        assert result.files["output"].recorded_version is result.file_manifest.outputs.stdout.version
 
 
 def test_grace_result_file_has_plot_action_and_parses_without_potential(tmp_path, monkeypatch):

@@ -1,6 +1,5 @@
 """This module contains classes used by parsers of SPR-KKR output files."""
 
-import asyncio
 import os
 from enum import Enum
 from ..common.decorators import cached_property, maybeclassmethod
@@ -315,24 +314,6 @@ class TaskResult:
         self.error = error
         self.return_code = return_code
 
-    def enrich_declared_output_files(self, *, warn_missing=True):
-        """Expose existing task-declared outputs, preserving parsed FILES entries."""
-        from .file_provenance import (register_declared_result_files, task_file_declarations,
-                                      result_file_manifest, import_declarations)
-
-        manifest = result_file_manifest(self)
-        if manifest is None:
-            from kkrunner.files.availability import materialize_local_manifest
-
-            parameters, declarations = task_file_declarations(self)
-            if not any(role == "output" for role, _ in declarations):
-                return ()
-            manifest = materialize_local_manifest(
-                import_declarations(self, parameters, declarations), require_outputs=warn_missing)
-        else:
-            _, declarations = task_file_declarations(self, kinds=("output",))
-        return register_declared_result_files(self, declarations, manifest, warn_missing=warn_missing)
-
     @property
     def atoms(self):
         return self.get_atoms()
@@ -413,21 +394,29 @@ class TaskResult:
         potential_path=None,
         result_files=None,
         output_version=None,
+        selection=None,
     ):
-        """Return the existing run manifest or explicitly snapshot an imported result.
+        """Return the authoritative manifest, capturing standalone results once.
 
-        An import snapshot records present bytes, not proof of their original
-        calculation provenance. It never attaches a run.
+        A standalone snapshot records present bytes, not proof of their original
+        calculation provenance. The result owns that snapshot thereafter; it
+        never creates a run. Use capture_result_file_manifest for an unbound
+        snapshot of a result still being assembled.
         """
         from .file_provenance import capture_result_file_manifest
 
-        return capture_result_file_manifest(
+        manifest = capture_result_file_manifest(
             self,
             output_path=output_path,
             potential_path=potential_path,
             result_files=result_files,
             output_version=output_version,
+            selection=selection,
         )
+        if self.run_record is None and self.file_manifest is None:
+            self.file_manifest = manifest
+            self._imported_manifest = True
+        return manifest
 
     @classmethod
     def from_file(cls, file):
@@ -517,67 +506,28 @@ class KkrOutputReader:
             task_name=self.task_name,
         )
 
-    async def parse_streams(self, stdout, stderr, result):
-        """Parse simultaneously growing stdout and stderr streams.
-
-        Parser failures are returned to the execution backend rather than
-        raised immediately. The backend must first observe the process exit
-        status: a truncated output stream is often only a symptom of the
-        executable having failed, and that failure is the more useful error.
-        """
-        return await asyncio.gather(
-            self.parser.read_output(stdout, result),
-            self.parser.read_error(stderr, result),
-            return_exceptions=True,
-        )
-
-    def complete_result(self, result, output, error, return_code):
-        """Finalize a result after the execution backend completes."""
-        if return_code in (0, None):
-            if isinstance(output, BaseException):
-                raise output
-            if isinstance(error, BaseException):
-                raise error
-
-        # A nonzero exit takes precedence over parser/stream errors. Ask the
-        # parser to classify the exit once, then rethrow an earlier stream
-        # failure only if it accepted the exit status.
-        _output, parsed_error, parsed_return_code = self.parser.result(
-            None if isinstance(output, BaseException) else output,
-            None if isinstance(error, BaseException) else error,
-            return_code,
-        )
-        if isinstance(output, BaseException):
-            raise output
-        if isinstance(error, BaseException):
-            raise error
-
-        error, return_code = parsed_error, parsed_return_code
-        result.complete(error, return_code)
-        result.enrich_declared_output_files(warn_missing=return_code == 0)
-        return result
-
     @maybeclassmethod
     def read_from_file(self, cls, output, error=None, return_code=None, input_file=None, directory=None, *, file_manifest=None, on_files_parsed=None, imported_manifest=False):
         """Parse output of an already finished SPR-KKR calculation."""
         if self is None:
             self = cls(None, None, directory)
         standalone_loader = None
-        if (on_files_parsed is None and file_manifest is None
-                and isinstance(output, (str, os.PathLike))):
+        result = self.create_result(output, input_file)
+        if on_files_parsed is None and file_manifest is None:
             from .result_loader import ResultLoader
 
             standalone_loader = ResultLoader()
             on_files_parsed = standalone_loader._prepare_input
-        result = self.create_result(output, input_file)
         result.file_manifest = file_manifest
         result._imported_manifest = imported_manifest
         if file_manifest is not None and input_file is None and self.input_parameters is None:
             # Do not read an original input not selected for this parse.
             result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
-        output_version = (standalone_loader._observe_source(output_source)
-                          if standalone_loader is not None else None)
+        output_version = (
+            standalone_loader._observe_source(result.path_to("output"))
+            if standalone_loader is not None and result.output_file is not None else None
+        )
 
         if on_files_parsed is not None:
             self.parser._on_files_parsed = on_files_parsed
@@ -596,6 +546,11 @@ class KkrOutputReader:
                 result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
             return standalone_loader.associate_result(result, output_version=output_version)
-        if on_files_parsed is None or file_manifest is not None:
-            result.enrich_declared_output_files(warn_missing=parsed_return_code == 0)
+        if file_manifest is not None:
+            from .file_provenance import register_declared_result_files, task_file_declarations
+
+            _, declarations = task_file_declarations(result, kinds=("output",))
+            register_declared_result_files(
+                result, declarations, file_manifest, warn_missing=parsed_return_code == 0,
+            )
         return result

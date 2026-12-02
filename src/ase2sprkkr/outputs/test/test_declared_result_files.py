@@ -11,6 +11,7 @@ from ase2sprkkr.outputs.readers.dos import DosResult
 from ase2sprkkr.outputs.readers.jxc import JxcResult
 from ase2sprkkr.outputs.readers.spec import SpecResult
 from ase2sprkkr.outputs.task_result import TaskResult
+from ase2sprkkr.outputs import ResultLoader
 
 
 def _parameters(task, dataset="Fe"):
@@ -63,7 +64,8 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
     # Reconciliation is idempotent and must not duplicate the GUI entry.
-    assert result.enrich_declared_output_files() == ()
+    assert ResultLoader().associate_result(result) is result
+    assert len(calls) == 1
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
 
@@ -95,6 +97,12 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
         return None, None, code
 
     monkeypatch.setattr(reader.parser, "read_from_file", parse)
+    from kkrunner.files import availability
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Captured membership must not be materialized again")
+
+    monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
     result = reader.read_from_file(str(output), file_manifest=manifest)
     paths = {item.path() for item in result.files.items().values()}
     assert str(late) not in paths
@@ -109,7 +117,7 @@ def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
 
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
 
     assert "DOS" not in result.files
     assert "DOS" not in result.output_values
@@ -129,7 +137,7 @@ def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result.complete("execution failed", 1)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
     assert not caught
     assert "DOS" not in result.files
 
@@ -143,15 +151,19 @@ def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
 
     result = BsfResult(parameters, None, str(tmp_path), task_name="BSFEK")
     result.complete(None, 0)
-    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+    ResultLoader().associate_result(result)
     assert result.files["Bloch-SF"].path() == str(main)
     assert spin.name not in result.files
     assert "Bloch-SF" in result.output_values
 
     spin.write_bytes(b"spin BSF")
-    assert result.enrich_declared_output_files() == (spin.name,)
-    assert result.files[spin.name].file_type == "bsf"
-    assert list(result.files.items()).count("Bloch-SF") == 1
+    ResultLoader().associate_result(result)
+    assert spin.name not in result.output_values
+
+    imported_again = BsfResult(parameters, None, str(tmp_path), task_name="BSFEK")
+    ResultLoader().associate_result(imported_again)
+    assert imported_again.files[spin.name].file_type == "bsf"
+    assert list(imported_again.files.items()).count("Bloch-SF") == 1
 
 
 def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp_path):
@@ -178,7 +190,7 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     observed = result.files.add_file("jxc", str(jij), "jxc")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
 
     assert result.files["jxc"] is observed
     assert result.files[plot.name].path() == str(plot)
@@ -199,7 +211,7 @@ def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
     jij.write_bytes(b"couplings")
 
     result = JxcResult(parameters, None, str(tmp_path), task_name="JXC")
-    result.enrich_declared_output_files(warn_missing=False)
+    ResultLoader().associate_result(result)
     assert result.files["jxc"].path() == str(jij)
     assert result.output_values["jxc"].file_type == "jxc"
 
@@ -212,7 +224,7 @@ def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
 
     result = TaskResult(parameters, None, str(tmp_path), task_name="SCF")
     result.complete(None, 0)
-    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+    ResultLoader().associate_result(result)
     assert startup.name in result.output_values
     assert result.files[startup.name].file_type == "dos"
 
@@ -225,7 +237,7 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
     # SPC is registered by ArpesResult, not added under an unrelated filename.
     assert spc.name not in result.files
     assert "SPC" in result.output_values
@@ -248,6 +260,11 @@ def test_recorded_spectra_do_not_adopt_later_files(tmp_path):
 
     assert result.spc_filenames == (str(selected),)
     assert result.output_values["SPC"].path() == str(selected)
+    selected.unlink()
+    reopened = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
+    reopened.file_manifest = files
+    assert reopened.spc_filenames == (str(selected),)
+    assert reopened.output_values["SPC"].actions() == ("open_directory",)
 
 
 def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
@@ -260,7 +277,7 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
     result._file_content = ""
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
     assert spc.name not in result.files
     assert "SPC" not in result.output_values
 
@@ -274,13 +291,13 @@ def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_pat
     result = TaskResult(parameters, None, str(tmp_path), task_name="GILBERT")
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
-        result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+        ResultLoader().associate_result(result)
 
     assert plot.name in result.output_values
     assert "open" in result.output_values[plot.name].actions()
     assert all(
         os.path.isfile(option.path()) for key, option in result.output_values.items()
-        if key != "output"
+        if key not in {"output", "potential"}
     )
 
 
@@ -299,42 +316,14 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
         parameters, None, str(tmp_path), output_file="run.out", task_name="SPLEED",
     )
     result.complete(None, 0)
-    result.enrich_declared_output_files(warn_missing=result.return_code == 0)
+    ResultLoader().associate_result(result)
     assert result.task_name == "spleed"
     assert result.input_parameters.definition_name == "ARPES"
-    assert tuple(result.output_values) == ("output",)
+    assert "output" in result.output_values
+    assert all(value.file_type != "spc" for value in result.output_values.values())
 
     # Do not infer SPLEED outputs using the incompatible ARPES schema.
     manifest = result.to_file_manifest()
     assert manifest.outputs.stdout.local_path == str(output)
     assert manifest.outputs.entries == (manifest.outputs.stdout,)
     assert manifest.input_path is None
-
-
-def test_historical_pattern_uses_captured_members_without_globbing(tmp_path, monkeypatch):
-    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
-    from kkrunner.files import availability
-
-    parameters = _parameters("SCF")
-    out = tmp_path / "run.out"
-    out.write_text("output")
-    startup = tmp_path / "Fe_SCFSTART.dos"
-    startup.write_text("startup DOS")
-    (tmp_path / "New_SCFSTART.dos").write_text("unrelated")
-    result = TaskResult(parameters, None, str(tmp_path), output_file=out.name, task_name="SCF")
-    result.file_manifest = FileManifest(
-        outputs=OutputFiles(
-            declarations=None, stdout_index=0,
-            members=(FileEntry(out, version=FileVersion.capture(out), availability_state="available"),
-                     FileEntry(startup, version=FileVersion.capture(startup), availability_state="available")),
-            captured_at="2026-11-30T00:00:00+00:00",
-        ),
-    )
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("Historical output registration must not expand a pattern")
-
-    monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
-    result.enrich_declared_output_files(warn_missing=False)
-    assert startup.name in result.files
-    assert "New_SCFSTART.dos" not in result.files

@@ -55,12 +55,12 @@ def test_sfn_role_tracks_generation(tmp_path):
     result.files.add_file("SFN", "structure.sfn", "sfn")
     (tmp_path / "structure.sfn").write_text("shape")
     result.sfn_generated = False
-    previous = result.to_file_manifest()
+    previous = capture_result_file_manifest(result)
     assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.inputs}
     assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs.entries}
 
     result.sfn_generated = True
-    generated = result.to_file_manifest()
+    generated = capture_result_file_manifest(result)
     assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs.entries}
 
 
@@ -88,13 +88,13 @@ def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
 
     # The result parser observed no DOS file. The manifest must nevertheless
     # preserve the canonical file declaration from the effective task.
-    manifest = result.to_file_manifest()
+    manifest = capture_result_file_manifest(result)
     assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {"run.out", "Fe_DOS.dos"}
     assert "DOS" not in result.files
     assert tuple(Path(path).name for path in manifest.outputs.versions_by_path()) == ("run.out",)
 
     (tmp_path / "Fe_DOS.dos").write_text("actual data", encoding="utf-8")
-    materialized = result.to_file_manifest()
+    materialized = capture_result_file_manifest(result)
     assert {Path(path).name for path in materialized.outputs.versions_by_path()} == {
         "run.out", "Fe_DOS.dos",
     }
@@ -114,7 +114,7 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     (tmp_path / "unrelated.dat").write_text("other", encoding="utf-8")
     result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
 
-    manifest = result.to_file_manifest()
+    manifest = capture_result_file_manifest(result)
     assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {"Fe.sfn"}
     assert all(cache.version is None for cache in manifest.outputs.caches)
     assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
@@ -129,7 +129,7 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     }
     # A missing pattern does not become an unsafe literal pathname.
     (tmp_path / "Fe_SCFSTART.dos").unlink()
-    absent = result.to_file_manifest()
+    absent = capture_result_file_manifest(result)
     assert all("*" not in entry.local_path for entry in absent.outputs.entries)
     assert {Path(entry.local_path).name for entry in absent.outputs.entries} == {"run.out", "Fe.pot_new"}
 
@@ -147,12 +147,12 @@ def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
     (tmp_path / "Fe.sfn").write_text("shape")
 
     result.sfn_generated = True
-    generated = result.to_file_manifest()
+    generated = capture_result_file_manifest(result)
     assert {Path(entry.local_path).name for entry in generated.outputs.entries} >= {"Fe.sfn"}
     assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in generated.outputs.caches)
 
     result.sfn_generated = False
-    reused = result.to_file_manifest()
+    reused = capture_result_file_manifest(result)
     assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.inputs}
     assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in reused.outputs.caches)
 
@@ -230,9 +230,11 @@ def test_imported_native_file_names_are_literal(tmp_path):
 def test_export_existing_manifest_does_not_replace_recorded_identity(tmp_path):
     result = _result(tmp_path)
     manifest = result.to_file_manifest()
-    result.file_manifest = manifest
+    assert result.file_manifest is manifest
+    assert result.files["output"].recorded_version is manifest.outputs.stdout.version
     (tmp_path / "run.out").write_text("replacement")
     assert result.to_file_manifest() is manifest
+    assert not result.files["output"].is_current()
     assert manifest.outputs.stdout.version.state(manifest.outputs.stdout.local_path) is FileState.OVERWRITTEN
 
 
@@ -247,7 +249,7 @@ def test_manifest_import_does_not_promote_rejected_file_attribution(tmp_path):
     entry = next(entry for entry in manifest.outputs.entries if entry.local_path == str(potential))
     assert entry.version is None
     assert entry.availability_state == "skipped"
-    assert result.file_manifest is None
+    assert result.file_manifest is manifest
 
 
 def test_import_manifest_does_not_adopt_replaced_stdout(tmp_path):
@@ -270,7 +272,11 @@ def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path):
     assert manifest.outputs.stdout is None
     assert len(manifest.outputs.entries) == 1
     assert manifest.outputs.entries[0].version.is_current(manifest.outputs.entries[0].local_path)
-    assert result.file_manifest is None
+    assert result.file_manifest is manifest
+    assert result.files["DOS"].recorded_version is manifest.outputs.entries[0].version
+    path.write_text("replacement")
+    assert not result.files["DOS"].is_current()
+    assert result.to_file_manifest() is manifest
 
 
 def test_captured_import_preserves_membership_and_non_execution_attribution(tmp_path):
