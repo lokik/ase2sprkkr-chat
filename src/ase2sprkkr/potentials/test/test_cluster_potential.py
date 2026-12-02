@@ -134,7 +134,7 @@ def test_cluster_grammar_preserves_newlines_as_significant():
         inspect(expression)
 
 
-@pytest.mark.parametrize("shifted,mesh", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("shifted,mesh", [(False, False), (False, True), (True, False), (True, True)])
 def test_cluster_potential_reads_native_structure(shifted, mesh):
     cluster = ClusterPotential.from_string(_sample(shifted=shifted, mesh=mesh))
     output = StringIO()
