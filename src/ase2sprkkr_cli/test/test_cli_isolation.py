@@ -1,6 +1,5 @@
 """Regression tests for the separate, lightweight CLI import boundary."""
 
-import argparse
 import subprocess
 import sys
 
@@ -72,12 +71,6 @@ def test_run_arguments_remain_unresolved_until_execution(monkeypatch):
     # argparse.parse_args() differs across Python versions when a trailing
     # positional follows an option. Test the actual CLI dispatch contract,
     # which merges remaining raw options before the command is executed.
-    parser = argparse.ArgumentParser()
-    run_command.parser(parser)
-    args, remainder = parser.parse_known_args(["potential.pot", "--task", "SCF", "NKTAB=7"])
-    assert args.task == "SCF"
-    assert args.options + remainder == ["NKTAB=7"]
-
     from ase2sprkkr_cli.main import run
 
     received = []

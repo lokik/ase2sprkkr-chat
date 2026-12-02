@@ -33,7 +33,17 @@ from ase2sprkkr.input_parameters.input_parameters_definitions import (
 
 reg = InputParameters.input_parameters_registry
 assert not reg._values
+cls = reg.definition_class('DOS')
+original = cls.create_definition.__func__
+calls = []
+def counted(definition_type):
+    calls.append(definition_type)
+    return original(definition_type)
+cls.create_definition = classmethod(counted)
+
 parameters = InputParametersDefinition.from_file({str(path)!r})
+assert reg['DOS'] is reg['DOS'] is parameters._definition
+assert calls == [cls], calls
 assert parameters.definition_name == 'DOS'
 assert _task_selector_map.cache_info().currsize == 1
 assert 'DOS' in reg._values
@@ -44,31 +54,6 @@ assert 'JXC' not in reg._values
 assert 'ARPES' not in reg._values
 """, tmp_path,
     )
-
-
-@pytest.mark.smoke
-def test_registry_calls_create_definition_once(tmp_path):
-    _run_cold(
-        """
-from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-reg = InputParameters.input_parameters_registry
-cls = reg.definition_class('DOS')
-original = cls.create_definition.__func__
-calls = []
-
-def counted(definition_type):
-    calls.append(definition_type)
-    return original(definition_type)
-
-cls.create_definition = classmethod(counted)
-one = reg['DOS']
-two = reg['DOS']
-assert one is two
-assert calls == [cls], calls
-""", tmp_path,
-    )
-
 
 
 @pytest.mark.smoke
