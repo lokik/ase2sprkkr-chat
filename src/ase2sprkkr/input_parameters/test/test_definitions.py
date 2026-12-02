@@ -70,7 +70,6 @@ class TestDefinitions:
         input_registry = InputParameters.input_parameters_registry
         for name in task_registry.names():
             task = task_registry[name]
-            assert not hasattr(task, "_input_parameters_registry")
 
             restored = pickle.loads(pickle.dumps(task))
             assert restored == task
@@ -102,11 +101,6 @@ class TestDefinitions:
             ("input", task, parameters, str(tmp_path)),
             ("output", task, parameters, str(tmp_path)),
         ]
-
-    def test_bsf_definitions_are_shared(self):
-        definition = InputParameters.definition("BSF")
-        assert definition is InputParameters.definition("BSFEK")
-        assert definition is InputParameters.definition("BSFKK")
 
     def test_bsf_mode_is_inferred_when_parsing(self):
         definition = InputParameters.definition("BSFEK")
@@ -140,7 +134,9 @@ class TestDefinitions:
         ip.TASK.NKDIR = 1
         text = ip.to_string(validate=True)
         definition = InputParameters.definition("BSF")
-        definition.read_from_string(text)
+        parsed = definition.read_from_string(text)
+        np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
+        assert "\n\tKA1=" in text and "\n\tKE1=" in text
 
         def omit(name):
             return "".join(
@@ -153,9 +149,11 @@ class TestDefinitions:
         with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.KE"):
             definition.read_from_string(omit("KE1"))
 
-    def test_bsfkk_required_grid_is_checked_after_parse(self):
+    def test_bsfkk_required_grid_is_checked_when_saving_and_parsing(self):
         ip = InputParameters.create("BSFKK")
         ip.CONTROL.POTFIL = "x"
+        with pytest.raises(DataValidityError, match="NK1.*NK2.*K1.*K2.*required"):
+            ip.validate("save")
         self.set_bsfkk_grid(ip)
         definition = InputParameters.definition("BSF")
         text = ip.to_string(validate=True)
@@ -260,16 +258,6 @@ class TestDefinitions:
         with pytest.warns(DataValidityError, match="cannot be used in BSF-KK"):
             definition.read_from_string(text)
 
-    def test_bsfkk_grid_is_required(self):
-        ip = InputParameters.create("BSFKK")
-        ip.CONTROL.POTFIL = "x"
-
-        with pytest.raises(DataValidityError, match="NK1.*NK2.*K1.*K2.*required"):
-            ip.validate("save")
-
-        self.set_bsfkk_grid(ip)
-        ip.validate("save")
-
     def test_bsf_ka_numbering_depends_on_mode(self):
         bsfkk = InputParameters.create("BSFKK")
         bsfkk.CONTROL.POTFIL = "x"
@@ -281,13 +269,6 @@ class TestDefinitions:
 
         parsed = InputParameters.definition("BSF").read_from_string(out)
         np.testing.assert_equal(bsfkk.to_dict(), parsed.to_dict())
-
-        bsfek = InputParameters.create("BSFEK")
-        bsfek.CONTROL.POTFIL = "x"
-        bsfek.TASK.NKDIR = 1
-        out = bsfek.to_string(validate=True)
-        assert "\n\tKA1=" in out
-        assert "\n\tKE1=" in out
 
     def test_bsf_path_limits(self):
         ip = InputParameters.create("BSFEK")

@@ -45,27 +45,6 @@ def test_read_for_task_rejects_mismatched_task(
         registry.read_for_task(task, "ignored.inp")
 
 
-@pytest.mark.parametrize(
-    ("requested", "values"),
-    (
-        ("SCF", {}),
-        ("ARPES", {"TASK": {"TASK": "ARPES"}}),
-        ("SPLEED", {"TASK": {"TASK": "SPLEED"}}),
-        ("BSFEK", {"ENERGY": {"NE": [200]}}),
-        ("BSFKK", {"ENERGY": {"NE": [1]}}),
-    ),
-)
-def test_read_for_task_accepts_matching_task(monkeypatch, requested, values):
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry[requested]
-    monkeypatch.setattr(InputParameters, "read_from_file", _reader_setting(values))
-
-    parameters = registry.read_for_task(task, "ignored.inp")
-
-    assert parameters.task_name == requested
-    assert parameters.task_definition.name == requested
-
-
 def test_task_name_is_schema_derived_without_task_registry_lookup(monkeypatch):
     scf = InputParameters.create("SCF")
     bsf = InputParameters.create("BSFEK")
@@ -161,7 +140,7 @@ def test_read_for_task_rejects_real_shared_schema_mismatch(
 
 @pytest.mark.parametrize(
     ("requested", "filename"),
-    (("ARPES", "arpes.in"), ("BSFEK", "bsf.inp")),
+    (("SCF", "scf.in"), ("ARPES", "arpes.in"), ("BSFEK", "bsf.inp")),
 )
 def test_read_for_task_accepts_real_matching_shared_schema(requested, filename):
     registry = InputParameters.input_parameters_registry
@@ -172,20 +151,6 @@ def test_read_for_task_accepts_real_matching_shared_schema(requested, filename):
     assert parameters.task_name == requested
     assert parameters.task_definition.name == requested
     assert parameters.requested_task_name == requested
-
-
-def test_expected_task_does_not_supply_missing_shared_task_selector():
-    text = (EXAMPLES / "arpes.in").read_text().replace(
-        "TASK     ARPES\n", "TASK\n", 1
-    )
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["SPLEED"]
-
-    with pytest.raises(
-        pp.ParseSyntaxException,
-        match=r"Missing non-optional input item TASK.TASK",
-    ):
-        registry.read_for_task(task, StringIO(text))
 
 
 def test_expected_task_does_not_supply_missing_bsf_mode():

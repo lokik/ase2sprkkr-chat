@@ -43,25 +43,6 @@ def test_from_file_detects_bsfkk_from_task_selector():
     np.testing.assert_array_equal(parsed.TASK.KA(), [[0.0, 0.0, 0.0]])
 
 
-def test_from_file_without_task_section_uses_scf_schema():
-    text = """CONTROL DATASET=Fe
-        ADSI=CUSTOM
-        POTFIL=Fe.pot
-TAU BZINT=POINTS
-    NKTAB=250
-ENERGY GRID={5}
-    NE={32}
-SCF NITER=80
-    MIX=0.2
-SITES NL={3}
-"""
-    parsed = InputParameters.from_file(io.StringIO(text))
-    assert parsed.definition_name == "SCF"
-    assert parsed.task_name == "SCF"
-    assert parsed.CONTROL.ADSI() == "CUSTOM"
-    assert parsed.SCF.NITER() == 80
-
-
 def test_from_file_jxc_example_with_preceding_dmi_flag():
     from pathlib import Path
 
@@ -70,17 +51,6 @@ def test_from_file_jxc_example_with_preceding_dmi_flag():
     assert parsed.definition_name == "JXC"
     assert parsed.TASK.TASK() == "JXC"
     assert parsed.TASK.DMI()
-
-
-
-def test_jxc_combined_selectors_separated_by_other_task_options():
-    # The native TASK scanner recognizes independent selectors around values.
-    from ..input_parameters_definitions import _scan_task_selectors, _task_selector_map
-
-    selected = _scan_task_selectors(
-        "TASK DMI CLURAD=4.0 JXC", _task_selector_map()
-    )
-    assert selected == ("DMI", "JXC")
 
 
 

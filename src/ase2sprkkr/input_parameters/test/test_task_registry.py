@@ -127,6 +127,8 @@ def test_input_parameters_factory_entry_points():
 
     # The schema and task namespaces are deliberately different.
     bsf_schema = InputParameters.definition("BSF")
+    assert InputParameters.definition("BSFEK") is bsf_schema
+    assert InputParameters.definition("BSFKK") is bsf_schema
     assert InputParameters.for_definition("BSF")._definition is bsf_schema
     assert InputParameters.create("BSF")._definition is bsf_schema
     with pytest.raises(RegistryEntryNotFound):
@@ -309,7 +311,7 @@ def test_expected_task_does_not_supply_missing_shared_task_selector():
     spleed = InputParameters.task_registry["SPLEED"]
 
     # Strict parsing still requires the native task selector.
-    with pytest.raises(pp.ParseBaseException, match="TASK"):
+    with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item TASK.TASK"):
         registry.read_for_task(spleed, io.StringIO(incomplete))
 
     # Incomplete parsing is an explicit opt-in, with a diagnostic.
