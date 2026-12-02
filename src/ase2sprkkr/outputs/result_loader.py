@@ -278,15 +278,14 @@ class ResultLoader:
             return
 
     @_file_batch
-    def _assemble(self, result, *, output_path=None, output_version=None):
+    def _assemble(self, result, *, output_version=None):
         """Capture a result whose native input selection is already complete."""
         if result_file_manifest(result) is not None:
             return result
         self._expected_files(result)
         if result.run_record is not None:
             return result  # A tracked result without a manifest cannot adopt external bytes.
-        output = (Path(output_path) if output_path is not None else
-                  Path(result.path_to("output")) if "output" in result.files else None)
+        output = Path(result.path_to("output")) if "output" in result.files else None
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
         versions = {}
@@ -294,7 +293,7 @@ class ResultLoader:
             versions[output] = output_version
         parameters, declarations = task_file_declarations(result)
         selection = materialize_local_manifest(
-            import_declarations(result, parameters, declarations, output_path=output),
+            import_declarations(result, parameters, declarations),
             require_outputs=result.return_code == 0,
         )
         register_declared_result_files(result, declarations.get("output", ()), selection)
@@ -365,7 +364,9 @@ class ResultLoader:
         path = Path(file).expanduser().resolve()
         version = self.file_operations.fingerprint(path, refresh=True)
         result = TaskResult._parse_file(path, on_files_parsed=self._discover_input)
-        return self._assemble(result, output_path=path, output_version=FileVersion(version))
+        if "output" not in result.files or Path(result.path_to("output")) != path:
+            raise ValueError("Parsed result must refer to the selected OUT")
+        return self._assemble(result, output_version=FileVersion(version))
 
     def load_captured_import(self, files):
         """Inspect an existing external snapshot, without execution provenance."""

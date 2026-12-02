@@ -28,16 +28,6 @@ def test_association_uses_already_registered_converged_file(tmp_path):
     assert result.files["converged"].is_current()
 
 
-def test_associate_incomplete_result_records_file_provenance(tmp_path):
-    output = tmp_path / "incomplete.out"
-    output.write_text("partial output")
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-
-    assert ResultLoader().associate_result(result) is result
-    assert result.files["output"].recorded_version.is_current(output)
-    assert result.return_code is None
-
-
 class _SCF(TaskResult):
     produces_potential = True
 
@@ -134,7 +124,7 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     new = _output(tmp_path / "new.out")
     os.utime(old, ns=(1_000_000_000, 1_000_000_000))
     os.utime(new, ns=(2_000_000_000, 2_000_000_000))
-    version = FileVersion.capture(potential, strict=True)
+    version = FileVersion.capture(potential, require_digest=True)
 
     def parse(_cls, path, *, on_files_parsed=None):
         result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
@@ -162,7 +152,10 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     assert option.attribution_evidence == "recorded_version_changed"
     loader.load_file(old)
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
-    potential.write_text("original")
+    replacement = tmp_path / "replacement"
+    replacement.write_text("original")
+    replacement.replace(potential)
+    assert loader.associate_result(old_result) is old_result
     assert option.attribution is FileAttribution.VERIFIED
 
 
@@ -618,25 +611,6 @@ def test_invalid_native_input_remains_optional(tmp_path):
     assert "input" not in result.files
 
 
-def test_restored_historical_output_uses_manifest_content_identity(tmp_path):
-    output = _output(tmp_path / "calc.out", scf=False)
-    recorded = FileVersion.capture(output, strict=True)
-    data = output.read_bytes()
-    replacement = tmp_path / "replacement"
-    replacement.write_bytes(data)
-    replacement.replace(output)
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
-    result.file_manifest = FileManifest(
-        outputs=OutputFiles(declarations=None, members=(FileEntry(output, version=recorded),),
-                            stdout_index=0, captured_at="historical"),
-    )
-    loader = ResultLoader()
-    loader.associate_result(result)
-    assert result.files["output"].is_current()
-    output.write_text("changed")
-    assert not result.files["output"].is_current()
-
-
 def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     from ase2sprkkr import InputParameters, ResultLoader
     from ase2sprkkr.outputs.task_result import TaskResult
@@ -674,6 +648,12 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     assert result.files["DOS"].is_current()
     assert result.files["DOS"].observed_version is None
     assert result.run_record is None
+    assert result.return_code is None
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(lambda cls, *args, **kwargs: result))
+    other = tmp_path / "other.out"
+    other.touch()
+    with pytest.raises(ValueError, match="selected OUT"):
+        ResultLoader().load_file(other)
 
 
 @pytest.mark.parametrize("observed_first", (True, False))

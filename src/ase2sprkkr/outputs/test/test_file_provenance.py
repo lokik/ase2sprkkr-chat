@@ -16,9 +16,9 @@ def test_captured_result_supersedes_input_version_but_not_original_input_role(tm
 
     path = tmp_path / "in-place.dat"
     path.write_text("original input")
-    original = FileVersion.capture(path, strict=True)
+    original = FileVersion.capture(path, require_digest=True)
     path.write_text("final result")
-    final = FileVersion.capture(path, strict=True)
+    final = FileVersion.capture(path, require_digest=True)
     result = TaskResult(None, None, tmp_path, input_file=str(path), task_name="DOS")
     result.file_manifest = FileManifest(
         input_path=path,

@@ -29,7 +29,7 @@ def result_file_version(result: TaskResult, path, *, require_digest=False,
     """
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
-        return FileVersion.capture(path, strict=require_digest)
+        return FileVersion.capture(path, require_digest=require_digest)
     return manifest_file_version(files, path, original_input=original_input)
 
 
@@ -151,7 +151,7 @@ def register_declared_result_files(result, declarations, manifest):
         registered[path] = option
 
 
-def import_declarations(result, parameters, declarations, *, output_path=None):
+def import_declarations(result, parameters, declarations):
     """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
     from kkrunner.files.paths import declaration_matches
 
@@ -160,8 +160,7 @@ def import_declarations(result, parameters, declarations, *, output_path=None):
     def absolute(value):
         return os.path.abspath(directory / Path(os.fspath(value)).expanduser())
 
-    source = output_path if output_path is not None else result.output_file
-    output = absolute(source) if source is not None else None
+    output = result.path_to("output") if "output" in result.files else None
     if result.output_file is not None and absolute(result.output_file) != output:
         raise ValueError("An imported manifest must refer to the parsed OUT")
     from ..input_parameters.task_file import as_file_spec
