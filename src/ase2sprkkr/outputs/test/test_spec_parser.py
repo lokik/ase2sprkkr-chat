@@ -232,8 +232,8 @@ def test_spec_parser_prefers_stream_snapshot_over_existing_file(tmp_path, monkey
 
 
 
-def test_spec_saved_stream_keeps_paired_input_fallback(tmp_path):
-    """The captured stream must retain the source pathname for FILES fallback."""
+def test_spec_parser_does_not_infer_input_from_filesystem(tmp_path):
+    """The parser only registers paths explicitly named in the output."""
     from ase2sprkkr.common.process_output_reader import AsyncioFileReader
 
     output = tmp_path / "sample.out"
@@ -246,10 +246,9 @@ def test_spec_saved_stream_keeps_paired_input_fallback(tmp_path):
         b"# ibar: 2\n"
     )
     result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
-    parser = SpecOutputParser()
     with AsyncioFileReader(output) as stream:
-        asyncio.run(parser.read_output(stream, result))
-    assert result.path_to("input") == str(tmp_path / "sample.inp")
+        asyncio.run(SpecOutputParser().read_output(stream, result))
+    assert "input" not in result.files
     assert result.potential_barrier == {"ibar": 2}
 
 
