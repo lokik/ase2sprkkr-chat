@@ -435,7 +435,7 @@ def test_expected_task_does_not_supply_missing_shared_task_selector():
     spleed = InputParameters.task_registry["SPLEED"]
 
     # Strict parsing still requires the native task selector.
-    with pytest.raises(pp.ParseBaseException, match="TASK"):
+    with pytest.raises(pp.ParseSyntaxException, match=r"Missing non-optional input item TASK.TASK"):
         registry.read_for_task(spleed, io.StringIO(incomplete))
 
     # Incomplete parsing is an explicit opt-in, with a diagnostic.

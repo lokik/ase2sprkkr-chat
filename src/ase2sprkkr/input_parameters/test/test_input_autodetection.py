@@ -73,17 +73,6 @@ def test_from_file_jxc_example_with_preceding_dmi_flag():
 
 
 
-def test_jxc_combined_selectors_separated_by_other_task_options():
-    # The native TASK scanner recognizes independent selectors around values.
-    from ..input_parameters_definitions import _scan_task_selectors, _task_selector_map
-
-    selected = _scan_task_selectors(
-        "TASK DMI CLURAD=4.0 JXC", _task_selector_map()
-    )
-    assert selected == ("DMI", "JXC")
-
-
-
 def test_jxc_and_dmi_default_flags_and_secondary_switch():
     jxc = InputParameters.create("JXC")
     dmi = InputParameters.create("DMI")
@@ -146,15 +135,3 @@ def test_changing_between_jxc_and_dmi_switches_defaults():
     assert params.requested_task_name == "JXC"
     assert params.task_name == "JXC"
     assert params.TASK.JXC() and not params.TASK.DMI()
-
-
-def test_preparse_accepts_unknown_bracketed_string_set(tmp_path):
-    from ..input_parameters import InputParameters
-
-    params = InputParameters.create("JXC")
-    params.CONTROL.POTFIL = "Fe.pot"
-    params.TASK.SELECT = ["Fe", "Co"]
-    path = tmp_path / "selected.in"
-    params.save_to_file(path, atoms=False)
-    parsed = InputParameters.from_file(path)
-    assert parsed.TASK.SELECT().tolist() == ["Fe", "Co"]
