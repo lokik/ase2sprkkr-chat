@@ -223,9 +223,8 @@ class TaskResult:
         Passing a loader changes performance, never scientific interpretation.
         The loader is not retained on the result.
         """
-        if loader is None:
-            return self.potential.atoms
-        return self._load_potential(self.potential_filename, loader=loader).atoms
+        potential = self.potential if loader is None else self._load_potential(self.potential_filename, loader=loader)
+        return potential.atoms
 
     @property
     def any_potential(self):

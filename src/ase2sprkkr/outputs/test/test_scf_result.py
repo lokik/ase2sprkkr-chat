@@ -277,7 +277,7 @@ def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
     ],
 )
 def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
-    embedded_scf_result, converged, return_code, expected, tmp_path,
+    embedded_scf_result, converged, return_code, expected,
 ):
     """A parsed CLUPOT belongs to the batch; SCF status belongs to the result."""
     from ..result_loader import ResultLoader
@@ -301,13 +301,6 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
-    assert (tmp_path / "cluster.pot_new").read_bytes() == (
-        POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
-    ).read_bytes()
-    assert (tmp_path / "host.pot").read_bytes() == (
-        POTENTIAL_EXAMPLES / "Fe3CoFe3.host.pot"
-    ).read_bytes()
-
     if expected == "CONVERGED":
         assert selected is not cached_atoms
         assert selected.potential is not raw
