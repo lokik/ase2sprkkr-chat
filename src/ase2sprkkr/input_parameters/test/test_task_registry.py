@@ -49,6 +49,11 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     arpes.TASK.TASK = "SPLEED"
     assert InputParameters.task_registry.task_for_parameters(arpes) is arpes.task_definition is InputParameters.task_registry["SPLEED"]
     assert arpes.task_name == "SPLEED" and arpes.requested_task_name == "ARPES"
+    with pytest.raises(RuntimeError, match="change_task"):
+        spleed.task_definition_required()
+    spleed.change_task("ARPES")
+    assert spleed._definition is schema
+    assert spleed.task_definition_required().name == "ARPES"
 
 
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
@@ -235,24 +240,6 @@ def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
     assert "_lazy_distinct_task_ipds.broken" not in sys.modules
     assert ip_registry.definition_for_task(first) is ip_registry["SHARED"]
     assert ip_registry.definition_for_task(registry["SECOND"]) is ip_registry["SHARED"]
-
-
-def test_read_for_distinct_task_requires_matching_native_identity():
-    from ...input_parameters.task_definition import TaskMismatchError
-    ip_registry = InputParameters.input_parameters_registry
-    dmi = InputParameters.task_registry["DMI"]
-    jxc = InputParameters.task_registry["JXC"]
-    params = InputParameters.create("DMI")
-    params.CONTROL.POTFIL = "Fe.pot"
-    text = params.to_string(validate=True)
-    parsed = ip_registry.read_for_task(dmi, io.StringIO(text))
-    assert parsed.task_name == "DMI"
-    assert parsed.task_definition is dmi
-    assert parsed.requested_task_name == "DMI"
-    with pytest.raises(TaskMismatchError):
-        ip_registry.read_for_task(jxc, io.StringIO(text))
-
-
 
 
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")

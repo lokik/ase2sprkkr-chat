@@ -23,14 +23,6 @@ def test_algorithms_roundtrip(algorithm):
     assert p.task_definition.executable == "kkrscf" and p.task_definition.mpi is True
 
 
-def test_defaults_preserved():
-    p = parameters()
-    assert p.SCF.NITER() == 200 and p.SCF.MIX() == 0.2
-    assert p.SCF.TOL() == 1e-5 and p.SCF.ITDEPT() == 40
-    assert p.SCF.ALG() == "BROYDEN2"
-    assert p.ENERGY.GRID().tolist() == ["5"]
-
-
 def test_single_point_rectangular_mesh():
     p = parameters()
     p.ENERGY.GRID.set([3])

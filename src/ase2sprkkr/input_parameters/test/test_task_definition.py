@@ -174,17 +174,6 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
         TaskDefinition("SCF", **{field: "{dataset}.dat"})
 
 
-def test_task_execution_rejects_cross_schema_selector_without_retargeting():
-    parameters = InputParameters.create("SPLEED")
-    parameters.TASK.TASK = "ARPES"
-    assert parameters.task_name == "ARPES"
-    with pytest.raises(RuntimeError, match="change_task"):
-        parameters.task_definition_required()
-
-    parameters.change_task("ARPES")
-    assert parameters._definition is _schema_for(parameters.task_definition)
-    assert parameters.task_definition_required().name == "ARPES"
-
 def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
     from types import SimpleNamespace
 

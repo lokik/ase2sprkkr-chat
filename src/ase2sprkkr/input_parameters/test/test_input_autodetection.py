@@ -62,6 +62,16 @@ def test_native_jxc_dmi_flags_roundtrip(
     assert restored.task_definition is InputParameters.task_registry[expected_task]
     assert restored.TASK.TASK() == expected_task
 
+    from ..task_definition import TaskMismatchError
+    registry = InputParameters.input_parameters_registry
+    text = params.to_string(validate=True)
+    parsed = registry.read_for_task(InputParameters.task_registry[expected_task], io.StringIO(text))
+    assert parsed.task_name == parsed.requested_task_name == expected_task
+    assert parsed.task_definition is InputParameters.task_registry[expected_task]
+    other = "JXC" if expected_task == "DMI" else "DMI"
+    with pytest.raises(TaskMismatchError):
+        registry.read_for_task(InputParameters.task_registry[other], io.StringIO(text))
+
 
 def test_changing_between_jxc_and_dmi_switches_defaults():
     params = InputParameters.create("JXC")

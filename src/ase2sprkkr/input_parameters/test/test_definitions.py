@@ -18,6 +18,10 @@ from ..task_definition import TaskDefinition
 # input roundtrip rather than serializing each task again in a separate test.
 # (MPI, option values, omitted TASK keys, absent input fragments, present fragments)
 _NATIVE_DEFAULTS = {
+    "SCF": (True, {"SCF.NITER": 200, "SCF.MIX": .2, "SCF.TOL": 1e-5,
+                   "SCF.ITDEPT": 40, "SCF.ALG": "BROYDEN2", "ENERGY.GRID": ["5"]}, "", (), ()),
+    "ARPES": (False, {"ENERGY.EWORK_EV": 4.2, "SPEC_STR.N_LAYDBL": [10, 10],
+                      "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", (), ()),
     "DOS": (True, {"ENERGY.GRID": ["3"], "ENERGY.NE": [300]}, "", (),
             ("GRID={3}", "NE={300}", "EMAX=1.0", "ImE=0.01")),
     "GILBERT": (True, {}, "SETFLUCT", ("EMIN=", "EMAX=", "SETFLUCT"),
@@ -99,9 +103,9 @@ _NATIVE_DEFAULTS = {
 def _check_native_defaults(name, ip, text):
     mpi, options, omitted, absent, present = _NATIVE_DEFAULTS[name]
     assert ip.task_definition.mpi == mpi
-    executable = ("kkrscf" if name == "PHAGEN" else
+    executable = ("kkrscf" if name in {"SCF", "PHAGEN"} else
                   "kkrchi" if name in {"GILBERT", "CHI", "CHILANDAU", "OPTABS", "SIGMA"} else
-                  "kkrspec" if name in {"AIPES", "BAND", "CLPES", "SPLEED"} else "kkrgen")
+                  "kkrspec" if name in {"ARPES", "AIPES", "BAND", "CLPES", "SPLEED"} else "kkrgen")
     assert ip.task_definition.executable == executable
     if name in {"JXC", "DMI"}:
         assert ip.name == "jxc"
@@ -372,7 +376,7 @@ class TestDefinitions:
                 if name == "BSFEK":
                     raise Exception("This tasks should not be runnable using the defaults argument")
 
-            direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "AIPES", "BAND", "CLPES", "SPLEED"}
+            direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED", "SCF"}
             if (name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR"}) and name not in direct_only:
                 path = tmp_path / (name.lower() + ".in")
                 ip.save_to_file(path, atoms=False)
@@ -387,6 +391,15 @@ class TestDefinitions:
                 if name in direct_only:
                     assert ip2.TASK.TASK() == name
                     assert pickle.loads(pickle.dumps(ip2)).to_string() == ip2.to_string()
+            if name in {"ARPES", "AIPES", "BAND", "SPLEED"}:
+                from io import StringIO
+                assert re.search(rf"(?m)^TASK\s+{name}\s*$", out)
+                registry = InputParameters.input_parameters_registry
+                assert registry.read_for_task(task, StringIO(out)).task_name == name
+                missing = re.sub(rf"(?m)^(TASK\s+){name}\b", r"\1", out, count=1)
+                assert missing != out
+                with pytest.raises(pp.ParseBaseException):
+                    registry.read_for_task(task, StringIO(missing))
             if name in _NATIVE_DEFAULTS:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
