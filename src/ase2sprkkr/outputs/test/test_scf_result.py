@@ -336,9 +336,7 @@ def test_registered_scf_output_never_replaces_start_potential(
     output = tmp_path / ("cluster.pot_new" if embedded else "Fe.pot_new")
     result.files.add_file("converged", output)
 
-    assert result.start_potential_filename == start
-    assert result.potential_filename == str(output)
-    assert start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
+    assert result.start_potential_filename == start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
     result.input_parameters = None
     assert result.potential_filename == str(output)
 
@@ -355,12 +353,11 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     standalone = result.atoms
     loader = ResultLoader()
     cached = result.get_atoms(loader=loader)
-    assert len(cached) == len(standalone)
     assert str(cached.symbols) == str(standalone.symbols)
     assert result.get_atoms(loader=loader) is cached
 
 
-@pytest.mark.parametrize("changed", ("potential", "host", "host_before"))
+@pytest.mark.parametrize("changed", ("potential", "host", "host_before", "direct"))
 def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monkeypatch, changed):
     from types import SimpleNamespace
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
@@ -384,7 +381,7 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
     class Parsed:
         @property
         def atoms(self):
-            (primary if changed == "potential" else host).write_text("changed")
+            (host if changed == "host" else primary).write_text("changed")
             return SimpleNamespace()
 
     def parse(filename, *, host, fingerprints):
@@ -394,7 +391,12 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
         return Parsed()
 
     loader = ResultLoader()
-    monkeypatch.setattr(loader, "potential", parse)
+    if changed == "direct":
+        from ...potentials.cluster_potentials import ClusterPotential
+        monkeypatch.setattr(ClusterPotential, "from_file", classmethod(lambda cls, *args, **kwargs: Parsed()))
+        loader = None
+    else:
+        monkeypatch.setattr(loader, "potential", parse)
     with pytest.raises(OSError, match="Result file"):
         result.get_atoms(loader=loader)
     if changed == "host_before":

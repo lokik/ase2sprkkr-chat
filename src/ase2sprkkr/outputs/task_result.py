@@ -187,7 +187,7 @@ class TaskResult:
     def _interpret_potential(self, potential):
         return potential
 
-    def _load_potential(self, filename, *, loader=None, atoms=False, original_input=False):
+    def _load_potential(self, filename, *, loader=None, original_input=False):
         """Read a potential and verify the selected native sources around the read."""
         host = self.host_potential_filename if self.is_embedded else None
 
@@ -196,21 +196,21 @@ class TaskResult:
         if loader is not None:
             potential = loader.potential(filename, host=host, fingerprints=(primary, host_version))
         elif host is None:
-            potential = Potential.from_file(filename, check_file_unchanged=primary)
+            potential = Potential.from_file(filename)
         else:
             from ..potentials.cluster_potentials import ClusterPotential
             cached = self._host_potential
             if cached is None or cached[0] != host_version:
                 cached = self._host_potential = (
                     host_version, Potential.from_file(host, check_file_unchanged=host_version))
-            potential = ClusterPotential.from_file(filename, host=cached[1], check_file_unchanged=primary)
+            potential = ClusterPotential.from_file(filename, host=cached[1])
         if not original_input:
             potential = self._interpret_potential(potential)
-        result = potential.atoms if atoms else potential
+        potential.atoms  # Complete reconstruction before verifying the sources.
         for path, fingerprint in ((filename, primary), (host, host_version)):
             if fingerprint is not None and not FileVersion(fingerprint).is_current(path):
                 raise OSError(f"Result file changed during potential read: {path}")
-        return result
+        return potential
 
     @cached_property
     def potential(self):
@@ -225,7 +225,7 @@ class TaskResult:
         """
         if loader is None:
             return self.potential.atoms
-        return self._load_potential(self.potential_filename, loader=loader, atoms=True)
+        return self._load_potential(self.potential_filename, loader=loader).atoms
 
     @property
     def any_potential(self):
