@@ -109,37 +109,33 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     assert (str(selected) in paths) == (kind == "pattern")
 
 
-def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
+@pytest.mark.parametrize("return_code", (0, 1))
+def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
+    import warnings
+
     parameters = _parameters("DOS")
     output = tmp_path / "run.out"
     output.write_bytes(b"OUT")
     result = DosResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
 
-    with pytest.warns(RuntimeWarning, match="missing required output"):
-        result.complete(None, 0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result.complete(None, return_code)
         ResultLoader().associate_result(result)
 
-    assert "DOS" not in result.files
     assert "DOS" not in result.output_values
     assert "output" in result.output_values
     manifest = result.to_file_manifest()
     expected = _declare_file(parameters, tmp_path, ".dos")
-    declared = next(x for x in manifest.outputs.entries if x.local_path == str(expected))
-    assert not declared.optional
-    assert declared.availability_state == "failed"
-
-
-def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):
-    parameters = _parameters("DOS")
-    result = DosResult(parameters, None, str(tmp_path), task_name="DOS")
-    import warnings
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result.complete("execution failed", 1)
-        ResultLoader().associate_result(result)
-    assert not caught
-    assert "DOS" not in result.files
+    declared = next(entry for entry in manifest.outputs.entries if entry.local_path == str(expected))
+    if return_code == 0:
+        assert declared.availability_state == "failed"
+        assert not declared.optional
+        assert [str(w.message) for w in caught] == [manifest.outputs.availability_message]
+    else:
+        assert declared.availability_state == "skipped"
+        assert manifest.outputs.availability_message is None
+        assert not caught
 
 
 def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
@@ -188,7 +184,7 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     )
     # A parser-provided entry wins, even if the task also declares its path.
     observed = result.files.add_file("jxc", str(jij), "jxc")
-    with pytest.warns(RuntimeWarning, match="missing required output"):
+    with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
 
@@ -235,7 +231,7 @@ def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     spc.write_bytes(b"SPC result")
 
     result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
-    with pytest.warns(RuntimeWarning, match="missing required output"):
+    with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
     # SPC is registered by ArpesResult, not added under an unrelated filename.
@@ -275,7 +271,7 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
 
     result = SpecResult(parameters, None, str(tmp_path), task_name="SPLEED")
     result._file_content = ""
-    with pytest.warns(RuntimeWarning, match="missing required output"):
+    with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
     assert spc.name not in result.files
@@ -289,7 +285,7 @@ def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_pat
     plot.write_bytes(b"agr test")
 
     result = TaskResult(parameters, None, str(tmp_path), task_name="GILBERT")
-    with pytest.warns(RuntimeWarning, match="missing required output"):
+    with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
 

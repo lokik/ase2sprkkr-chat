@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import wraps
 import os
 import stat as stat_module
+import warnings
 from pathlib import Path
 from typing import Iterable
 
@@ -354,7 +355,7 @@ class ResultLoader:
         selection = materialize_local_manifest(
             import_declarations(result, parameters, declarations), require_outputs=required,
         )
-        register_declared_result_files(result, declarations, selection, warn_missing=required)
+        register_declared_result_files(result, declarations, selection)
         sources = {}
         for name, item in result.files.items().items():
             try:
@@ -390,6 +391,8 @@ class ResultLoader:
             if entry.version is not None:
                 sources.setdefault(Path(entry.local_path), FileVersion(entry.version.fingerprint))
         result._source_snapshot = _ResultSources(tuple(sources.items()), input_candidates)
+        if message := result.file_manifest.outputs.availability_message:
+            warnings.warn(message, RuntimeWarning, stacklevel=2)
 
     def _scf_attribution(self, result, output):
         """Infer standalone SCF ownership without changing a parsed result."""

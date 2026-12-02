@@ -550,7 +550,5 @@ class KkrOutputReader:
             from .file_provenance import register_declared_result_files, task_file_declarations
 
             _, declarations = task_file_declarations(result, kinds=("output",))
-            register_declared_result_files(
-                result, declarations, file_manifest, warn_missing=parsed_return_code == 0,
-            )
+            register_declared_result_files(result, declarations, file_manifest)
         return result
