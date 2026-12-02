@@ -218,8 +218,9 @@ def test_explicit_output_detection_accepts_native_selectors(tmp_path, task):
     assert reader_registry.detect(output) == task.upper()
 
 
-def test_explicit_task_crossing_header_limit_is_not_truncated(tmp_path):
+@pytest.mark.parametrize("offset, expected", [(256 * 1024 + 1, "DOS"),
+                                             (256 * 1024 - len(b"\n TASK = DOS"), "DOS2")])
+def test_explicit_task_after_or_crossing_header_limit(tmp_path, offset, expected):
     output = tmp_path / "native.out"
-    line = b"\n TASK = DOS"
-    output.write_bytes(b" " * (256 * 1024 - len(line)) + line + b"2\n")
-    assert reader_registry.detect(output) == "DOS2"
+    output.write_bytes(b" " * offset + b"\n TASK = " + expected.encode() + b"\n")
+    assert reader_registry.detect(output) == expected
