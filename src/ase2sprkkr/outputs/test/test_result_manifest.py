@@ -93,16 +93,6 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     assert all("*" not in entry.local_path for entry in absent.outputs)
     assert {Path(entry.local_path).name for entry in absent.outputs} == {"Fe.pot_new"}
 
-
-def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.SCF.FULLPOT = True
-    parameters.CONTROL.SFNFIL = "Fe.sfn"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
     result.files.add_file("SFN", "Fe.sfn", "sfn")
 
     result.sfn_generated = True
@@ -114,6 +104,7 @@ def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
     reused = result.to_file_manifest()
     assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.inputs}
     assert all(cache.file.local_path != str(tmp_path / "Fe.sfn") for cache in reused.caches)
+
 
 def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     from ase2sprkkr import InputParameters
@@ -131,5 +122,3 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     manifest = result.to_file_manifest()
     assert tau.as_posix() in {item.file.local_path for item in manifest.caches}
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs}
-
-

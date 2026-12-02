@@ -76,7 +76,8 @@ def test_full_parser_emits_typed_info_and_retains_native_tolerance():
     iterations = [e["data"] for e in events if e["kind"] == "scf_iteration"]
     assert tolerance == [1e-5]
     assert result.scf_tolerance == 1e-5
-    assert len(iterations) == 1
+    assert len(iterations) == len(result.iterations) == 1
+    assert result.iterations[0].energy.EMIN() is None
     assert iterations[0].converged
     assert events[-1] == {"kind": "scf_finished", "data": True}
 

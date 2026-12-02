@@ -120,14 +120,6 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         assert values["Data"].data() is result
         assert values["potential"] is result.files["potential"]
 
-    def test_instance_reader_accepts_short_scf_output(self):
-        # Both public reader forms must work. The instance API does not need
-        # to reparse the large fixture used for full convergence assertions.
-        result = ScfResult(None, None, None)
-        ScfOutputParser().read_from_file(EXAMPLES / "Al_SCF.out", read_args=[result])
-        assert len(result.iterations) == 1
-        assert result.iterations[0].energy.EMIN() is None
-
     @pytest.mark.smoke
     def test_scf_restart_without_emin_block(self):
         result = TaskResult.from_file(EXAMPLES / "Al_SCF.out")
@@ -299,7 +291,10 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
 
     def test_jxc(self):
         directory = os.path.realpath(EXAMPLES)
-        result = JxcOutputReader.read_from_file("Fe_jxc.out", directory=directory)
+        filename = os.path.join(directory, "Fe_jxc.out")
+        with open(filename, "rb") as output:
+            result = JxcOutputReader.read_from_file(output, directory=directory)
+        assert result.path_to("output") == result.files["output"].path() == filename
         assert result.jxc_filename == os.path.join(directory, "Fe_JXC_XCPLTEN_Jij.dat")
         assert result.dij_filename == os.path.join(directory, "Fe_JXC_XCPLTEN_Dij.dat")
         assert result.dmi_filename == os.path.join(directory, "Fe_JXC_DMIVEC_Dij.dat")
@@ -311,15 +306,6 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         )
         assert callable(result.output_values["jxc"].parsed_file)
         assert result.mean_field_curie_temperature == 763.4
-
-    def test_reader_keeps_underlying_output_filename(self):
-        directory = os.path.realpath(EXAMPLES)
-        filename = os.path.join(directory, "Fe_jxc.out")
-        with open(filename, "rb") as output:
-            result = JxcOutputReader.read_from_file(output, directory=directory)
-        assert result.path_to("output") == filename
-        assert result.files["output"].path() == filename
-
 
 def test_grace_result_file_has_plot_action_and_parses_without_potential(tmp_path, monkeypatch):
     from ...result_files import GraceFile

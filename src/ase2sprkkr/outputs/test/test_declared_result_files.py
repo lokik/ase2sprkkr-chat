@@ -151,18 +151,6 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     assert str(plot) in {entry.local_path for entry in manifest.outputs}
 
 
-def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
-    parameters = _parameters("SCF")
-    (tmp_path / "Fe.pot_new").write_bytes(b"potential")
-    startup = tmp_path / "Fe_SCFSTART.dos"
-    startup.write_bytes(b"DOS from SCF startup")
-
-    result = TaskResult(parameters, None, str(tmp_path), task_name="SCF")
-    result.complete(None, 0)
-    assert startup.name in result.output_values
-    assert result.files[startup.name].file_type == "dos"
-
-
 def test_spectra_stay_owned_by_the_existing_spec_registration(tmp_path):
     parameters = _parameters("ARPES")
     spc = _declare_file(parameters, tmp_path, ".spc")
@@ -245,6 +233,7 @@ def test_shared_file_operations_cache_wildcard_discovery_for_result_and_manifest
     out.write_text("output")
     startup = tmp_path / "Fe_SCFSTART.dos"
     startup.write_text("startup DOS")
+    (tmp_path / "Fe.pot_new").write_bytes(b"potential")
     result = TaskResult(parameters, None, str(tmp_path), output_file=out.name, task_name="SCF")
 
     actual_glob = operations_module.glob_module.glob
@@ -256,10 +245,11 @@ def test_shared_file_operations_cache_wildcard_discovery_for_result_and_manifest
 
     monkeypatch.setattr(operations_module.glob_module, "glob", watched_glob)
     operations = FileOperations()
-    result.enrich_declared_output_files(warn_missing=False, file_operations=operations)
+    result.enrich_declared_output_files(warn_missing=True, file_operations=operations)
     pattern = str(tmp_path / "*_SCFSTART.dos")
     assert observed_patterns.count(pattern) == 1
-    assert startup.name in result.files
+    assert startup.name in result.output_values
+    assert result.files[startup.name].file_type == "dos"
 
     manifest = result.to_file_manifest(file_operations=operations)
     assert str(startup) in {entry.local_path for entry in manifest.outputs}
