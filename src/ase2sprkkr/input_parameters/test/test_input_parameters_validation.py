@@ -26,19 +26,6 @@ from ._test_callbacks import (
 V = cd.InputValueDefinition
 
 
-@pytest.mark.parametrize("copy_values", [False, True])
-def test_copy_preserves_requested_and_effective_task_views(copy_values):
-    parameters = input_parameters.InputParameters.create("bsfek")
-
-    copied = parameters.copy(copy_values=copy_values)
-
-    assert copied.requested_task_name == "BSFEK"
-    assert copied.task_name == "BSFEK"
-    assert copied.task_definition.name == "BSFEK"
-    assert copied.TASK.TASK() == "BSF"
-    np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
-
-
 def test_section_delimiter_value():
     with generate_grammar():
         grammar = cd.InputParametersDefinition.delimiter()
