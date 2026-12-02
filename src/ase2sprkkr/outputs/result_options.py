@@ -197,21 +197,19 @@ class OutputFileOption(OutputOption):
             if recorded.fingerprint is not None and not stat.S_ISREG(recorded.fingerprint.mode):
                 return FileAttribution.UNKNOWN, "not_regular_file", False
             state = recorded.state(self.path())
-            if recorded.available:
-                current = (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
-                    FileAttribution.VERIFIED, "run_manifest_digest", True)
-                return {
-                    FileState.CURRENT: current,
-                    FileState.OVERWRITTEN: (FileAttribution.NOT_THIS_RESULT,
-                                            "recorded_version_changed", False),
-                    FileState.MISSING: (FileAttribution.UNKNOWN, "recorded_file_missing", False),
-                    FileState.UNAVAILABLE: (FileAttribution.UNKNOWN,
-                                            "recorded_file_unavailable", False),
-                }[state]
-            # Metadata-only history has weaker evidence, but a changed or
-            # missing file must still be refused.
             if state is not FileState.CURRENT:
-                return FileAttribution.UNKNOWN, "run_manifest_metadata_only", False
+                return (
+                    FileAttribution.NOT_THIS_RESULT if recorded.available and state is FileState.OVERWRITTEN
+                    else FileAttribution.UNKNOWN,
+                    {
+                        FileState.OVERWRITTEN: "recorded_version_changed",
+                        FileState.MISSING: "recorded_file_missing",
+                        FileState.UNAVAILABLE: "recorded_file_unavailable",
+                    }[state], False,
+                )
+            if recorded.available:
+                return (FileAttribution.LIKELY, "import_manifest", True) if owner._imported_manifest else (
+                    FileAttribution.VERIFIED, "run_manifest_digest", True)
             if rejected := self._rejected_attribution():
                 return (*rejected, False)
             return FileAttribution.LIKELY, evidence or (
@@ -326,8 +324,10 @@ class OutputFileOption(OutputOption):
         return os.path.basename(self.path())
 
     def actions(self):
-        # Navigating to a calculation's directory remains useful even when
-        # its historical file is missing or has been overwritten.
+        return self.actions_with_reason()[0]
+
+    def actions_with_reason(self):
+        """Return permitted actions and the reason for unusable bytes, if any."""
         path = self.path()
         directory_action = (
             ["open_directory"]
@@ -336,8 +336,9 @@ class OutputFileOption(OutputOption):
         )
         # Opening, copying and scientific processing must only use verified
         # current bytes; directory navigation does not read those bytes.
-        if not os.path.isfile(path) or not self.is_current():
-            return tuple(directory_action)
+        _, reason, usable = self._assess_file()
+        if not usable:
+            return tuple(directory_action), reason or "not_attributed"
         out = ["open", *directory_action, "copy_to"]
         if self.file_type == "agr":
             out.append("plot")
@@ -352,7 +353,7 @@ class OutputFileOption(OutputOption):
                 except ValueError:
                     task = None
                 out.extend(result_class.additional_actions_for_task(task))
-        return tuple(out)
+        return tuple(out), None
 
     def __getattr__(self, name):
         if not name.startswith("_") and self.file_type:
