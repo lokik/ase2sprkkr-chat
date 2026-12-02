@@ -61,15 +61,15 @@ def test_temporary_file_paths_are_chosen_before_creation(tmp_path):
 
 
 def test_save_input_cannot_overwrite_reserved_potential(tmp_path):
-    from kkrunner import ExecutionSpec, RunManager, RunStore
+    from kkrunner import FileManifest, RunManager, RunStore
     from kkrunner.runs import DuplicateSubmissionError
 
     calculator = _calculator(tmp_path)
     potential = tmp_path / "case.pot"
     potential.write_text("original")
-    spec = ExecutionSpec(argv=(), directory=str(tmp_path), input_files=(FileSpec(potential, write=True),))
+    files = FileManifest.from_declarations(directory=tmp_path, input_files=(FileSpec(potential, write=True),))
     manager = RunManager(RunStore(tmp_path / "history"))
-    with manager.preprocessing_reservation(spec):
+    with manager.preprocessing_reservation(files):
         # Even the default manager sees the process-wide temporary reservation.
         with pytest.raises(DuplicateSubmissionError):
             calculator.save_input(input_file="case.inp", potential_file="case.pot",
@@ -84,7 +84,7 @@ def test_save_input_cannot_overwrite_reserved_potential(tmp_path):
 
 
 def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization(tmp_path):
-    from kkrunner import ExecutionSpec, MemoryRunStore, RunManager, RunStore
+    from kkrunner import MemoryRunStore, RunManager, RunStore, RunRecord
     from kkrunner.files import FileManifest
     from kkrunner.runs import DuplicateSubmissionError
 
@@ -101,9 +101,9 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
     try:
         assert all((tmp_path / name).read_text() == "original"
                    for name in ("case.inp", "case.pot", "case.out", "case.out.err"))
-        old = persistent.reserve(persistent.new_record(
-            directory=tmp_path, files=FileManifest.from_spec(
-                ExecutionSpec(argv=(), directory=tmp_path, input_file="case.pot"))))
+        old = persistent.reserve(RunRecord.new(
+            directory=tmp_path, files=FileManifest.from_declarations(
+                directory=tmp_path, input_file="case.pot")))
         with pytest.raises(DuplicateSubmissionError):
             runner.run()
         assert all((tmp_path / name).read_text() == "original"
@@ -128,9 +128,9 @@ def test_relative_open_file_has_one_absolute_execution_and_reservation_path(tmp_
         manager = RunManager(MemoryRunStore())
         runner = plan.create_run(profile=_calculator(directory).profile, execution_manager=manager)
         try:
-            assert os.fspath(runner.spec.input_file) == str(tmp_path / "outside.inp")
+            assert runner.spec.files.input_path == str(tmp_path / "outside.inp")
             assert runner.record.files.input.write
-            assert str(directory / "outside.inp") not in runner.record.files.input_files
+            assert str(directory / "outside.inp") not in {entry.local_path for entry in runner.record.files.inputs}
             assert not (directory / "outside.inp").exists()
         finally:
             runner.close()
@@ -147,15 +147,15 @@ def test_relative_prepared_output_uses_same_directory_for_default_stderr(tmp_pat
         prepared = calculator.prepare(input_file="case.inp", potential_file="case.pot", output_file=output)
         runner = prepared.create_run(profile=calculator.profile, execution_manager=RunManager(MemoryRunStore()))
         try:
-            assert runner.spec.output_file == str(tmp_path / "outside.out")
-            assert runner.spec.error_file == str(tmp_path / "outside.out.err")
+            assert runner.spec.files.outputs.stdout.local_path == str(tmp_path / "outside.out")
+            assert runner.spec.files.outputs.stderr.local_path == str(tmp_path / "outside.out.err")
         finally:
             runner.close()
             prepared.close()
 
 
 def test_rejected_plan_does_not_close_or_flush_borrowed_stream(tmp_path):
-    from kkrunner import ExecutionSpec, RunManager, MemoryRunStore
+    from kkrunner import FileManifest, RunManager, MemoryRunStore
     from kkrunner.runs import DuplicateSubmissionError
 
     manager = RunManager(MemoryRunStore())
@@ -167,7 +167,7 @@ def test_rejected_plan_does_not_close_or_flush_borrowed_stream(tmp_path):
         plan = calculator.plan(input_file=handle, potential_file="case.pot", output_file=False)
         runner = plan.create_run(profile=calculator.profile, execution_manager=manager)
         with manager.preprocessing_reservation(
-            ExecutionSpec(argv=(), directory=tmp_path, input_files=(FileSpec(path, write=True),))
+            FileManifest.from_declarations(directory=tmp_path, input_files=(FileSpec(path, write=True),))
         ):
             with pytest.raises(DuplicateSubmissionError):
                 runner.run()
@@ -179,7 +179,7 @@ def test_rejected_plan_does_not_close_or_flush_borrowed_stream(tmp_path):
 
 def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypatch):
     from ase2sprkkr.sprkkr import _preparation
-    from kkrunner.client.file_session import FileSession
+    from kkrunner.client import file_session
 
     calculator = _calculator(tmp_path)
     runner = calculator.create_run(input_file="case.inp", potential_file="case.pot",
@@ -192,18 +192,18 @@ def test_execution_preprocessing_does_not_open_output_streams(tmp_path, monkeypa
         return original(filename, *args, **kwargs)
 
     monkeypatch.setattr(_preparation, "open_file", record)
-    async def preflight(self, **kwargs):
+    def preflight(record, **kwargs):
         assert (tmp_path / "case.inp").is_file()
         assert (tmp_path / "case.pot").is_file()
         assert not (tmp_path / "case.out").exists()
         assert not (tmp_path / "case.out.err").exists()
         raise ValueError("stop after preprocessing")
 
-    monkeypatch.setattr(FileSession, "prepare_submission_async", preflight)
+    monkeypatch.setattr(file_session, "prepare_submission", preflight)
     with pytest.raises(ValueError, match="stop after preprocessing"):
         runner.run()
     assert set(opened) == {str(tmp_path / "case.inp"), str(tmp_path / "case.pot")}
-    assert {entry.local_path for entry in runner.record.files.input_entries if entry.write} == set(opened)
+    assert {entry.local_path for entry in runner.record.files.inputs if entry.write} == set(opened)
 
 
 def test_uncertain_submission_keeps_temporary_paths_and_closes_handles(tmp_path, monkeypatch):
@@ -215,9 +215,9 @@ def test_uncertain_submission_keeps_temporary_paths_and_closes_handles(tmp_path,
     runner = plan.create_run(profile=calculator.profile, error_file=False)
     directory = Path(plan.directory)
     try:
-        async def uncertain(*args, **kwargs):
+        def uncertain(*args, **kwargs):
             raise ConnectionError("lost submission reply")
-        monkeypatch.setattr(runner._binding, "submit", uncertain)
+        monkeypatch.setattr(runner, "_submit_native", uncertain)
         with pytest.raises(ConnectionError, match="lost submission reply"):
             runner.run()
         # An uncertain native submission must preserve its working paths.
@@ -234,12 +234,11 @@ def test_uncertain_submission_keeps_temporary_paths_and_closes_handles(tmp_path,
 
 def test_detached_calculation_requires_persistent_inputs(tmp_path):
     from kkrunner.backends import SupervisedBackend
-    from kkrunner.client import ExecutionClient
 
     calculator = _calculator(tmp_path)
     plan = calculator.plan(input_file=False, potential_file="case.pot", output_file="case.out")
     with pytest.raises(ValueError, match="persistent input and potential"):
-        plan.create_run(profile=calculator.profile, executor=ExecutionClient(SupervisedBackend))
+        plan.create_run(profile=calculator.profile, backend=SupervisedBackend)
     assert not Path(plan.input_file).exists()
     assert not (tmp_path / "case.pot").exists()
 

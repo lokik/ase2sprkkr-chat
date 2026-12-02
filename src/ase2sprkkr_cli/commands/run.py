@@ -207,7 +207,7 @@ def run(args, global_args):
     if runner.state != RunState.FINISHED:
         raise CalculationFailed(
             f"SPR-KKR calculation {runner.state.value} "
-            f"(return code {runner.return_code}): {runner.failure_message}"
+            f"(return code {runner.record.return_code}): {runner.record.message}"
         )
     return result
 

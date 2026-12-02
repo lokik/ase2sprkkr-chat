@@ -104,7 +104,7 @@ def test_remote_executor_over_ssh(docker_execution_image):
                     raise
                 finally:
                     if not observation.done():
-                        runner.cancel().result(timeout=10)
+                        runner.cancel()
             finished_at = time.monotonic()
             assert result.return_code == 0
             assert len(result.iterations) > 0
@@ -121,11 +121,9 @@ def test_remote_executor_over_ssh(docker_execution_image):
             run_id = runner.id
             restarted = RunManager(project_repository=projects)
             record = restarted.store.get(run_id)
-            restarted_executor = restarted.client_for(record)
             replayed = load_project_result(restarted, run_id)
-            assert restarted_executor is not executor
-            assert restarted_executor.target.host == 'tester@127.0.0.1'
-            assert restarted_executor.target.options == options
+            assert record.execution.target.host == 'tester@127.0.0.1'
+            assert record.execution.target.options == options
             assert replayed.return_code == 0
             assert len(replayed.iterations) > 0
         finally:

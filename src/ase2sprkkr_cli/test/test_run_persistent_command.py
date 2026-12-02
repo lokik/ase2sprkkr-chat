@@ -75,8 +75,7 @@ def _fake_calculator(monkeypatch, *, detached=True, state=None):
         id="run-123",
         detached=detached,
         state=RunState.FINISHED if state is None else state,
-        return_code=0,
-        failure_message=None,
+        record=SimpleNamespace(return_code=0, message=None),
     )
     def submit(*, on_submitted):
         calls.append(("submit",))
