@@ -18,7 +18,8 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path):
     result = SpecResult(None, None, tmp_path, output_file=filename, task_name="SPLEED")
     assert result.spleed_intensity is None
     assert "SPLEED_INTENSITY" not in result.output_values
-    filename.write_text(" i(e)-diagram\n 0.11000D+02   0.10000D+00\n")
+    filename.write_text("# ibar: 2\n i(e)-diagram\n 0.11000D+02   0.10000D+00\n")
+    assert result.potential_barrier == {"ibar": 2}
     np.testing.assert_allclose(result.spleed_intensity.INTENSITY(), [.1])
     filename.write_text(
         "diagnostic\n i(e)-diagram\n"
@@ -34,7 +35,9 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path):
     assert "SPLEED_INTENSITY" not in result.files
     assert "SPLEED_INTENSITY" not in result.output_values
     assert "spleed_intensity" not in ResultFile.definitions
+    (tmp_path / "Fe_data.spc").write_text("header only")
     filename.write_text(" i(e)-diagram\n 0.11000D+02   0.20000D+00\n")
+    assert result.spc_filenames == ()
     np.testing.assert_allclose(result.spleed_intensity.INTENSITY(), [.2])
 
 
@@ -64,11 +67,3 @@ def test_spleed_header_only_spc_is_not_a_spectrum(tmp_path):
     result = SpecResult(p, None, tmp_path, output_file="Fe_SPEC.out")
     assert result.spc_filenames == ()
     assert "SPC" not in result.output_values
-
-
-def test_standalone_log_uses_parser_to_reject_header_only_spc(tmp_path):
-    (tmp_path / "Fe_data.spc").write_text("header only")
-    filename = tmp_path / "Fe_SPEC.out"
-    filename.write_text(" i(e)-diagram\n 0.11000D+02   0.10000D+00\n")
-    result = SpecResult(None, None, tmp_path, output_file=filename, task_name="SPLEED")
-    assert result.spc_filenames == ()

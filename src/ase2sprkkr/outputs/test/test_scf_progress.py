@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from ase2sprkkr.outputs.readers.scf import (
     ScfOutputParser, ScfProgressParser, ScfIterationInfo, ScfToleranceInfo, ScfResult
 )
@@ -67,10 +69,11 @@ def test_tolerance_is_emitted_once_and_separately_from_iterations(capsys):
     assert output[0] == "SCF tolerance: 1e-05"
 
 
-def test_full_parser_emits_typed_info_and_retains_native_tolerance():
+@pytest.mark.smoke
+def test_full_parser_emits_typed_info_and_retains_native_tolerance(capsys):
     events = []
     result = ScfResult(None, None, EXAMPLE.parent)
-    parser = ScfOutputParser(on_info=lambda **event: events.append(event))
+    parser = ScfOutputParser(print_info=True, on_info=lambda **event: events.append(event))
     parser.read_from_file(EXAMPLE.parent / "Al_SCF.out", read_args=[result])
     tolerance = [e["data"].tolerance for e in events if e["kind"] == "scf_tolerance"]
     iterations = [e["data"] for e in events if e["kind"] == "scf_iteration"]
@@ -80,6 +83,7 @@ def test_full_parser_emits_typed_info_and_retains_native_tolerance():
     assert result.iterations[0].energy.EMIN() is None
     assert iterations[0].converged
     assert events[-1] == {"kind": "scf_finished", "data": True}
+    assert "OK: The computation converged." in capsys.readouterr().out
 
 
 
@@ -98,9 +102,11 @@ def test_native_scf_all_three_iteration_footers_and_qmvec_branch():
     events = []
     parser = ScfProgressParser(on_info=lambda **e: events.append(e))
     parser.feed(" SCF-tol : 0.0000100000\n")
-    for header, footer in zip(headers, footers):
+    for index, (header, footer) in enumerate(zip(headers, footers), 1):
         parser.feed(header[:18])
         parser.feed(header[18:] + footer)
+        assert parser.last_iteration["iteration"] == index
+        assert parser.last_iteration["converged"] is (index == 3)
     parser.feed(" 1 # QMVEC ETOT MSPIN SPIRAL\n")
     cycles = [e["data"] for e in events if e["kind"] == "scf_iteration"]
     assert len(cycles) == 3
@@ -108,14 +114,3 @@ def test_native_scf_all_three_iteration_footers_and_qmvec_branch():
     assert cycles[0].iteration == 1
     assert cycles[-1].iteration == 3
     assert len([e for e in events if e["kind"] == "scf_tolerance"]) == 1
-
-
-def test_native_scf_final_exhausted_is_not_converged():
-    """Native STOP_REGULAR can follow NSCFITER exhaustion without convergence."""
-    parser = ScfProgressParser()
-    parser.feed(
-        " 10 ERR 0.100E-02 0.200E-02 EF 0.7 0.01 D 12 M 1 0\n"
-        " ETOT -42.5 SCF - cycle not converged - NSCFITER exhausted\n"
-    )
-    assert parser.last_iteration["iteration"] == 10
-    assert parser.last_iteration["converged"] is False

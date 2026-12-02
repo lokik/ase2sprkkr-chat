@@ -120,14 +120,6 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         assert values["Data"].data() is result
         assert values["potential"] is result.files["potential"]
 
-    @pytest.mark.smoke
-    def test_scf_restart_without_emin_block(self):
-        result = TaskResult.from_file(EXAMPLES / "Al_SCF.out")
-
-        assert result.iterations
-        assert len(result.iterations) == 1
-        assert result.iterations[0].energy.EMIN() is None
-
     def test_scf_sfn(self, tmp_path, monkeypatch):
         fullpot = ScfResult(None, None, tmp_path)
         expected_filename = os.path.join(tmp_path, "shape.sfn")

@@ -125,17 +125,6 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     assert calculator.input_parameters.task_definition.name == "DOS"
 
 
-def test_scf_info_output_includes_final_status(capsys):
-    output = Path(__file__).parent.parent / "examples" / "scf.out"
-    parser = ScfOutputParser(print_info=True)
-    result = ScfResult(None, None, None)
-
-    parser.read_from_file(output, read_args=[result])
-
-    assert parser.print_info is True
-    assert "OK: The computation converged." in capsys.readouterr().out
-
-
 def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embedded_scf_result):
     """SCF output must not replace CLUPOT by the unchanged periodic host."""
     from ...potentials.cluster_potentials import ClusterPotential
