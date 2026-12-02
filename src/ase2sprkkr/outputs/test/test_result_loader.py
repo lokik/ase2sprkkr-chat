@@ -330,7 +330,7 @@ def test_imported_result_refuses_potential_modified_after_loading(tmp_path, monk
 
 
 def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs.file_provenance import manifest_file_version
+    from ase2sprkkr.outputs.file_provenance import manifest_file_version, result_file_manifest
 
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
@@ -347,7 +347,7 @@ def test_overwritten_scf_does_not_capture_wrong_potential_as_history(tmp_path, m
     option = old_result.files["converged"]
     assert option.attribution_details() == (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout")
     assert not option.is_current()
-    assert manifest_file_version(old_result.to_file_manifest(), potential) is None
+    assert manifest_file_version(old_result.file_manifest, potential) is None
 
 
 def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeypatch):
@@ -372,7 +372,7 @@ def test_historical_missing_potential_retains_recorded_version(tmp_path, monkeyp
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     result = ResultLoader().load_file(output)
     potential.unlink()
-    assert manifest_file_version(result.to_file_manifest(), potential) == captured
+    assert manifest_file_version(result_file_manifest(result), potential) == captured
 
 
 def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
@@ -706,7 +706,7 @@ def test_late_file_requires_explicit_new_import(tmp_path, monkeypatch):
     potential.write_text("now available")
     assert first.files["output"].is_current()
     assert not first.files["potential"].is_current()
-    assert first.to_file_manifest() is manifest
+    assert first.file_manifest is manifest
     second = ResultLoader().load_file(output)
     assert second.files["potential"].is_current()
 

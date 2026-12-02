@@ -60,7 +60,7 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
     assert result.dos_filename == str(dos)
     manifest = result.file_manifest
     assert manifest is not None and manifest.outputs.captured_at is not None
-    assert result.to_file_manifest() is manifest
+    assert result.file_manifest is manifest
     assert len([v for v in result.files.items().values() if v.path() == str(dos)]) == 1
 
     # Reconciliation is idempotent and must not duplicate the GUI entry.
@@ -128,7 +128,7 @@ def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
 
     assert "DOS" not in result.output_values
     assert "output" in result.output_values
-    manifest = result.to_file_manifest()
+    manifest = result.file_manifest
     expected = _declare_file(parameters, tmp_path, ".dos")
     declared = next(entry for entry in manifest.outputs.entries if entry.local_path == str(expected))
     if return_code == 0:
@@ -197,7 +197,7 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     assert "open" in result.output_values[plot.name].actions()
     assert len([v for v in result.files.items().values() if v.path() == str(jij)]) == 1
 
-    manifest = result.to_file_manifest()
+    manifest = result.file_manifest
     assert str(plot) in {entry.local_path for entry in manifest.outputs.entries}
 
 
@@ -332,7 +332,7 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
     assert all(value.file_type != "spc" for value in result.output_values.values())
 
     # Do not infer SPLEED outputs using the incompatible ARPES schema.
-    manifest = result.to_file_manifest()
+    manifest = result.file_manifest
     assert manifest.outputs.stdout.local_path == str(output)
     assert manifest.outputs.entries == (manifest.outputs.stdout,)
     assert manifest.input_path is None

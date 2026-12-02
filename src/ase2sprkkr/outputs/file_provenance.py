@@ -174,7 +174,7 @@ def register_declared_result_files(result, declarations, manifest):
 
 
 
-def import_declarations(result, parameters, declarations, *, output_path=None, potential_path=None, extra_paths=()):
+def import_declarations(result, parameters, declarations, *, output_path=None):
     """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
     from kkrunner.files.paths import declaration_matches
 
@@ -243,11 +243,6 @@ def import_declarations(result, parameters, declarations, *, output_path=None, p
         elif path != primary:
             add_reference(path, "input" if name == "sfn" else "output")
 
-    if potential_path is not None:
-        add_reference(potential_path, "output" if result.task_name == "scf" else "input")
-    for path in extra_paths:
-        if absolute(path) != primary:
-            add_reference(path, "output")
     return FileManifest.from_declarations(
         directory=directory, input_file=primary, output_file=output,
         input_files=specs["input"], output_files=specs["output"], cache_files=specs["cache"],

@@ -330,47 +330,20 @@ class TaskResult:
 
     def _ordered_output_files(self):
         """Put actual result files first; omit internal, untyped task caches."""
-        from kkrunner.files.paths import declaration_matches
-
-        from .file_provenance import result_file_manifest, task_file_declarations
+        from .file_provenance import result_file_manifest
 
         manifest = result_file_manifest(self)
-        if manifest is not None:
-            cache_patterns = tuple((entry.local_path, entry.kind)
-                                   for entry in manifest.outputs.caches if entry.local_path is not None)
-        else:
-            _, declarations = task_file_declarations(self, kinds=("cache",))
-            cache_patterns = tuple((value.pathname, "tree" if value.kind == "directory" else value.kind)
-                                   for value in declarations.get("cache", ()))
-        files = self.files.items()
-        visible = {}
-        for name, value in files.items():
-            if value.file_type:
-                visible[name] = value
-                continue
-            if name.casefold() in {"taudir", "tau_dir"}:
-                # Native TAUDIR is a calculation cache, not a result file.
-                continue
-            if any(declaration_matches(value.path(), name, pattern=kind == "pattern", directory=kind == "tree")
-                   for name, kind in cache_patterns):
-                continue
-            visible[name] = value
+        cache_paths = {entry.local_path for entry in manifest.outputs.caches} if manifest else set()
+        visible = {
+            name: value for name, value in self.files.items().items()
+            if value.file_type or (
+                name.casefold() not in {"taudir", "tau_dir"}
+                and os.path.abspath(value.path()) not in cache_paths
+            )
+        }
         task_files = {name: value for name, value in visible.items() if value.file_type}
         task_files.update({name: value for name, value in visible.items() if not value.file_type})
         return task_files
-
-    def to_file_manifest(self, *, output_path=None, potential_path=None,
-                         result_files=None, output_version=None):
-        """Return the authoritative manifest, assembling an external result once."""
-        from .file_provenance import result_file_manifest
-        from .result_loader import ResultLoader
-
-        if result_file_manifest(self) is None and self.run_record is None:
-            ResultLoader().associate_result(
-                self, output_path=output_path, potential_path=potential_path,
-                result_files=result_files, output_version=output_version,
-            )
-        return result_file_manifest(self)
 
     @classmethod
     def from_file(cls, file):

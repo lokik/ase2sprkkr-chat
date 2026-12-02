@@ -311,7 +311,7 @@ class ResultLoader:
         if name not in result.files:
             result.files.add_file(name, potential)
 
-    def _associate(self, result, output, *, output_version=None, potential_path=None, result_files=None):
+    def _associate(self, result, output, *, output_version=None):
         manifest = result_file_manifest(result)
         if manifest is not None:
             self._discover_input(result)
@@ -321,14 +321,12 @@ class ResultLoader:
             return  # A tracked result without a manifest cannot adopt external bytes.
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
-        versions = {Path(os.path.abspath(Path(result.directory, Path(path).expanduser()))): version
-                    for path, version in (result_files or {}).items()}
+        versions = {}
         if output is not None and output_version is not None:
             versions[output] = output_version
         parameters, declarations = task_file_declarations(result)
         selection = materialize_local_manifest(
-            import_declarations(result, parameters, declarations, output_path=output,
-                                potential_path=potential_path, extra_paths=versions),
+            import_declarations(result, parameters, declarations, output_path=output),
             require_outputs=result.return_code == 0,
         )
         register_declared_result_files(result, declarations.get("output", ()), selection)
@@ -410,14 +408,10 @@ class ResultLoader:
         return version
 
     @_file_batch
-    def associate_result(self, result: TaskResult, *, output_path=None, potential_path=None,
-                         result_files=None, output_version=None) -> TaskResult:
-        """Assemble an existing result, or reuse its recorded manifest."""
-        if output_path is None and "output" in result.files:
-            output_path = result.path_to("output")
-        path = None if output_path is None else Path(os.path.abspath(Path(result.directory, Path(output_path).expanduser())))
-        self._associate(result, path, output_version=output_version,
-                        potential_path=potential_path, result_files=result_files)
+    def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
+        """Explicitly assemble a parsed result from its own file references."""
+        path = Path(os.path.abspath(result.path_to("output"))) if "output" in result.files else None
+        self._associate(result, path, output_version=output_version)
         return result
 
     @_file_batch

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from kkrunner.files.versions import FileState
-from ase2sprkkr.outputs import TaskResult
+from ase2sprkkr.outputs import ResultLoader, TaskResult
 from ase2sprkkr.outputs.file_provenance import manifest_file_version
 
 
@@ -11,7 +11,7 @@ def test_import_manifest_uses_content_identity(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.files.add_file("DATA", str(path))
 
-    version = manifest_file_version(result.to_file_manifest(), path)
+    version = manifest_file_version(ResultLoader().associate_result(result).file_manifest, path)
     assert version.digest is not None
     assert version.available
     assert version.state(path) is FileState.CURRENT
@@ -21,7 +21,7 @@ def test_empty_result_exports_no_file_members(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     assert result.file_manifest is None
 
-    manifest = result.to_file_manifest()
+    manifest = ResultLoader().associate_result(result).file_manifest
     assert tuple(manifest.outputs.entries) == ()
     assert manifest.inputs == ()
 
@@ -52,7 +52,9 @@ def test_historical_versions_survive_overwrite_without_loader_annotation(tmp_pat
     curve.write_text("replacement")
     missing.unlink()
 
-    manifest = result.to_file_manifest()
+    from ase2sprkkr.outputs.file_provenance import result_file_manifest
+
+    manifest = result_file_manifest(result)
     assert manifest is result.run_record.files
     assert manifest_file_version(manifest, output) == recorded[0]
     assert manifest_file_version(manifest, curve) == recorded[1]
