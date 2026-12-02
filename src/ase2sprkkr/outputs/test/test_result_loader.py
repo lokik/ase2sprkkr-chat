@@ -717,23 +717,41 @@ def test_import_preserves_earlier_observation_across_parser_aliases(tmp_path, ob
     assert result.file_manifest is None
 
 
-def test_raw_potential_cache_replaces_old_version(tmp_path, monkeypatch):
+@pytest.mark.parametrize("changed", ["primary", "host"])
+def test_raw_potential_cache_replaces_old_version(tmp_path, monkeypatch, changed):
     import gc
     import weakref
     from ase2sprkkr import Potential
 
+    primary, host = tmp_path / "source.pot", tmp_path / "host.pot"
+    primary.write_text("first")
+    host.write_text("host")
     class Parsed:
-        def __init__(self, path):
+        def __init__(self, path, host):
             self.contents = Path(path).read_text()
+            self.host = host
 
-    path = tmp_path / "source.pot"
-    path.write_text("first")
     monkeypatch.setattr(Potential, "from_file", classmethod(
-        lambda cls, path, **kwargs: Parsed(path)))
+        lambda cls, path, **kwargs: Parsed(path, kwargs.get("host"))))
+
     loader = ResultLoader()
-    old = weakref.ref(loader.potential(path))
+    observations = []
+    fingerprint = loader.file_operations.fingerprint
+
+    def observe(path, *, refresh=False):
+        if refresh:
+            observations.append(Path(path))
+        return fingerprint(path, refresh=refresh)
+
+    monkeypatch.setattr(loader.file_operations, "fingerprint", observe)
+    old = weakref.ref(loader.potential(primary, host=host))
     assert old().contents == "first"
-    path.write_text("second version")
-    assert loader.potential(path).contents == "second version"
+    assert observations == [primary, host]
+
+    (primary if changed == "primary" else host).write_text("second version")
+    new = loader.potential(primary, host=host)
+    assert new.contents == primary.read_text()
+    assert new.host.contents == host.read_text()
     gc.collect()
     assert old() is None
+    assert observations == [primary, host] * 2

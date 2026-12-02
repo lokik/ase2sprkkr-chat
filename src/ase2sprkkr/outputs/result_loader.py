@@ -435,12 +435,12 @@ class ResultLoader:
         path = Path(filename).expanduser().resolve()
         version = self.file_operations.fingerprint(path, refresh=True)
         host_path = Path(host).expanduser().resolve() if host is not None else None
-        host_version = self.file_operations.fingerprint(host_path, refresh=True) if host_path is not None else None
+        host_pot = self.potential(host_path) if host_path is not None else None
+        host_version = self.file_operations.fingerprint(host_path) if host_path is not None else None
         key, versions = (path, host_path), (version, host_version)
         entry = self._potentials.get(key)
         if entry is not None and entry[0] == versions:
             return entry[1]
-        host_pot = self.potential(host_path) if host_path else None
         potential = Potential.from_file(path, atoms=False, host=host_pot,
                                         check_file_unchanged=version)
         if host_path is not None:
