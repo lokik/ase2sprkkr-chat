@@ -24,13 +24,14 @@ def test_explicit_mpi_process_count_and_serial_selection(tmp_path):
     mpi = SPRKKRProfile(mpi=8).create_execution(
         "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=True
     )
-    serial = SPRKKRProfile(mpi=8).create_execution(
-        "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=False
-    )
     assert mpi.mpi.process_count == 8
     assert mpi.mpi.required
-    assert serial.mpi == MpiSpec()
-    assert serial.mpi_argv is None
+    for profile, supported in ((SPRKKRProfile(mpi=8), False), (SPRKKRProfile(mpi=False), True)):
+        serial = profile.create_execution(
+            "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=supported,
+        )
+        assert serial.mpi == MpiSpec()
+        assert serial.mpi_argv is None
 
 
 def test_mpi_preserves_input_subdirectory_for_planned_paths(tmp_path):
