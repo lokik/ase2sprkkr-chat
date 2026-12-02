@@ -3,6 +3,7 @@
 import asyncio
 
 import numpy as np
+import pytest
 
 from ase2sprkkr.outputs.readers.spec import SpecResult
 from ase2sprkkr.outputs.readers.spleed import (
@@ -64,7 +65,8 @@ def test_native_rotation_diagram_first_column_is_energy():
     assert "E = 45 eV" in description
 
 
-def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch, tmp_path):
+@pytest.mark.parametrize("has_disk_output", [False, True])
+def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch, tmp_path, has_disk_output):
     """The shared SPEC capture hook must see lines before FILES parsing ends."""
     async def read_commons(stream, _result):
         assert await stream.readline() == b"i(e)-diagram\n"
@@ -72,18 +74,24 @@ def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch
     events = []
     parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
     monkeypatch.setattr(parser, "read_commons", read_commons)
-    result = SpecResult(None, None, tmp_path, task_name="SPLEED")
+    output = tmp_path / "Fe_SPEC.out"
+    if has_disk_output:
+        output.write_text(diagram([(99., 100.)]))
+    result = SpecResult(None, None, tmp_path, task_name="SPLEED",
+                        output_file=output if has_disk_output else None)
+    source = diagram([(11., 2.), (12., 3.)]) + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n"
 
     async def parse():
         stream = asyncio.StreamReader()
-        stream.feed_data((diagram([(11., 2.), (12., 3.)])
-                          + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n").encode())
+        stream.feed_data(source.encode())
         stream.feed_eof()
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
+    assert result._get_file_content() == source
     assert result.spleed_info_points == 2
     np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
+    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
     assert [e["kind"] for e in events] == [
         "spleed_started", "spleed_diagram", "spleed_point",
         "spleed_diagram_complete", "spleed_finished",
