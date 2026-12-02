@@ -57,7 +57,7 @@ class _DirectoryIndex:
 
 @dataclass(frozen=True)
 class _ResultSources:
-    """Small observation snapshot, retained without retaining the loader."""
+    """Additional import observations not represented by captured versions."""
     files: tuple[tuple[Path, FileVersion], ...]
     input_candidates: tuple | None = None
 
@@ -327,25 +327,10 @@ class ResultLoader:
         if name not in result.files:
             result.files.add_file(name, potential)
 
-    def observe_manifest_sources(self, manifest):
-        """Cheap cache checkpoint, not a second source of run provenance."""
-        from itertools import chain
-
-        paths = {entry.local_path for entry in chain(manifest.inputs, manifest.outputs.entries)
-                 if entry.version is not None}
-        return _ResultSources(tuple((Path(path), self._observe_source(path)) for path in sorted(paths)))
-
     def _associate(self, result, output, *, output_version=None, potential_path=None, result_files=None):
         manifest = result_file_manifest(result)
         if manifest is not None:
-            # Explicit association of an already parsed captured result needs
-            # no scientific discovery or copy of its recorded file versions.
             self._discover_input(result)
-            if result._source_snapshot is None:
-                result._source_snapshot = (
-                    self.observe_manifest_sources(manifest)
-                    if "output" not in result.files or result.files["output"].is_current() else None
-                )
             return
         self._expected_files(result)
         if result.run_record is not None:
@@ -411,9 +396,8 @@ class ResultLoader:
             selection, versions=versions, excluded=excluded,
         )
         result._imported_manifest = True
-        for entry in (*result.file_manifest.inputs, *result.file_manifest.outputs.entries):
-            if entry.version is not None:
-                versions.setdefault(Path(entry.local_path), entry.version)
+        for entry in result.file_manifest.versioned_entries():
+            versions.pop(Path(entry.local_path), None)
         result._source_snapshot = _ResultSources(
             tuple((path, FileVersion(version.fingerprint)) for path, version in versions.items()),
             input_candidates,
@@ -448,33 +432,23 @@ class ResultLoader:
 
     @_file_batch
     def sources_are_current(self, result: TaskResult) -> bool:
-        """Whether the source observations of a parsed result still hold.
-
-        An unassociated/live result has no source snapshot. Missing optional
-        files are valid observations, but their later appearance invalidates
-        the parse just as a rewrite of an existing file does.
-        Discovery of additional outputs and SCF ownership runs when importing
-        a new result, not when checking already parsed sources.
-        """
-        snapshot = result._source_snapshot
-        if snapshot is None:
-            return False
-        if (result_file_manifest(result) is None
-                and ("output" not in result.files or result.files["output"].observed_version is None)):
+        """Check captured identities and additional import observations once."""
+        manifest = result_file_manifest(result)
+        if manifest is None:
             return False
         try:
-            for path, version in snapshot.files:
-                if version.fingerprint is None:
-                    # Use the same best-effort observation as association.
-                    # An optional inaccessible file must not invalidate OUT.
-                    if self._observe_source(path).fingerprint is not None:
-                        return False
-                elif not version.is_current(path):
-                    return False
-            if (snapshot.input_candidates is not None
-                    and self._input_candidate_versions(Path(result.directory).resolve()) != snapshot.input_candidates):
+            if any(not version.is_current(path) for path, version in dict.fromkeys(
+                    (entry.local_path, entry.version) for entry in manifest.versioned_entries())):
                 return False
-            return True
+            snapshot = result._source_snapshot
+            if snapshot is None:
+                return True
+            return (all(version.is_current(path) if version.fingerprint is not None
+                        else self._observe_source(path).fingerprint is None
+                        for path, version in snapshot.files)
+                    and (snapshot.input_candidates is None
+                         or self._input_candidate_versions(Path(result.directory).resolve())
+                         == snapshot.input_candidates))
         except OSError:
             return False
 
@@ -527,12 +501,9 @@ class ResultLoader:
         from kkrunner.runs.processing import read_captured_files
 
         def read(input_file):
-            snapshot = self.observe_manifest_sources(files)
-            result = TaskResult._parse_file(
+            return TaskResult._parse_file(
                 files.outputs.stdout.local_path, file_manifest=files, input_file=input_file,
             )
-            result._source_snapshot = snapshot
-            return result
 
         return read_captured_files(files, read, primary_only=True)
 

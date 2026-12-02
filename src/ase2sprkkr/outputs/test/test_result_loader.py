@@ -897,9 +897,7 @@ def test_invalid_native_input_remains_optional(tmp_path):
     assert "input" not in result.files
 
 
-def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monkeypatch):
-    from kkrunner.files import versions
-
+def test_restored_historical_output_uses_manifest_content_identity(tmp_path):
     output = _output(tmp_path / "calc.out", scf=False)
     recorded = FileVersion.capture(output, require_digest=True)
     data = output.read_bytes()
@@ -913,7 +911,7 @@ def test_restored_historical_output_is_not_rehashed_on_cache_hit(tmp_path, monke
     )
     loader = ResultLoader()
     loader.associate_result(result)
-    monkeypatch.setattr(versions, "file_digest", lambda path: pytest.fail("Cache hit hashed historical OUT"))
+    assert result._source_snapshot is None
     assert ResultLoader().sources_are_current(result)
     output.write_text("changed")
     assert not ResultLoader().sources_are_current(result)
@@ -997,6 +995,9 @@ def test_import_uses_one_membership_selection(tmp_path, monkeypatch):
     assert len(requests) == 1
     assert result.file_manifest.outputs.captured_at is not None
     assert result.files["DOS"].is_current()
+    captured = {Path(entry.local_path) for entry in result.file_manifest.versioned_entries()}
+    assert captured.isdisjoint(path for path, _ in result._source_snapshot.files)
+    assert ResultLoader().sources_are_current(result)
     assert result.run_record is None
 
 
@@ -1017,3 +1018,21 @@ def test_import_preserves_earlier_observation_across_parser_aliases(tmp_path, ob
     with pytest.raises(RuntimeError, match="File changed after parsing"):
         ResultLoader().associate_result(result)
     assert result.file_manifest is None
+
+
+def test_source_reuse_checks_each_captured_identity_once(tmp_path, monkeypatch):
+    output = _output(tmp_path / "run.out", scf=False)
+    result = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
+    result.files.add_file("alias", output)
+    loader = ResultLoader()
+    loader.associate_result(result)
+    checked = []
+    actual = FileVersion.is_current
+
+    def current(version, path):
+        checked.append(Path(path))
+        return actual(version, path)
+
+    monkeypatch.setattr(FileVersion, "is_current", current)
+    assert loader.sources_are_current(result)
+    assert checked == [output]

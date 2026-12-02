@@ -237,19 +237,10 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         # Restore every available file independently. Missing auxiliary files do
         # not invalidate a historical result whose primary output is intact.
         record = manager.retrieve_result_files(record)
-    from .result_loader import ResultLoader
-
     processor = _result_processor_for_record(record, allow_unparsed=allow_unparsed)
 
-    def read(outcome):
-        # Cache evidence describes the files selected before scientific parsing.
-        snapshot = ResultLoader().observe_manifest_sources(outcome.files)
-        result = processor(outcome)
-        result._source_snapshot = snapshot
-        return result
-
     try:
-        result = read_captured_result(record, read, primary_only=True)
+        result = read_captured_result(record, processor, primary_only=True)
     except CapturedResultUnavailable as exc:
         raise ProjectResultUnavailableError(record, str(exc)) from exc
 
