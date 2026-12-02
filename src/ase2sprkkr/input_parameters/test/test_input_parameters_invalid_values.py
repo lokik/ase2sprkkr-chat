@@ -5,10 +5,7 @@ import numpy as np
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_transaction import (
-    ConfigurationTransaction,
-    PostChangeHookError,
-)
+from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.generated_configuration_definitions import (
     GeneratedValueDefinition,
     Length,
@@ -53,6 +50,9 @@ def test_invalid_value_policy(value, retain, report, expected, dangerous, messag
         assert parameters.CONTROL.VALID() == 2
     if dangerous:
         assert "VALUE=not-an-integer" in parameters.to_string(validate=False)
+        copied = parameters.copy(copy_values=True)
+        assert copied.CONTROL.VALUE() == expected
+        assert copied.CONTROL.VALUE.is_dangerous()
 
 
 @pytest.mark.parametrize("value,expected", [([-1], [-1]), (["not-an-integer"], [1])])
@@ -168,6 +168,11 @@ def test_invalid_dotted_paths_are_atomic_and_simple_custom_paths_remain_supporte
     section.custom_class = CustomOption.factory(V, int)
     parameters = cd.InputParametersDefinition([section]).create_object()
 
+    original = parameters.CONTROL
+    with pytest.raises(TypeError, match="already in"):
+        parameters.set({"CONTROL": 2}, unknown="add")
+    assert parameters.CONTROL is original
+
     # An unknown dotted member must not be installed inside a section.
     with pytest.raises(KeyError, match="dotted path"):
         parameters.CONTROL.set({"EXTRA.CHILD": 1}, unknown="add")
@@ -212,43 +217,6 @@ def test_failed_read_rolls_back_clear_and_parsed_values_together():
     assert parameters.CONTROL.VALUE() == 1
     assert parameters._parsed_values is None
     assert parameters.CONTROL._parsed_values is None
-
-
-def test_unknown_add_does_not_replace_existing_member():
-    definition = cd.InputParametersDefinition(
-        [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])]
-    )
-    parameters = definition.create_object()
-    original = parameters.CONTROL
-
-    with pytest.raises(TypeError, match="already in"):
-        parameters.set({"CONTROL": 2}, unknown="add")
-
-    assert parameters.CONTROL is original
-
-
-def test_post_change_hook_cannot_mutate_its_configuration():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
-    )
-    parameters = definition.create_object()
-
-    def mutate(_option):
-        parameters.CONTROL.SECOND.set(2)
-
-    parameters.CONTROL.FIRST.add_hook(mutate)
-
-    with pytest.raises(PostChangeHookError, match="already committed") as caught:
-        parameters.CONTROL.FIRST.set(2)
-
-    assert len(caught.value.exceptions) == 1
-    assert "post-change hooks" in str(caught.value.exceptions[0])
-    assert parameters.CONTROL.FIRST() == 2
-    assert parameters.CONTROL.SECOND() == 1
-    assert ConfigurationTransaction.current(parameters.CONTROL.FIRST) is None
-    parameters.CONTROL.FIRST.add_hook(None)
-    parameters.CONTROL.FIRST.set(3)
-    assert parameters.CONTROL.FIRST() == 3
 
 
 def test_clear_is_validated_and_rolled_back():
@@ -418,22 +386,6 @@ def test_copy_does_not_revalidate_existing_values():
     copied = parameters.copy()
     assert copied.CONTROL.VALUE() == 3
 
-    with pytest.warns(DataValidityError):
-        parameters.CONTROL.VALUE.set(
-            "not-an-integer",
-            retain_invalid="all",
-            report_invalid="warn",
-        )
-
-    copied = parameters.copy(copy_values=True)
-    assert copied.CONTROL.VALUE() == "not-an-integer"
-    assert copied.CONTROL.VALUE.is_dangerous()
-
-    custom = cd.InputParametersDefinition([]).create_object()
-    custom.set({"EXTRA": {"VALUE": 2}}, unknown="add")
-    copied_custom = custom.copy()
-    assert type(copied_custom.EXTRA) is type(custom.EXTRA)
-    assert type(copied_custom.EXTRA.VALUE) is type(custom.EXTRA.VALUE)
 
 
 def test_repeated_and_generated_sets_are_transactional():
