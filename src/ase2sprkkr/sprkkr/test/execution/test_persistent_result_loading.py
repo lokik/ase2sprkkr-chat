@@ -42,7 +42,8 @@ def stored_run(tmp_path, file_state=RunFileState.POSTPROCESSED):
     return manager, record, output
 
 
-def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_path):
+@pytest.mark.parametrize("other_store", [False, True])
+def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_path, other_store):
     manager, record, output = stored_run(tmp_path, file_state=RunFileState.READY)
     calls = []
 
@@ -59,7 +60,12 @@ def test_completed_processing_and_inspection_use_same_reader(monkeypatch, tmp_pa
 
     monkeypatch.setattr(project_results, "_reader_for_record", reader_factory)
     first = project_results.retry_project_postprocessing(manager, record.id)
-    second = project_results.load_project_result(manager, record.id)
+    inspection_manager, identity = manager, record.id
+    if other_store:
+        inspection_manager = RunManager(RunStore(tmp_path / "other-runs"))
+        inspection_manager.store.save(RunRecord.new(directory=tmp_path, run_id=record.id))
+        identity = manager.store.get(record.id)
+    second = project_results.load_project_result(inspection_manager, identity)
     assert calls == [str(output), str(output)]
     assert first.run_record == second.run_record == manager.store.get(record.id)
     assert first.run_record.file_state == RunFileState.POSTPROCESSED
@@ -125,25 +131,6 @@ def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_pat
         RunState.FINISHED, "saved output",
     )
     assert manager.store.get(record.id).file_state == RunFileState.POSTPROCESSED
-
-
-def test_history_record_uses_its_own_store(tmp_path, monkeypatch):
-    owner, record, output = stored_run(tmp_path)
-    other = RunManager(RunStore(tmp_path / "other-runs"))
-    # Deliberately reuse the ID in another store; the bound reference must
-    # select the original history, not whatever happens to share its ID.
-    other.store.save(RunRecord.new(directory=tmp_path, run_id=record.id))
-
-    class Reader:
-        input_parameters = None
-
-        def read_from_file(self, filename, **kwargs):
-            assert filename == str(output)
-            return TaskResult(None, None, output.parent, output_file=filename, task_name="DOS")
-
-    monkeypatch.setattr(project_results, "_reader_for_record", lambda current, input_file, **kwargs: Reader())
-    result = project_results.load_project_result(other, record)
-    assert result.run_record == owner.store.get(record.id)
 
 
 def test_history_rejects_replaced_record_identity(tmp_path):
