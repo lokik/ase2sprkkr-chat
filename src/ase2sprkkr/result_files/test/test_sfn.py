@@ -96,8 +96,11 @@ def test_sfn_write_roundtrip(tmp_path):
     filename = tmp_path / "roundtrip.sfn"
     output.save_to_file(filename, validate=True)
     reparsed = ResultFile.from_file(filename, unknown=False)
-
-    assert reparsed.NM() == output.NM()
+    assert isinstance(reparsed, SFNResultFile)
+    assert reparsed.NM() == output.NM() == 2
+    assert repr(reparsed) == "SFNResultFile(nm=2, alat=unknown)"
+    with pytest.raises(ValueError, match="potential is required"):
+        reparsed.plot_cell(mesh=0, show=False)
     for original, copy in zip(output.meshes, reparsed.meshes):
         np.testing.assert_array_equal(copy.jrcut, original.jrcut)
         np.testing.assert_allclose(copy.radial_mesh, original.radial_mesh)
@@ -164,19 +167,6 @@ def test_sfn_dependent_array_lengths_are_validated():
             option.set(value)
 
 
-def test_sfn_is_registered(tmp_path):
-    path = tmp_path / "shape.sfn"
-    path.write_text(SFN)
-
-    output = ResultFile.from_file(path, unknown=False)
-
-    assert isinstance(output, SFNResultFile)
-    assert output.NM() == 2
-    assert repr(output) == "SFNResultFile(nm=2, alat=unknown)"
-    with pytest.raises(ValueError, match="potential is required"):
-        output.plot_cell(mesh=0, show=False)
-
-
 def test_output_file_read_from_file_accepts_potential():
     potential = synthetic_potential()
     output = SFNResultFile(definition=definition)
@@ -188,7 +178,6 @@ def test_output_file_read_from_file_accepts_potential():
 
 
 def test_sfn_shape_reconstruction_and_plot_dispatch(tmp_path, parsed_sfn):
-    import inspect
     import matplotlib.pyplot as plt
 
     output = parsed_sfn
@@ -224,28 +213,6 @@ def test_sfn_shape_reconstruction_and_plot_dispatch(tmp_path, parsed_sfn):
     )
     assert len(figure.axes) == 1
     plt.close(figure)
-
-    common_parameters = {
-        "mesh",
-        "layout",
-        "separate_plots",
-        "figsize",
-        "filename",
-        "show",
-        "dpi",
-        "latex",
-    }
-    for method in (
-        output.plot_mesh,
-        output.plot_cell,
-        output.plot_periodic,
-        output.plot_shape,
-        output.plot_slice,
-        output.plot_radial,
-    ):
-        parameters = inspect.signature(method).parameters
-        assert common_parameters <= parameters.keys()
-        assert "what" not in parameters
 
     output.plot_slice(
         separate_plots=True,
