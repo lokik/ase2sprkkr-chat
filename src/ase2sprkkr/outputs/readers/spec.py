@@ -77,16 +77,6 @@ class SpecResult(ArpesResult):
         with open(filename, encoding="utf-8", errors="replace") as stream:
             return SpecOutputParser.parse_spleed_intensity(stream)
 
-    def _spectrum_file_type(self):
-        """Select the scientific spectrum type, excluding header-only SPC."""
-        if self.task_name == "spleed":
-            parameters = self.input_parameters
-            if parameters is not None and str(parameters.SPEC_EL.TYP()) == "0":
-                return None
-            if self.spleed_intensity is not None:
-                return None
-        return super()._spectrum_file_type()
-
     @property
     def spectral_data(self) -> np.ndarray:
         """Convenience array from the unique spectrum or legacy text log."""

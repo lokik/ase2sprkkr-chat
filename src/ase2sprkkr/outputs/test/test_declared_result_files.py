@@ -71,7 +71,7 @@ def test_dos_is_registered_without_an_out_files_table_entry(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("kind", ["file", "pattern"])
 def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monkeypatch, kind):
-    from types import SimpleNamespace
+    from ase2sprkkr.input_parameters.task_file import TaskFile
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
     from kkrunner.files.availability import capture_local_manifest
 
@@ -85,9 +85,9 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
         declarations=(FileEntry(output), FileEntry(selected)), stdout_index=0,
     )))
     late.write_bytes(b"unrelated DOS")
-    declaration = SimpleNamespace(
-        pathname=str(tmp_path / "*.dos" if kind == "pattern" else late),
-        kind=kind, optional=True, type="dos", collect=True, scientific=True,
+    declaration = TaskFile(
+        tmp_path / "*.dos" if kind == "pattern" else late,
+        kind=kind, optional=True, type="dos", scientific=True, result_name="selected-result",
     )
     monkeypatch.setattr(InputParameters, "output_files", lambda self, directory: (declaration,))
     reader = parameters.output_reader(directory=str(tmp_path))
@@ -110,6 +110,7 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     assert {file.path() for file in result.result_values.values()} == (
         {str(selected)} if kind == "pattern" else set()
     )
+    assert ("selected-result" in result.files) == (kind == "pattern")
 
 
 @pytest.mark.parametrize("return_code", (0, 1))
@@ -228,18 +229,22 @@ def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
     assert result.files[startup.name].file_type == "dos"
 
 
-def test_spectra_are_registered_during_import(tmp_path):
-    parameters = _parameters("ARPES")
+@pytest.mark.parametrize("task, file_type", [
+    ("ARPES", "spc"), ("CLPES", "spc"), ("BAND", "band_spc"),
+])
+def test_spectra_are_registered_during_import(tmp_path, task, file_type):
+    parameters = _parameters(task)
     spc = _declare_file(parameters, tmp_path, ".spc")
     spc.write_bytes(b"SPC result")
 
-    result = ArpesResult(parameters, None, str(tmp_path), task_name="ARPES")
+    result = parameters.output_reader(directory=str(tmp_path)).create_result(None, None)
     with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
     # The canonical SPC key already exists before the first presentation.
     assert spc.name not in result.files
     assert result.files["SPC"].path() == str(spc)
+    assert result.files["SPC"].file_type == file_type
     assert result.spc_filenames == (str(spc),)
     assert "SPC" in result.output_values
     assert sum(x.path() == str(spc) for x in result.files.items().values()) == 1

@@ -447,10 +447,11 @@ class KkrOutputReader:
             # Do not read an original input not selected for this parse.
             result.input_parameters = None
         output_source = output if hasattr(output, "read") else result.path_to("output")
-        output_version = (
-            standalone_loader._observe_source(result.path_to("output"))
-            if standalone_loader is not None and result.output_file is not None else None
-        )
+        output_version = None
+        if standalone_loader is not None and result.output_file is not None:
+            from kkrunner.files import FileVersion
+
+            output_version = FileVersion.capture(result.path_to("output"), digest=False)
 
         if on_files_parsed is not None:
             self.parser._on_files_parsed = on_files_parsed
