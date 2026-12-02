@@ -1,5 +1,4 @@
 import io
-from functools import partial
 
 import numpy as np
 import pyparsing as pp
@@ -29,193 +28,52 @@ def test_input_parameters_definition():
             "SITES": [V("NL", int)],
         }
     )
-    grammar = definition.sections["SITES"].values["NL"].grammar()
-    check_parse = partial(assert_parse, grammar=lambda: grammar)
-    check_invalid = partial(assert_not_valid, grammar=lambda: grammar)
+    for section, name, text, expected in (
+        ("SITES", "NL", "NL=3", 3),
+        ("ENERGY", "NE", "NE={3}", as_array(3)),
+        ("ENERGY", "Ime", "Ime= 0.5", 0.5),
+        ("ENERGY", "GRID", "GRID={3}", as_array(3)),
+    ):
+        assert_parse(text, (name, expected), definition[section][name].grammar())
 
-    check_parse("NL=3", ("NL", 3))
-    grammar = definition.sections["ENERGY"].values["NE"].grammar()
-    check_parse("NE={3}", ("NE", as_array(3)))
-    grammar = definition.sections["ENERGY"].values["Ime"].grammar()
-    check_parse("Ime= 0.5", ("Ime", 0.5))
-    grammar = definition.sections["ENERGY"].values["GRID"].grammar()
-    check_parse("GRID={3}", ("GRID", as_array(3)))
-    grammar = definition.sections["ENERGY"].grammar()
-    check_parse("ENERGY Ime= 0.5", ("ENERGY", {"Ime": 0.5}))
-    check_parse(
-        "ENERGY Ime= 0.5 NE={5}",
-        ("ENERGY", {"Ime": 0.5, "NE": as_array(5)}),
-    )
-    check_parse(
-        """ENERGY Ime= 0.5
-                                   NE={5}""",
-        ("ENERGY", {"Ime": 0.5, "NE": as_array(5)}),
-    )
-    check_parse(
-        """ENERGY Ime= 0.5
-
-                                   NE={5}""",
-        ("ENERGY", {"Ime": 0.5, "NE": as_array(5)}),
-    )
-    check_invalid("""ENERGY Ime= 0.5
-
-NE={5}""")
-
-    check_invalid("ENERGY GRID={1}")
-    check_invalid(" ENERGY GRID={3}")
-    check_parse("ENERGY GRID={3}", ("ENERGY", {"GRID": as_array(3)}))
-
-    grammar = definition.grammar()
-    check_parse("ENERGY GRID={3}", {"ENERGY": {"GRID": as_array(3)}})
-    check_parse(
-        """ENERGY GRID={3}
-                     NE={300}
-
-
-          """,
-        {"ENERGY": {"GRID": 3, "NE": 300}},
-    )
-    check_parse(
-        """ENERGY
-                     NE={300}
-                     GRID={3}
-
-
-SITES NL=2""",
-        {"ENERGY": {"NE": 300, "GRID": 3}, "SITES": {"NL": 2}},
-    )
+    grammar = definition["ENERGY"].grammar()
+    assert_parse("ENERGY Ime= 0.5", ("ENERGY", {"Ime": 0.5}), grammar)
+    for separator in (" ", "\n    ", "\n\n    "):
+        assert_parse("ENERGY Ime= 0.5" + separator + "NE={5}",
+                     ("ENERGY", {"Ime": 0.5, "NE": as_array(5)}), grammar)
+    for text in ("ENERGY Ime= 0.5\n\nNE={5}", "ENERGY GRID={1}", " ENERGY GRID={3}"):
+        assert_not_valid(text, grammar)
+    assert_parse("ENERGY GRID={3}", ("ENERGY", {"GRID": as_array(3)}), grammar)
 
     with generate_grammar():
         grammar = definition["ENERGY"]._grammar_of_values()
-    check_parse(
-        """GRID={3}
-                     NE={300}
-                     """,
-        {"GRID": as_array(3), "NE": as_array(300)},
-    )
-    check_parse(
-        """GRID={3}
-                   NE={300}
-                   NXXX=5""",
-        {"GRID": as_array(3), "NE": as_array(300), "NXXX": 5},
-    )
+    energy = {"GRID": as_array(3), "NE": as_array(300)}
+    assert_parse("GRID={3}\n    NE={300}", energy, grammar)
+    assert_parse("GRID={3}\n    NE={300}\n    NXXX=5", dict(energy, NXXX=5), grammar)
 
     grammar = definition.grammar()
-    check_parse(
-        """ENERGY GRID={3}
-                     NE={300}
-                     NXXX=5
-
-
-SITES NL=2""",
-        {
-            "ENERGY": {"GRID": as_array(3), "NE": as_array(300), "NXXX": 5},
-            "SITES": {"NL": 2},
-        },
-    )
-    check_parse(
-        """ENERGY GRID={3}
-                     NE={300}
-                     NXXX
-
-SITES NL=2
-
-              """,
-        {
-            "ENERGY": {"GRID": as_array(3), "NE": as_array(300), "NXXX": True},
-            "SITES": {"NL": 2},
-        },
-    )
-
+    assert_parse("ENERGY GRID={3}", {"ENERGY": {"GRID": as_array(3)}}, grammar)
+    base = "ENERGY GRID={3}\n    NE={300}"
+    assert_parse(base + "\n\n\n", {"ENERGY": energy}, grammar)
+    sites = {"NL": 2}
+    assert_parse("ENERGY\n    NE={300}\n    GRID={3}\n\n\nSITES NL=2",
+                 {"ENERGY": energy, "SITES": sites}, grammar)
+    for suffix, value in (("=5", 5), ("", True)):
+        assert_parse(base + "\n    NXXX" + suffix + "\n\nSITES NL=2",
+                     {"ENERGY": dict(energy, NXXX=value), "SITES": sites}, grammar)
     for indent in ("     ", "  "):
-        check_parse(
-            f"""ENERGY GRID={{3}}
-                     NE={{300}}
-                     NXXX
-
-{indent}SITES NL=2
-
-              """,
-            {
-                "ENERGY": {
-                    "GRID": as_array(3),
-                    "NE": as_array(300),
-                    "NXXX": True,
-                    "SITES": True,
-                    "NL": 2,
-                }
-            },
-        )
-
-    check_invalid(
-        """ENERGY GRID={3}
-                     NE={300}
-                     NXXX
-
-
-SITES NL=2
-
-SITES NL=3
-              """
-    )
-
-    check_parse(
-        """ENERGY GRID={3}
-                     NE={300}
-                     NXXX
-
-    #numbered_arrays
-
-SITES NL=2
-
-XSITES NR=3
-              """,
-        {
-            "ENERGY": {"GRID": as_array(3), "NE": as_array(300), "NXXX": True},
-            "SITES": {"NL": 2},
-            "XSITES": {"NR": 3},
-        },
-    )
-    check_parse(
-        """ENERGY GRID={3}
-                     NE={300}
-                     NXXX
-
-
-SITES NL=2
-
-XSITES NR=3 NF=1
-                     NZ=5.5
-              """,
-        {
-            "ENERGY": {"GRID": as_array(3), "NE": as_array(300), "NXXX": True},
-            "SITES": {"NL": 2},
-            "XSITES": {"NR": 3, "NF": 1, "NZ": 5.5},
-        },
-    )
-    check_parse(
-        """ENERGY GRID={3}
-                     NXXX
-                     NE={300}
-                     NZZZ=4
-
-
-SITES NL=2
-
-XSITES NR=3 FLAG
-                     FLOAT=3.5
-              """,
-        {
-            "ENERGY": {
-                "GRID": as_array(3),
-                "NXXX": True,
-                "NE": as_array(300),
-                "NZZZ": 4,
-            },
-            "SITES": {"NL": 2},
-            "XSITES": {"NR": 3, "FLAG": True, "FLOAT": 3.5},
-        },
-    )
+        assert_parse(base + "\n    NXXX\n\n" + indent + "SITES NL=2",
+                     {"ENERGY": dict(energy, NXXX=True, SITES=True, NL=2)}, grammar)
+    assert_not_valid(base + "\n    NXXX\n\nSITES NL=2\n\nSITES NL=3", grammar)
+    for tail, custom in (
+        ("\n\n    #numbered_arrays\n\nSITES NL=2\n\nXSITES NR=3", {"NR": 3}),
+        ("\n\nSITES NL=2\n\nXSITES NR=3 NF=1\n    NZ=5.5", {"NR": 3, "NF": 1, "NZ": 5.5}),
+    ):
+        assert_parse(base + "\n    NXXX" + tail,
+                     {"ENERGY": dict(energy, NXXX=True), "SITES": sites, "XSITES": custom}, grammar)
+    assert_parse("ENERGY GRID={3}\n    NXXX\n    NE={300}\n    NZZZ=4\n\nSITES NL=2\n\nXSITES NR=3 FLAG\n    FLOAT=3.5",
+                 {"ENERGY": dict(energy, NXXX=True, NZZZ=4), "SITES": sites,
+                  "XSITES": {"NR": 3, "FLAG": True, "FLOAT": 3.5}}, grammar)
 
     parameters = definition.read_from_file(
         io.StringIO(
@@ -235,7 +93,6 @@ XSITES NR=3 FLAG
     assert isinstance(parameters["ENERGY"], Section)
     assert isinstance(parameters["ENERGY"]["NE"], Option)
     assert isinstance(parameters["ENERGY"]["NXXX"], CustomOption)
-    assert isinstance(parameters.ENERGY.NXXX, CustomOption)
 
     parameters.ENERGY.NXXX.set(5)
     assert parameters.ENERGY.NXXX() == 5

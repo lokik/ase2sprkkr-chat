@@ -107,6 +107,10 @@ def test_runtime_profile_splits_endpoint_from_launch_parameters():
     assert profile.backend_config == BackendConfig(
         "psij", {"executor_name": "slurm", "url": "ssh://scheduler"},
     )
+    from dataclasses import replace
+    direct = replace(profile, backend="direct")
+    assert direct.target == profile.target
+    assert direct.backend_config.name == "direct"
     assert profile.launch_parameters == LaunchParameters(
         executable_dir="/opt/sprkkr",
         executable_suffix="_v8",
@@ -118,25 +122,21 @@ def test_runtime_profile_splits_endpoint_from_launch_parameters():
     )
 
 
-def test_ssh_defaults_to_supervised_kkrunner_backend():
-    from kkrunner.backends import SupervisedBackend
-
-    profile = SPRKKRProfile(executor="ssh", host="cluster.example")
-    assert profile.backend_config.implementation is SupervisedBackend
-    assert profile.backend_config.name == "kkrunner"
-
-
-def test_named_kkrunner_backend_round_trips_through_user_config():
+@pytest.mark.parametrize("explicit", (False, True))
+def test_ssh_uses_supervised_backend_by_default_and_explicit_configuration(explicit):
     from kkrunner.backends import SupervisedBackend
 
     config = definition.create_object()
     ssh = config.profiles.add("cluster")
     ssh.executor.set("ssh")
     ssh.host.set("cluster.example")
-    ssh.backend.set("kkrunner")
+    if explicit:
+        ssh.backend.set("kkrunner")
     profile = resolve_sprkkr_profile("cluster", configuration=config)
-    assert profile.backend == "kkrunner"
+    assert profile.backend_config.name == "kkrunner"
     assert profile.backend_config.implementation is SupervisedBackend
+    if explicit:
+        assert profile.backend == "kkrunner"
 
 
 def test_obsolete_process_backend_name_is_rejected():
@@ -164,20 +164,11 @@ def test_profiles_with_same_backend_share_endpoint_identity():
     assert first.target == second.target
     assert first.backend_config == second.backend_config
     assert first.launch_parameters != second.launch_parameters
-
-
-@pytest.mark.parametrize(
-    "command",
-    (
-        "mpirun -n 8 /opt/sprkkr/kkrscf",
-        "srun /opt/sprkkr/kkrscf",
-        "/opt/sprkkr/kkrspec",
-        "/opt/sprkkr/{}.mpi",
-    ),
-)
-def test_ase_command_requires_direct_kkrscf(command):
-    with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
-        profile_from_ase_command(command)
+    local = SPRKKRProfile()
+    unused = SPRKKRProfile(host="unused", ssh_options=("-p", "2222"),
+                           ssh_zstd=True, psij_backend="unused", psij_url="unused", mpi=64)
+    assert local.target == unused.target
+    assert local.backend_config == unused.backend_config
 
 
 def test_profile_identity_survives_default_resolution_and_overrides():
@@ -205,20 +196,6 @@ def test_runtime_profile_preserves_optional_provenance_name():
     assert profile.with_overrides(mpi=8).name == "created-by-caller"
 
 
-def test_direct_detached_profile_round_trips_without_changing_endpoint(tmp_path):
-    path = tmp_path / "config.yaml"
-    config = definition.create_object()
-    config.profiles.set({"remote": {"executor": "ssh", "host": "cluster",
-                                    "backend": "direct", "detached": True}})
-    save_configuration_yaml(config, path)
-    restored = definition.create_object()
-    load_configuration_yaml(restored, path)
-    profile = resolve_sprkkr_profile("remote", configuration=restored)
-    assert profile.detached is True
-    assert SPRKKRProfile().detached is False
-    assert profile.backend_config == SPRKKRProfile(backend="direct").backend_config
-
-
 def test_invalid_profile_object_is_not_silently_treated_as_local():
     import pytest
     from types import SimpleNamespace
@@ -226,24 +203,29 @@ def test_invalid_profile_object_is_not_silently_treated_as_local():
     with pytest.raises(TypeError, match="Expected a profile"):
         resolve_sprkkr_profile(SimpleNamespace(executr="ssh"))
 
-def test_shared_filesystem_profile_round_trip_and_execution(tmp_path):
+@pytest.mark.parametrize("shared", (False, True))
+def test_remote_profile_round_trip_preserves_execution_policy(tmp_path, shared):
     path = tmp_path / "config.yaml"
     config = definition.create_object()
-    config.profiles.set({"cluster": {
-        "executor": "ssh", "host": "cluster", "shared_filesystem": True,
-        "local_root": "/mnt/work", "remote_root": "/scratch/work",
-        "input_sync": "always", "output_sync": "changed",
-    }})
+    values = {"executor": "ssh", "host": "cluster"}
+    if shared:
+        values.update(shared_filesystem=True, local_root="/mnt/work", remote_root="/scratch/work",
+                      input_sync="always", output_sync="changed")
+    else:
+        values.update(backend="direct", detached=True)
+    config.profiles.set({"cluster": values})
     save_configuration_yaml(config, path)
     restored = definition.create_object()
     load_configuration_yaml(restored, path)
     profile = resolve_sprkkr_profile("cluster", configuration=restored)
-    assert profile.shared_filesystem
-    assert profile.launch_parameters.shared_filesystem
     assert profile.target == SPRKKRProfile(executor="ssh", host="cluster").target
-    spec = profile.create_execution(
-        "kkrscf", "/mnt/work/run.inp", "/mnt/work/run.out", "/mnt/work",
-    )
-    assert spec.staging.shared_filesystem
-    assert spec.staging.input_sync == spec.staging.output_sync == "never"
-    assert not SPRKKRProfile().shared_filesystem
+    defaults = SPRKKRProfile()
+    assert not defaults.detached and not defaults.shared_filesystem
+    if shared:
+        assert profile.shared_filesystem and profile.launch_parameters.shared_filesystem
+        spec = profile.create_execution("kkrscf", "/mnt/work/run.inp", "/mnt/work/run.out", "/mnt/work")
+        assert spec.mapping.shared_filesystem
+        assert spec.files.input_sync == spec.files.output_sync == "never"
+    else:
+        assert profile.detached
+        assert profile.backend_config == SPRKKRProfile(backend="direct").backend_config

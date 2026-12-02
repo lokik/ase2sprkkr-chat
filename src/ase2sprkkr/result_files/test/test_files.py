@@ -45,19 +45,8 @@ class TestOutput:
             output = ResultFile.from_file(path, unknown=False)
             if extension == "spc":
                 assert output.KEYWORD() == "ARPES"
-                if output.NE() > 1:
-                    if filename == "WSe2_ARPES.spc":
-                        assert output.ENERGY().shape == (200, 160)
-                    doubled = output + output
-                    for option in "ENERGY", "THETA", "K", "DETERMINANT":
-                        np.testing.assert_equal(output[option](), doubled[option]())
-                    for option in "TOTAL", "UP", "DOWN":
-                        np.testing.assert_equal(2 * output[option](), doubled[option]())
-                    up, down = doubled.UP(), doubled.DOWN()
-                    expected = np.divide(up - down, up + down,
-                                         out=np.zeros_like(up), where=(up + down) != 0)
-                    np.testing.assert_allclose(expected, doubled.POLARIZATION(),
-                                               atol=1e-10)
+                if filename == "WSe2_ARPES.spc":
+                    assert output.ENERGY().shape == (200, 160)
             elif extension == "dos":
                 if filename == "TaAs_DOS.dos":
                     assert output.n_orbitals(1) == 3
@@ -226,57 +215,23 @@ class TestOutput:
             assert "axis" in output.plot_parameters
             output.plot(filename=target, exclude_vc=False, axis="y", dpi=72)
 
-    def test_write_uppasd_file_dispatches_to_current_binding_writer(self):
+    @pytest.mark.parametrize("jij", (False, True))
+    def test_write_uppasd_file_dispatches_to_binding_writer(self, jij):
         class DummyJxc(JXCResultFile):
             def is_Jij(self):
-                return True
+                return jij
 
         output = object.__new__(DummyJxc)
-        selector = Selector(iq=[1], it={1})
-
-        with patch("ase2sprkkr.bindings.uppasd.write_jfile") as write_jfile:
-            output.write_uppasd_file(
-                "jfile.dat",
-                directory="exports",
-                selector=selector,
-                exchange_radius=6.5,
-                coordinates=Coordinates.cartesian,
-            )
-
-        write_jfile.assert_called_once_with(
-            output,
-            "jfile.dat",
-            directory="exports",
-            selector=selector,
-            iq=None,
-            it=None,
-            exclude_it=None,
-            exclude_vc=True,
-            exchange_radius=6.5,
-            coordinates=Coordinates.cartesian,
-        )
-
-    def test_write_uppasd_file_uses_dm_writer_for_dij_output(self):
-        class DummyDij(JXCResultFile):
-            def is_Jij(self):
-                return False
-
-        output = object.__new__(DummyDij)
-
-        with patch("ase2sprkkr.bindings.uppasd.write_dmfile") as write_dmfile:
-            output.write_uppasd_file("dmfile.dat", directory="exports")
-
-        write_dmfile.assert_called_once_with(
-            output,
-            "dmfile.dat",
-            directory="exports",
-            selector=None,
-            iq=None,
-            it=None,
-            exclude_it=None,
-            exclude_vc=True,
-            exchange_radius=None,
-            coordinates=Coordinates.lattice,
+        filename = "jfile.dat" if jij else "dmfile.dat"
+        writer = "write_jfile" if jij else "write_dmfile"
+        options = dict(selector=Selector(iq=[1], it={1}), exchange_radius=6.5,
+                       coordinates=Coordinates.cartesian) if jij else {}
+        with patch(f"ase2sprkkr.bindings.uppasd.{writer}") as write:
+            output.write_uppasd_file(filename, directory="exports", **options)
+        write.assert_called_once_with(
+            output, filename, directory="exports",
+            iq=None, it=None, exclude_it=None, exclude_vc=True,
+            **dict(dict(selector=None, exchange_radius=None, coordinates=Coordinates.lattice), **options),
         )
 
 

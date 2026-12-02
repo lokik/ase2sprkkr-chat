@@ -1,6 +1,8 @@
 """Native XRAYSPEC 9.7 INFO: FORMAT 99012/99013 and early-exit branches."""
 
 import asyncio
+
+import pytest
 from types import SimpleNamespace
 
 from ase2sprkkr.outputs.reader_registry import reader_registry
@@ -56,6 +58,10 @@ def test_native_xas_progress_is_chunk_safe_and_counts_only_completed_energies():
         "XAS spectrum calculated: 180 energy points"
     )
     assert parser.completed_points == 180
+    from ase2sprkkr.outputs.progress import ProgressInfo
+    assert [e["data"] for e in events if e["kind"] == "progress"] == [
+        ProgressInfo(n, 180, unit="energies") for n in (0, 1, 179, 180)
+    ]
 
 
 def test_format_widths_touch_without_whitespace_and_unknown_total():
@@ -68,28 +74,22 @@ def test_format_widths_touch_without_whitespace_and_unknown_total():
     )
 
 
-def test_wrong_pass_and_generic_stop_do_not_claim_xas_completion():
+@pytest.mark.parametrize("valid_pass", (False, True))
+def test_incomplete_xas_does_not_claim_completion(valid_pass):
     events = []
-    parser = XasProgressParser(
-        on_info=lambda **event: events.append(event), total_points=20
-    )
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(loop(1, passage=2))
-    parser.feed("program stopped regularly via STOP_REGULAR\n")
+    parser = XasProgressParser(on_info=lambda **event: events.append(event), total_points=20)
+    if valid_pass:
+        parser.feed(loop(5) + "finished in subroutine <XRAYSPEC>\n")
+    else:
+        parser.feed("MPI calculation with NPROCS = 4\n" + loop(1, passage=2)
+                    + "program stopped regularly via STOP_REGULAR\n")
     parser.finish()
-    assert events == []
-    assert parser.completed_points is None
-
-
-def test_truncated_xas_does_not_claim_completion():
-    events = []
-    parser = XasProgressParser(
-        on_info=lambda **event: events.append(event), total_points=20
-    )
-    parser.feed(loop(5) + "finished in subroutine <XRAYSPEC>\n")
-    parser.finish()
-    assert events[-1]["data"] == XasEnergyInfo(5, 4, 20)
-    assert not any(e["kind"] in ("xas_complete", "xas_finished") for e in events)
+    if valid_pass:
+        assert events[-1]["data"] == XasEnergyInfo(5, 4, 20)
+        assert not any(e["kind"] in ("xas_complete", "xas_finished") for e in events)
+    else:
+        assert events == []
+        assert parser.completed_points is None
 
 
 def test_source_summary_is_authoritative_without_input_parameters():
@@ -153,18 +153,3 @@ def test_registered_xas_reader_and_input_energy_mesh():
     assert xas_total_points_from_parameters(parameters([100, 80])) is None
     assert xas_total_points_from_parameters(parameters([])) is None
     assert xas_total_points_from_parameters(None) is None
-
-def test_task_independent_xas_progress_counts_completed_energies_only():
-    from ase2sprkkr.outputs.progress import ProgressInfo
-
-    events = []
-    parser = XasProgressParser(on_info=lambda **e: events.append(e), total_points=10)
-    parser.feed(loop(1) + loop(4))
-    assert [e["data"] for e in events if e["kind"] == "progress"] == [
-        ProgressInfo(0, 10, unit="energies"),
-        ProgressInfo(3, 10, unit="energies"),
-    ]
-    parser.feed(complete(10))
-    assert [e["data"] for e in events if e["kind"] == "progress"][-1] == (
-        ProgressInfo(10, 10, unit="energies")
-    )

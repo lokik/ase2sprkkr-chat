@@ -24,13 +24,14 @@ def test_explicit_mpi_process_count_and_serial_selection(tmp_path):
     mpi = SPRKKRProfile(mpi=8).create_execution(
         "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=True
     )
-    serial = SPRKKRProfile(mpi=8).create_execution(
-        "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=False
-    )
     assert mpi.mpi.process_count == 8
     assert mpi.mpi.required
-    assert serial.mpi == MpiSpec()
-    assert serial.mpi_argv is None
+    for profile, supported in ((SPRKKRProfile(mpi=8), False), (SPRKKRProfile(mpi=False), True)):
+        serial = profile.create_execution(
+            "kkrscf", path, tmp_path / "test.out", tmp_path, mpi_supported=supported,
+        )
+        assert serial.mpi == MpiSpec()
+        assert serial.mpi_argv is None
 
 
 def test_mpi_preserves_input_subdirectory_for_planned_paths(tmp_path):
@@ -53,5 +54,5 @@ def test_mpi_command_uses_same_input_path_on_local_and_ssh_targets(tmp_path):
             "kkrscf", path, None, tmp_path / "work", mpi_supported=True,
         )
         assert spec.mpi_argv == ("kkrscfMPI", "inputs/Fe.inp")
-        assert spec.input_file == path
+        assert spec.files.input_path == str(path)
         assert not spec.mpi_uses_stdin

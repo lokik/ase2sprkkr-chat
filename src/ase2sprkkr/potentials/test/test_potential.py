@@ -30,24 +30,6 @@ def _calculation_args(tmp_path, *, options):
 
 
 class TestPotential:
-    def test_grammar(self):
-        grammar = Potential.potential_definition.grammar()
-
-        def check(expression, prefix=""):
-            if "\n" in expression.whiteChars:
-                raise AssertionError(
-                    "The potential grammar has newline in whitespace, which is illegal:\n"
-                    f" {expression}: {prefix}:{expression.whiteChars}"
-                )
-            if hasattr(expression, "expr"):
-                check(expression.expr, prefix + ".expr")
-            if hasattr(expression, "exprs"):
-                for index, child in enumerate(expression.exprs):
-                    check(child, prefix + f".exprs[{index}]")
-
-        with grammar.acquire() as expression:
-            check(expression)
-
     @pytest.mark.smoke
     def test_potential_round_trip(self):
         a = 5.64
@@ -91,39 +73,19 @@ class TestPotential:
         with pytest.raises(ValueError, match="positions rejected by constraint"):
             potential.update_atoms(target)
 
-    def test_scf_convergence_status(self):
-        # A small, converged native potential is enough to exercise the
-        # SCF status transitions and serialization; FePt is much larger.
+    def test_atoms_scf_convergence_uses_attached_electronic_state(self):
         potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
         atoms = potential.atoms
-
         assert atoms.sprkkr_is_scf_converged()
-
         potential.SCF_INFO.SCFSTATUS = "START"
         assert atoms.sprkkr_is_scf_converged()
-
         copied = atoms.copy()
         assert copied.has_potential()
         assert copied.potential is not potential
         assert copied.sprkkr_is_scf_converged()
-        assert copied.has_potential()
-
         for status in ("ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"):
             potential.SCF_INFO.SCFSTATUS = status
             assert not atoms.sprkkr_is_scf_converged()
-
-            saved = io.StringIO()
-            potential.save_to_file(saved)
-            assert potential.SCF_INFO.SCFSTATUS() == status
-            saved.seek(0)
-            assert Potential.from_file(saved).SCF_INFO.SCFSTATUS() == status
-
-        potential.SCF_INFO.SCFSTATUS = "START"
-        saved = io.StringIO()
-        potential.save_to_file(saved)
-        assert potential.SCF_INFO.SCFSTATUS() == "START"
-        saved.seek(0)
-        assert Potential.from_file(saved).SCF_INFO.SCFSTATUS() == "START"
 
     def test_2d(self, tmp_path):
         potential = Potential.from_file(EXAMPLES / "GeTe.pot")

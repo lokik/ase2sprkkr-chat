@@ -112,8 +112,8 @@ def test_remote_executor_runs_psij_slurm_over_ssh(docker_execution_image):
             profile = SPRKKRProfile(executable_dir='/opt/sprkkr', executable_suffix='', mpi=False, executor='ssh', host='tester@127.0.0.1', local_root=str(tmp), remote_root='/home/tester/ase2sprkkr-runs', ssh_options=ssh_options, remote_python=('/opt/venv/bin/python3',), backend='psij', psij_backend='slurm')
             calculator = SPRKKR(atoms=bulk('Al'), directory=workdir, profile=profile, empty_spheres=False, print_output=False)
             runner = calculator.create_run(options={'NITER': 2, 'NKTAB': 5, 'NE': 5})
-            assert runner.client.backend.name == 'psij'
-            assert dict(runner.client.backend.options) == {'executor_name': 'slurm', 'url': None}
+            assert runner.record.execution.backend.name == 'psij'
+            assert dict(runner.record.execution.backend.options) == {'executor_name': 'slurm', 'url': None}
             try:
                 runner.submit()
             except SubmissionNotStarted as exc:

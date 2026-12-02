@@ -67,7 +67,8 @@ class SPRKKR(BaseCalculator):
         executable_suffix=None,
         executable_dir: Optional[Union[str, bool]] = None,
         profile=None,
-        executor=None,
+        target=None,
+        backend=None,
         project=None,
         execution_manager=None,
         **kwargs,
@@ -106,7 +107,8 @@ class SPRKKR(BaseCalculator):
             executable_dir=executable_dir,
             executable_suffix=executable_suffix,
         )
-        self.executor = executor
+        self.target = target
+        self.backend = backend
         self.project = project
         self.execution_manager = execution_manager
         self.label = label
@@ -378,7 +380,8 @@ class SPRKKR(BaseCalculator):
         callback=None,
         gdb=False,
         profile: Optional[SPRKKRProfile] = None,
-        executor=None,
+        target=None,
+        backend=None,
         project=None,
         execution_manager=None,
         restart_scf: bool = False,
@@ -388,10 +391,8 @@ class SPRKKR(BaseCalculator):
     ):
         """Plan a calculation and return an unstarted owning runner. File writes begin only after reservation.
 
-        An explicit per-run executor has highest precedence. Otherwise an
-        explicit per-run profile selects its backend; if neither is supplied,
-        the calculator-level executor (when present) overrides the calculator
-        profile backend.
+        Explicit target and backend overrides take precedence over the profile.
+        Calculator-level overrides apply only without an explicit per-run profile.
 
         ``error_file=None`` stores stderr next to stdout as ``<output>.err``.
         ``error_file=True`` deliberately merges stderr into ``output_file``;
@@ -411,8 +412,9 @@ class SPRKKR(BaseCalculator):
             project = self.project
         if execution_manager is None:
             execution_manager = self.execution_manager
-        if executor is None and not explicit_profile:
-            executor = self.executor
+        if not explicit_profile:
+            target = self.target if target is None else target
+            backend = self.backend if backend is None else backend
 
         planned = self.plan(
             atoms=atoms,
@@ -433,7 +435,8 @@ class SPRKKR(BaseCalculator):
         return planned.create_run(
             result_context=self,
             profile=run_profile,
-            executor=executor,
+            target=target,
+            backend=backend,
             project=project,
             execution_manager=execution_manager,
             print_output=print_output,
@@ -489,7 +492,8 @@ class SPRKKR(BaseCalculator):
         executable_dir=None,
         gdb=False,
         profile=None,
-        executor=None,
+        target=None,
+        backend=None,
         project=None,
         execution_manager=None,
         restart_scf: bool = False,
@@ -512,8 +516,9 @@ class SPRKKR(BaseCalculator):
         :meth:`create_run`. An unsuccessful execution raises ASE's
         :class:`CalculationFailed` before updating calculator state.
         """
-        if executor is None and profile is None:
-            executor = self.executor
+        if profile is None:
+            target = self.target if target is None else target
+            backend = self.backend if backend is None else backend
         run_profile = resolve_sprkkr_profile(
             self.profile if profile is None else profile
         ).with_overrides(
@@ -537,7 +542,8 @@ class SPRKKR(BaseCalculator):
             read_callback=read_callback,
             gdb=gdb,
             profile=run_profile,
-            executor=executor,
+            target=target,
+            backend=backend,
             project=project,
             execution_manager=execution_manager,
             restart_scf=restart_scf,
