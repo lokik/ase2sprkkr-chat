@@ -147,8 +147,13 @@ def test_actions_on_spc_with_unknown_task_keep_generic_file_operations(tmp_path)
 
 def test_directory_action_survives_missing_file_but_not_missing_directory(tmp_path):
     option, path = _file(tmp_path)
+    assert "open" in option.actions()
+    data = path.read_bytes()
     path.unlink()
     assert option.actions() == ("open_directory",)
+    path.write_bytes(data)
+    assert "open" in option.actions()
+    path.unlink()
     tmp_path.rmdir()
     assert option.actions() == ()
 
@@ -223,36 +228,12 @@ def test_export_nexus_uses_verified_registered_input_without_guessing(
     option.export_nexus(tmp_path / "second.nxs")
     assert calls[-1] == {"discover_input": False}
 
-
-def test_export_nexus_reuses_cached_verified_input_after_file_is_removed(
-    tmp_path, monkeypatch,
-):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-    source = tmp_path / "spectrum.spc"
-    source.write_text("SPC data", encoding="utf-8")
-    input_path = tmp_path / "spectrum.inp"
-    input_path.write_text("old input", encoding="utf-8")
-    result = TaskResult(
-        None, None, str(tmp_path), task_name="ARPES", input_file=str(input_path),
-    )
+    from ase2sprkkr import InputParameters
     known = InputParameters.create("ARPES")
-    # Simulate previous lazy parsing of the verified registered input.
     result.input_parameters = known
-    input_path.unlink()
-    option = result.files.add_file("SPC", str(source), "spc")
-    calls = []
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file",
-        lambda self: SimpleNamespace(
-            to_nexus=lambda filename, **kwargs: calls.append(kwargs)
-        ),
-    )
-
-    option.export_nexus(tmp_path / "export.nxs")
-    assert calls == [{
-        "input_parameters": known, "discover_input": False,
-    }]
+    original.unlink()
+    option.export_nexus(tmp_path / "cached.nxs")
+    assert calls[-1] == {"input_parameters": known, "discover_input": False}
 
 
 @pytest.mark.parametrize("task,expected", [("ARPES", True), ("SPLEED", False),

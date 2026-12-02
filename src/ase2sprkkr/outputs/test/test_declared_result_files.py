@@ -106,6 +106,13 @@ def test_missing_mandatory_file_warns_but_is_not_a_result(tmp_path):
     declared = next(x for x in manifest.outputs.entries if x.local_path == str(expected))
     assert not declared.optional
     assert declared.availability_state == "failed"
+    assert "missing" in declared.availability_message
+    assert tuple(version.path.name for version in manifest.output_versions) == ("run.out",)
+
+    expected.write_bytes(b"DOS data")
+    materialized = result.to_file_manifest()
+    assert {version.path.name for version in materialized.output_versions} == {output.name, expected.name}
+    assert "DOS" not in result.files
 
 
 def test_failed_run_does_not_warn_about_unproduced_outputs(tmp_path):
@@ -139,7 +146,8 @@ def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
     assert list(result.files.items()).count("Bloch-SF") == 1
 
 
-def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp_path):
+@pytest.mark.parametrize("parser_observed", [False, True])
+def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp_path, parser_observed):
     parameters = _parameters("JXC")
     declared = parameters.output_files(str(tmp_path))
     jij = next(
@@ -160,11 +168,14 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
         parameters, None, str(tmp_path), output_file="run.out", task_name="JXC",
     )
     # A parser-provided entry wins, even if the task also declares its path.
-    observed = result.files.add_file("jxc", str(jij), "jxc")
+    observed = result.files.add_file("jxc", str(jij), "jxc") if parser_observed else None
     with pytest.warns(RuntimeWarning, match="missing required output"):
         result.complete(None, 0)
 
-    assert result.files["jxc"] is observed
+    if parser_observed:
+        assert result.files["jxc"] is observed
+    assert result.files["jxc"].path() == str(jij)
+    assert result.output_values["jxc"].file_type == "jxc"
     assert result.files[plot.name].path() == str(plot)
     assert plot.name in result.output_values
     assert "open" in result.output_values[plot.name].actions()
@@ -172,20 +183,6 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
 
     manifest = result.to_file_manifest()
     assert str(plot) in {entry.local_path for entry in manifest.outputs.entries}
-
-
-def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
-    parameters = _parameters("JXC")
-    jij = next(
-        Path(x.pathname) for x in parameters.output_files(str(tmp_path))
-        if x.pathname.endswith("_XCPLTEN_Jij.dat")
-    )
-    jij.write_bytes(b"couplings")
-
-    result = JxcResult(parameters, None, str(tmp_path), task_name="JXC")
-    result.enrich_declared_output_files(warn_missing=False)
-    assert result.files["jxc"].path() == str(jij)
-    assert result.output_values["jxc"].file_type == "jxc"
 
 
 def test_existing_optional_scf_startup_file_becomes_result(tmp_path):
