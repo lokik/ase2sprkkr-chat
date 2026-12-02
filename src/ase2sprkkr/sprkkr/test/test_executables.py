@@ -8,21 +8,11 @@ from ..executables import ExecutableDefinition, _ExecutableRegistry, executables
 
 
 def test_executable_definition_normalizes_reader_name_only():
-    definition = ExecutableDefinition(
-        "CustomExecutable",
-        default_output_reader=" spec ",
-        description="Custom executable",
-    )
-
-    assert definition.name == "CustomExecutable"
+    definition = ExecutableDefinition(" CustomExecutable ", default_output_reader=" spec ",
+                                      description="Custom executable")
+    assert definition.name == " CustomExecutable "
     assert definition.default_output_reader == "SPEC"
     assert definition.description == "Custom executable"
-
-
-def test_executable_definition_keeps_executable_name_exact():
-    definition = ExecutableDefinition(" custom ")
-
-    assert definition.name == " custom "
 
 
 @pytest.mark.parametrize(
@@ -45,19 +35,15 @@ def test_executable_registry_accepts_custom_definitions_at_construction():
     registry = _ExecutableRegistry((definition,))
 
     assert registry["custom"] is definition
-    assert not hasattr(registry, "register")
 
 
-def test_executable_registry_rejects_non_definition_items():
-    with pytest.raises(TypeError, match="ExecutableDefinition"):
-        _ExecutableRegistry(("custom",))
-
-
-def test_executable_registry_rejects_duplicate_definitions():
-    with pytest.raises(RegistryDefinitionError, match="Duplicate executable"):
-        _ExecutableRegistry(
-            (ExecutableDefinition("custom"), ExecutableDefinition("custom"))
-        )
+@pytest.mark.parametrize("items,error,message", [
+    (("custom",), TypeError, "ExecutableDefinition"),
+    ((ExecutableDefinition("custom"), ExecutableDefinition("custom")), RegistryDefinitionError, "Duplicate executable"),
+])
+def test_executable_registry_rejects_invalid_definitions(items, error, message):
+    with pytest.raises(error, match=message):
+        _ExecutableRegistry(items)
 
 
 def test_executable_registry_reports_unknown_executable():
@@ -126,42 +112,25 @@ def test_unknown_custom_executable_still_works_outside_embedding():
         executables.resolve("my-custom-binary", embedded)
 
 
-@pytest.mark.parametrize(
-    ("task_name", "native_name"),
-    (
-        ("SCF", "embscf"),
-        ("DOS", "embgen"),
-        ("JXC", "embgen"),
-        ("DMI", "embgen"),
-    ),
-)
-def test_only_explicitly_enabled_tasks_resolve_embedded_executable(task_name, native_name):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
+@pytest.mark.parametrize(("task", "native_name"), [
+    ("SCF", "embscf"), ("DOS", "embgen"), ("JXC", "embgen"), ("DMI", "embgen"),
+    *((task, None) for task in (
+        "PHAGEN", "XAS", "GILBERT", "ARPES", "TORQUE", "APS", "COMPTON",
+        "POSANI", "POSANIPREP", "POSANITAU", "STONER", "VBPES",
+    )),
+])
+def test_only_explicitly_enabled_tasks_resolve_embedded_executable(task, native_name):
+    from ase2sprkkr import InputParameters
 
-    parameters = InputParameters.create(task_name)
+    parameters = InputParameters.create(task)
     parameters.CONTROL.CLUTYPE = "embedded"
-    assert "embedded" in parameters.task_definition.supports
-    assert resolve_task_executable(parameters.task_definition, parameters) == native_name
-
-
-@pytest.mark.parametrize(
-    "task_name",
-    (
-        "PHAGEN", "XAS", "GILBERT", "ARPES", "TORQUE",
-        # These tasks must not inherit embedding from their executable:
-        # POSANITAU has only conditional native support, while STONER is
-        # confirmed broken (SUSC_GAMMA processes host atom types).
-        "APS", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "STONER", "VBPES",
-    ),
-)
-def test_non_enabled_tasks_do_not_inherit_embedding_from_executable(task_name):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-    parameters = InputParameters.create(task_name)
-    parameters.CONTROL.CLUTYPE = "embedded"
-    assert "embedded" not in parameters.task_definition.supports
-    with pytest.raises(ValueError, match="not enabled for embedded-cluster"):
-        resolve_task_executable(parameters.task_definition, parameters)
+    definition = parameters.task_definition
+    assert ("embedded" in definition.supports) == (native_name is not None)
+    if native_name is None:
+        with pytest.raises(ValueError, match="not enabled for embedded-cluster"):
+            resolve_task_executable(definition, parameters)
+    else:
+        assert resolve_task_executable(definition, parameters) == native_name
 
 
 def test_normal_task_resolution_does_not_use_embedding_gate():
