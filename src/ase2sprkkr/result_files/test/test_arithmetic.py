@@ -23,36 +23,30 @@ def _dos():
     )
 
 
-def test_dos_true_division_returns_independent_values():
+@pytest.mark.parametrize("operation,expected", [
+    (lambda dos: dos / 2., [1., 2., 3.]),
+    (lambda dos: dos / DOS(dos.energy, np.array([2., 2., 3.])), [1., 2., 2.]),
+    (lambda dos: 3 * dos, [6., 12., 18.]),
+    (lambda dos: dos + 1, [3., 5., 7.]),
+    (lambda dos: dos - 1, [1., 3., 5.]),
+    (lambda dos: dos * np.array([2., 3., 4.]), [4., 12., 24.]),
+])
+def test_dos_arithmetic_returns_independent_values(operation, expected):
     original = _dos()
-    divided = original / 2.0
-    np.testing.assert_array_equal(divided.dos, [1.0, 2.0, 3.0])
-    np.testing.assert_array_equal(original.dos, [2.0, 4.0, 6.0])
+    result = operation(original)
+    np.testing.assert_array_equal(result.dos, expected)
+    np.testing.assert_array_equal(original.dos, [2., 4., 6.])
+    assert not np.shares_memory(result.dos, original.dos)
 
 
-def test_dos_in_place_true_division_updates_values():
+def test_dos_in_place_arithmetic_updates_values():
     original = _dos()
     values = original.dos
-    original /= 2.0
+    original /= 2.
     assert original.dos is values
-    np.testing.assert_array_equal(original.dos, [1.0, 2.0, 3.0])
-
-
-def test_dos_true_division_by_dos_uses_numerator_values():
-    left = _dos()
-    right = DOS(left.energy, np.array([2.0, 2.0, 3.0]))
-    divided = left / right
-    np.testing.assert_array_equal(divided.dos, [1.0, 2.0, 2.0])
-    np.testing.assert_array_equal(left.dos, [2.0, 4.0, 6.0])
-
-
-def test_left_scalar_multiplication_never_mutates_dos():
-    original = _dos()
-    before = original.dos.copy()
-    scaled = 3 * original
-    np.testing.assert_allclose(scaled.dos, 3 * before)
-    np.testing.assert_array_equal(original.dos, before)
-    assert not np.shares_memory(scaled.dos, original.dos)
+    np.testing.assert_array_equal(original.dos, [1., 2., 3.])
+    original *= np.array([2., 3., 4.])
+    np.testing.assert_array_equal(original.dos, [2., 6., 12.])
 
 
 def test_dos_rejects_different_energy_grids_for_all_binary_ops():
@@ -82,13 +76,9 @@ def test_dos_rejects_mismatched_shapes():
     right = DOS(left.energy, np.ones((2, 3)))
     with pytest.raises(ValueError, match="different shapes"):
         left * right
-
-
-def test_dos_scalar_add_and_subtract():
-    dos = _dos()
-    np.testing.assert_allclose((dos + 1).dos, [3.0, 5.0, 7.0])
-    np.testing.assert_allclose((dos - 1).dos, [1.0, 3.0, 5.0])
-    np.testing.assert_allclose(dos.dos, [2.0, 4.0, 6.0])
+    with pytest.raises(ValueError, match="different shapes"):
+        left *= np.ones((2, 3))
+    np.testing.assert_array_equal(left.dos, [2., 4., 6.])
 
 
 def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
@@ -107,14 +97,10 @@ def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
     shifted["EMIN"].set(file.EMIN() + 0.01)
     with pytest.raises(ValueError, match="BSF E grids"):
         file * shifted
-    np.testing.assert_array_equal(file.RAW_DATA(), original)
-
-
-def test_bsf_rejects_different_spin_channels(bsf_result):
-    normal = bsf_result
     spol = ResultFile.from_file(str(EXAMPLES / "SnTe_BLOCHSF_spol.bsf"), unknown=False)
     with pytest.raises(ValueError, match="BSF KEYWORD"):
-        normal + spol
+        file + spol
+    np.testing.assert_array_equal(file.RAW_DATA(), original)
 
 
 def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
@@ -145,25 +131,6 @@ def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
     with pytest.raises(ValueError, match="ARPES ENERGY"):
         file * shifted
     np.testing.assert_array_equal(file.RAW_DATA(), original)
-
-
-def test_dos_rejects_array_broadcasting():
-    import pytest
-
-    dos = _dos()
-    with pytest.raises(ValueError, match="different shapes"):
-        dos *= np.ones((2, 3))
-    np.testing.assert_array_equal(dos.dos, [2.0, 4.0, 6.0])
-
-
-def test_dos_numpy_array_arithmetic_uses_elementwise_values():
-    original = _dos()
-    factors = np.array([2.0, 3.0, 4.0])
-    scaled = original * factors
-    np.testing.assert_array_equal(scaled.dos, [4.0, 12.0, 24.0])
-    np.testing.assert_array_equal(original.dos, [2.0, 4.0, 6.0])
-    original *= factors
-    np.testing.assert_array_equal(original.dos, [4.0, 12.0, 24.0])
 
 
 def test_bsf_const_e_origin_is_part_of_arithmetic_grid():
