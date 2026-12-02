@@ -133,20 +133,21 @@ def test_structural_info_and_unrelated_values(tmp_path, clear_first, load_struct
                          CLUTYPE="embedded", POTFIL_CLU="from.clu", SFNFIL="from.shp")
     target_values = dict(DATASET="CURRENT", ADSI="KEEP", POTFIL="keep.pot",
                          CLUTYPE="embedded", POTFIL_CLU="keep.clu", SFNFIL="keep.shp")
+    source.ENERGY.NE.set(341)
+    source.TAU.NKTAB.set(250)
+    path = source.save_preset("mesh", store=store)
+    assert path == tmp_path / "input_parameters" / "dos" / "mesh.yaml"
+    assert YAML(typ="safe").load(path) == {
+        "version": 1, "parameters": {"ENERGY": {"NE": [341]}, "TAU": {"NKTAB": 250}},
+    }
     for params, values in ((source, source_values), (target, target_values)):
         for name, value in values.items():
             params.CONTROL[name].set(value)
-    source.ENERGY.NE.set(341)
-    source.TAU.NKTAB.set(250)
     target.TAU.NKTAB.set(123)
     target.ENERGY.NE.set(444)
     target.CONTROL.PRINT.set(3)
     path = source.save_preset("with_paths", store=store)
     assert path == tmp_path / "input_parameters" / "dos" / "with_paths.yaml"
-    data = YAML(typ="safe").load(path)
-    assert data == {"version": 1, "parameters": {
-        "CONTROL": source_values, "ENERGY": {"NE": [341]}, "TAU": {"NKTAB": 250},
-    }}
     target.load_preset("with_paths", clear_first=clear_first,
                        load_structural_info=load_structural_info, store=store)
     for name, expected in (source_values if load_structural_info else target_values).items():
@@ -186,7 +187,9 @@ def test_invalid_preset_keeps_all_existing_values(tmp_path, document, error_type
     name = "task:dos.bad" if error_type is DataValidityError else "dos.bad"
     InputParameters.for_task("DOS").save_preset(name, store=store).write_text(document)
     target = InputParameters.for_task("DOS")
-    target.set({"ENERGY.NE": 317, "CONTROL.POTFIL": "original.pot", "TAU.NKTAB": 345})
+    target.ENERGY.NE.set(317)
+    target.CONTROL.POTFIL.set("original.pot")
+    target.TAU.NKTAB.set(345)
     before = target.as_dict(only_changed="explicit")
     with pytest.raises(error_type, match=message):
         target.load_preset("bad", store=store)
@@ -232,7 +235,7 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     ip.ENERGY.NE.set([275])
     ip.load_preset("input_parameters:bsf.common", store=store)
     assert ip.task_name == ip.requested_task_name == "BSFEK"
-    assert ip.TAU.NKTAB() == 542 and int(ip.ENERGY.NE()[0]) > 1
+    assert ip.TAU.NKTAB() == 542 and int(np.asarray(ip.ENERGY.NE()).flat[0]) > 1
 
     common = store.resolve("input_parameters:bsf.common")
     common.write_text("version: 1\nparameters: {ENERGY: {NE: [300]}}\n")

@@ -34,7 +34,7 @@ def _run_args(*argv):
 ])
 def test_preset_cli_roundtrip(tmp_path, capsys, task, name, scope, owner, mesh):
     source = InputParameters.for_task(task)
-    source.ENERGY.NE.set(mesh)
+    source.ENERGY.NE.set([mesh])
     input_file = tmp_path / "source.inp"
     source.save_to_file(input_file, validate=False)
     bare = name.split(".")[-1]
