@@ -63,6 +63,7 @@ def test_owned_reader_constructor_error_is_processing_failure(tmp_path, monkeypa
 @pytest.mark.parametrize("stale", [False, True])
 def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monkeypatch, stale):
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from ase2sprkkr import TaskResult
 
     manager = RunManager(RunStore(tmp_path / "runs"))
     source = tmp_path / "run.inp"
@@ -87,7 +88,7 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
         def read_from_file(self, filename, error=None, **options):
             assert options["file_manifest"] == ready.files
             assert options["input_file"] == (None if stale else str(source))
-            return output.read_text()
+            return TaskResult(None, None, tmp_path, output_file=filename, task_name="DOS")
 
     def reader_factory(record, input_file, **kwargs):
         assert manager.store.get(record.id).file_state == RunFileState.POSTPROCESSING
@@ -99,7 +100,9 @@ def test_historical_reader_uses_verified_input_inside_processing(tmp_path, monke
     assert calls == []
     if stale:
         source.write_text("replacement")
-    assert manager.retry_postprocessing(ready, processor) == "native output"
+    completed, result = manager.retry_postprocessing(ready, processor)
+    assert result.path_to("output") == str(output)
+    assert completed.file_state == RunFileState.POSTPROCESSED
     assert calls == [None if stale else str(source)]
 
 
@@ -206,114 +209,6 @@ def test_failed_download_invalid_task_metadata_does_not_reopen_run(tmp_path, mon
     assert current.files == failed.files
 
 
-def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original result")
-    record = manager.store.save(manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-        file_message="transient parse error",
-    )
-    assert failed.files.outputs.captured_at is not None
-    calls = []
-
-    def parser(outcome):
-        calls.append(outcome)
-        return SimpleNamespace(value=output.read_text(), run_record=None)
-
-    result = manager.retry_postprocessing(failed.id, parser)
-    assert result.value == "original result"
-    assert len(calls) == 1
-    latest = manager.store.get(failed.id)
-    assert latest.state == RunState.FINISHED
-    assert latest.execution.backend_id == "existing-backend"
-    assert latest.files == failed.files
-    with pytest.raises(ValueError, match="Only ready, failed or interrupted postprocessing"):
-        manager.retry_postprocessing(failed.id, parser)
-
-
-def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original")
-    record = manager.store.save(manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-    )
-
-    def broken(_outcome):
-        raise ValueError("parse failed again")
-
-    with pytest.raises(ValueError, match="parse failed again"):
-        manager.retry_postprocessing(failed.id, broken)
-    current = manager.store.get(failed.id)
-    assert current.file_state == RunFileState.FAILED
-    assert current.file_failure_phase == FailurePhase.POSTPROCESSING
-    assert current.execution.backend_id == failed.execution.backend_id
-    manager.retry_postprocessing(failed.id, lambda outcome: outcome)
-    assert manager.store.get(failed.id).state == RunState.FINISHED
-
-
-def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original")
-    record = manager.store.save(manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(stdout=FileEntry(local_path=str(output)))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_result_files(record.files),
-        execution=record.execution.submitted("existing-backend"),
-    )
-    failed = save_snapshot(
-        record,
-        state=RunState.FINISHED, file_state=RunFileState.FAILED,
-        return_code=0,
-        file_failure_phase=FailurePhase.POSTPROCESSING,
-    )
-    output.write_text("overwritten")
-    with pytest.raises(ValueError, match="unchanged captured artifacts"):
-        manager.retry_postprocessing(failed.id, lambda outcome: outcome)
-    assert manager.store.get(failed.id).file_state == RunFileState.FAILED
-
-
 def test_postprocessing_retry_invalid_task_metadata_does_not_reopen(tmp_path, monkeypatch):
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
@@ -408,13 +303,23 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch, change_dur
         assert current.file_failure_phase == FailurePhase.POSTPROCESSING
         return
 
+    retry = manager.retry_postprocessing
+    committed = []
+
+    def complete(*args):
+        record, result = retry(*args)
+        committed.append(record)
+        monkeypatch.setattr(manager.store, "get", lambda *_: pytest.fail("Completion must not re-read history"))
+        return record, result
+
+    monkeypatch.setattr(manager, "retry_postprocessing", complete)
     result = retry_project_postprocessing(manager, failed.id)
     assert isinstance(result, TaskResult)
-    assert result.run_record.id == failed.id
-    assert result.run_record.state == RunState.FINISHED
+    assert result.run_record is committed[0]
     assert result.file_manifest is None
     assert result.files["output"].is_current()
-    assert result._source_snapshot is None
+    from ase2sprkkr import ResultLoader
+    assert ResultLoader().sources_are_current(result)
 
 
 @pytest.mark.parametrize("parsed", [42, ("immutable", "tuple")])

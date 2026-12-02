@@ -160,13 +160,24 @@ def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared
         prepared.close()
 
 
-def test_session_result_retains_its_authoritative_run_record(prepared):
+def test_session_result_retains_its_authoritative_run_record(prepared, monkeypatch):
     manager = RunManager(MemoryRunStore())
     runner = prepared.create_run(
         profile=SPRKKRProfile(mpi=False), executor=ExecutionClient(), execution_manager=manager,
     )
+    finalized = runner.callback
+    delivered = []
+
+    def complete(record, result):
+        delivered.append(record)
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "record", property(lambda _: pytest.fail("Completion must use its delivered record")))
+            finalized(record, result)
+
+    runner.callback = complete
     result = runner.run()
     record = manager.store.get(runner.id)
+    assert result.run_record is delivered[0]
     assert result.run_record == record
     assert result.run_record.store is manager.store
     assert record.state is RunState.FINISHED
@@ -189,7 +200,7 @@ def test_raw_cancelled_outcome_reaches_application_callback_without_provenance(p
     outcome = ExecutionOutcome(state=RunState.CANCELLED)
     try:
         # Model the raw terminal result delivered by the execution subsystem.
-        runner.callback(outcome)
+        runner.callback(runner.record, outcome)
         assert completed == [outcome]
         assert not hasattr(outcome, "run_record")
         assert not hasattr(outcome, "file_manifest")

@@ -102,7 +102,6 @@ def _reader_for_record(record, input_file, *, task_definition=None):
 
 def read_outcome(reader, outcome, *, unparsed_record=None):
     """Interpret one captured outcome using a prepared or reconstructed reader."""
-    from .task_result import TaskResult
     try:
         result = reader.read_from_file(
             outcome.output_file,
@@ -119,9 +118,6 @@ def read_outcome(reader, outcome, *, unparsed_record=None):
             unparsed_record.id, exc_info=True,
         )
         result = OutputOnlyResult(unparsed_record, exc)
-    if isinstance(result, TaskResult):
-        if result.run_record is None:
-            result.file_manifest = outcome.files
     return result
 
 
@@ -169,11 +165,10 @@ def attach_project_run(
     # Only immutable task metadata is resolved before acquiring ownership.
     process_result = _result_processor_for_record(record)
 
-    def completed(result):
+    def completed(record, result):
         from .task_result import TaskResult
         if isinstance(result, TaskResult):
-            result.run_record = resolve_record(record, manager.store)
-            result.file_manifest = None
+            result._bind_run_record(record)
         if callback is not None:
             callback(result)
 
@@ -213,10 +208,9 @@ def retry_project_postprocessing(manager, run):
 def _process_project_record(manager, record, processor):
     from .task_result import TaskResult
 
-    result = manager.retry_postprocessing(record, processor)
+    record, result = manager.retry_postprocessing(record, processor)
     if isinstance(result, TaskResult):
-        result.run_record = resolve_record(record, manager.store)
-        result.file_manifest = None
+        result._bind_run_record(record)
     return result
 
 
@@ -239,22 +233,10 @@ def load_project_result(manager, run, *, allow_unparsed=False, restore_missing=F
         # Restore every available file independently. Missing auxiliary files do
         # not invalidate a historical result whose primary output is intact.
         record = manager.retrieve_result_files(record)
-    from .result_loader import ResultLoader
-
     processor = _result_processor_for_record(record, allow_unparsed=allow_unparsed)
-
-    def read(outcome):
-        # Cache evidence describes the files selected before scientific parsing.
-        snapshot = ResultLoader().observe_manifest_sources(outcome.files)
-        result = processor(outcome)
-        result._source_snapshot = snapshot
-        return result
-
     try:
-        result = read_captured_result(record, read, primary_only=True)
+        result = read_captured_result(record, processor, primary_only=True)
     except CapturedResultUnavailable as exc:
         raise ProjectResultUnavailableError(record, str(exc)) from exc
 
-    result.run_record = record
-    result.file_manifest = None
-    return result
+    return result if result.run_record is not None else result._bind_run_record(record)

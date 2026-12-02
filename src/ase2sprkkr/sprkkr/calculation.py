@@ -771,19 +771,18 @@ def _create_sprkkr_run(
             flush_listeners()
             return read_outcome(reader, outcome)
 
-        def finalized(out):
+        def finalized(record, out):
             nonlocal workspace
             from ..outputs.task_result import TaskResult
 
             if isinstance(out, TaskResult):
                 if manager is not None:
-                    out.run_record = runner.record
-                    out.file_manifest = None
+                    out._bind_run_record(record)
                 # Only a successfully published, parsed result may become
                 # the owner of temporary data. On uncertain or failed runs
                 # leave paths available for diagnosis or recovery.
                 if (workspace is not None and runner.exception is None
-                        and runner.record.file_state is RunFileState.POSTPROCESSED):
+                        and record.file_state is RunFileState.POSTPROCESSED):
                     out._own_workspace(workspace)
                     workspace = None
             flush_listeners()

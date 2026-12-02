@@ -684,6 +684,9 @@ def test_source_validation_shared_with_cache_detects_new_missing_file(tmp_path, 
     first = loader.load_file(output)
     assert ResultLoader().sources_are_current(first)
     potential.write_text("now available")
+    assert "open_unverified" in first.files["potential"].actions()
+    assert first.files["potential"].actions_with_reason()[1] == "not_observed_at_import"
+    assert not first.files["potential"].is_current()
     assert not ResultLoader().sources_are_current(first)
     loader.file_operations.invalidate()
     second = loader.load_file(output)

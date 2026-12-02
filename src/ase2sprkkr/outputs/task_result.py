@@ -26,6 +26,20 @@ class OutputMatch(Enum):
     YES = "yes"
 
 
+def run_result_version(record):
+    """Result identity and captured file membership, not transfer diagnostics."""
+    files = record.files
+    def members(entries):
+        return tuple((entry.local_path, entry.kind, entry.version) for entry in entries)
+
+    return (record.id, record.created_at, record.state, record.return_code,
+            record.failure_phase, record.file_state, record.file_failure_phase,
+            record.execution.directory.local, record.metadata.get("ase2sprkkr", {}).get("task"),
+            files.input_path, files.input_declarations is None, members(files.input_members),
+            files.outputs.captured_at is not None, files.outputs.stdout_index,
+            members(files.outputs.entries))
+
+
 class TaskResult:
     """A base class for a result of a runned task (kkrscf executable)"""
 
@@ -48,7 +62,7 @@ class TaskResult:
         self.run_record = None
         self.file_manifest = None
         self._imported_manifest = False
-        self._source_snapshot = None
+        self._input_candidate_snapshot = None
         self.return_code = None
         self._input_parameters = input_parameters
         self._calculator = calculator
@@ -70,6 +84,22 @@ class TaskResult:
         self.input_file = FilePath(input_filename, self.directory) if input_filename is not None else None
         if self.input_file is not None:
             self.files.add_file("input", self.input_file)
+
+    def _bind_run_record(self, record):
+        """Bind committed provenance; return_code remains the parser's exit status."""
+        self.run_record, self.file_manifest = record, None
+        return self
+
+    @property
+    def native_result_version(self):
+        """Parsed evidence, not a live filesystem or native-state observation.
+
+        A late native state refinement alone does not undo a completed parse;
+        the exit code used by the parser must still match the bound record.
+        """
+        record = self.run_record
+        if record is not None and self.return_code == record.return_code:
+            return run_result_version(record)
 
     def _own_workspace(self, workspace):
         """Keep application-owned temporary files until this result is released."""

@@ -1,5 +1,6 @@
 """Result restoration stays in ASE2SPRKKR; the generic manager never parses."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 from ._saved_records import save_snapshot
@@ -88,7 +89,7 @@ def test_from_run_uses_application_adapter(monkeypatch):
 
 def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     manager, record, output = stored_run(tmp_path, file_state=RunFileState.WAITING)
-    expected = object()
+    expected = TaskResult(None, None, tmp_path, output_file=str(output), task_name="DOS")
     readers = []
 
     def reader_factory(run, input_file, **kwargs):
@@ -106,9 +107,22 @@ def test_attach_builds_processor_in_application_layer(monkeypatch, tmp_path):
     assert project_results.attach_project_run(manager, record.id) == "attached"
     assert readers == []
     files = capture_result_files(record.files)
-    assert captured["process_result"](ExecutionOutcome(files=files, return_code=0,
+    assert captured["process_result"](ExecutionOutcome(files=files, return_code=None,
                                                        state=RunState.FINISHED)) is expected
     assert readers == [None]
+    completed = replace(record, state=RunState.FAILED, return_code=7,
+                        file_state=RunFileState.POSTPROCESSED, files=files)
+    monkeypatch.setattr(manager.store, "get", lambda *_: pytest.fail("Completion must not re-read history"))
+    captured["callback"](completed, expected)
+    assert expected.run_record is completed and expected.return_code is None
+    assert expected.native_result_version is None
+    completed = replace(completed, state=RunState.CANCELLED, return_code=None)
+    expected._bind_run_record(completed)
+    assert expected.native_result_version is not None
+    from ase2sprkkr import ResultLoader
+    assert ResultLoader().sources_are_current(expected)
+    output.write_text("changed")
+    assert not ResultLoader().sources_are_current(expected)
 
 
 def test_prepared_files_use_local_processor_without_backend(monkeypatch, tmp_path):
