@@ -110,3 +110,5 @@ def test_common_from_atoms_uses_concrete_subclasses():
     embedded = Potential.from_atoms(cluster_atoms)
     assert isinstance(embedded, EmbeddedPotential)
     assert embedded.host is host
+    assert Potential.from_atoms(cluster_atoms) is embedded
+    assert not embedded.is_scf_converged()
