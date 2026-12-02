@@ -177,13 +177,13 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path, monk
     parameters.CONTROL.POTFIL = "sample.pot"
     original.write_text(parameters.to_string(validate=False))
     replacement.write_text(parameters.to_string(validate=False))
-    original_version = FileVersion.capture(original, strict=True)
-    output.write_text("FILES:\n\ninput : run.inp\n\n")
+    original_version = FileVersion.capture(original, require_digest=True)
+    output.write_text("FILES:\n\ninput : run.inp\noutput : unrelated.out\n\n")
     files = FileManifest(
         input_path=original, input_declarations=None,
         input_members=(FileEntry(original, version=original_version),),
         outputs=OutputFiles(
-            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, strict=True)),),
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
             stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
@@ -203,3 +203,4 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path, monk
     assert result.input_parameters is None
     assert result.path_to("input") == str(original)
     assert result.input_parameters_file is None
+    assert result.path_to("output") == str(output)

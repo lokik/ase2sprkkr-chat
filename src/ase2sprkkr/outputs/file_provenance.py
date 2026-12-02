@@ -160,9 +160,7 @@ def import_declarations(result, parameters, declarations):
     def absolute(value):
         return os.path.abspath(directory / Path(os.fspath(value)).expanduser())
 
-    output = result.path_to("output") if "output" in result.files else None
-    if result.output_file is not None and absolute(result.output_file) != output:
-        raise ValueError("An imported manifest must refer to the parsed OUT")
+    output = os.fspath(result.output_file) if result.output_file is not None else None
     from ..input_parameters.task_file import as_file_spec
 
     # Resolve declaration paths once, before comparing native file references.
