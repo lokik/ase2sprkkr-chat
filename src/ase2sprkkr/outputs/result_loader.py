@@ -216,8 +216,7 @@ class ResultLoader:
             # the already selected input by the reader. Association must not
             # start another native-input parse.
             return
-        if (result._input_parameters is not None
-                or result.__dict__.get("input_parameters") is not None):
+        if result.known_input_parameters is not None:
             return
         explicit = "input" in result.files
         if explicit:
