@@ -184,8 +184,8 @@ def _ase_config(monkeypatch, path):
     monkeypatch.setenv("ASE_CONFIG_PATH", str(path))
     parser = configparser.ConfigParser()
     parser.read(path)
-    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config",
-                        staticmethod(lambda: SimpleNamespace(parser=parser)))
+    external = SimpleNamespace(parser=parser)
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config", staticmethod(lambda: external))
     return definition.create_object()
 
 
