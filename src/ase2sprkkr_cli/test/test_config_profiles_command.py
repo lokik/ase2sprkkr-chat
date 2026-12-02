@@ -38,48 +38,22 @@ def _run_with_config(monkeypatch, config, *argv):
     return saved
 
 
-def test_config_set_creates_profile_field(monkeypatch):
+@pytest.mark.parametrize("mapping", [False, True])
+def test_config_set_creates_profile(monkeypatch, mapping):
     config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster.mpi",
-        "8",
-    )
-
-    assert config.profiles["cluster"].mpi() == 8
-    assert len(saved) == 1
-
-
-def test_config_set_creates_whole_profile_from_yaml_mapping(monkeypatch):
-    config = definition.create_object()
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster",
-        "{mpi: 8, executable_dir: /blablabla}",
-    )
-
+    field, value = ("profiles.cluster", "{mpi: 8, executable_dir: /blablabla}") if mapping else ("profiles.cluster.mpi", "8")
+    saved = _run_with_config(monkeypatch, config, "--set", field, value)
     profile = config.profiles["cluster"]
     assert profile.mpi() == 8
-    assert profile.executable_dir() == "/blablabla"
+    if mapping:
+        assert profile.executable_dir() == "/blablabla"
     assert len(saved) == 1
 
 
 def test_config_set_profile_is_atomic_on_invalid_member(monkeypatch, capsys):
     config = definition.create_object()
 
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--set",
-        "profiles.cluster",
-        "{mpi: 8, executble_dir: /typo}",
-    )
+    saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster", "{mpi: 8, executble_dir: /typo}")
 
     assert "cluster" not in config.profiles
     assert saved == []
@@ -132,42 +106,21 @@ def test_config_set_profile_mapping_updates_existing_profile(monkeypatch):
     assert len(saved) == 1
 
 
-def test_config_unset_removes_named_profile(monkeypatch):
+@pytest.mark.parametrize("default", [False, True])
+def test_config_unset_profile_or_field(monkeypatch, default):
     config = definition.create_object()
-    config.profiles.set(
-        {
-            "cluster": {"mpi": 8},
-            "local": {"mpi": 4},
-        },
-        unknown="fail",
-    )
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--unset",
-        "profiles.cluster",
-    )
-
-    assert "cluster" not in config.profiles
-    assert config.profiles["local"].mpi() == 4
-    assert saved == [{"profiles": {"local": {"mpi": 4}}}]
-
-
-def test_config_unset_profile_field_preserves_empty_default_profile(monkeypatch):
-    config = definition.create_object()
-    config.profiles.set({"cluster": {"mpi": 8}}, unknown="fail")
-    config.default_profile.set("cluster")
-
-    saved = _run_with_config(
-        monkeypatch,
-        config,
-        "--unset",
-        "profiles.cluster.mpi",
-    )
-
-    assert config.profiles["cluster"].mpi() == "auto"
-    assert saved == [{"default_profile": "cluster", "profiles": {"cluster": {}}}]
+    config.profiles.set({"cluster": {"mpi": 8}, **({} if default else {"local": {"mpi": 4}})}, unknown="fail")
+    if default:
+        config.default_profile.set("cluster")
+    field = "profiles.cluster.mpi" if default else "profiles.cluster"
+    saved = _run_with_config(monkeypatch, config, "--unset", field)
+    if default:
+        assert config.profiles["cluster"].mpi() == "auto"
+        assert saved == [{"default_profile": "cluster", "profiles": {"cluster": {}}}]
+    else:
+        assert "cluster" not in config.profiles
+        assert config.profiles["local"].mpi() == 4
+        assert saved == [{"profiles": {"local": {"mpi": 4}}}]
 
 
 def test_config_unset_rejects_reserved_profile(monkeypatch, capsys):
@@ -200,30 +153,10 @@ def test_config_unset_rejects_explicit_default_profile(monkeypatch, capsys):
     assert config.default_profile() == "cluster"
     assert saved == []
     assert "default execution profile" in capsys.readouterr().out
-
-
-def test_config_unset_default_profile_allows_later_profile_removal(monkeypatch):
-    config = definition.create_object()
-    config.profiles.set({"cluster": {"mpi": 8}}, unknown="fail")
-    config.default_profile.set("cluster")
-
-    first_save = _run_with_config(
-        monkeypatch,
-        config,
-        "--unset",
-        "default_profile",
-    )
-    second_save = _run_with_config(
-        monkeypatch,
-        config,
-        "--unset",
-        "profiles.cluster",
-    )
-
+    for field in ("default_profile", "profiles.cluster"):
+        assert len(_run_with_config(monkeypatch, config, "--unset", field)) == 1
     assert config.default_profile() is None
     assert "cluster" not in config.profiles
-    assert len(first_save) == 1
-    assert len(second_save) == 1
 
 
 def test_config_list_profiles_marks_explicit_default(monkeypatch, capsys):
@@ -244,21 +177,22 @@ def test_config_list_profiles_marks_explicit_default(monkeypatch, capsys):
     assert "local" in output
     assert saved == []
 
-def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeypatch):
+def _ase_config(monkeypatch, path):
     import configparser
     from ase2sprkkr.profiles import ProfilesConfigurationContainer
 
-    path = tmp_path / "ase.ini"
-    path.write_text("[espresso]\ncommand = pw.x\n\n[sprkkr]\ncommand = /old/kkrscf_v7\nmpi = 4\n")
     monkeypatch.setenv("ASE_CONFIG_PATH", str(path))
     parser = configparser.ConfigParser()
     parser.read(path)
-    external = SimpleNamespace(parser=parser)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer, "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config",
+                        staticmethod(lambda: SimpleNamespace(parser=parser)))
+    return definition.create_object()
+
+
+def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeypatch):
+    path = tmp_path / "ase.ini"
+    path.write_text("[espresso]\ncommand = pw.x\n\n[sprkkr]\ncommand = /old/kkrscf_v7\nmpi = 4\n")
+    config = _ase_config(monkeypatch, path)
     assert config.profiles.resolve_name() == "ase"
 
     saved = _run_with_config(
@@ -280,17 +214,8 @@ def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeyp
 
 
 def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
-    import configparser
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
     target = tmp_path / "config" / "ase.ini"
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
-    external = SimpleNamespace(parser=configparser.ConfigParser())
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer, "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
+    config = _ase_config(monkeypatch, target)
     saved = _run_with_config(
         monkeypatch, config, "--set", "profiles.default.executable_dir", "/installed"
     )
@@ -301,20 +226,9 @@ def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
 
 
 def test_ase_profile_cli_updates_other_values_and_unsets(tmp_path, monkeypatch):
-    import configparser
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
     target = tmp_path / "ase.ini"
     target.write_text("[sprkkr]\ncommand = /opt/kkrscf\nmpi = 8\n")
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
-    parser = configparser.ConfigParser()
-    parser.read(target)
-    external = SimpleNamespace(parser=parser)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer, "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
+    config = _ase_config(monkeypatch, target)
 
     assert not _run_with_config(
         monkeypatch, config, "--set", "profiles.ase.mpi", "false"
@@ -329,21 +243,10 @@ def test_ase_profile_cli_updates_other_values_and_unsets(tmp_path, monkeypatch):
 
 
 def test_ase_profile_cli_invalid_value_keeps_file_and_yaml(tmp_path, monkeypatch, capsys):
-    import configparser
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
     target = tmp_path / "ase.ini"
     original = "[sprkkr]\ncommand = /opt/kkrscf\nmpi = 4\n"
     target.write_text(original)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
-    parser = configparser.ConfigParser()
-    parser.read(target)
-    external = SimpleNamespace(parser=parser)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer, "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
+    config = _ase_config(monkeypatch, target)
     saved = _run_with_config(
         monkeypatch, config, "--set", "profiles.ase.not_an_option", "4"
     )
@@ -378,8 +281,6 @@ def test_cli_system_flag_requires_ase_profile(monkeypatch, capsys):
 def test_cli_system_option_is_forwarded_to_ase_writer(
     tmp_path, monkeypatch,
 ):
-    import configparser
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
     from ase2sprkkr import ase_profile_storage as storage
 
     system_dir = tmp_path / "etc"
@@ -388,16 +289,7 @@ def test_cli_system_option_is_forwarded_to_ase_writer(
     system_config.write_text("[sprkkr]\ncommand = /old/kkrscf\n")
     monkeypatch.setattr(storage.sys, "platform", "linux")
     monkeypatch.setattr(storage, "_SYSTEM_CONFIG_DIRECTORY", system_dir)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(system_config))
-    parser = configparser.ConfigParser()
-    parser.read(system_config)
-    external = SimpleNamespace(parser=parser)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
+    config = _ase_config(monkeypatch, system_config)
 
     # Normal CLI writes cannot modify a system-only configuration.
     saved = _run_with_config(
@@ -423,5 +315,3 @@ def test_cli_rejects_undocumented_system_wide_alias():
 
 def test_cli_accepts_system_flag():
     assert _args("--system", "--set", "profiles.ase.mpi", "4").system is True
-
-
