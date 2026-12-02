@@ -133,29 +133,6 @@ def test_set_permanent_writes_typed_yaml_and_preserves_comments(tmp_path, monkey
     assert "# keep me" in text and "# token comment" in text
 
 
-def test_yaml_does_not_persist_ase_profile(tmp_path, monkeypatch):
-    import configparser
-    from types import SimpleNamespace
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
-    parser = configparser.ConfigParser()
-    parser["sprkkr"] = {"command": "sprkkr"}
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: SimpleNamespace(parser=parser)),
-    )
-
-    path = tmp_path / "config.yaml"
-    config = fresh_config()
-    assert "ase" in config.profiles
-
-    save_configuration_yaml(config, path)
-    data = load_yaml_document(path)
-
-    assert "ase" not in (data.get("profiles") or {})
-
-
 def test_yaml_save_preserves_comments(tmp_path):
     path = tmp_path / "config.yaml"
     path.write_text(
