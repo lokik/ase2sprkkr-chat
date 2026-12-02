@@ -96,7 +96,7 @@ def test_ambiguous_legacy_output_detection_is_rejected(tmp_path, monkeypatch, ma
     package = _reader_package(
         tmp_path,
         monkeypatch,
-        "_ase2sprkkr_reader_registry_detect_ambiguous",
+        "_ase2sprkkr_reader_registry_detect_ambiguous_" + ("strong" if match_result == "True" else "weak"),
         {
             name: (
                 "from ase2sprkkr.outputs.task_result import KkrOutputReader, OutputMatch\n"

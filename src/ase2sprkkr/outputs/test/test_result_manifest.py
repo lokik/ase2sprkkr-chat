@@ -18,11 +18,11 @@ def _result(tmp_path):
 
 
 def test_task_result_manifest_uses_native_files_section(tmp_path):
-    result = _result(tmp_path)
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
     inputs = {"run.inp", "start.pot"}
     outputs = {"start.pot_new", "run_DOS.dos"}
     for present in (False, True):
+        result = _result(tmp_path)
         if present:
             for name in inputs | outputs:
                 (tmp_path / name).write_text(name, encoding="utf-8")
