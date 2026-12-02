@@ -132,6 +132,7 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
         "    # keep broken profile\n"
         "    mpi:\n"
         "      nonsense: true\n"
+        "    obsolete_garbage: keep-me\n"
         "unknown_future_option:\n"
         "  value: 17\n"
         "nomad:\n"
@@ -169,30 +170,14 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
     if local_preexisting:
         assert "# executable installation" in text
 
-
-def test_explicit_valid_profile_replaces_invalid_raw_profile(tmp_path):
-    path = tmp_path / "config.yaml"
-    path.write_text(
-        "profiles:\n"
-        "  cluster:\n"
-        "    mpi:\n"
-        "      nonsense: true\n"
-        "    obsolete_garbage: keep-me\n",
-        encoding="utf8",
-    )
-
-    document = load_yaml_document(path)
-    config = fresh_config()
-    with pytest.warns(YamlConfigurationWarning):
-        load_configuration_yaml(config, path)
-
-    profile = config.profiles.add("cluster")
+    # Once explicitly repaired, the invalid raw entry must be replaced rather than merged.
+    profile = config.profiles.add("broken")
     profile.mpi.set(6)
     profile.executable_dir.set("/opt/sprkkr")
-    save_configuration_yaml(config, path, document)
+    save_configuration_yaml(config, path, data)
 
     data = load_yaml_document(path)
-    assert data["profiles"]["cluster"] == {
+    assert data["profiles"]["broken"] == {
         "mpi": 6,
         "executable_dir": "/opt/sprkkr",
     }
