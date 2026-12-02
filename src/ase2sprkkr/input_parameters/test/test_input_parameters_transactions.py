@@ -225,7 +225,7 @@ def test_savepoint_rollback_and_coalesced_hooks():
     assert ConfigurationTransaction.current(parameters) is None
 
 
-def test_unknown_member_is_validated_before_commit():
+def test_custom_member_validation_and_removal():
     section = cd.InputSectionDefinition("CONTROL", [V("KNOWN", 1)])
     section.custom_class = CustomOption.factory(V, int)
     definition = cd.InputParametersDefinition([section])
@@ -239,20 +239,19 @@ def test_unknown_member_is_validated_before_commit():
                            retain_invalid="none", report_invalid="ignore")
     assert "EXTRA" not in parameters.CONTROL
 
-    def reject_extra(_root, values, _why):
-        if "EXTRA" in values["CONTROL"]:
+    def reject_extra(root, values, _why):
+        if "EXTRA" in root or "EXTRA" in values["CONTROL"]:
             return DataValidityError("custom member rejected")
 
     definition.validators = (reject_extra,)
     with pytest.raises(DataValidityError, match="custom member rejected"):
         parameters.CONTROL.add("EXTRA", 2)
     assert "EXTRA" not in parameters.CONTROL
+    with pytest.raises(DataValidityError, match="custom member rejected"):
+        parameters.add("EXTRA")
+    assert "EXTRA" not in parameters
 
-
-def test_only_custom_sections_and_values_can_be_removed():
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("KNOWN", 1)]}
-    ).create_object()
+    definition.validators = ()
     parameters.CONTROL.add("EXTRA", 2)
     parameters.add("CUSTOM", {"X": 3})
     assert parameters.CONTROL.EXTRA() == 2

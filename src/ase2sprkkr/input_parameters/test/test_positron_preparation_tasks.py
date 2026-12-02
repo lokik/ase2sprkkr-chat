@@ -33,9 +33,10 @@ def test_defaults_and_discovery(p, tmp_path):
         assert q.TASK.TASK() == p.task_name
         assert pickle.loads(pickle.dumps(q)).to_string() == text
     assert q.task_definition.mpi is False
+    assert q.TASK.POSVC() == "BM"
 
 
-@pytest.mark.parametrize("posvc", ["BM", "DR", "IPM"])
+@pytest.mark.parametrize("posvc", ["DR", "IPM"])
 def test_posvc(p, posvc):
     p.TASK.POSVC.set(posvc)
     with warnings.catch_warnings():
