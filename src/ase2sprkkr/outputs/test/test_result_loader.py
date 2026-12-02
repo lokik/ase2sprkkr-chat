@@ -363,14 +363,16 @@ def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch)
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
         lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
     ))
-    assert loader.find_outputs(tmp_path) == (first, second)
     missing = tmp_path / "missing.out"
-    batch = loader.load_files((first, missing, second))
+    with loader._filesystem_batch():
+        assert loader.find_outputs(tmp_path) == (first, second)
+        batch = loader.load_files((first, missing, second))
+        assert scans == [tmp_path]
     assert len(batch.results) == 2 and len(batch.failures) == 1
     assert batch.failures[0].path == missing
     assert all(result.task_name == "dos" for result in batch.results)
     assert loader.load_file(first) is batch.results[0]
-    assert scans == [tmp_path] and not invalidations
+    assert not invalidations
     third = _output(tmp_path / "third.out", scf=False)
     assert loader.find_outputs(tmp_path) == (first, second)
     operations.invalidate()
