@@ -114,11 +114,14 @@ def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
     )
     original = file.RAW_DATA().copy()
 
-    for scaled in (2 * file, file * 2, file / 2, file + file):
+    for scaled, factor in ((2 * file, 2), (file * 2, 2), (file / 2, .5), (file + file, 2)):
         # The intensity channels change, but the original geometry does not.
         np.testing.assert_array_equal(scaled.ENERGY(), file.ENERGY())
         np.testing.assert_array_equal(scaled.THETA(), file.THETA())
         np.testing.assert_array_equal(scaled.K(), file.K())
+        np.testing.assert_array_equal(scaled.DETERMINANT(), file.DETERMINANT())
+        for channel in ("TOTAL", "UP", "DOWN"):
+            np.testing.assert_allclose(scaled[channel](), factor * file[channel]())
         up, down = scaled.UP(), scaled.DOWN()
         expected = np.divide(
             up - down, up + down, out=np.zeros_like(up), where=(up + down) != 0,
