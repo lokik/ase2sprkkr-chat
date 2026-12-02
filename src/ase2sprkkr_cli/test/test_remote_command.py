@@ -63,9 +63,10 @@ def test_direct_follow_accepts_both_stream_paths(monkeypatch, paths_first):
 
     calls = []
     async def follow(self, operation, identifier, callback, **kwargs):
+        from kkrunner.execution import ExecutionStatus, RunState
         assert operation.method == "follow"
         calls.append(kwargs)
-        return {"state": "finished"}
+        return ExecutionStatus(RunState.FINISHED), {"output_drained": True}
     monkeypatch.setattr(LocalTarget, "follow", follow)
     paths = ("--stdout-path", "stdout.out", "--stderr-path", "stderr.out")
     identity = ("--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"}))

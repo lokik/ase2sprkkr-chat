@@ -130,7 +130,7 @@ def test_failed_download_recovery(tmp_path, monkeypatch, broken_processor):
         processing_required=True,
     ))
     record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
+        record, state=RunState.FINISHED, file_state=RunFileState.FINALIZING, execution=record.execution.submitted("existing-backend-id")
     )
     failed = save_snapshot(
         record,

@@ -268,10 +268,9 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
             project_results.load_project_result(manager, record.id)
 
 
-@pytest.mark.parametrize("file_state", [RunFileState.DISCOVERING, RunFileState.COLLECTING])
-def test_attach_rejects_files_only_finalization(tmp_path, file_state):
+def test_attach_rejects_files_only_finalization(tmp_path):
     record = replace(_record(tmp_path, "DOS", input_definition="dos"),
-                     state=RunState.FINISHED, file_state=file_state)
+                     state=RunState.FINISHED, file_state=RunFileState.FINALIZING)
     with pytest.raises(ProjectResultUnavailableError, match="use finish_project_files"):
         attach_project_run(_Manager(record), record.id)
 
