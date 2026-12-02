@@ -50,13 +50,15 @@ class SPC:
     def KY(self): return self._field(1)
 
 
-@pytest.mark.parametrize("mode,np_", [("energy",1),("kx_ky",2)])
+@pytest.mark.parametrize("mode,np_", [("energy",1),("energy",2),("energy",3),("kx_ky",2)])
 def test_native_modes(tmp_path, mode, np_):
     spc=SPC(mode,np_)
     dest=tmp_path/"map.nxs"
     with pytest.warns(UserWarning,match="No SPR-KKR input"):
         assert write_arpes_nexus(spc,dest)==dest
-    expected = (2, 3) if mode == "energy" else (np_, 3)
+    expected=(2,np_,3) if mode=="energy" and np_>1 else (
+        (2,3) if mode=="energy" else (np_,3)
+    )
     with h5py.File(dest) as f:
         assert f.attrs["file_name"] == dest.name
         data=f["entry/data"]
@@ -81,11 +83,89 @@ def test_native_modes(tmp_path, mode, np_):
             assert data["energy"].attrs["units"]=="eV"
             assert data["k_parallel"].attrs["units"] == "1/angstrom"
             assert "native_units" not in data["k_parallel"].attrs
-            assert list(data.attrs["axes"]) == ["energy", "theta"]
+            axes = ["energy", "azimuth_index", "theta"] if np_ > 1 else ["energy", "theta"]
+            assert list(data.attrs["axes"]) == axes
             assert data.attrs["energy_indices"] == 0
-            assert data.attrs["theta_indices"] == 1
-            np.testing.assert_array_equal(data["energy"], spc.ENERGY()[:, 0])
-            np.testing.assert_array_equal(data["theta"], spc.THETA()[0, :])
+            assert data.attrs["theta_indices"] == len(axes) - 1
+            np.testing.assert_array_equal(data["energy"], spc.ENERGY().reshape(spc.ne, -1)[:, 0])
+            np.testing.assert_array_equal(data["theta"], spc.THETA().reshape(-1, spc.nt)[0])
+            if np_ > 1:
+                assert list(data.attrs["default_slice"]) == [".", "0", "."]
+                assert "interpretation" not in data["data"].attrs
+                assert data["azimuth_index"].attrs["units"] == "1"
+                assert "Zero-based" in data["azimuth_index"].attrs["long_name"]
+            assert [data["data"].dims[i].label for i in range(len(axes))] == axes
+            assert [list(data["data"].dims[i]) for i in range(len(axes))] == [[axis] for axis in axes]
+
+
+@pytest.mark.parametrize("from_file", (False, True))
+def test_original_input_provenance_and_metadata(tmp_path, monkeypatch, from_file):
+    from types import SimpleNamespace
+    from ase2sprkkr.input_parameters.input_parameters import InputParameters
+
+    values = {
+        "TASK": dict(INPVER=1, STRVER=1, MILLER_HKL=[1, 0, 0], CRYS_VECS=True, IQ_AT_SURF=2),
+        "ENERGY": dict(EWORK_EV=4.5, IMV_FIN_EV=0.05),
+        "SPEC_PH": dict(EPHOT=21.2, THETA=33., PHI=14., POL_P="P", ALQ=45.),
+        "SPEC_EL": dict(KA=[.3, .4], K1=[1.5, 0.], K2=[.5, 2.], NK1=3, NK2=2,
+                        K3=[1., 0.], K4=[0., 1.], NK3=7, NK4=8, TYP=3, ISTR=[1, 2], POL0=[0, 0, 1]),
+        "SPEC_STR": dict(NLAT_G_VEC=57, TRANSP_BAR=False),
+    }
+    parameters = SimpleNamespace(
+        **{section: SimpleNamespace(**{key: lambda v=value: v for key, value in options.items()})
+           for section, options in values.items()},
+        to_string=lambda *, validate: "TASK ARPES",
+    )
+    source = tmp_path / "correct.inp"
+    if from_file:
+        source.write_text("TASK ARPES\n", encoding="utf-8")
+
+        def read(cls, path):
+            assert Path(path) == source
+            return parameters
+
+        monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
+        kwargs = dict(input_file=source, input_parameters=object())
+    else:
+        kwargs = dict(input_parameters=parameters)
+    dest = tmp_path / "metadata.nxs"
+    spc = SPC("kx_ky", 2)
+    write_arpes_nexus(spc, dest, **kwargs)
+    with h5py.File(dest) as f:
+        provenance = f["entry/calculation/parameters"]
+        assert provenance["sprkkr_input"].asstr()[()] == ("TASK ARPES\n" if from_file else "TASK ARPES")
+        if from_file:
+            assert provenance["source_file"].asstr()[()] == str(source)
+        original = f["entry/calculation/original_input"]
+        for path, value in {
+            "TASK/MILLER_HKL": [1, 0, 0], "TASK/CRYS_VECS": True, "TASK/IQ_AT_SURF": 2,
+            "SPEC_EL/KA": [.3, .4], "SPEC_EL/K1": [1.5, 0.], "SPEC_EL/K2": [.5, 2.],
+            "SPEC_EL/NK1": 3, "SPEC_EL/NK2": 2, "SPEC_EL/K3": [1., 0.], "SPEC_EL/K4": [0., 1.],
+            "SPEC_EL/NK3": 7, "SPEC_EL/NK4": 8, "SPEC_EL/TYP": 3,
+            "SPEC_STR/NLAT_G_VEC": 57, "SPEC_STR/TRANSP_BAR": False,
+        }.items():
+            np.testing.assert_array_equal(original[path], value)
+        assert "CRYS_VEC" not in original["TASK"]
+        assert original["SPEC_EL"].attrs["NX_class"] == "NXcollection"
+        for path in ("ENERGY/EWORK_EV", "ENERGY/IMV_FIN_EV", "SPEC_PH/EPHOT"):
+            assert original[path].attrs["units"] == "eV"
+        assert original["SPEC_PH/THETA"].attrs["units"] == "degree"
+        instrument = f["entry/instrument"]
+        assert instrument["source/energy"][()] == pytest.approx(21.2)
+        assert instrument["source/energy"].attrs["units"] == "eV"
+        assert instrument["photon_geometry/theta"].attrs["units"] == "degree"
+        assert instrument["photon_geometry/phi"].attrs["long_name"]
+        sample = f["entry/sample"]
+        assert sample["work_function"][()] == pytest.approx(4.5)
+        assert sample["work_function"].attrs["units"] == "eV"
+        np.testing.assert_array_equal(sample["miller_hkl"], [1, 0, 0])
+        data = f["entry/data"]
+        assert "k_basis" not in data
+        assert data.attrs["scan_definition"] == "../calculation/original_input/SPEC_EL"
+        assert list(data.attrs["axes"]) == ["k_y", "k_x"]
+        assert [list(data["data"].dims[i]) for i in range(2)] == [["k_y"], ["k_x"]]
+        np.testing.assert_array_equal(data["k_x"], spc.KX()[0])
+        np.testing.assert_array_equal(data["k_y"], spc.KY()[:, 0])
 
 
 def test_explicit_invalid_input_raises(tmp_path):
@@ -95,7 +175,8 @@ def test_explicit_invalid_input_raises(tmp_path):
     assert not (tmp_path/"no.nxs").exists()
 
 
-def test_companion_autodetection(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ambiguous", (False, True))
+def test_companion_autodetection(tmp_path, monkeypatch, ambiguous):
     from ase2sprkkr.input_parameters.input_parameters import InputParameters
     p = tmp_path / "Run_ARPES_data.spc"
     p.touch()
@@ -107,14 +188,16 @@ def test_companion_autodetection(tmp_path, monkeypatch):
         def to_string(self, *, validate): return "TASK ARPES"
     monkeypatch.setattr(InputParameters, "from_file", classmethod(lambda cls, f: Parameters()))
     out = tmp_path / "detected.nxs"
-    write_arpes_nexus(spc, out)
-    with h5py.File(out) as f:
-        assert f["entry/calculation/parameters/source_file"].asstr()[()] == str(inp)
-
-    # A second candidate must disable guessing, even after a successful export.
-    (tmp_path / "Run.in").touch()
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "ambiguous.nxs")
+    if ambiguous:
+        (tmp_path / "Run.in").touch()
+        with pytest.warns(UserWarning, match="No SPR-KKR input"):
+            write_arpes_nexus(spc, out)
+        with h5py.File(out) as f:
+            assert "original_input" not in f["entry/calculation"]
+    else:
+        write_arpes_nexus(spc, out)
+        with h5py.File(out) as f:
+            assert f["entry/calculation/parameters/source_file"].asstr()[()] == str(inp)
 
 
 def test_atomic_output_on_failure(tmp_path):
@@ -129,46 +212,6 @@ def test_atomic_output_on_failure(tmp_path):
     assert list(tmp_path.iterdir())==[target]
 
 
-@pytest.mark.parametrize("filename,mode", [
-    ("WSe2_ARPES.spc", "energy"),
-    ("Mo2Se4_ARPES_ARPES_data.spc", "energy"),
-    ("Au_kx_ky_ARPES_data.spc", "kx_ky"),
-])
-def test_native_spectrum_export(tmp_path, filename, mode):
-    from ase2sprkkr.result_files import ResultFile
-    source = Path(__file__).resolve().parents[1] / "examples" / filename
-    spc = ResultFile.from_file(str(source), try_only="spc")
-    assert spc.MODE() == mode
-    assert spc.RAW_DATA().shape[1] == (7 if mode == "kx_ky" else 8)
-    if filename == "WSe2_ARPES.spc":
-        # At fixed theta, the free-electron dispersion independently fixes k units.
-        assert spc.NP() == 1
-        # The NT points at each energy have the same polar angles.
-        last_angle_per_energy = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
-        assert np.allclose(last_angle_per_energy[:, 0], 20)
-        angle = np.deg2rad(last_angle_per_energy[:, 0])
-        k_parallel = last_angle_per_energy[:, 6]
-        kinetic_energy = 3.80998212 * (k_parallel / np.sin(angle))**2
-        initial_energy = last_angle_per_energy[:, 1]
-        slope = np.polyfit(initial_energy, kinetic_energy, 1)[0]
-        assert slope == pytest.approx(1.0, abs=0.002)
-        # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
-        assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
-    out = tmp_path / "native.nxs"
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        spc.to_nexus(out)
-    with h5py.File(out) as f:
-        data = f["entry/data"]
-        assert data.attrs["sprkkr_mode"] == mode
-        np.testing.assert_array_equal(data["data"], spc.TOTAL())
-        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
-        if mode == "energy":
-            ds = data["k_parallel"]
-            assert ds.attrs["units"] == "1/angstrom"
-            assert "native_units" not in ds.attrs
-            np.testing.assert_array_equal(ds, spc.K())
-
-
 def test_independent_nexus_reader(tmp_path):
     nxopen = pytest.importorskip("nexusformat.nexus").nxopen
     dest=tmp_path/"reader.nxs"
@@ -177,6 +220,53 @@ def test_independent_nexus_reader(tmp_path):
     with nxopen(str(dest)) as root:
         assert root.get_default().nxsignal.shape==(2,3)
 
+
+def test_arpes_static_azimuth_selection(tmp_path, monkeypatch):
+    """Multiple file slices and live mode must share the same plotting path."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from ase2sprkkr.result_files.definitions.spc import ARPESResultFile
+    # Use a minimal adapted object to exercise the NP>1 branch without
+    # creating a large file or launching a GUI.
+    class Value:
+        def __init__(self, value, name): self.value, self.name = value, name
+        def __call__(self): return self.value
+        def plot(self, **kwargs): return kwargs
+    class PlotResult:
+        MODE = lambda self: "energy"
+        NP = lambda self: 5
+        NT = lambda self: 3
+        TOTAL = Value(np.zeros((2, 5, 3)), "TOTAL")
+        UP = Value(np.zeros((2, 5, 3)), "UP")
+        DOWN = Value(np.zeros((2, 5, 3)), "DOWN")
+        POLARIZATION = Value(np.zeros((2, 5, 3)), "POLARIZATION")
+
+    calls = []
+    def record(option, **kwargs):
+        calls.append(kwargs)
+    for val in (PlotResult.TOTAL, PlotResult.UP, PlotResult.DOWN, PlotResult.POLARIZATION):
+        monkeypatch.setattr(val, "plot", lambda **kwargs: calls.append(kwargs))
+    ARPESResultFile.plot(PlotResult(), filename=tmp_path / "one.png", dpi=50, live=False)
+    assert len(calls) == 4
+    assert all(item["azimuth_indices"] == (0,) for item in calls)
+    calls.clear()
+    ARPESResultFile.plot(
+        PlotResult(), filename=tmp_path / "three.png", dpi=50, live=False, azimuths=3
+    )
+    assert len(calls) == 12
+    assert [calls[i]["azimuth_indices"] for i in (0, 4, 8)] == [(0,), (2,), (4,)]
+    calls.clear()
+    ARPESResultFile.plot(
+        PlotResult(), filename=tmp_path / "angles.png", dpi=50,
+        live=False, azimuths=[15., 45.], phi_range=(0., 60.)
+    )
+    assert [calls[i]["azimuth_indices"] for i in (0, 4)] == [(1,), (3,)]
+    calls.clear()
+    ARPESResultFile.plot(PlotResult(), show=False, live=True)
+    assert len(calls) == 4
+    assert all(item["azimuth_indices"] == (0, 1, 2, 3, 4) for item in calls)
+    plt.close("all")
 
 
 def test_colormesh_callable_controls_shared():
@@ -256,11 +346,11 @@ def test_static_separate_plots_with_callable_data(tmp_path):
     plt.close("all")
 
 
-@pytest.mark.parametrize("small_offset", [False, True])
-def test_nonseparable_k_grid_preserves_native_coordinates(tmp_path, small_offset):
+@pytest.mark.parametrize("small_offset", (False, True))
+def test_nonseparable_k_grid_retains_native_coordinates(tmp_path, small_offset):
     spc = SPC("kx_ky", 2 if small_offset else 3)
     if small_offset:
-        # np.allclose would silently drop this native offset.
+        # Even an offset smaller than np.allclose's tolerance must be retained.
         spc.raw[spc.NT(), 0] += 1e-10
     else:
         for i in range(spc.NP()):
@@ -268,54 +358,36 @@ def test_nonseparable_k_grid_preserves_native_coordinates(tmp_path, small_offset
                 n = i * spc.NT() + j
                 spc.raw[n, 0] = j + 0.3 * i
                 spc.raw[n, 1] = i + 0.2 * j
-    dest = tmp_path / "nonseparable.nxs"
+    dest = tmp_path / "coupled.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
         write_arpes_nexus(spc, dest)
     with h5py.File(dest) as f:
         group = f["entry/data"]
         assert list(group.attrs["axes"]) == ["k_y", "k_x"]
         assert list(group.attrs["k_x_indices"]) == [0, 1]
+        assert group["k_x"].shape == spc.TOTAL().shape
         assert "coordinate_warning" not in group.attrs
         for axis in ("k_x", "k_y"):
             assert group[axis].attrs["units"] == "1/angstrom"
-        np.testing.assert_array_equal(group["data"], spc.TOTAL())
         np.testing.assert_array_equal(group["k_x"], spc.KX())
-        assert group["k_x"].shape == spc.TOTAL().shape
         if small_offset:
             assert group["k_y"].shape == (spc.NP(),)
             assert group.attrs["k_y_indices"] == 0
+            np.testing.assert_array_equal(group["k_y"], spc.KY()[:, 0])
             assert group["k_x"][1, 0] != group["k_x"][0, 0]
         else:
             assert list(group.attrs["k_y_indices"]) == [0, 1]
-            np.testing.assert_array_equal(group["k_y"], spc.KY())
             assert group["k_y"].shape == spc.TOTAL().shape
+            np.testing.assert_array_equal(group["k_y"], spc.KY())
+            assert group["k_x"][1, 1] == pytest.approx(1.3)
+            assert group["k_y"][1, 1] == pytest.approx(1.2)
             assert [group["data"].dims[i].label for i in range(2)] == ["k_y", "k_x"]
-            assert all(not list(group["data"].dims[i]) for i in range(2))
+            assert [list(group["data"].dims[i]) for i in range(2)] == [[], []]
+        np.testing.assert_array_equal(group["data"], spc.TOTAL())
 
 
-def test_three_dimensional_physical_coordinates_are_default(tmp_path):
-    spc = SPC("energy", 3)
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "angle3d.nxs")
-    with h5py.File(tmp_path / "angle3d.nxs") as f:
-        data = f["entry/data"]
-        assert list(data.attrs["axes"]) == ["energy", "azimuth_index", "theta"]
-        assert data.attrs["energy_indices"] == 0
-        assert data.attrs["theta_indices"] == 2
-        assert data["energy"].shape == (spc.ne,)
-        assert data["theta"].shape == (spc.nt,)
-        assert data["energy"].attrs["units"] == "eV"
-        assert data["k_parallel"].attrs["units"] == "1/angstrom"
-        assert "native_units" not in data["k_parallel"].attrs
-        np.testing.assert_array_equal(data["data"], spc.TOTAL())
-        assert list(data.attrs["default_slice"]) == [".", "0", "."]
-        assert "interpretation" not in data["data"].attrs
-        assert data["azimuth_index"].attrs["units"] == "1"
-        assert "Zero-based" in data["azimuth_index"].attrs["long_name"]
-        assert [data["data"].dims[i].label for i in range(3)] == ["energy", "azimuth_index", "theta"]
-        assert [list(data["data"].dims[i]) for i in range(3)] == [["energy"], ["azimuth_index"], ["theta"]]
-        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
-
+def test_coupled_3d_coordinate_retains_physical_values(tmp_path):
+    spc = SPC("energy", 2)
     # A coupled coordinate must retain all its physical values instead
     # of being silently replaced by a coordinate index.
     spc.raw[:, 0] += np.repeat(np.arange(spc.ne), spc.np_ * spc.nt)
@@ -326,6 +398,41 @@ def test_three_dimensional_physical_coordinates_are_default(tmp_path):
         assert data["theta"].shape == (spc.ne, spc.np_, spc.nt)
         assert list(data.attrs["theta_indices"]) == [0, 1, 2]
         np.testing.assert_array_equal(data["theta"], spc.THETA())
+
+
+@pytest.mark.parametrize(("filename", "mode", "columns"), [
+    ("WSe2_ARPES.spc", "energy", 8),
+    ("Mo2Se4_ARPES_ARPES_data.spc", "energy", 8),
+    ("Au_kx_ky_ARPES_data.spc", "kx_ky", 7),
+])
+def test_native_spectrum_export_preserves_data_and_units(tmp_path, filename, mode, columns):
+    from ase2sprkkr.result_files import ResultFile
+    source = Path(__file__).resolve().parents[1] / "examples" / filename
+    spc = ResultFile.from_file(str(source), try_only="spc")
+    assert spc.MODE() == mode
+    assert spc.RAW_DATA().shape[1] == columns
+    if filename == "WSe2_ARPES.spc":
+        # Energy dispersion independently determines the physical momentum unit.
+        assert spc.NP() == 1
+        rows = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
+        assert np.allclose(rows[:, 0], 20)
+        kinetic = 3.80998212 * (rows[:, 6] / np.sin(np.deg2rad(rows[:, 0])))**2
+        slope = np.polyfit(rows[:, 1], kinetic, 1)[0]
+        assert slope == pytest.approx(1.0, abs=0.002)
+        assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
+    dest = tmp_path / "native.nxs"
+    with pytest.warns(UserWarning, match="No SPR-KKR input"):
+        spc.to_nexus(dest)
+    with h5py.File(dest) as f:
+        data = f["entry/data"]
+        assert data.attrs["sprkkr_mode"] == mode
+        np.testing.assert_array_equal(data["data"], spc.TOTAL())
+        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
+        if mode == "energy":
+            ds = data["k_parallel"]
+            assert ds.attrs["units"] == "1/angstrom"
+            assert "native_units" not in ds.attrs
+            np.testing.assert_array_equal(ds, spc.K())
 
 
 def test_export_metadata_provenance_and_native_header(tmp_path):
@@ -369,19 +476,9 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert data["energy"].attrs["long_name"] == "Initial-state energy E - E_F"
         assert data["theta"].attrs["long_name"] == "Photoelectron polar angle"
         assert data["k_parallel"].attrs["long_name"] == "Parallel photoelectron momentum"
-        assert list(data.attrs["axes"]) == ["energy", "theta"]
-        assert data.attrs["energy_indices"] == 0
-        assert data.attrs["theta_indices"] == 1
-        assert data["data"].dims[0].label == "energy"
-        assert data["data"].dims[1].label == "theta"
-        assert list(data["data"].dims[0]) == ["energy"]
-        assert list(data["data"].dims[1]) == ["theta"]
-        np.testing.assert_array_equal(data["data"], spc.TOTAL())
-
         native = f["entry/sprkkr_spc"]
         assert native["source_filename"].asstr()[()] == "original.spc"
         assert native["mode"].asstr()[()] == "energy"
-        np.testing.assert_array_equal(native["raw_data"], spc.RAW_DATA())
         assert list(native["raw_data"].attrs["record_shape"]) == [2, 3]
         assert "NT fastest" in native["raw_data"].attrs["record_order"]
         assert len(native["raw_data"].attrs["column_units"]) == 8
@@ -393,75 +490,6 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert "unit" in header["fermi_energy_native"].attrs["long_name"]
         assert header["number_of_energies"][()] == 2
         assert header["number_of_sites"][()] == 2
-
-
-@pytest.mark.parametrize("explicit_file", [False, True])
-def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_path, monkeypatch, explicit_file):
-    class Opt:
-        def __init__(self, value): self.value = value
-        def __call__(self): return self.value
-    class Sect:
-        def __init__(self, **values):
-            for name, value in values.items():
-                setattr(self, name, Opt(value))
-    class Parameters:
-        TASK = Sect(INPVER=1, STRVER=1, MILLER_HKL=[1, 0, 0], IQ_AT_SURF=2, CRYS_VECS=True)
-        ENERGY = Sect(EWORK_EV=4.5, IMV_FIN_EV=0.05)
-        SPEC_PH = Sect(EPHOT=21.2, THETA=33., PHI=14., POL_P="P")
-        SPEC_EL = Sect(KA=[.3,.4], K1=[1.5,0.], K2=[.5,2.], NK1=3, NK2=2,
-                       K3=[1.,0.], K4=[0.,1.], NK3=7, NK4=8, TYP=3, ISTR=[1,2], POL0=[0,0,1])
-        SPEC_STR = Sect(NLAT_G_VEC=57, TRANSP_BAR=False)
-        def to_string(self, *, validate): return "TASK ARPES"
-
-    dest = tmp_path / "input-metadata.nxs"
-    spc = SPC("kx_ky", 2)
-    if explicit_file:
-        from ase2sprkkr.input_parameters.input_parameters import InputParameters
-        source = tmp_path / "correct.inp"
-        source.write_text("TASK ARPES\n", encoding="utf-8")
-        def read(cls, path):
-            assert Path(path) == source
-            return Parameters()
-        monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
-        write_arpes_nexus(spc, dest, input_file=source, input_parameters=object())
-    else:
-        write_arpes_nexus(spc, dest, input_parameters=Parameters())
-    with h5py.File(dest) as f:
-        text = f["entry/calculation/parameters/sprkkr_input"].asstr()[()]
-        assert text == ("TASK ARPES\n" if explicit_file else "TASK ARPES")
-        instrument = f["entry/instrument"]
-        assert instrument["source/energy"][()] == pytest.approx(21.2)
-        assert instrument["source/energy"].attrs["units"] == "eV"
-        assert instrument["photon_geometry/theta"].attrs["units"] == "degree"
-        assert instrument["photon_geometry/phi"].attrs["long_name"]
-        sample = f["entry/sample"]
-        assert sample["work_function"][()] == pytest.approx(4.5)
-        assert sample["work_function"].attrs["units"] == "eV"
-        np.testing.assert_array_equal(sample["miller_hkl"], [1, 0, 0])
-        original = f["entry/calculation/original_input"]
-        assert original["ENERGY/EWORK_EV"].attrs["units"] == "eV"
-        assert original["ENERGY/IMV_FIN_EV"].attrs["units"] == "eV"
-        assert original["SPEC_PH/EPHOT"].attrs["units"] == "eV"
-        assert original["SPEC_PH/THETA"].attrs["units"] == "degree"
-        assert original["SPEC_EL"].attrs["NX_class"] == "NXcollection"
-        spec = original["SPEC_EL"]
-        for key, expected in {"KA":[.3,.4], "K1":[1.5,0.], "K2":[.5,2.],
-                              "K3":[1.,0.], "K4":[0.,1.], "NK1":3, "NK2":2,
-                              "NK3":7, "NK4":8, "TYP":3}.items():
-            np.testing.assert_array_equal(spec[key], expected)
-        assert original["TASK/IQ_AT_SURF"][()] == 2
-        assert original["TASK/CRYS_VECS"][()]
-        assert "CRYS_VEC" not in original["TASK"]
-        assert original["SPEC_STR/NLAT_G_VEC"][()] == 57
-        assert not bool(original["SPEC_STR/TRANSP_BAR"][()])
-        data = f["entry/data"]
-        assert data.attrs["scan_definition"] == "../calculation/original_input/SPEC_EL"
-        np.testing.assert_array_equal(data["k_x"], spc.KX()[0])
-        np.testing.assert_array_equal(data["k_y"], spc.KY()[:,0])
-        assert "k_basis" not in f["entry/data"]
-        assert list(f["entry/data"].attrs["axes"]) == ["k_y", "k_x"]
-        assert list(f["entry/data/data"].dims[0]) == ["k_y"]
-        assert list(f["entry/data/data"].dims[1]) == ["k_x"]
 
 
 def test_export_nexus_real_spc_contains_owned_task_parameters(tmp_path):

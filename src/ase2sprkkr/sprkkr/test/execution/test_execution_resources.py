@@ -1,19 +1,18 @@
-"""Prepared SPR-KKR resources belong to the generic Run lifecycle."""
+"""Prepared SPR-KKR resources remain application-owned until preprocessing."""
 
 import sys
 from contextlib import ExitStack
-from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
-from kkrunner import RunState
+from kkrunner import ExecutionOutcome, MemoryRunStore, RunManager, RunState
 from kkrunner.backends.contracts import SubmissionNotStarted
-from kkrunner.client import EndpointClient
 from kkrunner.runs import Run
 
 from ase2sprkkr import InputParameters
 from ase2sprkkr.input_parameters.task_definition import TaskDefinition
+from ase2sprkkr.outputs.task_result import TaskResult
 from ase2sprkkr.sprkkr import calculation as calculation_module
 from ase2sprkkr.sprkkr.calculation import PreparedCalculation
 from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -24,13 +23,17 @@ def prepared(tmp_path, monkeypatch):
     parameters = InputParameters.create("DOS")
     for name in ("input_files", "output_files", "cache_files"):
         monkeypatch.setattr(InputParameters, name, lambda self, directory: ())
+    def read_result(output, error, **options):
+        result = TaskResult(parameters, None, tmp_path, output_file=output,
+                            input_file=options.get("input_file"))
+        result.return_code = options.get("return_code")
+        result.file_manifest = options["file_manifest"]
+        assert result.file_manifest.outputs.captured_at is not None
+        return result
+
     monkeypatch.setattr(
         TaskDefinition, "output_reader",
-        lambda self, **kwargs: SimpleNamespace(
-            read_from_file=lambda *args, **options: SimpleNamespace(
-                return_code=options.get("return_code"),
-            ),
-        ),
+        lambda self, **kwargs: SimpleNamespace(read_from_file=read_result),
     )
     monkeypatch.setattr(calculation_module, "resolve_task_executable", lambda *_: sys.executable)
     input_path = tmp_path / "run.inp"
@@ -48,57 +51,144 @@ def prepared(tmp_path, monkeypatch):
             calculation.close()
 
 
-def _create_run(prepared, *, executor=None, callback=None):
+def _create_run(prepared, *, callback=None, execution_manager=None):
     return prepared.create_run(
         result_context=None,
         profile=SPRKKRProfile(mpi=False),
-        executor=executor or EndpointClient(),
         callback=callback,
+        execution_manager=execution_manager,
     )
 
 
-def test_files_are_closed_when_runner_creation_fails(prepared, monkeypatch):
-    executor = EndpointClient()
-
+def test_prepared_files_remain_owned_by_caller_when_runner_creation_fails(prepared, monkeypatch):
     def fail_factory(*args, **kwargs):
         raise RuntimeError("factory failed")
 
-    monkeypatch.setattr(executor, "create_run_parts", fail_factory)
-    with pytest.raises(RuntimeError, match="factory failed"):
-        _create_run(prepared, executor=executor)
-    assert prepared.input_file.closed
-    assert prepared.output_file.closed
+    monkeypatch.setattr(Run, "create", staticmethod(fail_factory))
+    try:
+        with pytest.raises(RuntimeError, match="factory failed"):
+            _create_run(prepared)
+        assert not prepared.closed
+        assert not prepared.input_file.closed
+        assert not prepared.output_file.closed
+    finally:
+        prepared.close()
 
 
 def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypatch):
     runner = _create_run(prepared)
     assert isinstance(runner, Run)
-    assert not prepared.input_file.closed
+    assert not prepared.closed
 
-    def fail_submission():
+    def fail_submission(*args, **kwargs):
         raise SubmissionNotStarted("staging failed")
 
-    monkeypatch.setattr(runner._job, "submit", fail_submission)
+    monkeypatch.setattr(runner, "_submit_native", fail_submission)
     with pytest.raises(SubmissionNotStarted, match="staging failed"):
-        runner.submit()
+        runner.run()
     assert runner.state is RunState.FAILED
+    assert prepared.closed
     assert prepared.input_file.closed
     assert prepared.output_file.closed
 
 
-def test_completion_releases_files_without_wait(prepared):
-    completed = Event()
-    runner = _create_run(prepared, callback=lambda result: completed.set())
-    runner.submit()
-    assert completed.wait(10), "completion callback was not called"
+@pytest.mark.parametrize("tracked", (False, True))
+def test_completion_releases_resources_and_attaches_provenance(prepared, tracked, monkeypatch):
+    completed = []
+    manager = RunManager(MemoryRunStore()) if tracked else None
+    runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
+    if not tracked:
+        assert runner.manager is None
+        assert runner.record.store is None
+    finalized = runner.callback
+    delivered = []
+
+    def complete(record, result):
+        delivered.append(record)
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "record", property(lambda _: pytest.fail("Use delivered record")))
+            finalized(record, result)
+
+    runner.callback = complete
+    result = runner.run()
+    assert completed == [result]
     assert runner.state is RunState.FINISHED
+    assert prepared.closed
     assert prepared.input_file.closed
     assert prepared.output_file.closed
+    if tracked:
+        assert result.run_record is delivered[0]
+        assert result.run_record == manager.store.get(runner.id)
+        assert result.run_record.store is manager.store
+    else:
+        assert result.file_manifest is runner.record.files
+        assert runner.record.store is None
 
 
-def test_unstarted_runner_can_release_owned_files_explicitly(prepared):
+def test_unstarted_runner_never_acquires_prepared_files(prepared):
     runner = _create_run(prepared)
-    runner.close()
-    runner.close()
-    assert prepared.input_file.closed
-    assert prepared.output_file.closed
+    try:
+        runner.close()
+        runner.close()
+        assert not prepared.closed
+        assert not prepared.input_file.closed
+        assert not prepared.output_file.closed
+    finally:
+        prepared.close()
+
+
+def test_prepared_input_handle_is_flushed_under_reservation(tmp_path, prepared):
+    prepared.input_file.close()
+    prepared.input_file = prepared._file_resources.enter_context((tmp_path / "run.inp").open("w+"))
+    prepared.input_file.write("print('buffered')\n")
+    manager = RunManager(MemoryRunStore())
+    runner = _create_run(prepared, execution_manager=manager)
+    assert (tmp_path / "run.inp").read_text() == ""
+    runner.run()
+    assert (tmp_path / "run.out").read_text().strip() == "buffered"
+    assert manager.store.get(runner.id).state is RunState.FINISHED
+
+
+@pytest.mark.parametrize("role", ["input_file", "output_file"])
+def test_rejected_prepared_run_does_not_flush_owned_by_caller(tmp_path, prepared, role):
+    from kkrunner.files import FileManifest
+    from kkrunner.runs import DuplicateSubmissionError
+
+    getattr(prepared, role).close()
+    path = tmp_path / ("run.inp" if role == "input_file" else "run.out")
+    path.write_text("original")
+    stream = prepared._file_resources.enter_context(path.open("r+"))
+    setattr(prepared, role, stream)
+    stream.write("buffered")
+    manager = RunManager(MemoryRunStore())
+    try:
+        with manager.preprocessing_reservation(
+            FileManifest.from_declarations(directory=tmp_path, input_file=path)
+        ):
+            runner = prepared.create_run(
+                profile=SPRKKRProfile(mpi=False), execution_manager=manager,
+            )
+            with pytest.raises(DuplicateSubmissionError):
+                runner.run()
+            runner.close()
+            assert not stream.closed
+            assert not prepared.closed
+            assert path.read_text() == "original"
+    finally:
+        prepared.close()
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_raw_cancelled_outcome_reaches_application_callback_without_provenance(prepared, tracked):
+    completed = []
+    manager = RunManager(MemoryRunStore()) if tracked else None
+    runner = _create_run(prepared, callback=completed.append, execution_manager=manager)
+    outcome = ExecutionOutcome(state=RunState.CANCELLED)
+    try:
+        # Model the raw terminal result delivered by the execution subsystem.
+        runner.callback(runner.record, outcome)
+        assert completed == [outcome]
+        assert not hasattr(outcome, "run_record")
+        assert not hasattr(outcome, "file_manifest")
+    finally:
+        runner.close()

@@ -15,10 +15,24 @@ CLUSTER = EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
 HOST = EXAMPLES / "Fe3CoFe3.host.pot"
 
 
+@pytest.fixture
+def host():
+    return Potential.from_file(HOST)
+
+
+def assert_native_radial_state(original, restored):
+    for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
+        source, target = getattr(original, name), getattr(restored, name)
+        assert len(source) == len(target)
+        for before, after in zip(source.values(), target.values()):
+            assert after.TYPE() == before.TYPE()
+            np.testing.assert_array_equal(after.DATA(), before.DATA())
+
+
 @pytest.mark.parametrize("reader", [Potential, EmbeddedPotential])
-def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
-    host = Potential.from_file(HOST)
+def test_computed_cluster_native_round_trip(tmp_path, reader, host):
     cluster = reader.from_file(CLUSTER, host=host)
+    atoms = cluster.atoms
     assert isinstance(cluster, EmbeddedPotential)
     assert cluster.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert cluster.SCF_INFO.SCF_ITER() == 34
@@ -30,7 +44,6 @@ def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
     assert cluster.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 0
     for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
         assert [block.TYPE() for block in getattr(cluster, name).values()] == [3, 4, 5]
-    atoms = cluster.atoms
 
     assert len(atoms) == 7
     assert str(atoms.symbols) == "Fe3CoFe3"
@@ -50,15 +63,11 @@ def test_computed_cluster_atoms_and_radial_round_trip(tmp_path, reader):
     restored = Potential.from_file(output, host=host)
     np.testing.assert_array_equal(restored.SCF_INFO.NE(), [32, 0])
     np.testing.assert_allclose(restored.atoms.positions, atoms.positions)
-    for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-        for original, saved in zip(getattr(cluster, name).values(), getattr(restored, name).values()):
-            assert saved.TYPE() == original.TYPE()
-            np.testing.assert_array_equal(saved.DATA(), original.DATA())
+    assert_native_radial_state(cluster, restored)
 
 
 @pytest.mark.parametrize("shallow", [False, True])
-def test_computed_cluster_copy_preserves_native_restart_state(tmp_path, shallow):
-    host = Potential.from_file(HOST)
+def test_computed_cluster_copy_preserves_native_restart_state(tmp_path, shallow, host):
     source = Potential.from_file(CLUSTER, host=host)
     atoms = source.atoms
     copied = atoms.copy(shallow=shallow)
@@ -85,10 +94,7 @@ def test_computed_cluster_copy_preserves_native_restart_state(tmp_path, shallow)
         written = Potential.from_file(prepared.cluster_potential_file, host=host)
         assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 3
         np.testing.assert_array_equal(written.OCCUPATION.DATA(), source.OCCUPATION.DATA())
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-            for original, saved in zip(getattr(source, name).values(), getattr(written, name).values()):
-                assert saved.TYPE() == original.TYPE()
-                np.testing.assert_array_equal(saved.DATA(), original.DATA())
+        assert_native_radial_state(source, written)
     finally:
         prepared.close()
 

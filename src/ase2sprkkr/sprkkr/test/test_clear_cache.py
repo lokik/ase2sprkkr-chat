@@ -1,6 +1,6 @@
 """Cache invalidation affects the run manifest, never the task registry."""
 
-from kkrunner.files import TaskFile
+from ase2sprkkr.input_parameters.task_file import TaskFile
 
 from ..calculation import _run_cache_files
 
