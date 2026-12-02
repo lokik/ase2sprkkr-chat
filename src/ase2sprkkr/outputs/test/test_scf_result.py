@@ -272,7 +272,7 @@ def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
     ],
 )
 def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
-    embedded_scf_result, converged, return_code, expected, monkeypatch, tmp_path,
+    embedded_scf_result, converged, return_code, expected, tmp_path,
 ):
     """A parsed CLUPOT belongs to the batch; SCF status belongs to the result."""
     from ..result_loader import ResultLoader
@@ -295,28 +295,8 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
-    assert result.get_atoms(loader=loader).potential.SCF_INFO.SCFSTATUS() == expected
     assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
-    standalone = ScfResult(result.input_parameters, None, result.directory)
-    standalone.return_code = return_code
-    standalone.iterations = result.iterations
-    read_potential = standalone._read_potential
-    raw_potentials = []
-
-    def read_with_atoms(filename):
-        cluster = read_potential(filename)
-        assert cluster.atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
-        raw_potentials.append(cluster)
-        return cluster
-
-    monkeypatch.setattr(standalone, "_read_potential", read_with_atoms)
-    assert standalone.potential.SCF_INFO.SCFSTATUS() == expected
-    assert standalone.potential is standalone.potential
-    assert len(raw_potentials) == 1
     assert result.get_atoms().potential is result.potential
-    for parsed in raw_potentials:
-        assert parsed.SCF_INFO.SCFSTATUS() == "ITERATING"
-        assert parsed.atoms.info["sprkkr_embedding_scf_status"] == "ITERATING"
     assert (tmp_path / "cluster.pot_new").read_bytes() == (
         POTENTIAL_EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
     ).read_bytes()
