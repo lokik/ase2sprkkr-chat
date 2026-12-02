@@ -86,6 +86,7 @@ def test_invalid_stream_source_is_a_cli_usage_error(capsys):
 
 def _record(*, state="running", filename=None, task="SCF"):
     from kkrunner import RunState
+    from kkrunner.files import FileManifest
     from kkrunner.targets import LocalTarget
 
     return SimpleNamespace(
@@ -95,7 +96,7 @@ def _record(*, state="running", filename=None, task="SCF"):
         file_state=SimpleNamespace(value="done" if state == "finished" else "waiting"),
         file_failure_phase=None, file_message=None,
         metadata={"ase2sprkkr": {"task": task}},
-        files=SimpleNamespace(output_file=filename, stdout=None),
+        files=FileManifest.from_declarations(output_file=filename),
         execution=SimpleNamespace(backend_id="opaque", target=LocalTarget()),
     )
 
@@ -104,7 +105,7 @@ def test_status_uses_persistent_run_and_adds_scf_progress(monkeypatch, capsys):
     record = _record(filename="scf.out")
     from kkrunner.runs import observation
 
-    async def status_record(value):
+    def status_record(value):
         assert value is record
         return {**observation.record_facts(value), "state": "running"}
 
@@ -138,19 +139,19 @@ def test_direct_status_avoids_persistence(monkeypatch, capsys):
     from kkrunner.targets import LocalTarget
     from kkrunner.backends import PsijBackend
     monkeypatch.setattr(remote, "_manager_and_record", lambda _: pytest.fail("unexpected store"))
-    async def call(self, operation, identifiers):
+    def call(self, operation, identifiers):
         assert operation.backend is PsijBackend and operation.method == "status"
         assert len(identifiers) == 1
         return [{"state": "running"}]
     monkeypatch.setattr(LocalTarget, "call", call)
     remote.run(_parse("status", "--remote-id", encode_handle({"kind": "psij", "executor_name": "slurm", "native_id": "42"})), None)
-    assert json.loads(capsys.readouterr().out) == {"state": "running"}
+    assert json.loads(capsys.readouterr().out)["state"] == "running"
 
 
 def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys):
     seen = []
 
-    async def following(record, emit, *, from_start):
+    def following(record, emit, *, from_start):
         seen.append((record.id, from_start))
         emit(b"ignore\nWA", "out")
         emit(b"RN here\n", "out")
@@ -168,7 +169,7 @@ def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys):
 
 
 def test_follow_info_is_additive_with_regex(monkeypatch, capsys):
-    async def following(_, emit, *, from_start):
+    def following(_, emit, *, from_start):
         emit(
             b"  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
             b" ETOT -42.5 SCF - cycle not converged - continue\n"
@@ -193,7 +194,7 @@ def test_follow_raw_has_framing(monkeypatch):
     proxy = SimpleNamespace(buffer=capture, write=lambda *args: None, flush=lambda: None)
     monkeypatch.setattr(remote.sys, "stdout", proxy)
 
-    async def following(_, emit, *, from_start):
+    def following(_, emit, *, from_start):
         emit(b"raw", "out")
         emit(b"error", "err")
         return {"state": "finished"}
@@ -219,7 +220,7 @@ def test_cancel_persisted_and_direct(monkeypatch, capsys):
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (
         SimpleNamespace(cancel=lambda rid: _record()), _record(),
     ))
-    async def call(self, operation, identifier):
+    def call(self, operation, identifier):
         assert operation.method == "cancel"
         return {"state": "cancelled"}
     monkeypatch.setattr(LocalTarget, "call", call)
@@ -263,7 +264,7 @@ def test_snapshot_uses_manager_and_prints_destination(monkeypatch, tmp_path, cap
         destination.write_bytes(b"partially written")
         return destination
 
-    import kkrunner.client as client
+    from kkrunner.client import file_access as client
     monkeypatch.setattr(client, "snapshot_file", snapshot_file)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run_id: (None, record))
     remote.run(_parse(
@@ -292,7 +293,7 @@ def test_running_scf_status_reads_an_observational_snapshot(tmp_path, monkeypatc
         )
         return destination
 
-    import kkrunner.client as client
+    from kkrunner.client import file_access as client
     monkeypatch.setattr(client, "snapshot_file", snapshot_file)
     progress = remote._snapshot_progress(record)
     assert progress["iteration"] == 8
@@ -307,19 +308,22 @@ def test_missing_live_output_has_no_scf_progress(tmp_path, monkeypatch):
     def missing(*args, **kwargs):
         raise FileNotFoundError("not yet produced")
 
-    import kkrunner.client as client
+    from kkrunner.client import file_access as client
     monkeypatch.setattr(client, "snapshot_file", missing)
     assert remote._snapshot_progress(record) is None
 
 
 def test_terminal_status_never_uses_unverified_output(tmp_path, monkeypatch):
-    import kkrunner.client as client
+    from kkrunner.client import file_access as client
     from kkrunner.files import FileEntry, FileVersion
 
     output = tmp_path / "scf.out"
     output.write_text("original")
     record = _record(state="finished", filename=str(output))
-    record.files.stdout = FileEntry(str(output), version=FileVersion.capture(output, require_digest=True))
+    from kkrunner.files import FileManifest, OutputFiles
+    record.files = FileManifest(outputs=OutputFiles(declarations=None,
+        members=(FileEntry(str(output), version=FileVersion.capture(output, require_digest=True)),),
+        stdout_index=0, captured_at="2026-11-30T00:00:00+00:00"))
     output.write_text("replacement output")
     monkeypatch.setattr(client, "snapshot_file",
                         lambda *args, **kwargs: pytest.fail("terminal output cannot be snapshotted"))
@@ -338,13 +342,17 @@ def test_persisted_follow_uses_recorded_target_and_stream_paths(monkeypatch, cap
     monkeypatch.setattr(LocalTarget, "follow", follow)
     record = _record()
     record.is_active = True
-    record.execution = SimpleNamespace(backend_id="native-id", available=True,
-                                       target=LocalTarget(), backend=SimpleNamespace(name="psij"))
-    record.files.stream_paths = lambda *, remote: ("case.out", None)
+    from kkrunner.backends import BackendConfig
+    from kkrunner.files import FileManifest
+    from kkrunner.runs.model import ExecutionMetadata, WorkingDirectory
+    record.execution = ExecutionMetadata(LocalTarget(), WorkingDirectory("."),
+                                         backend_id="native-id", backend=BackendConfig("psij"))
+    record.files = FileManifest.from_declarations(output_file="case.out")
     monkeypatch.setattr(remote, "_manager_and_record", lambda _: (None, record))
     remote.run(_parse("follow", record.id, "--from-start"), None)
-    assert calls == [("native-id", {"stdout_path": "case.out", "stderr_path": None,
-                                    "stdout_offset": 0, "stderr_offset": None})]
+    from pathlib import Path
+    assert calls == [("native-id", {"stdout_path": str(Path("case.out").absolute()), "stderr_path": None,
+                                    "stdout_offset": 0, "stderr_offset": None, "subscription": None})]
     assert capsys.readouterr().out == "result\n"
 
 
@@ -353,10 +361,10 @@ def test_direct_process_handle_uses_direct_backend(monkeypatch, capsys):
     from kkrunner.targets import LocalTarget
 
     handle = "direct:42:123:00000000-0000-0000-0000-000000000000"
-    async def call(self, operation, identifiers):
+    def call(self, operation, identifiers):
         assert operation.backend is DirectBackend and operation.method == "status"
         assert identifiers == [handle]
         return [{"state": "running"}]
     monkeypatch.setattr(LocalTarget, "call", call)
     remote.run(_parse("status", "--remote-id", handle), None)
-    assert json.loads(capsys.readouterr().out) == {"state": "running"}
+    assert json.loads(capsys.readouterr().out)["state"] == "running"

@@ -27,15 +27,15 @@ class _Manager:
     def __init__(self, record):
         self.store = _Store(record)
 
-    def attach(self, record, *, process_result, client=None, callback=None, output_listener=None):
-        return SimpleNamespace(record=record, process_result=process_result, executor=client)
+    def attach(self, record, *, process_result, callback=None, output_listener=None):
+        return SimpleNamespace(record=record, process_result=process_result)
 
 def _record(tmp_path, task, *, input_definition=None, input_file=None):
     files = FileManifest() if input_file is None else FileManifest(
         input_path=str(input_file),
-        inputs=(FileEntry(local_path=str(input_file),
+        input_members=(FileEntry(local_path=str(input_file),
                           version=FileVersion.capture(input_file, require_digest=True)),),
-        inputs_materialized=True,
+        input_declarations=None,
     )
     metadata = {'ase2sprkkr': {'task': str(task).upper()}}
     if input_definition is not None:
@@ -126,11 +126,10 @@ def test_project_attach_only_translates_missing_task_entries(monkeypatch, tmp_pa
     with pytest.raises(ProjectResultUnavailableError):
         attach_project_run(_Manager(record), record.id)
 
-def test_project_attach_passes_executor_to_manager(tmp_path):
+def test_project_attach_uses_saved_execution(tmp_path):
     record = _record(tmp_path, 'BSFEK', input_definition='bsf')
-    executor = object()
-    attached = attach_project_run(_Manager(record), record.id, executor=executor)
-    assert attached.executor is executor
+    attached = attach_project_run(_Manager(record), record.id)
+    assert attached.record.execution is record.execution
     assert callable(attached.process_result)
 
 
@@ -144,11 +143,12 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
     output.write_text("SCF output")
     missing_dos = tmp_path / "scf_SCFSTART.dos"
     files = FileManifest(outputs=OutputFiles(
-        (FileEntry(str(missing_dos), optional=True, availability_state="failed",
-                   availability_message="Historical file was not retrieved"),),
-        stdout=FileEntry(str(output), availability_state="available",
+        declarations=None,
+        members=(FileEntry(str(output), availability_state="available",
                          version=FileVersion.capture(output, require_digest=True)),
-        captured_at="2026-11-13T00:00:00+00:00", materialized=True,
+                 FileEntry(str(missing_dos), optional=True, availability_state="failed",
+                           availability_message="Historical file was not retrieved")),
+        stdout_index=0, captured_at="2026-11-13T00:00:00+00:00",
     ))
     record = _record(tmp_path, "SCF")
     record = __import__("dataclasses").replace(record, state=RunState.FINISHED, file_state=RunFileState.DONE, files=files, return_code=0)
@@ -208,13 +208,14 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     output_version = FileVersion.capture(output, require_digest=True)
     auxiliary_version = FileVersion.capture(auxiliary, require_digest=True)
     files = FileManifest(outputs=OutputFiles(
-        (FileEntry(str(auxiliary), optional=True,
-                   version=None if auxiliary_state == "unrecorded" else auxiliary_version),),
-        stdout=FileEntry(str(output), version=output_version),
-        captured_at="2026-11-16T00:00:00+00:00", materialized=True,
+        declarations=None,
+        members=(FileEntry(str(output), version=output_version),
+                 FileEntry(str(auxiliary), optional=True,
+                           version=None if auxiliary_state == "unrecorded" else auxiliary_version)),
+        stdout_index=0, captured_at="2026-11-16T00:00:00+00:00",
     ))
     manager = RunManager(RunStore(tmp_path / "runs"))
-    record = replace(manager.new_record(directory=tmp_path, files=files,
+    record = replace(RunRecord.new(directory=tmp_path, files=files,
                      metadata={"ase2sprkkr": {"task": "SCF"}}), state=RunState.FINISHED, file_state=RunFileState.DONE)
     manager.store.save(record)
     if auxiliary_state == "overwritten":
@@ -269,7 +270,7 @@ def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
 def test_project_reader_does_not_parse_unrecorded_input(tmp_path):
     input_file = _input_file(tmp_path, "DOS")
     record = _record(tmp_path, "DOS", input_definition="dos", input_file=input_file)
-    record = replace(record, files=replace(record.files, inputs=()))
+    record = replace(record, files=replace(record.files, input_members=()))
     assert _reader_for_record(record, current_input_file(record.files)).input_parameters is None
 
 
@@ -287,8 +288,9 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
         record, state=RunState.FINISHED, file_state=RunFileState.DONE,
         files=replace(
             record.files, outputs=OutputFiles(
-                stdout=FileEntry(str(output_file), version=FileVersion.capture(output_file, require_digest=True)),
-                captured_at="2026-11-16T00:00:00+00:00", materialized=True,
+                declarations=None,
+                members=(FileEntry(str(output_file), version=FileVersion.capture(output_file, require_digest=True)),),
+                stdout_index=0, captured_at="2026-11-16T00:00:00+00:00",
             ),
         ),
     )
@@ -340,9 +342,10 @@ def test_historical_cache_observes_auxiliary_before_parser_runs(tmp_path, monkey
         _record(tmp_path, "DOS"),
         state=RunState.FINISHED, file_state=RunFileState.DONE,
         files=FileManifest(outputs=OutputFiles(
-            entries=(FileEntry(auxiliary, version=FileVersion.capture(auxiliary)),),
-            stdout=FileEntry(output, version=FileVersion.capture(output)),
-            materialized=True, captured_at="2026-11-16T00:00:00+00:00",
+            declarations=None,
+            members=(FileEntry(output, version=FileVersion.capture(output)),
+                     FileEntry(auxiliary, version=FileVersion.capture(auxiliary))),
+            stdout_index=0, captured_at="2026-11-16T00:00:00+00:00",
         )),
     )
 

@@ -170,7 +170,8 @@ def _call_handle(identifier, method):
     execution = _handle_execution(identifier)
     status = status_executions(execution)[0] if method == "status" else cancel_native(execution)
     return status_reply(status.state, status.return_code,
-                        failure_phase=status.failure_phase, error=status.message)
+                        failure_phase=status.failure_phase, error=status.message,
+                        output_pending=status.output_pending, file_error=status.file_error)
 
 
 def _status(args):
