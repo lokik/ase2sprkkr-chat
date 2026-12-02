@@ -285,31 +285,26 @@ def test_running_scf_status_reads_an_observational_snapshot(tmp_path, monkeypatc
     assert not output.exists()  # no ordinary result synchronization
 
 
-def test_missing_live_output_has_no_scf_progress(tmp_path, monkeypatch):
-    record = _record(filename=str(tmp_path / "scf.out"))
-
-    def missing(*args, **kwargs):
-        raise FileNotFoundError("not yet produced")
-
+@pytest.mark.parametrize("terminal", [False, True])
+def test_unavailable_output_has_no_scf_progress(tmp_path, monkeypatch, terminal):
     from kkrunner.client import file_access as client
-    monkeypatch.setattr(client, "snapshot_file", missing)
-    assert remote._snapshot_progress(record) is None
-
-
-def test_terminal_status_never_uses_unverified_output(tmp_path, monkeypatch):
-    from kkrunner.client import file_access as client
-    from kkrunner.files import FileEntry, FileVersion
+    from kkrunner.files import FileEntry, FileVersion, FileManifest, OutputFiles
 
     output = tmp_path / "scf.out"
-    output.write_text("original")
-    record = _record(state="finished", filename=str(output))
-    from kkrunner.files import FileManifest, OutputFiles
-    record.files = FileManifest(outputs=OutputFiles(declarations=None,
-        members=(FileEntry(str(output), version=FileVersion.capture(output, require_digest=True)),),
-        stdout_index=0, captured_at="2026-11-30T00:00:00+00:00"))
-    output.write_text("replacement output")
-    monkeypatch.setattr(client, "snapshot_file",
-                        lambda *args, **kwargs: pytest.fail("terminal output cannot be snapshotted"))
+    record = _record(state="finished" if terminal else "running", filename=str(output))
+    if terminal:
+        output.write_text("original")
+        record.files = FileManifest(outputs=OutputFiles(declarations=None,
+            members=(FileEntry(str(output), version=FileVersion.capture(output, require_digest=True)),),
+            stdout_index=0, captured_at="2026-11-30T00:00:00+00:00"))
+        output.write_text("replacement output")
+
+    def snapshot(*args, **kwargs):
+        if terminal:
+            pytest.fail("terminal output cannot be snapshotted")
+        raise FileNotFoundError("not yet produced")
+
+    monkeypatch.setattr(client, "snapshot_file", snapshot)
     assert remote._snapshot_progress(record) is None
 
 
