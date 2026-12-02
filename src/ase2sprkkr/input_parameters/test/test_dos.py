@@ -23,20 +23,6 @@ def test_single_point_unsafe(grid):
     p.validate("save")
 
 
-@pytest.mark.parametrize("ne", [0,-1])
-def test_nonpositive_ne(ne):
-    p = parameters()
-    with pytest.raises(ERRORS):
-        p.ENERGY.NE.set([ne])
-
-
-def test_negative_ime():
-    p = parameters()
-    p.ENERGY.ImE.set(-0.01)
-    with pytest.raises(ERRORS, match="nonnegative"):
-        p.validate("save")
-
-
 def test_relative_bounds():
     p = parameters()
     p.ENERGY.EMINEV.set(-10.)

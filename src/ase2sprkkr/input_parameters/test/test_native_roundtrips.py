@@ -21,13 +21,16 @@ from ..input_parameters import InputParameters
     *(("PLOTPRS", {"MODE.MODE": mode, "CONTROL.SFNFIL": "custom.sfn"})
       for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
     *(("DOS", {"MODE.MODE": mode}) for mode in ("NREL", "SREL", "SP-SREL")),
+    ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
+    ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
+    ("CHI", {"MODE.PRINT": 2, "CHIPRINT": 3, "NOSYMCHI": True, "MODE.OP": "BROOKS"}),
 ])
 def test_explicit_native_roundtrip(task, values):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "Fe.pot"
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
     p.set(values)
-    strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS")
+    strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS")
     text = p.to_string(validate=True) if strict else p.to_string()
     parsed = p._definition.read_from_string(text)
     if task in ("AES", "APS", "NRAES", "PLOT2DPR"):
@@ -44,6 +47,9 @@ def test_explicit_native_roundtrip(task, values):
         assert "NB=20" in text
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
+    if task == "TDOBS":
+        assert parsed.TASK.TASK() == parsed.CONTROL.ADSI() == "TDOBS"
+        assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
 
 
 @pytest.mark.parametrize("task, values", [

@@ -38,22 +38,3 @@ def test_cluster_options(tmp_path, task, shells):
     p.TASK.EXCLUDE = ["Ni"]
     with pytest.raises(DataValidityError, match="mutually exclusive"):
         p.validate("save")
-
-
-@pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning")
-@pytest.mark.parametrize("section,name,value", [("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("CONTROL", "NONMAG", True)])
-def test_nonmagnetic_modes_rejected(section, name, value):
-    p = parameters()
-    p[section][name].set(value)
-    with pytest.raises(DataValidityError, match="magnetic|magnetic calculation"):
-        p.validate("save")
-
-
-@pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning")
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_dmi_requires_frel(mode):
-    p = InputParameters.create("DMI")
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.MODE.MODE = mode
-    with pytest.raises(DataValidityError, match="magnetic FREL"):
-        p.validate("save")
