@@ -82,6 +82,26 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert len(reads) == 4
 
 
+def test_scf_claims_reuse_observed_potfil_across_queries(tmp_path, monkeypatch):
+    first = _output(tmp_path / "first.out")
+    second = _output(tmp_path / "second.out")
+    second.write_bytes(second.read_bytes().replace(b"Fe.pot_new", b"Other.pot_new"))
+    _output(tmp_path / "dos.out", scf=False)
+    real_open = Path.open
+    reads = []
+
+    def observe(path, *args, **kwargs):
+        reads.append(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", observe)
+    loader = ResultLoader()
+    assert loader.scf_claims(tmp_path, tmp_path / "Fe.pot_new") == (first,)
+    assert loader.scf_claims(tmp_path, tmp_path / "Other.pot_new") == (second,)
+    assert loader.scf_claims(tmp_path, tmp_path / "absent.pot_new") == ()
+    assert sorted(reads) == sorted((first, second, tmp_path / "dos.out"))
+
+
 def test_tied_scf_mtimes_are_unknown(tmp_path, monkeypatch):
     (tmp_path / "Fe.pot_new").write_text("data")
     first = _output(tmp_path / "one.out")

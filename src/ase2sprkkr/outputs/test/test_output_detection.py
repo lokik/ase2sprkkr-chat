@@ -144,8 +144,10 @@ def test_scf_header_probe_requires_pot_file_when_matching_potential(tmp_path):
     assert looks_like_scf_output(out)  # No expected POTFIL: preserve SCF detection.
     assert not looks_like_scf_output(out, tmp_path / "unavailable.pot_new")
 
-    out.write_bytes(_banner() + b" TASK = DOS\n pot-file : Fe.pot_new\n")
-    assert not looks_like_scf_output(out, tmp_path / "Fe.pot_new")
+    for lines in (b" TASK = DOS\n pot-file : Fe.pot_new\n",
+                  b" pot-file : Fe.pot_new\n TASK = DOS\n"):
+        out.write_bytes(_banner() + lines)
+        assert not looks_like_scf_output(out, tmp_path / "Fe.pot_new")
 
 
 def test_scf_header_probe_requires_pot_file_within_scan_limit(tmp_path):
