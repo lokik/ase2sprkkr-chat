@@ -81,6 +81,24 @@ class ProcessOutputParser:
         return self.result(out_result, err_result, return_code)
 
 
+class LineProgressParser:
+    """Frame arbitrary text chunks into lines for a task's INFO parser."""
+
+    def __init__(self, on_info=None, print_info=False, **kwargs):
+        super().__init__(on_info=on_info, print_info=print_info, **kwargs)
+        self._partial = ""
+
+    def feed(self, text):
+        *lines, self._partial = (self._partial + text).split("\n")
+        for line in lines:
+            self.observe_line(line)
+
+    def finish(self):
+        if self._partial:
+            self.observe_line(self._partial)
+            self._partial = ""
+
+
 class ObservedLineStream:
     """Observe readline calls without changing the bytes returned to the parser.
 
