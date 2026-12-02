@@ -50,13 +50,28 @@ def _input_file(tmp_path, task):
     return path
 
 @pytest.mark.parametrize(('task', 'schema', 'reader_type', 'with_input'), (('BSFEK', 'BSF', BsfOutputReader, False), ('DOS', 'DOS', DosOutputReader, False), ('BSFEK', 'BSF', BsfOutputReader, True), ('DOS', 'DOS', DosOutputReader, True)), ids=('bsf-no-input', 'dos-no-input', 'bsf-input', 'dos-input'))
-def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, reader_type, with_input):
+def test_project_attach_uses_persisted_task_and_schema(tmp_path, monkeypatch, task, schema, reader_type, with_input):
     input_file = _input_file(tmp_path, task) if with_input else None
     record = _record(tmp_path, task, input_definition=schema.lower(), input_file=input_file)
     manager = _Manager(record)
     reader = _reader_for_record(manager, record)
     assert isinstance(reader, reader_type)
     assert reader.task_name == task
+    executor = object()
+    attached = attach_project_run(manager, record.id, executor=executor)
+    assert attached.record == record and attached.executor is executor
+    from kkrunner import ExecutionOutcome
+    expected = object()
+    calls = []
+
+    def read(self, filename, error=None, **kwargs):
+        calls.append((filename, kwargs))
+        return expected
+
+    monkeypatch.setattr(reader_type, "read_from_file", read)
+    output = str(tmp_path / "run.out")
+    assert attached.process_result(ExecutionOutcome(output_file=output, return_code=0)) is expected
+    assert calls[0][0] == output and calls[0][1]["run_record"] == record
     parameters = reader.input_parameters
     if not with_input:
         assert parameters is None

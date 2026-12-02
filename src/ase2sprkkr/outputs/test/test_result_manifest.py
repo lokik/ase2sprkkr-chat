@@ -21,12 +21,17 @@ def test_task_result_manifest_uses_native_files_section(tmp_path):
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
     inputs = {"run.inp", "start.pot"}
     outputs = {"start.pot_new", "run_DOS.dos"}
+    from kkrunner.files import FileVersion
+    result = _result(tmp_path)
+    version = FileVersion.capture(tmp_path / "run.out")
     for present in (False, True):
-        result = _result(tmp_path)
         if present:
             for name in inputs | outputs:
                 (tmp_path / name).write_text(name, encoding="utf-8")
-        manifest = result.to_file_manifest() if present else capture_result_file_manifest(result)
+        manifest = (result.to_file_manifest(output_version=version)
+                    if present else capture_result_file_manifest(result))
+        if present:
+            assert manifest.output_versions[0] is version
         assert isinstance(manifest, FileManifest)
         assert manifest.stdout.local_path == str(tmp_path / "run.out")
         assert {Path(entry.local_path).name for entry in manifest.inputs} == inputs
@@ -35,18 +40,7 @@ def test_task_result_manifest_uses_native_files_section(tmp_path):
             {"run.out"} | (outputs if present else set())
         )
         assert manifest.state is FileState.CURRENT
-
-
-def test_provided_versions_are_reused(tmp_path):
-    from kkrunner.files import FileVersion
-
-    result = _result(tmp_path)
-    out = tmp_path / "run.out"
-    version = FileVersion.capture(out)
-    manifest = result.to_file_manifest(output_version=version)
-    assert manifest.output_versions[0] is version
-
-    out.write_text("overwritten", encoding="utf-8")
+    (tmp_path / "run.out").write_text("overwritten", encoding="utf-8")
     assert manifest.state is FileState.OVERWRITTEN
 
 
