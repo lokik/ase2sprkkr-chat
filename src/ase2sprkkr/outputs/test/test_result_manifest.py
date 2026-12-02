@@ -134,24 +134,6 @@ def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path):
     assert result.file_manifest is manifest
 
 
-def test_captured_import_preserves_membership_and_non_execution_attribution(tmp_path):
-    from ase2sprkkr import ResultLoader
-    from ase2sprkkr.outputs import FileAttribution
-
-    output = tmp_path / "scf.out"
-    text = (Path(__file__).parents[1] / "examples" / "Al_SCF.out").read_text()
-    output.write_text(text.replace("Al.pot_new\n", "Al.pot_new\n          curve : (9) curve.agr\n", 1))
-    curve = tmp_path / "curve.agr"
-    curve.write_text("@type xy\n0 1\n&\n")
-    manifest = ResultLoader().load_file(output).file_manifest
-    curve.write_text("@type xy\n0 999\n&\n")
-
-    restored = ResultLoader().load_captured_import(manifest)
-    assert restored.file_manifest is manifest
-    assert restored.run_record is None
-    assert restored.files["output"].attribution is FileAttribution.LIKELY
-    assert not restored.files["curve"].is_current()
-
 @pytest.mark.parametrize("role, second", [
     ("output", "output"),
     ("input", "output"),
