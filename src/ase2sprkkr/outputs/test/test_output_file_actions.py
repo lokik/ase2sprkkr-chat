@@ -36,7 +36,7 @@ def test_generated_output_uses_declared_display_and_plot_metadata():
     assert calls == [(2, {"show": False})]
 
 
-def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path):
+def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path, monkeypatch):
     option, path = _file(tmp_path)
     destination = tmp_path / "copy.dat"
 
@@ -46,29 +46,20 @@ def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path):
     assert option.copy_to(destination) == destination
     assert destination.read_bytes() == path.read_bytes()
     assert destination.stat().st_mtime_ns == path.stat().st_mtime_ns
-
-
-def test_copy_and_open_reject_overwritten_historical_file(tmp_path, monkeypatch):
-    option, path = _file(tmp_path)
     option._container.result.file_manifest = FileManifest(outputs=OutputFiles(
         declarations=None, members=(FileEntry(path, version=FileVersion.capture(path, require_digest=True)),),
         captured_at="2026-11-22T00:00:00+00:00",
     ))
-    path.write_text("new contents", encoding="utf-8")
+    path.write_text("new contents")
     assert option.actions() == ("open_directory",)
-    opened = []
-    monkeypatch.setattr(
-        "ase2sprkkr.outputs.result_options._open_system_path", opened.append,
-    )
-
-    with pytest.raises(OSError, match="Result file"):
-        option.copy_to(tmp_path / "copy.dat")
-    with pytest.raises(OSError, match="Result file"):
-        option.open()
-    with pytest.raises(OSError, match="Result file"):
-        option.export_nexus(tmp_path / "archive.nxs")
-    assert opened == []
-    assert not (tmp_path / "copy.dat").exists()
+    monkeypatch.setattr("ase2sprkkr.outputs.result_options._open_system_path",
+                        lambda *_: pytest.fail("overwritten file opened"))
+    destination.unlink()
+    for operation in (lambda: option.copy_to(destination), option.open,
+                      lambda: option.export_nexus(tmp_path / "archive.nxs")):
+        with pytest.raises(OSError, match="Result file"):
+            operation()
+    assert not destination.exists()
 
 
 def test_open_and_open_directory_launch_nonblocking_system_opener(
@@ -100,39 +91,21 @@ def test_open_and_open_directory_launch_nonblocking_system_opener(
     assert option.actions() == ()
 
 
-def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch):
+def test_scientific_actions_delegate_to_native_reader(tmp_path, monkeypatch):
     option, _ = _file(tmp_path)
     calls = []
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file",
-        lambda self: SimpleNamespace(plot=lambda **kw: calls.append(kw) or "plot"),
-    )
-
-    assert option.plot(show=False, color="black") == "plot"
-    assert calls == [{"show": False, "color": "black"}]
-
-
-def test_nexus_export_delegates_destination_and_metadata(tmp_path, monkeypatch):
-    option, _ = _file(tmp_path)
-    calls = []
-
-    def write(destination, **kwargs):
-        calls.append((destination, kwargs))
-        return destination
-
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file",
-        lambda self: SimpleNamespace(to_nexus=write),
-    )
     destination = tmp_path / "data.nxs"
+    monkeypatch.setattr(OutputFileOption, "parsed_file", lambda self: SimpleNamespace(
+        plot=lambda **kw: calls.append(kw) or "plot",
+        to_nexus=lambda dest, **kw: calls.append((dest, kw)) or dest,
+    ))
+    assert option.plot(show=False, color="black") == "plot"
     assert option.export_nexus(destination, metadata={"source": "test"}) == destination
-    assert calls == [(destination, {
-        "metadata": {"source": "test"}, "discover_input": False,
-    })]
-
-    monkeypatch.setattr(
-        OutputFileOption, "parsed_file", lambda self: SimpleNamespace(),
-    )
+    assert calls == [
+        {"show": False, "color": "black"},
+        (destination, {"metadata": {"source": "test"}, "discover_input": False}),
+    ]
+    monkeypatch.setattr(OutputFileOption, "parsed_file", lambda self: SimpleNamespace())
     with pytest.raises(ValueError, match="NeXus export is unavailable"):
         option.export_nexus(destination)
 

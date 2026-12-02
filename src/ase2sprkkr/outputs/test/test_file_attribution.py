@@ -43,59 +43,60 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     assert len(checks) == 1
 
 
-def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
+@pytest.mark.parametrize("attribution, evidence, owner", [
+    (FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", "newer.out"),
+    (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None),
+])
+def test_rejected_scf_attribution(tmp_path, attribution, evidence, owner):
     path = tmp_path / "Fe.pot_new"
     path.write_text("potential")
     result = TaskResult(None, None, tmp_path, task_name="SCF")
     option = result.files.add_file("converged", path)
-    observed = FileVersion.capture(path, digest=False)
-
-    option.set_attribution(
-        FileAttribution.NOT_THIS_RESULT,
-        observed_version=observed,
-        evidence="newer_scf_stdout",
-        attributed_to=tmp_path / "newer.out",
-    )
-    assert option.attribution is FileAttribution.NOT_THIS_RESULT
-    assert option.attributed_to == tmp_path / "newer.out"
-    assert not result.file_is_current(path)
-    with pytest.raises(OSError, match="Result file"):
-        option.require_current()
-
-    option.set_attribution(
-        FileAttribution.UNKNOWN,
-        observed_version=observed,
-        evidence="scf_mtime_tie_or_unreadable",
-    )
-    assert option.attribution is FileAttribution.UNKNOWN
+    attributed_to = tmp_path / owner if owner else None
+    option.set_attribution(attribution, evidence=evidence, attributed_to=attributed_to,
+                           observed_version=FileVersion.capture(path, digest=False))
+    assert option.attribution is attribution
+    assert option.attributed_to == attributed_to
     assert not option.is_current()
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
+    assert not result.file_is_current(path)
+    for check in (option.require_current, lambda: result.require_current_file(path)):
+        with pytest.raises(OSError, match="Result file"):
+            check()
 
 
-def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
+@pytest.mark.parametrize("digest", (False, True))
+@pytest.mark.parametrize("registered", (False, True))
+def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
     path = tmp_path / "saved.dat"
     path.write_text("old")
-    version = FileVersion.capture(path, require_digest=True)
-    manifest = FileManifest(
-        outputs=OutputFiles(declarations=None, members=(FileEntry(path, version=version),),
-                            captured_at="2026-11-22T00:00:00+00:00"),
-    )
+    version = FileVersion.capture(path, require_digest=digest, digest=digest)
+    manifest = FileManifest(outputs=OutputFiles(
+        declarations=None, members=(FileEntry(path, version=version),),
+        captured_at="2026-11-22T00:00:00+00:00",
+    ))
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=manifest)
-    option = result.files.add_file("saved", path)
-
-    assert option.is_current()
-    assert option.attribution is FileAttribution.VERIFIED
-    assert option.attribution_evidence == "run_manifest_digest"
+    option = result.files.add_file("saved", path) if registered else None
+    assert result.file_is_current(path)
+    result.require_current_file(path)
+    if registered:
+        assert option.is_current()
+        assert option.attribution is (FileAttribution.VERIFIED if digest else FileAttribution.LIKELY)
+        if digest:
+            assert option.attribution_evidence == "run_manifest_digest"
     path.write_text("overwritten")
-    assert option.actions_with_reason() == (("open_directory",), "recorded_version_changed")
-
-    path.unlink()
-    assert option.recorded_version is version
-    assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
+    assert not result.file_is_current(path)
     with pytest.raises(OSError, match="Result file"):
-        option.require_current()
+        result.require_current_file(path)
+    if registered:
+        assert option.actions_with_reason() == (("open_directory",), "recorded_version_changed")
+        assert not option.is_current()
+    path.unlink()
+    if registered:
+        assert option.recorded_version is version
+        assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
+        with pytest.raises(OSError, match="Result file"):
+            option.require_current()
 
 
 @pytest.mark.parametrize("captured", [False, True])
@@ -117,25 +118,6 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path, captured):
         option.require_current()
 
 
-def test_unregistered_potential_uses_manifest_fallback(tmp_path):
-    output = tmp_path / "saved.out"
-    output.write_text("output")
-    host = tmp_path / "host.pot"
-    host.write_text("host")
-    version = FileVersion.capture(host, require_digest=True)
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="SCF")
-    result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles(declarations=None, members=(FileEntry(host, version=version),),
-                            captured_at="2026-11-22T00:00:00+00:00"),
-    ))
-
-    assert "host" not in result.files
-    assert result.file_is_current(host)
-    result.require_current_file(host)
-    host.write_text("changed")
-    assert not result.file_is_current(host)
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(host)
 
 
 def test_observed_version_fences_against_later_rewrites(tmp_path):
@@ -170,26 +152,6 @@ def test_currentness_checks_do_not_reenter_owner(tmp_path, monkeypatch):
     assert option.require_current() == str(path)
 
 
-def test_path_level_validation_considers_all_registered_roles(tmp_path):
-    path = tmp_path / "shared.pot"
-    path.write_text("shared")
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    input_option = result.files.add_file("potential", path)
-    output_option = result.files.add_file("converged", path)
-    observed = FileVersion.capture(path, digest=False)
-    input_option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
-    output_option.set_attribution(
-        FileAttribution.NOT_THIS_RESULT, evidence="newer_scf_stdout",
-        observed_version=observed,
-    )
-
-    # Role-specific checks are independent. The path-only check has no role
-    # information, so it must honor all evidence and reject conflicting files.
-    assert input_option.is_current()
-    assert not output_option.is_current()
-    assert not result.file_is_current(path)
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
 
 
 def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
@@ -210,21 +172,6 @@ def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
     assert option.actions() == ("open_directory",)
 
 
-def test_metadata_only_history_is_likely_not_verified(tmp_path):
-    path = tmp_path / "metadata.dat"
-    path.write_bytes(b"original")
-    version = FileVersion.capture(path, digest=False)
-    result = TaskResult(None, None, tmp_path, task_name="SCF")
-    result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles(declarations=None, members=(FileEntry(path, version=version),),
-                            captured_at="2026-11-22T00:00:00+00:00"),
-    ))
-    option = result.files.add_file("metadata", path)
-    assert option.attribution is FileAttribution.LIKELY
-    assert option.is_current()
-    path.write_bytes(b"rewritten")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert not option.is_current()
 
 
 def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
@@ -237,6 +184,11 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch):
     rejected = result.files.add_file("output_plot", path)
     valid.set_attribution(FileAttribution.LIKELY, observed_version=FileVersion.capture(path, digest=False))
     rejected.set_attribution(FileAttribution.NOT_THIS_RESULT, evidence="newer_scf_stdout")
+    assert valid.is_current()
+    assert not rejected.is_current()
+    assert not result.file_is_current(path)
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
 
     parsed = object()
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *_args, **_kwargs: parsed)

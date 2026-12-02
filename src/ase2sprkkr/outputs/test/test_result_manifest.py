@@ -19,83 +19,53 @@ def _result(tmp_path):
     return result
 
 
-def test_task_result_manifest_uses_native_files_section(tmp_path):
+@pytest.mark.parametrize("present", (False, True))
+def test_manifest_captures_native_files_not_neighbors(tmp_path, present):
     result = _result(tmp_path)
-    for name in ("run.inp", "start.pot", "start.pot_new", "run_DOS.dos"):
-        (tmp_path / name).write_text(name, encoding="utf-8")
-    manifest = ResultLoader().associate_result(result).file_manifest
-
-    assert isinstance(manifest, FileManifest)
-    assert manifest.outputs.stdout.local_path == str(tmp_path / "run.out")
-    assert manifest.input.local_path == str(tmp_path / "run.inp")
-    assert {Path(entry.local_path).name for entry in manifest.inputs} == {"run.inp", "start.pot"}
-    assert manifest.input.version.is_current(manifest.input.local_path)
-    assert manifest.outputs.stdout.version.is_current(manifest.outputs.stdout.local_path)
-    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == {
-        "run.out", "start.pot_new", "run_DOS.dos",
-    }
-    assert {Path(path).name for path in manifest.outputs.versions_by_path()} == {
-        "run.out", "start.pot_new", "run_DOS.dos",
-    }
-    assert manifest.outputs.state is FileState.CURRENT
-
-
-def test_manifest_keeps_missing_declarations_without_discovering_neighbor_files(tmp_path):
-    result = _result(tmp_path)
+    names = ("run.inp", "start.pot", "start.pot_new", "run_DOS.dos")
+    if present:
+        for name in names:
+            (tmp_path / name).write_text(name, encoding="utf-8")
     (tmp_path / "other.out").write_text("unrelated", encoding="utf-8")
     manifest = ResultLoader().associate_result(result).file_manifest
-    paths = {Path(entry.local_path).name for entry in (*manifest.inputs, *manifest.outputs.entries)}
-    assert paths == {"run.out", "start.pot_new", "run_DOS.dos"}
+    assert isinstance(manifest, FileManifest)
     assert manifest.input_path == str(tmp_path / "run.inp")
-    assert manifest.input is None
-    assert tuple(Path(path).name for path in manifest.outputs.versions_by_path()) == ("run.out",)
+    assert manifest.outputs.stdout.local_path == str(tmp_path / "run.out")
+    assert manifest.outputs.stdout.version.is_current(manifest.outputs.stdout.local_path)
+    outputs = {"run.out", "start.pot_new", "run_DOS.dos"}
+    assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == outputs
+    assert {Path(entry.local_path).name for entry in manifest.inputs} == (
+        {"run.inp", "start.pot"} if present else set()
+    )
+    assert {Path(path).name for path in manifest.outputs.versions_by_path()} == (
+        outputs if present else {"run.out"}
+    )
+    if present:
+        assert manifest.input.version.is_current(manifest.input.local_path)
+    else:
+        assert manifest.input is None
     assert manifest.outputs.state is FileState.CURRENT
 
 
-def test_sfn_role_tracks_generation(tmp_path):
-    result = _result(tmp_path)
-    result.files.add_file("SFN", "structure.sfn", "sfn")
-    (tmp_path / "structure.sfn").write_text("shape")
-    result.sfn_generated = False
-    previous = ResultLoader().associate_result(result).file_manifest
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in previous.inputs}
-    assert "structure.sfn" not in {Path(entry.local_path).name for entry in previous.outputs.entries}
-
-    result = _result(tmp_path)
-    result.files.add_file("SFN", "structure.sfn", "sfn")
-    result.sfn_generated = True
-    generated = ResultLoader().associate_result(result).file_manifest
-    assert "structure.sfn" in {Path(entry.local_path).name for entry in generated.outputs.entries}
 
 
-def test_provided_versions_are_reused(tmp_path):
+@pytest.mark.parametrize("digest_only", (False, True))
+def test_provided_versions_are_reused(tmp_path, digest_only):
     from kkrunner.files import FileVersion
-    from ase2sprkkr.outputs import ResultLoader
 
     result = _result(tmp_path)
     out = tmp_path / "run.out"
     version = FileVersion.capture(out, require_digest=True)
-    manifest = ResultLoader().associate_result(result, output_version=version).file_manifest
-    assert manifest.outputs.stdout.version is version
-    assert ResultLoader().associate_result(result).file_manifest is manifest
-
+    evidence = FileVersion(None, version.digest) if digest_only else version
+    manifest = ResultLoader().associate_result(result, output_version=evidence).file_manifest
+    assert manifest.outputs.stdout.version == version
+    if not digest_only:
+        assert manifest.outputs.stdout.version is version
     out.write_text("overwritten", encoding="utf-8")
     assert ResultLoader().associate_result(result).file_manifest is manifest
-    assert result.files["output"].recorded_version is version
+    assert result.files["output"].recorded_version == version
     assert not result.files["output"].is_current()
     assert manifest.outputs.state is FileState.OVERWRITTEN
-
-
-def test_import_accepts_digest_only_parser_evidence(tmp_path):
-    from kkrunner.files import FileVersion
-
-    result = _result(tmp_path)
-    output = tmp_path / "run.out"
-    observed = FileVersion.capture(output, require_digest=True)
-    manifest = ResultLoader().associate_result(
-        result, output_version=FileVersion(None, observed.digest),
-    ).file_manifest
-    assert manifest.outputs.stdout.version == observed
 
 
 def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
@@ -133,29 +103,30 @@ def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):
     assert {Path(entry.local_path).name for entry in absent.outputs.entries} == {"run.out", "Fe.pot_new"}
 
 
-def test_explicit_sfn_origin_overrides_task_cache_classification(tmp_path):
+@pytest.mark.parametrize("fullpot", (False, True))
+@pytest.mark.parametrize("generated", (False, True))
+def test_sfn_origin_overrides_task_cache_classification(tmp_path, fullpot, generated):
     from ase2sprkkr import InputParameters
 
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.SCF.FULLPOT = True
-    parameters.CONTROL.SFNFIL = "Fe.sfn"
-    (tmp_path / "run.out").write_text("output", encoding="utf-8")
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
-    result.files.add_file("SFN", "Fe.sfn", "sfn")
-    (tmp_path / "Fe.sfn").write_text("shape")
+    if fullpot:
+        parameters = InputParameters.create("SCF")
+        parameters.CONTROL.POTFIL = "Fe.pot"
+        parameters.SCF.FULLPOT = True
+        parameters.CONTROL.SFNFIL = "Fe.sfn"
+        (tmp_path / "run.out").write_text("output")
+        result = TaskResult(parameters, None, tmp_path, output_file="run.out", task_name="SCF")
+        name = "Fe.sfn"
+    else:
+        result = _result(tmp_path)
+        name = "structure.sfn"
+    result.files.add_file("SFN", name, "sfn")
+    (tmp_path / name).write_text("shape")
+    result.sfn_generated = generated
+    manifest = ResultLoader().associate_result(result).file_manifest
+    assert (name in {Path(entry.local_path).name for entry in manifest.inputs}) is not generated
+    assert (name in {Path(entry.local_path).name for entry in manifest.outputs.entries}) is generated
+    assert all(cache.local_path != str(tmp_path / name) for cache in manifest.outputs.caches)
 
-    result.sfn_generated = True
-    generated = ResultLoader().associate_result(result).file_manifest
-    assert {Path(entry.local_path).name for entry in generated.outputs.entries} >= {"Fe.sfn"}
-    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in generated.outputs.caches)
-
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out", task_name="SCF")
-    result.files.add_file("SFN", "Fe.sfn", "sfn")
-    result.sfn_generated = False
-    reused = ResultLoader().associate_result(result).file_manifest
-    assert "Fe.sfn" in {Path(entry.local_path).name for entry in reused.inputs}
-    assert all(cache.local_path != str(tmp_path / "Fe.sfn") for cache in reused.outputs.caches)
 
 def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path):
     from ase2sprkkr import InputParameters

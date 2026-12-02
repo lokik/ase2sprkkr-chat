@@ -73,54 +73,36 @@ def test_project_attach_uses_persisted_task_and_schema(tmp_path, task, schema, r
     assert parameters.requested_task_name == task
     assert parameters.task_name == task
 
-def test_project_attach_rejects_unknown_task(tmp_path):
-    record = _record(tmp_path, 'UNKNOWN_TASK', input_definition='dos')
-    with pytest.raises(ProjectResultUnavailableError, match="unknown persisted task 'UNKNOWN_TASK'"):
-        attach_project_run(_Manager(record), record.id)
-
-def test_project_attach_rejects_unknown_input_definition(tmp_path):
-    input_file = _input_file(tmp_path, 'DOS')
-    record = _record(tmp_path, 'DOS', input_definition='UNKNOWN_SCHEMA', input_file=input_file)
-    attached = attach_project_run(_Manager(record), record.id)
-    with pytest.raises(ProjectResultUnavailableError, match="unknown persisted input definition 'UNKNOWN_SCHEMA'"):
+@pytest.mark.parametrize(("task", "schema", "message"), [
+    ("UNKNOWN_TASK", "dos", "unknown persisted task 'UNKNOWN_TASK'"),
+    ("DOS", "UNKNOWN_SCHEMA", "unknown persisted input definition 'UNKNOWN_SCHEMA'"),
+    ("SCF", "dos", "persisted task does not match historical input"),
+])
+def test_project_attach_rejects_incompatible_metadata(tmp_path, task, schema, message):
+    input_file = _input_file(tmp_path, "DOS")
+    record = _record(tmp_path, task, input_definition=schema, input_file=input_file)
+    with pytest.raises(ProjectResultUnavailableError, match=message):
+        attached = attach_project_run(_Manager(record), record.id)
         attached.process_result(ExecutionOutcome(files=record.files, input_file=str(input_file),
                                                   state=RunState.FINISHED))
 
-def test_project_attach_rejects_input_with_different_task(tmp_path):
-    input_file = _input_file(tmp_path, 'DOS')
-    record = _record(tmp_path, 'SCF', input_definition='dos', input_file=input_file)
-    attached = attach_project_run(_Manager(record), record.id)
-    with pytest.raises(ProjectResultUnavailableError, match='persisted task does not match historical input'):
-        attached.process_result(ExecutionOutcome(files=record.files, input_file=str(input_file),
-                                                  state=RunState.FINISHED))
 
-def test_project_attach_does_not_hide_task_registry_programming_errors(monkeypatch, tmp_path):
-
+@pytest.mark.parametrize("error", (KeyError, RegistryEntryNotFound))
+def test_project_attach_only_translates_missing_task_entries(monkeypatch, tmp_path, error):
     class BrokenRegistry:
-
         def __getitem__(self, name):
-            raise KeyError(f'broken task definition for {name}')
-    monkeypatch.setattr(InputParameters, 'task_registry', BrokenRegistry())
-    record = _record(tmp_path, 'DOS', input_definition='dos')
-    with pytest.raises(KeyError, match='broken task definition'):
+            raise error(f"broken task definition for {name}")
+
+    monkeypatch.setattr(InputParameters, "task_registry", BrokenRegistry())
+    record = _record(tmp_path, "DOS", input_definition="dos")
+    expected = ProjectResultUnavailableError if error is RegistryEntryNotFound else KeyError
+    with pytest.raises(expected):
         attach_project_run(_Manager(record), record.id)
 
-def test_project_attach_only_translates_missing_task_entries(monkeypatch, tmp_path):
-
-    class MissingRegistry:
-
-        def __getitem__(self, name):
-            raise RegistryEntryNotFound(name)
-    monkeypatch.setattr(InputParameters, 'task_registry', MissingRegistry())
-    record = _record(tmp_path, 'DOS', input_definition='dos')
-    with pytest.raises(ProjectResultUnavailableError):
-        attach_project_run(_Manager(record), record.id)
 
 def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch):
     """Only the authoritative output is required to reconstruct an SCF result."""
     from ase2sprkkr.outputs import project_results
-    from kkrunner.files import FileVersion
-    from kkrunner.files.manifest import FileEntry
 
     output = tmp_path / "scf.out"
     output.write_text("SCF output")
@@ -166,11 +148,9 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
 @pytest.mark.parametrize("auxiliary_state", ("current", "overwritten", "missing", "unrecorded"))
 def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_state):
     """Use the real OUT reader and Grace parser across the persistence boundary."""
-    from dataclasses import replace
     from pathlib import Path
 
     from kkrunner import RunManager, RunStore
-    from kkrunner.files import FileVersion
 
     from ase2sprkkr.outputs.project_results import load_project_result
 
@@ -212,13 +192,10 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
         # Directory navigation is safe, but scientific/file operations must
         # remain unavailable for missing, replaced or unrecorded artifacts.
         assert option.actions() == ("open_directory",)
-        with pytest.raises(OSError, match="Result file"):
-            option.parsed_file()
-        with pytest.raises(OSError, match="Result file"):
-            option.open()
         destination = tmp_path / "copied.agr"
-        with pytest.raises(OSError, match="Result file"):
-            option.copy_to(destination)
+        for operation in (option.parsed_file, option.open, lambda: option.copy_to(destination)):
+            with pytest.raises(OSError, match="Result file"):
+                operation()
         assert not destination.exists()
 
 
@@ -233,7 +210,6 @@ def test_standalone_output_does_not_invent_an_exit_status():
 
 @pytest.mark.parametrize("state", [RunState.FINISHED, RunState.CANCELLED, RunState.FAILED])
 def test_attach_ended_calculation_awaiting_output_publication(tmp_path, state):
-    from dataclasses import replace
     record = replace(_record(tmp_path, "DOS", input_definition="dos"),
                      state=state, file_state=RunFileState.WAITING)
     attached = attach_project_run(_Manager(record), record.id)
