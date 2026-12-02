@@ -933,3 +933,16 @@ def test_import_preserves_earlier_observation_across_parser_aliases(tmp_path, ob
     with pytest.raises(RuntimeError, match="File changed after parsing"):
         ResultLoader().associate_result(result)
     assert result.file_manifest is None
+
+
+def test_raw_potential_cache_does_not_reuse_stale_metadata(tmp_path, monkeypatch):
+    from ase2sprkkr import Potential
+
+    path = tmp_path / "source.pot"
+    path.write_text("first")
+    monkeypatch.setattr(Potential, "from_file", classmethod(
+        lambda cls, path, **kwargs: Path(path).read_text()))
+    loader = ResultLoader()
+    assert loader.potential(path) == "first"
+    path.write_text("second version")
+    assert loader.potential(path) == "second version"

@@ -423,3 +423,58 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     assert str(cached.symbols) == str(standalone.symbols)
     assert result.get_atoms(loader=loader) is cached
     assert result.potential.atoms is standalone
+
+
+@pytest.mark.parametrize("changed", ["potential", "host"])
+def test_structure_reconstruction_checks_recorded_sources_after_atoms(
+    embedded_scf_result, monkeypatch, changed,
+):
+    from types import SimpleNamespace
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from ..result_loader import ResultLoader
+
+    result = embedded_scf_result
+    primary = Path(result.potential_filename)
+    host = Path(result.host_potential_filename)
+    result.file_manifest = FileManifest(
+        input_declarations=None,
+        input_members=(FileEntry(host, version=FileVersion.capture(host)),),
+        outputs=OutputFiles(declarations=None,
+                            members=(FileEntry(primary, version=FileVersion.capture(primary)),),
+                            captured_at="recorded"),
+    )
+
+    class Parsed:
+        @property
+        def atoms(self):
+            (primary if changed == "potential" else host).write_text("changed")
+            return SimpleNamespace()
+
+    loader = ResultLoader()
+    monkeypatch.setattr(loader, "potential", lambda *a, **k: Parsed())
+    with pytest.raises(OSError, match="Result file"):
+        result.get_atoms(loader=loader)
+
+
+def test_embedded_structure_requires_original_host_not_same_path_output(
+    embedded_scf_result, monkeypatch,
+):
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from ..result_loader import ResultLoader
+
+    result = embedded_scf_result
+    primary = Path(result.potential_filename)
+    host = Path(result.host_potential_filename)
+    original = FileVersion.capture(host)
+    host.write_bytes(host.read_bytes() + b"\n")
+    result.file_manifest = FileManifest(
+        input_declarations=None, input_members=(FileEntry(host, version=original),),
+        outputs=OutputFiles(declarations=None, members=(
+            FileEntry(primary, version=FileVersion.capture(primary)),
+            FileEntry(host, version=FileVersion.capture(host)),
+        ), captured_at="recorded"),
+    )
+    loader = ResultLoader()
+    monkeypatch.setattr(loader, "potential", lambda *a, **k: pytest.fail("Changed host was accepted"))
+    with pytest.raises(OSError, match="Result file"):
+        result.get_atoms(loader=loader)

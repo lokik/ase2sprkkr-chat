@@ -491,14 +491,14 @@ class ResultLoader:
         from ..potentials.potentials import Potential
 
         path = Path(filename).expanduser().resolve()
-        version = self.file_operations.fingerprint(path)
+        version = self.file_operations.fingerprint(path, refresh=True)
         host_path = Path(host).expanduser().resolve() if host is not None else None
-        host_version = self.file_operations.fingerprint(host_path) if host_path is not None else None
+        host_version = self.file_operations.fingerprint(host_path, refresh=True) if host_path is not None else None
         key = path, version, host_path, host_version
         if key not in self._potentials:
             host_pot = self.potential(host_path) if host_path else None
             potential = Potential.from_file(
-                path, atoms=False, host=host_pot, check_file_unchanged=True
+                path, atoms=False, host=host_pot
             )
             if self.file_operations.fingerprint(path, refresh=True) != version or (
                 host_path is not None and self.file_operations.fingerprint(host_path, refresh=True) != host_version

@@ -147,8 +147,9 @@ class TaskResult:
     @cached_property
     def host_potential(self):
         """Parse the shared host once for input and converged CLUPOT files."""
-        self.require_current_file(self.host_potential_filename)
-        return Potential.from_file(self.host_potential_filename)
+        path = self.host_potential_filename
+        self.require_current_file(path, original_input=True)
+        return Potential.from_file(path, check_file_unchanged=True)
 
     def _read_potential(self, filename):
         if not self.is_embedded:
@@ -190,27 +191,27 @@ class TaskResult:
         """
         return (self.host_potential_filename,) if self.is_embedded else ()
 
-    def _load_result_potential(self, loader=None):
-        """Read the potential belonging to this result, optionally using a cache.
-
-        The result is responsible for choosing its own native files and
-        verifying their provenance. A ResultLoader merely shares unmodified
-        parsed file data; it does not interpret the calculation.
-        """
-        filename = self.potential_filename
-        self.require_current_file(filename)
-        if loader is None:
-            return self._read_potential(filename)
-
-        if self.is_embedded:
-            host = self.host_potential_filename
-            self.require_current_file(host)
-            potential = loader.potential(filename, host=host)
-            self.require_current_file(host)
-        else:
-            potential = loader.potential(filename)
-        self.require_current_file(filename)
+    def _interpret_potential(self, potential):
         return potential
+
+    def _load_result_potential(self, loader=None, *, atoms=False):
+        """Read and interpret native data under the result's provenance checks."""
+        filename = self.potential_filename
+        host = self.host_potential_filename if self.is_embedded else None
+
+        def verify():
+            self.require_current_file(filename)
+            if host is not None:
+                self.require_current_file(host, original_input=True)
+
+        verify()
+        potential = self._interpret_potential(
+            self._read_potential(filename) if loader is None
+            else loader.potential(filename, host=host)
+        )
+        result = potential.atoms if atoms else potential
+        verify()
+        return result
 
     @cached_property
     def potential(self):
@@ -225,7 +226,7 @@ class TaskResult:
         """
         if loader is None:
             return self.potential.atoms
-        return self._load_result_potential(loader).atoms
+        return self._load_result_potential(loader, atoms=True)
 
     @property
     def any_potential(self):
@@ -243,34 +244,29 @@ class TaskResult:
             if os.path.abspath(os.fspath(option.path())) == requested
         )
 
-    def file_is_current(self, path):
+    def file_is_current(self, path, *, original_input=False):
         """Whether the current contents can be used by this result.
 
         A registered file delegates its attribution and version check to
         OutputFileOption. Only unregistered dependencies (e.g. a cluster's
         host potential) use the manifest fallback here.
         """
-        options = self._file_options(path)
-        if options:
-            # A pathname alone does not identify a role.  Refuse it if any
-            # registered role identifies today's bytes as another result.
-            return all(option.is_current() for option in options)
-
         from .file_provenance import result_file_manifest, result_file_version
-        if result_file_manifest(self) is None and self.run_record is None:
+
+        recorded = result_file_manifest(self) is not None or self.run_record is not None
+        if not (original_input and recorded):
+            options = self._file_options(path)
+            if options:
+                return all(option.is_current() for option in options)
+        if not recorded:
             return os.path.isfile(path)
-        version = result_file_version(self, path)
+        version = result_file_version(self, path, original_input=original_input)
         return version is not None and version.is_current(path)
 
-    def require_current_file(self, path):
-        """Validate a registered file once, otherwise check its run manifest."""
-        options = self._file_options(path)
-        if options:
-            for option in options:
-                option.require_current()
-            return
-        if not self.file_is_current(path):
-            raise OSError(f"Result file is unavailable or changed: {path}")
+    def require_current_file(self, path, *, original_input=False):
+        """Validate the selected file role without a second pathname lookup."""
+        if not self.file_is_current(path, original_input=original_input):
+            raise OSError(f"Result file is missing, overwritten, or not attributed: {path}")
 
     def parse_result_file(self, file, potential=None):
         """Parse a registered structured result file in this calculation context."""
