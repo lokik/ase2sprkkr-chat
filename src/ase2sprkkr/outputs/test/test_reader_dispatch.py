@@ -64,110 +64,37 @@ def test_reader_registry_detection_stays_lazy_until_class_lookup(
     assert reader.__name__ == "AlphaOutputReader"
 
 
-def test_legacy_output_detection_is_owned_by_reader(tmp_path, monkeypatch):
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_detect_legacy",
-        {
-            "alpha": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class AlphaOutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return b'legacy alpha' in output\n"
-            ),
-            "beta": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class BetaOutputReader(KkrOutputReader):\n"
-                "    pass\n"
-            ),
-        },
-    )
-    registry = OutputReaderRegistry(package)
-    output = tmp_path / "legacy.out"
-    output.write_bytes(b" TASK = NONE\nlegacy alpha\n")
-
-    assert registry.detect(output) == "ALPHA"
-
-
-def test_ambiguous_legacy_output_detection_is_rejected(tmp_path, monkeypatch):
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_detect_ambiguous",
-        {
-            name: (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                f"class {name.title()}OutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return True\n"
-            )
-            for name in ("alpha", "beta")
-        },
-    )
-    registry = OutputReaderRegistry(package)
-    output = tmp_path / "ambiguous.out"
-    output.write_bytes(b"legacy output\n")
-
-    with pytest.raises(RegistryDefinitionError, match="multiple task-specific readers"):
-        registry.detect(output)
-
-
-def test_possible_legacy_match_yields_to_definite_match(tmp_path, monkeypatch):
+def test_legacy_output_detection_confidence(tmp_path, monkeypatch):
     package = _reader_package(
         tmp_path, monkeypatch, "_ase2sprkkr_reader_confidence",
         {
-            "alpha": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader, OutputMatch\n"
-                "class AlphaOutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return OutputMatch.MAYBE if b'weak' in output else False\n"
-            ),
-            "beta": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class BetaOutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return b'strong' in output\n"
-            ),
-        },
-    )
-    registry = OutputReaderRegistry(package)
-
-    output = tmp_path / "legacy.out"
-    output.write_bytes(b"TASK = NONE\nweak\n")
-    assert registry.detect(output) == "ALPHA"
-
-    output.write_bytes(b"TASK = NONE\nweak\nstrong\n")
-    assert registry.detect(output) == "BETA"
-
-    output.write_bytes(b"TASK = BETA\nweak\n")
-    assert registry.detect(output) == "BETA"
-
-
-def test_ambiguous_possible_legacy_matches_are_rejected(tmp_path, monkeypatch):
-    package = _reader_package(
-        tmp_path, monkeypatch, "_ase2sprkkr_reader_weak_ambiguity",
-        {
             name: (
                 "from ase2sprkkr.outputs.task_result import KkrOutputReader, OutputMatch\n"
                 f"class {name.title()}OutputReader(KkrOutputReader):\n"
                 "    @classmethod\n"
                 "    def matches_output(cls, output):\n"
-                "        return OutputMatch.MAYBE\n"
+                f"        if b'{name} strong' in output: return True\n"
+                f"        if b'{name} weak' in output: return OutputMatch.MAYBE\n"
+                "        return False\n"
             )
             for name in ("alpha", "beta")
         },
     )
     registry = OutputReaderRegistry(package)
     output = tmp_path / "legacy.out"
-    output.write_bytes(b"TASK = NONE\n")
+    for content, expected in (
+        (b"alpha strong", "ALPHA"),
+        (b"alpha weak", "ALPHA"),
+        (b"alpha weak\nbeta strong", "BETA"),
+        (b"TASK = BETA\nalpha strong", "BETA"),
+    ):
+        output.write_bytes(b"TASK = NONE\n" + content if not content.startswith(b"TASK") else content)
+        assert registry.detect(output) == expected
 
-    with pytest.raises(RegistryDefinitionError, match="multiple task-specific readers"):
-        registry.detect(output)
+    for strength in (b"strong", b"weak"):
+        output.write_bytes(b"TASK = NONE\nalpha " + strength + b"\nbeta " + strength)
+        with pytest.raises(RegistryDefinitionError, match="multiple task-specific readers"):
+            registry.detect(output)
 
 
 def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
