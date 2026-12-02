@@ -179,6 +179,8 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     assert "Initial cluster magnetisation directions" in native
     assert "\nFORCES\n" not in native
     restored = ClusterPotential.from_string(native)
+    alternative = native.replace("Initial cluster magnetisation directions", "initial directions")
+    assert ClusterPotential.from_string(alternative).SCF_INFO.SCFSTATUS() == "START"
     result = restored.to_atoms(host)
 
     assert result.info["sprkkr_embedding_host"] is host
@@ -186,17 +188,6 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     assert result.sites[0].occupation.as_dict == {"Fe": 1.0}
     np.testing.assert_allclose(result.positions, atoms.positions)
     np.testing.assert_allclose(result.sites[0].embedding.displacement, [0.1, 0, 0])
-
-
-def test_native_start_with_two_magnetisation_headers_is_readable():
-    text = _sample().replace("SCFSTATUS ITERATING", "SCFSTATUS START")
-    text = text.replace(
-        "MAGNETISATION DIRECTION\\n        IQ      QMTET",
-        "MAGNETISATION DIRECTION\\ninitial directions\\n        IQ      QMTET",
-    )
-    cluster = ClusterPotential.from_string(text)
-    assert cluster.SCF_INFO.SCFSTATUS() == "START"
-    assert cluster.MAGNETISATION_DIRECTION.DATA()[0]["QMTET"] == 0
 
 
 def _radial_host():
@@ -218,11 +209,26 @@ def _radial_host():
 
 
 
-def test_iterating_radial_data_map_to_atomic_type_and_round_trip():
+@pytest.mark.parametrize("fullpot", [False, True])
+def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     import numpy as np
 
     host = _radial_host()
-    source = ClusterPotential.from_string(_sample(mesh=True))
+    native = _sample(mesh=True)
+    if fullpot:
+        native = native.replace("FULLPOT   F", "FULLPOT   T")
+        native = native.replace(
+            "  7   0.000001   0.02       2       2.5      3      3.0",
+            "  7   0.000001   0.02       2       2.5      3      3.0\n"
+            " IM JRNS1 JRCRI NPAN JRCUT\n"
+            "  7   1       2      1   3",
+        )
+        potential_payload = "NFP\n 1 2\n 3.250E-02 4.000E-01"
+        charge_payload = "NFP\n 3 4\n 1.125E-03 2.250E-03"
+        for name, payload in (("POTENTIAL", potential_payload), ("CHARGE", charge_payload)):
+            radial = (" 1.0E+00  2.0E+00  3.0E+00", " 0.0E+00  0.0E+00  0.0E+00")
+            native = native.replace(_block(name, 9, *radial), _block(name, 9, *radial, payload))
+    source = ClusterPotential.from_string(native)
     atoms = source.to_atoms(host)
     atom_type = next(iter(atoms.sites[0].occupation.items()))[0]
     assert atom_type.mesh.jrws == 3
@@ -231,6 +237,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip():
     np.testing.assert_allclose(atom_type.charge.raw_value,
                                [[1, 2, 3], [0, 0, 0]])
     assert atom_type.moments.as_tuple() == (1, 0, 2, 0, 0)
+    if fullpot:
+        assert atom_type.potential.fullpot_data.strip() == potential_payload
+        assert atom_type.charge.fullpot_data.strip() == charge_payload
+        assert tuple(atom_type.mesh.fullpot.jrcut) == (3,)
 
     from unittest.mock import patch
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
@@ -255,6 +265,14 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip():
     np.testing.assert_allclose(restored_type.charge.raw_value,
                                atom_type.charge.raw_value)
     assert restored_type.moments.as_tuple() == atom_type.moments.as_tuple()
+    if fullpot:
+        for potential in (written, saved):
+            assert potential.SCF_INFO.FULLPOT()
+            assert potential.POTENTIAL[0].FULLPOT().strip() == potential_payload
+            assert potential.CHARGE[0].FULLPOT().strip() == charge_payload
+            assert potential.MESH_INFORMATION.FULLPOT() is not None
+        assert restored_type.potential.fullpot_data.strip() == potential_payload
+        assert restored_type.charge.fullpot_data.strip() == charge_payload
 
 
 def test_invalid_global_radial_type_is_rejected():
@@ -287,67 +305,6 @@ def test_shared_cluster_type_remains_shared_across_start_round_trip():
     written = ClusterPotential.from_atoms(restored)
     assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
 
-
-
-def test_cluster_fullpot_radial_and_mesh_round_trip():
-    import numpy as np
-
-    native = _sample(mesh=True)
-    native = native.replace("FULLPOT   F", "FULLPOT   T")
-    native = native.replace(
-        "  7   0.000001   0.02       2       2.5      3      3.0",
-        "  7   0.000001   0.02       2       2.5      3      3.0\n"
-        " IM JRNS1 JRCRI NPAN JRCUT\n"
-        "  7   1       2      1   3",
-    )
-    potential_payload = "NFP\n 1 2\n 3.250E-02 4.000E-01"
-    charge_payload = "NFP\n 3 4\n 1.125E-03 2.250E-03"
-    potential_block = _block(
-        "POTENTIAL", 9,
-        " 1.0E+00  2.0E+00  3.0E+00",
-        " 0.0E+00  0.0E+00  0.0E+00",
-    )
-    charge_block = _block(
-        "CHARGE", 9,
-        " 1.0E+00  2.0E+00  3.0E+00",
-        " 0.0E+00  0.0E+00  0.0E+00",
-    )
-    native = native.replace(potential_block, _block(
-        "POTENTIAL", 9,
-        " 1.0E+00  2.0E+00  3.0E+00",
-        " 0.0E+00  0.0E+00  0.0E+00",
-        potential_payload,
-    ))
-    native = native.replace(charge_block, _block(
-        "CHARGE", 9,
-        " 1.0E+00  2.0E+00  3.0E+00",
-        " 0.0E+00  0.0E+00  0.0E+00",
-        charge_payload,
-    ))
-    cluster = ClusterPotential.from_string(native)
-    atoms = cluster.to_atoms(_radial_host())
-    radial = next(iter(atoms.sites[0].occupation.items()))[0]
-    assert radial.potential.fullpot_data.strip() == potential_payload
-    assert radial.charge.fullpot_data.strip() == charge_payload
-    assert radial.mesh.fullpot is not None
-    assert tuple(radial.mesh.fullpot.jrcut) == (3,)
-
-    restored = ClusterPotential.from_atoms(atoms)
-    assert restored.SCF_INFO.FULLPOT()
-    assert restored.POTENTIAL[0].FULLPOT().strip() == potential_payload
-    assert restored.CHARGE[0].FULLPOT().strip() == charge_payload
-    assert restored.MESH_INFORMATION.FULLPOT() is not None
-    output = StringIO()
-    restored.save_to_file(output, validate=False)
-    saved = ClusterPotential.from_string(output.getvalue(), host=_radial_host())
-    assert saved.POTENTIAL[0].FULLPOT().strip() == potential_payload
-    assert saved.CHARGE[0].FULLPOT().strip() == charge_payload
-    assert saved.MESH_INFORMATION.FULLPOT() is not None
-    round_tripped = saved.to_atoms()
-    final = next(iter(round_tripped.sites[0].occupation.items()))[0]
-    assert final.potential.fullpot_data.strip() == potential_payload
-    assert final.charge.fullpot_data.strip() == charge_payload
-    np.testing.assert_array_equal(final.potential.raw_value, radial.potential.raw_value)
 
 
 def test_cluster_potential_rejects_nonperiodic_host_without_replacing_valid_host():

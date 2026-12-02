@@ -33,7 +33,13 @@ def test_potential_attachment_sharing_and_reassignment():
 
     # Reassigning a separate potential must not detach the first one.
     new_atoms = atoms.copy()
+    attached.SCF_INFO.SCFSTATUS = "ITR"
     standalone = Potential(atoms=atoms, set_from_atoms=False)
+    assert standalone.SCF_INFO.SCFSTATUS() == "START"
+    standalone.set_from_atoms(atoms)
+    assert attached.SCF_INFO.SCFSTATUS() == "ITR"
+    assert standalone.SCF_INFO.SCFSTATUS() == "START"
+    assert atoms.potential is attached
     standalone.atoms = new_atoms
 
     assert standalone.atoms is new_atoms

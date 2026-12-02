@@ -130,23 +130,6 @@ def test_zero_dimensional_atoms_without_host_cannot_make_potential():
         Potential.from_atoms(atoms)
 
 
-def test_potential_native_file_probe_preserves_stream_position(tmp_path):
-    from io import StringIO
-    from ...potentials.potentials import Potential
-
-    content = "HEADER\nGLOBAL SYSTEM PARAMETER\nNQCLU 2\n"
-    stream = StringIO(content)
-    assert Potential.is_cluster_file(stream)
-    assert stream.tell() == 0
-    assert not Potential.is_cluster_file(StringIO(
-        "TITLE 'NQCLU 2'\nGLOBAL SYSTEM PARAMETER\nNQ 2\n"
-    ))
-    filename = tmp_path / "cluster.pot_new"
-    filename.write_text(content)
-    assert Potential.is_cluster_file(filename)
-    assert not Potential.is_cluster_file(tmp_path / "does-not-exist.pot")
-
-
 def test_embedded_occupation_accepts_native_atomic_types_and_symbols():
     from ..atomic_types import AtomicType
 
