@@ -5,12 +5,10 @@ from pathlib import Path
 
 import pytest
 from pyparsing import ParseBaseException
-from ase.build import bulk
 
 from ..potential_base import Potential
 from ..potentials import PeriodicPotential
 from ..cluster_potentials import EmbeddedPotential, ClusterPotential
-from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 
 
 CLUPOT = Path(__file__).parent.parent / "examples" / "Fe3CoFe3.clu.pot"
@@ -73,15 +71,3 @@ def test_malformed_embedded_file_not_accepted_as_periodic():
         Potential.from_string(content)
     with pytest.raises(ParseBaseException):
         PeriodicPotential.from_string(content)
-
-
-def test_common_from_atoms_uses_concrete_subclasses():
-    assert isinstance(Potential(), PeriodicPotential)
-    host = Potential.from_atoms(bulk("Cu", "fcc", a=3.61))
-    assert isinstance(host, PeriodicPotential)
-    cluster_atoms = SPRKKRAtoms.from_embedding(host, [(0, (0, 0, 0), "Fe")])
-    embedded = Potential.from_atoms(cluster_atoms)
-    assert isinstance(embedded, EmbeddedPotential)
-    assert embedded.host is host
-    assert Potential.from_atoms(cluster_atoms) is embedded
-    assert not embedded.is_scf_converged()

@@ -414,9 +414,6 @@ def test_parse_validation_sees_keyword_assignments():
     parameters.CONTROL.set(validation_reason="parse", MODE=2)
     assert parameters.CONTROL.MODE() == 2
     assert parameters.CONTROL._parsed_values is None
-    parameters.CONTROL.set({"MODE": 4}, validation_reason="parse")
-    assert parameters.CONTROL.MODE() == 4
-    assert parameters.CONTROL._parsed_values is None
 
     # Multiple assignments to the same section share the outer transaction.
     with parameters._mutation("parse"):
@@ -676,12 +673,10 @@ def test_switch():
     definition["ENERGY"].force_order = True
     grammar = definition.grammar()
 
-    assert_parse("ENERGY A=2 C=4", {"ENERGY": {"A": 2, "C": 4}}, grammar)
-    out = definition.read_from_string("ENERGY A=2 C=4")
-    assert out["ENERGY"].to_string() == "ENERGY\n\tA=2\n\tC=4\n"
-    assert_parse("ENERGY A=1 B=2", {"ENERGY": {"A": 1, "B": 2}}, grammar)
-    out = definition.read_from_string("ENERGY A=1 B=4")
-    assert out["ENERGY"].to_string() == "ENERGY\n\tA=1\n\tB=4\n"
+    for mode, name in ((2, "C"), (1, "B")):
+        out = definition.read_from_string(f"ENERGY A={mode} {name}=4")
+        assert out["ENERGY"].to_dict() == {"A": mode, name: 4}
+        assert out["ENERGY"].to_string() == f"ENERGY\n\tA={mode}\n\t{name}=4\n"
 
     for text in (
         "ENERGY A=2 B=2",

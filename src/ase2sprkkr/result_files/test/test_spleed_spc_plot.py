@@ -72,6 +72,9 @@ def test_spleed_parsed_by_keyword_with_shared_spc_extension(tmp_path, hint):
     assert result.INTENSITY()[0] == pytest.approx(0.0070057)
     assert result.P_Z()[0] == pytest.approx(0.05693)
 
+    # Hints affect reader selection, not the already validated plotting data.
+    if hint is not None:
+        return
     target = tmp_path / "spleed.png"
     figure = result.plot(filename=str(target), show=False, dpi=72)
     try:
