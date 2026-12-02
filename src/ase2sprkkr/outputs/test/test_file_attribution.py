@@ -62,6 +62,8 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path, digest):
     )
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=manifest)
+    assert result.file_is_current(path)
+    result.require_current_file(path)
     option = result.files.add_file("saved", path)
 
     assert option.is_current()
@@ -78,6 +80,11 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path, digest):
         assert option.attribution_evidence == "recorded_file_missing"
     with pytest.raises(HistoricalFileMismatchError):
         option.require_current()
+    unregistered = TaskResult(None, None, tmp_path, task_name="DOS")
+    unregistered.run_record = result.run_record
+    assert not unregistered.file_is_current(path)
+    with pytest.raises(HistoricalFileMismatchError):
+        unregistered.require_current_file(path)
 
 
 def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
@@ -94,26 +101,6 @@ def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
     assert not option.is_current()
     with pytest.raises(HistoricalFileMismatchError):
         option.require_current()
-
-
-def test_unregistered_potential_uses_manifest_fallback(tmp_path):
-    output = tmp_path / "saved.out"
-    output.write_text("output")
-    host = tmp_path / "host.pot"
-    host.write_text("host")
-    version = FileVersion.capture(host, require_digest=True)
-    result = TaskResult(None, None, tmp_path, output_file=output, task_name="SCF")
-    result.run_record = SimpleNamespace(files=FileManifest(
-        output_versions=(version,), captured_at="2026-11-22T00:00:00+00:00",
-    ))
-
-    assert "host" not in result.files
-    assert result.file_is_current(host)
-    result.require_current_file(host)
-    host.write_text("changed")
-    assert not result.file_is_current(host)
-    with pytest.raises(HistoricalFileMismatchError):
-        result.require_current_file(host)
 
 
 def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
@@ -248,6 +235,10 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     option.set_attribution(FileAttribution.VERIFIED, recorded_version=version,
                            observed_version=observed, evidence="run_manifest_digest")
     assert option.is_current()
+    assert result.files.add_file("curve", old.name) is option
+    option.set(str(old))
+    assert option.recorded_version is version and option.observed_version is observed
+    assert option.is_current()
 
     def change():
         # A section mutation calls stage(), not OutputFileOption.set().
@@ -272,3 +263,12 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         change()
         assert option.path() == str(new)
         assert not option.is_current()
+        # A manual live association cannot override a captured manifest.
+        option.set_attribution(FileAttribution.LIKELY, evidence="manual_reference")
+        assert option.attribution_evidence == "not_in_manifest"
+        result.run_record = None
+        assert result.files.add_file("curve", str(new)) is option
+        assert option.attribution_evidence == "manual_reference"
+        option.set("third.dat")
+        assert option.attribution is FileAttribution.UNKNOWN
+        assert option.observed_version is None and option.recorded_version is None

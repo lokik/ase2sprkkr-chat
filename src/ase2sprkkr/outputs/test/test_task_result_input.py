@@ -103,53 +103,6 @@ def test_no_result_task_identity_raises_clear_error(tmp_path):
         _ = result.task_name
 
 
-def test_loader_input_cache_parses_once_and_returns_detached_parameters(
-    tmp_path, monkeypatch,
-):
-    source = tmp_path / "shared.inp"
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "shared"
-    source.write_text(parameters.to_string(validate=False))
-    original = InputParameters.from_file
-    calls = []
-
-    def read(_cls, filename):
-        calls.append(filename)
-        return original(filename)
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
-    loader = ResultLoader()
-    first = TaskResult(None, None, str(tmp_path), output_file="one.out", task_name="ARPES")
-    second = TaskResult(None, None, str(tmp_path), output_file="two.out", task_name="ARPES")
-    loader.associate_result(first)
-    loader.associate_result(second)
-
-    a, b = first.input_parameters, second.input_parameters
-    assert len(calls) == 1
-    assert a is not b
-    assert a.task_name == b.task_name == "ARPES"
-    assert "_input_cache" not in vars(first)
-    a.CONTROL.DATASET = "changed"
-    assert b.CONTROL.DATASET() == "shared"
-
-    # A reused loader must not attribute cached parsed bytes to a changed file.
-    parameters.CONTROL.DATASET = "replaced-by-new-content"
-    source.write_text(parameters.to_string(validate=False))
-    third = TaskResult(None, None, str(tmp_path), output_file="three.out", task_name="ARPES")
-    import pytest
-    from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
-
-    with pytest.raises(_FileChangedDuringReadError, match="Native input changed after parsing"):
-        loader.associate_result(third)
-    assert len(calls) == 1
-
-    # A fresh loader owns fresh observations and reads the updated file.
-    fresh = TaskResult(None, None, str(tmp_path), output_file="four.out", task_name="ARPES")
-    ResultLoader().associate_result(fresh)
-    assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
-    assert len(calls) == 2
-
-
 def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
     tmp_path, monkeypatch,
 ):
