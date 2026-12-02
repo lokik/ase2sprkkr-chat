@@ -64,33 +64,6 @@ def test_reader_registry_detection_stays_lazy_until_class_lookup(
     assert reader.__name__ == "AlphaOutputReader"
 
 
-def test_legacy_output_detection_is_owned_by_reader(tmp_path, monkeypatch):
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_detect_legacy",
-        {
-            "alpha": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class AlphaOutputReader(KkrOutputReader):\n"
-                "    @classmethod\n"
-                "    def matches_output(cls, output):\n"
-                "        return b'legacy alpha' in output\n"
-            ),
-            "beta": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class BetaOutputReader(KkrOutputReader):\n"
-                "    pass\n"
-            ),
-        },
-    )
-    registry = OutputReaderRegistry(package)
-    output = tmp_path / "legacy.out"
-    output.write_bytes(b" TASK = NONE\nlegacy alpha\n")
-
-    assert registry.detect(output) == "ALPHA"
-
-
 @pytest.mark.parametrize("match_result", ["True", "OutputMatch.MAYBE"])
 def test_ambiguous_legacy_output_detection_is_rejected(tmp_path, monkeypatch, match_result):
     package = _reader_package(
@@ -139,6 +112,9 @@ def test_possible_legacy_match_yields_to_definite_match(tmp_path, monkeypatch):
     registry = OutputReaderRegistry(package)
 
     output = tmp_path / "legacy.out"
+    output.write_bytes(b"TASK = NONE\nstrong\n")
+    assert registry.detect(output) == "BETA"
+
     output.write_bytes(b"TASK = NONE\nweak\n")
     assert registry.detect(output) == "ALPHA"
 
@@ -161,6 +137,8 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
         b" DOS : Fe2_SPLEED_SPLEED.dos\n\n"
     )
 
+    assert reader_registry.detect(output) == "SPLEED"
+    output.write_bytes(b"TASK = NONE\nunrecognized legacy output\n")
     assert reader_registry.detect(output) == "SPLEED"
 
     # A definite native fingerprint wins even if the paired INP disagrees.
@@ -197,16 +175,6 @@ def test_only_explicitly_task_marked_matching_input_is_considered(tmp_path):
     assert reader_registry.detect(output) == "DOS"
 
 
-def test_task_from_paired_input_when_stdout_has_no_fingerprint(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    output = tmp_path / "spectroscopy.out"
-    inp = tmp_path / "spectroscopy.inp"
-    inp.write_text(InputParameters.create("SPLEED").to_string(validate=False))
-    output.write_bytes(b"TASK = NONE\nunrecognized legacy output\n")
-    assert reader_registry.detect(output) == "SPLEED"
-
-
 def test_builtin_legacy_output_fingerprints(tmp_path):
     jxc = tmp_path / "jxc.out"
     jxc.write_bytes(
@@ -227,6 +195,11 @@ def test_builtin_legacy_output_fingerprints(tmp_path):
         b"********************\nSpin polarised LEED\n********************\n"
     )
     assert reader_registry.detect(spleed) == "SPLEED"
+    from ..readers.spleed import SpleedOutputReader, SpleedOutputParser
+    reader = reader_registry.class_for_task_name("SPLEED")
+    assert reader is SpleedOutputReader and reader.parser_class is SpleedOutputParser
+    assert reader.matches_output(spleed.read_bytes()) is True
+    assert reader.matches_output(b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n") is False
 
     unrelated = tmp_path / "unrelated.out"
     unrelated.write_bytes(b"DOS: not part of a FILES section\n")

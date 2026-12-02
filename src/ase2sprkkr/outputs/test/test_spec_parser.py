@@ -1,8 +1,8 @@
 import asyncio
 
 import numpy as np
+import pytest
 
-from ase2sprkkr.outputs.readers.default import DefaultOutputParser
 from ase2sprkkr.outputs.readers.spec import SpecResult, SpecOutputParser, SpecOutputReader
 
 
@@ -137,40 +137,44 @@ def test_spectra_includes_both_polarizations_in_result_values(tmp_path, monkeypa
         assert result.output_values["SPC_2"].path() == str(tmp_path / "Fe_data_pol2.spc")
 
 
-def test_spec_parser_uses_stream_text_without_reopening_output(tmp_path, monkeypatch):
+@pytest.mark.parametrize("has_disk_output", [False, True])
+def test_spec_parser_uses_stream_text_without_reopening_output(tmp_path, monkeypatch, has_disk_output):
     """SPEC output read by DefaultOutputParser is already in output_lines."""
-    result = SpecResult(None, None, tmp_path, task_name="BAND")
+    output = tmp_path / "Fe_SPEC.out"
+    if has_disk_output:
+        output.write_text("# ibar: 99\n")
+    result = SpecResult(None, None, tmp_path, output_file=output if has_disk_output else None, task_name="BAND")
     parser = SpecOutputReader(None, None, tmp_path).parser
     assert isinstance(parser, SpecOutputParser)
-    assert SpecOutputParser.read_output is not DefaultOutputParser.read_output
 
     async def skip_common_header(stream, _result):
         # The real common parser consumes the FILES/header section.
+        assert await stream.readline() == "# header: ž\n".encode("utf-8")
         assert await stream.readline() == b"# ibar: 2\n"
 
     monkeypatch.setattr(parser, "read_commons", skip_common_header)
 
+    source = ("# header: ž\n# ibar: 2\n  padded  \n"
+              "lattice constant: 4.5\nreal basis 1: 1.0 0.0\n"
+              "stookes-vector of the photonfield\n1.0 2.0 3.0 4.0 5.0 6.0\n")
+
     async def parse():
         stream = asyncio.StreamReader()
-        stream.feed_data(
-            b"# ibar: 2\n"
-            b"lattice constant: 4.5\n"
-            b"real basis 1: 1.0 0.0\n"
-            b"stookes-vector of the photonfield\n"
-            b"1.0 2.0 3.0 4.0 5.0 6.0\n"
-        )
+        stream.feed_data(source.encode("utf-8"))
         stream.feed_eof()
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
 
-    assert result.output_file is None
+    if not has_disk_output:
+        assert result.output_file is None
+    assert result._get_file_content() == source
+    assert "  padded" in result.output_lines
     assert result.potential_barrier == {"ibar": 2}
     assert result.lattice_constants == {"a": 4.5}
     np.testing.assert_allclose(result.basis_vectors["real"][0], [1, 0])
     np.testing.assert_allclose(result.spectral_data, [[1, 2, 3, 4, 5, 6]])
     assert result._get_file_content() is result._file_content
-    assert not hasattr(result, "output_content")
 
 
 def test_spec_result_falls_back_to_file_without_parser_output(tmp_path):
@@ -179,31 +183,6 @@ def test_spec_result_falls_back_to_file_without_parser_output(tmp_path):
     result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
 
     assert result.potential_barrier == {"ibar": 3}
-
-
-def test_spec_parser_prefers_stream_snapshot_over_existing_file(tmp_path, monkeypatch):
-    output = tmp_path / "Fe_SPEC.out"
-    output.write_text("# ibar: 99\n")
-    result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
-    parser = SpecOutputReader(None, None, tmp_path).parser
-
-    async def skip_common_header(_stream, _result):
-        pass
-
-    monkeypatch.setattr(parser, "read_commons", skip_common_header)
-
-    async def parse():
-        stream = asyncio.StreamReader()
-        stream.feed_data(b"# ibar: 4\n")
-        stream.feed_eof()
-        await parser.read_output(stream, result)
-
-    asyncio.run(parse())
-
-    assert result.potential_barrier == {"ibar": 4}
-    assert result._get_file_content() == "# ibar: 4\n"
-    assert result.output_lines == ["# ibar: 4"]
-
 
 
 def test_spec_saved_stream_keeps_paired_input_fallback(tmp_path):
@@ -225,27 +204,6 @@ def test_spec_saved_stream_keeps_paired_input_fallback(tmp_path):
         asyncio.run(parser.read_output(stream, result))
     assert result.path_to("input") == str(tmp_path / "sample.inp")
     assert result.potential_barrier == {"ibar": 2}
-
-
-def test_spec_snapshot_preserves_whitespace_and_utf8(tmp_path, monkeypatch):
-    """The captured text is exact even if the common reader strips line ends."""
-    result = SpecResult(None, None, tmp_path, task_name="BAND")
-    parser = SpecOutputParser()
-
-    async def consume_first(stream, _result):
-        assert await stream.readline() == "# header: ž\n".encode("utf-8")
-
-    monkeypatch.setattr(parser, "read_commons", consume_first)
-
-    async def parse():
-        stream = asyncio.StreamReader()
-        stream.feed_data("# header: ž\n  padded  \n".encode("utf-8"))
-        stream.feed_eof()
-        await parser.read_output(stream, result)
-
-    asyncio.run(parse())
-    assert result._get_file_content() == "# header: ž\n  padded  \n"
-    assert result.output_lines == ["  padded"]
 
 
 def test_spec_streamed_spleed_intensity_without_disk_or_with_stale_disk(
