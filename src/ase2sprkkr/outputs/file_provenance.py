@@ -92,11 +92,18 @@ def match_result_declarations(directory, declarations, paths):
     """Match scientific metadata to already selected paths, without discovery."""
     from kkrunner.files.paths import declaration_matches
 
+    # Manifest paths are already absolute and normalized. Preserve their order
+    # and lexical spelling, including on case-insensitive filesystems.
+    paths = {os.fspath(path): path for path in paths}
     for declaration in declarations:
         if not declaration.collect:
             continue
-        declared = Path(os.path.abspath(directory / Path(declaration.pathname).expanduser()))
-        for path in paths:
+        declared = os.path.abspath(directory / Path(declaration.pathname).expanduser())
+        if declaration.kind == "file":
+            if declared in paths:
+                yield paths[declared], declaration
+            continue
+        for path in paths.values():
             if declaration_matches(path, declared, pattern=declaration.kind == "pattern",
                                    directory=declaration.kind == "directory"):
                 yield path, declaration
