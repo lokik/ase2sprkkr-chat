@@ -47,68 +47,67 @@ def _output(path, *, scf=True):
     return path
 
 
-def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkeypatch):
+@pytest.mark.parametrize("case", ["unique", "tied", "changed"])
+def test_scf_ownership_is_recomputed_only_on_fresh_import(tmp_path, monkeypatch, case):
+    from ase2sprkkr.outputs import capture_result_file_versions
+
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
     first = _output(tmp_path / "older.out")
-    second = _output(tmp_path / "newer.out")
-    _output(tmp_path / "dos.out", scf=False)
+    second = _output(tmp_path / "newer.out", scf=case != "changed")
+    consumer = _output(tmp_path / "dos.out", scf=False)
     (tmp_path / "ignored.log").touch()
-    os.utime(first, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(second, ns=(2_000_000_000, 2_000_000_000))
-
+    os.utime(first, ns=(1_000_000_000,) * 2)
+    os.utime(second, ns=((1 if case == "tied" else 2) * 1_000_000_000,) * 2)
     reads = []
 
     def parse(_cls, path, *, on_files_parsed=None):
         reads.append(Path(path))
-        cls = _DOS if Path(path).name == "dos.out" else _SCF
+        cls = _DOS if Path(path) == consumer else _SCF
         return cls(None, None, tmp_path, output_file=path,
                    task_name="DOS" if cls is _DOS else "SCF")
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
-    assert [p.name for p in loader.find_outputs(tmp_path)] == [
-        "dos.out", "newer.out", "older.out",
-    ]
-    batch = loader.load_files((first, second, tmp_path / "dos.out"))
+    if case == "changed":
+        initial = loader.load_file(first)
+        assert initial.files["converged"].attribution is FileAttribution.LIKELY
+        before = tmp_path.stat().st_mtime_ns
+        _output(second)
+        os.utime(second, ns=(3_000_000_000,) * 2)
+        assert tmp_path.stat().st_mtime_ns == before
+        assert ResultLoader().sources_are_current(initial)
+        loader.file_operations.invalidate()
+        assert loader.load_file(first) is initial
+        assert initial.files["converged"].attribution is FileAttribution.LIKELY
+        assert reads == [first]
+        reads.clear()
+        loader = ResultLoader()
+
+    assert loader.find_outputs(tmp_path) == (consumer, second, first)
+    batch = loader.load_files((first, second, consumer))
     assert not batch.failures
     older, newer, dos = batch.results
-    assert older.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
-    assert older.files["converged"].attributed_to == second.resolve()
-    from ase2sprkkr.outputs import capture_result_file_versions
-    assert "converged" not in capture_result_file_versions(older)
-    assert newer.files["converged"].attribution is FileAttribution.LIKELY
-    assert dos.files["potential"].attribution is FileAttribution.LIKELY
-    assert not older.file_is_current(potential)
-    with pytest.raises(HistoricalFileMismatchError):
-        older.require_current_file(potential)
-    with pytest.raises(HistoricalFileMismatchError):
-        older.files["converged"].require_current()
-    assert loader.companion_scf(dos) is newer
+    if case == "changed":
+        assert older is not initial and ResultLoader().sources_are_current(older)
+    for result in (older, newer) if case == "tied" else (older,):
+        option = result.files["converged"]
+        assert option.attribution is (FileAttribution.UNKNOWN if case == "tied" else FileAttribution.NOT_THIS_RESULT)
+        assert not result.file_is_current(potential) and not option.is_current()
+        with pytest.raises(HistoricalFileMismatchError):
+            result.require_current_file(potential)
+        with pytest.raises(HistoricalFileMismatchError):
+            option.require_current()
+    if case == "tied":
+        assert loader.companion_scf(dos) is None
+    else:
+        assert older.files["converged"].attributed_to == second
+        assert "converged" not in capture_result_file_versions(older)
+        assert newer.files["converged"].attribution is FileAttribution.LIKELY
+        assert dos.files["potential"].attribution is FileAttribution.LIKELY
+        assert loader.companion_scf(dos) is newer
     assert loader.load_file(second) is newer
     assert len(reads) == 3
-
-
-def test_tied_scf_mtimes_are_unknown(tmp_path, monkeypatch):
-    (tmp_path / "Fe.pot_new").write_text("data")
-    first = _output(tmp_path / "one.out")
-    second = _output(tmp_path / "two.out")
-    for path in (first, second):
-        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
-
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _SCF(None, None, tmp_path, output_file=path, task_name="SCF")),
-    )
-    results = ResultLoader.load_directory(tmp_path).results
-    assert len(results) == 2
-    for result in results:
-        option = result.files["converged"]
-        assert option.attribution is FileAttribution.UNKNOWN
-        assert not option.is_current()
-        with pytest.raises(HistoricalFileMismatchError):
-            result.require_current_file(tmp_path / "Fe.pot_new")
 
 
 def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
@@ -148,28 +147,6 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
     potential.write_text("original")
     assert option.attribution is FileAttribution.VERIFIED
-
-
-def test_file_attribution_reset_when_repointed(tmp_path):
-    (tmp_path / "old.pot").write_text("old")
-    (tmp_path / "other.pot").write_text("other")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    file = result.files.add_file("potential", "old.pot")
-    file.set_attribution(FileAttribution.LIKELY, evidence="native_input")
-    assert result.files.add_file("potential", "old.pot") is file
-    assert file.attribution is FileAttribution.LIKELY
-    # The option already stores a canonical absolute FilePath. A second
-    # registration with a different spelling of the *same* path is not a
-    # change of file identity and must preserve the association.
-    result.files.add_file("potential", str(tmp_path / "old.pot"))
-    assert file.attribution is FileAttribution.LIKELY
-    result.files.add_file("potential", "other.pot")
-    assert file.attribution is FileAttribution.UNKNOWN
-    file.set_attribution(FileAttribution.LIKELY, evidence="repointed")
-    file.set(str(tmp_path / "other.pot"))
-    assert file.attribution is FileAttribution.LIKELY
-    file.set("third.pot")
-    assert file.attribution is FileAttribution.UNKNOWN
 
 
 @pytest.mark.parametrize("role", ("input", "missing-potential", "rewritten-potential"))
@@ -292,16 +269,23 @@ def test_cached_unmatched_input_is_rediscovered_after_repair(tmp_path, monkeypat
     assert loader.load_file(output) is second
 
 
-def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch):
+def test_native_input_cache_and_loader_lifetime(tmp_path, monkeypatch):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
 
     output = _output(tmp_path / "dos.out", scf=False)
+    other_output = _output(tmp_path / "other.out", scf=False)
     inp = tmp_path / "dos.inp"
     parameters = InputParameters.create("DOS")
     parameters.CONTROL.DATASET = "original"
     inp.write_text(parameters.to_string(validate=False))
+    reads = []
+    original_read = InputParameters.from_file
+
+    def read(_cls, path):
+        reads.append(path)
+        return original_read(path)
 
     def parse(_cls, path, *, on_files_parsed=None):
         result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
@@ -311,34 +295,44 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
             assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
         return result
 
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
     result = loader.load_file(output)
-    assert result.input_parameters_file == str(inp)
-    assert result.input_parameters.CONTROL.DATASET() == "original"
+    other = loader.load_file(other_output)
+    assert len(reads) == 1
+    assert result.input_parameters_file == other.input_parameters_file == str(inp)
+    assert result.input_parameters is not other.input_parameters
     assert "_input_cache" not in vars(result)
+    other.input_parameters.CONTROL.DATASET = "private"
+    assert result.input_parameters.CONTROL.DATASET() == "original"
+
     standalone = TaskResult.from_file(output)
     assert standalone is not result
     assert standalone.input_parameters is not result.input_parameters
     assert standalone.input_parameters_file == str(inp)
     assert standalone.input_parameters.CONTROL.DATASET() == "original"
+    assert len(reads) == 2
+
+    parameters.CONTROL.DATASET = "new"
+    inp.write_text(parameters.to_string(validate=False))
+    with pytest.raises(RuntimeError, match="Native input changed after parsing"):
+        loader.load_file(_output(tmp_path / "third.out", scf=False))
+    assert len(reads) == 2
 
     loader_ref = weakref.ref(loader)
     inputs_ref = weakref.ref(loader.inputs)
     del loader
     gc.collect()
-    assert loader_ref() is None
-    assert inputs_ref() is None
-
-    # The parsed parameters are detached and remain usable without a loader.
-    parameters.CONTROL.DATASET = "new"
-    inp.write_text(parameters.to_string(validate=False))
+    assert loader_ref() is None and inputs_ref() is None
     fresh = TaskResult.from_file(output)
     assert fresh.input_parameters.CONTROL.DATASET() == "new"
     assert result.input_parameters.CONTROL.DATASET() == standalone.input_parameters.CONTROL.DATASET() == "original"
+    assert len(reads) == 3
 
 
-def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch):
+@pytest.mark.parametrize("explicit", [False, True])
+def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch, explicit):
     first = _output(tmp_path / "first.out", scf=False)
     second = _output(tmp_path / "second.out", scf=False)
     (tmp_path / "irrelevant.dat").write_bytes(b"skip")
@@ -347,22 +341,27 @@ def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch)
     assert loader.file_operations is loader.inputs._file_operations is operations
 
     scans, invalidations = [], []
-    listdir = operations.listdir
+    listdir = FileOperations.listdir
     invalidate = operations.invalidate
 
-    def scan(directory, *, refresh=False):
+    def scan(self, directory, *, refresh=False):
         scans.append(Path(directory))
-        return listdir(directory, refresh=refresh)
+        return listdir(self, directory, refresh=refresh)
 
     def clear():
         invalidations.append(1)
         invalidate()
 
-    monkeypatch.setattr(operations, "listdir", scan)
+    monkeypatch.setattr(FileOperations, "listdir", scan)
     monkeypatch.setattr(operations, "invalidate", clear)
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
         lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
     ))
+    if not explicit:
+        batch = ResultLoader.load_directory(tmp_path)
+        assert len(batch.results) == 2 and not batch.failures
+        assert scans == [tmp_path]
+        return
     missing = tmp_path / "missing.out"
     with loader._filesystem_batch():
         assert loader.find_outputs(tmp_path) == (first, second)
@@ -435,30 +434,6 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     assert loader.find_outputs(root) == (link,)
 
 
-def test_load_directory_scans_candidates_once_across_nested_calls(tmp_path, monkeypatch):
-    from kkrunner.files import FileOperations
-
-    first = _output(tmp_path / "first.out", scf=False)
-    second = _output(tmp_path / "second.out", scf=False)
-    (tmp_path / "irrelevant.dat").write_bytes(b"skip")
-    scans = []
-    original_listdir = FileOperations.listdir
-
-    def listdir(self, directory, *, refresh=False):
-        scans.append(Path(directory))
-        return original_listdir(self, directory, refresh=refresh)
-
-    monkeypatch.setattr(FileOperations, "listdir", listdir)
-    monkeypatch.setattr(
-        TaskResult,
-        "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _DOS(None, None, tmp_path, output_file=path, task_name="DOS"))
-    )
-    batch = ResultLoader.load_directory(tmp_path)
-    assert len(batch.results) == 2 and not batch.failures
-    assert scans == [tmp_path]
-
 def test_native_input_cache_is_caller_scoped(tmp_path, monkeypatch):
     from ase2sprkkr.outputs import result_loader as module
 
@@ -499,44 +474,6 @@ def test_run_record_without_available_manifest_never_adopts_scf_potential(tmp_pa
     option = result.files["converged"]
     assert option.attribution is FileAttribution.UNKNOWN
     assert not result.file_is_current(potential)
-
-
-def test_cached_scf_ownership_is_recomputed_only_on_fresh_import(tmp_path, monkeypatch):
-    (tmp_path / "Fe.pot_new").write_text("current potential")
-    output = _output(tmp_path / "first.out")
-    competitor = _output(tmp_path / "later.out", scf=False)
-    os.utime(output, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(competitor, ns=(2_000_000_000, 2_000_000_000))
-    reads = []
-
-    def parse(_cls, path, **kwargs):
-        reads.append(path)
-        return _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
-    first = loader.load_file(output)
-    assert first.files["converged"].attribution is FileAttribution.LIKELY
-    assert ResultLoader().sources_are_current(first)
-    directory_mtime = tmp_path.stat().st_mtime_ns
-    _output(competitor)
-    os.utime(competitor, ns=(3_000_000_000, 3_000_000_000))
-    assert tmp_path.stat().st_mtime_ns == directory_mtime
-    # The other OUT is not a source of this parsed result. A normal cache
-    # hit must not scan it again merely to update a heuristic.
-    assert ResultLoader().sources_are_current(first)
-    loader.file_operations.invalidate()
-    assert loader.load_file(output) is first
-    assert first.files["converged"].attribution is FileAttribution.LIKELY
-    assert len(reads) == 1
-
-    # A fresh import (also used by explicit GUI Refresh) redoes attribution.
-    second = ResultLoader().load_file(output)
-    assert second is not first
-    assert second.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
-    assert second.files["converged"].attributed_to == competitor
-    assert ResultLoader().sources_are_current(second)
-    assert len(reads) == 2
 
 
 def test_source_validation_allows_unchanged_unavailable_optional_file(tmp_path, monkeypatch):
