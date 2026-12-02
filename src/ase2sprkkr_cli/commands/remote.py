@@ -127,7 +127,8 @@ def _snapshot_progress(record):
     """
     if not _task_is_scf(record):
         return None
-    output = record.files.output_file
+    entry = record.files.outputs.stdout
+    output = None if entry is None else entry.local_path
     if output is None:
         return None
 
@@ -145,7 +146,7 @@ def _snapshot_progress(record):
     with tempfile.TemporaryDirectory(prefix="ase2sprkkr-scf-progress-") as directory:
         filename = Path(directory) / "progress.out"
         try:
-            from kkrunner.client import snapshot_file
+            from kkrunner.client.file_access import snapshot_file
 
             snapshot_file(record, output, destination=filename)
         except FileNotFoundError:
@@ -153,28 +154,24 @@ def _snapshot_progress(record):
         return ScfProgressParser.latest_from_file(filename)
 
 
-def _handle_operation(identifier, method):
+def _handle_execution(identifier):
     from kkrunner.backends import backend_for_handle
-    from kkrunner.targets.contracts import Operation
+    from kkrunner.backends.config import BackendConfig
+    from kkrunner.runs.model import ExecutionMetadata, WorkingDirectory
+    from kkrunner.targets import LocalTarget
 
-    return Operation.for_backend(backend_for_handle(identifier), method)
+    return ExecutionMetadata(LocalTarget(), WorkingDirectory("."), backend_id=identifier,
+                             backend=BackendConfig(backend_for_handle(identifier).name))
 
 
 def _call_handle(identifier, method):
-    from kkrunner.support.async_utils import run_coro_sync
-    from kkrunner.targets import LocalTarget
+    from kkrunner.client.backend_execution import status_executions, cancel_native
+    from kkrunner.backends.support.messages import status_reply
 
-    target = LocalTarget()
-    operation = _handle_operation(identifier, method)
-    if method == "status":
-        from functools import partial
-        from kkrunner.backends.contracts import decode_job_status
-        from kkrunner.client.backend_execution import query_status_replies
-
-        reply, = run_coro_sync(query_status_replies(partial(target.call, operation), [identifier]))
-        decode_job_status(reply)
-        return reply
-    return run_coro_sync(target.call(operation, identifier))
+    execution = _handle_execution(identifier)
+    status = status_executions(execution)[0] if method == "status" else cancel_native(execution)
+    return status_reply(status.state, status.return_code,
+                        failure_phase=status.failure_phase, error=status.message)
 
 
 def _status(args):
@@ -183,10 +180,8 @@ def _status(args):
         facts = _call_handle(identifier, "status")
     else:
         from kkrunner.runs.observation import status_record
-        from kkrunner.support.async_utils import run_coro_sync
-
         _, record = _manager_and_record(identifier)
-        facts = {"run_id": record.id, **run_coro_sync(status_record(record))}
+        facts = {"run_id": record.id, **status_record(record)}
         if not args.status_only:
             progress = _snapshot_progress(record)
             if progress is not None:
@@ -288,30 +283,25 @@ def _emit_to_sinks(stdout, stderr):
 
 
 def _follow(args):
-    from kkrunner.support.async_utils import run_coro_sync
-
     identifier = _identity(args)
     if args.remote_id:
-        from kkrunner.backends import backend_for_handle
         from kkrunner.client.backend_execution import follow_native
-        from kkrunner.targets import LocalTarget
+        from kkrunner.support.client_loop import run_on_client_loop_sync
 
         def observe(stdout, stderr):
             offset = 0 if args.from_start else None
-            return run_coro_sync(follow_native(
-                backend_for_handle(identifier), LocalTarget(), identifier, _emit_to_sinks(stdout, stderr),
+            return run_on_client_loop_sync(
+                follow_native, _handle_execution(identifier), _emit_to_sinks(stdout, stderr), subscription=None,
                 stdout_offset=offset, stderr_offset=offset,
                 stdout_path=args.stdout_path, stderr_path=args.stderr_path,
-            ))
+            )
     else:
         from kkrunner.runs.observation import follow_record
 
         _, record = _manager_and_record(identifier)
 
         def observe(stdout, stderr):
-            return run_coro_sync(follow_record(
-                record, _emit_to_sinks(stdout, stderr), from_start=args.from_start,
-            ))
+            return follow_record(record, _emit_to_sinks(stdout, stderr), from_start=args.from_start)
 
     return _observe(args, observe)
 
@@ -331,7 +321,7 @@ def _cancel(args):
 
 def _snapshot(args):
     """Copy a declared file without modifying the canonical result."""
-    from kkrunner.client import snapshot_file
+    from kkrunner.client.file_access import snapshot_file
 
     _, record = _manager_and_record(args.run_id)
     copy = snapshot_file(record, args.file, destination=args.destination)

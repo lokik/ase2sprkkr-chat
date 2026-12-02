@@ -143,7 +143,6 @@ def attach_project_run(
     manager,
     run,
     *,
-    executor=None,
     callback=None,
     output_listener=None,
 ):
@@ -180,7 +179,6 @@ def attach_project_run(
     return manager.attach(
         record,
         process_result=process_result,
-        client=executor,
         callback=completed,
         output_listener=output_listener,
     )
