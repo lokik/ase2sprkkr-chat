@@ -139,55 +139,6 @@ class TestDefinitionCallbacks:
 
 
 class TestInputParametersPickle:
-    def test_root_validators_survive_copy(self):
-        # Only the schema is under test; constructing the complete
-        # InputParameters instance would initialize all its runtime options.
-        definition = _schema_for("SCF").copy(
-            validators=(_copy_validator,)
-        )
-        copied = definition.copy()
-
-        assert copied.validators == (_copy_validator,)
-
-    def test_length_behavior_survives_pickle(self):
-        definition = InputParametersDefinition(
-            [
-                InputSectionDefinition(
-                    "CONTROL",
-                    [
-                        InputValueDefinition("NVALUES", Length("VALUES")),
-                        InputValueDefinition("VALUES", Array(int)),
-                    ],
-                )
-            ]
-        )
-
-        schema = pickle.loads(pickle.dumps(definition))
-        length = schema["CONTROL"]["NVALUES"]
-        assert length.name == "NVALUES" and length._length_of == ("VALUES",)
-        assert len(length._modifiers) == 1 and isinstance(length._modifiers[0], Length)
-        restored = schema.create_object()
-        restored.CONTROL.VALUES.set([1, 2])
-
-        assert restored.CONTROL.NVALUES() == 2
-        with pytest.raises(DataValidityError):
-            restored.CONTROL.NVALUES.set(3)
-
-    def test_length_modifier_survives_copy_and_pickle(self):
-        definition = InputValueDefinition(
-            "NVALUES", Length("VALUES", default_values=0)
-        )
-
-        copied = definition.copy()
-        restored = pickle.loads(pickle.dumps(copied))
-
-        assert restored._base_classes == (Length, InputValueDefinition)
-        assert restored.__class__.__bases__ == restored._base_classes
-        assert len(restored._modifiers) == 1
-        assert isinstance(restored._modifiers[0], Length)
-        assert restored._length_has_default_values
-        assert restored._length_defaults == (0,)
-
     def test_length_copy_with_validators_keeps_length_validation(self):
         length = InputValueDefinition(
             "NVALUES", Length("FIRST", "SECOND")

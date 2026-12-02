@@ -1,4 +1,5 @@
 import io
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -37,17 +38,18 @@ V = cd.InputValueDefinition
     ("not-an-integer", "none", "warn", 1, False, "unsigned integer"),
     ("not-an-integer", "typed", "warn", 1, False, "unsigned integer"),
     ("not-an-integer", "all", "warn", "not-an-integer", True, "unsigned integer"),
+    ("not-an-integer", "none", "ignore", 1, False, "unsigned integer"),
 ])
 def test_invalid_value_policy(value, retain, report, expected, dangerous, message):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUE", gt.Unsigned(), 1), V("VALID", 1)]}
     ).create_object()
     diagnostic = pytest.raises if report == "raise" else pytest.warns
-    with diagnostic(DataValidityError, match=message):
+    with (nullcontext() if report == "ignore" else diagnostic(DataValidityError, match=message)):
         parameters.set(VALUE=value, VALID=2, retain_invalid=retain, report_invalid=report)
     assert parameters.CONTROL.VALUE() == expected
     assert parameters.CONTROL.VALUE.is_dangerous() == dangerous
-    if report == "warn":
+    if report != "raise":
         assert parameters.CONTROL.VALID() == 2
     if dangerous:
         assert "VALUE=not-an-integer" in parameters.to_string(validate=False)
