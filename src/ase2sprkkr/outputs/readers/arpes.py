@@ -1,9 +1,8 @@
 """The ARPES reader and result."""
 
 from ..task_result import TaskResult, KkrOutputReader
-from .default import DefaultOutputParser
+from .default import DefaultOutputParser, ObservedHeaderStream
 from ...common.decorators import cached_property
-import os
 import warnings
 import re
 from dataclasses import dataclass
@@ -86,26 +85,6 @@ class ArpesStokesInfo:
 
     s0: float
     components_percent: tuple[float, float, float]
-
-
-class _ArpesHeaderStream:
-    """Observe setup lines which the ordinary FILES reader consumes."""
-
-    def __init__(self, source, on_line):
-        self.source = source
-        self.on_line = on_line
-
-    async def readline(self):
-        line = await self.source.readline()
-        if line:
-            self.on_line(line.decode("utf-8", errors="replace"))
-        return line
-
-    def __fspath__(self):
-        return os.fspath(self.source)
-
-    def __getattr__(self, name):
-        return getattr(self.source, name)
 
 
 class ArpesOutputParser(DefaultOutputParser):
@@ -216,7 +195,7 @@ class ArpesOutputParser(DefaultOutputParser):
             self.emit_info("arpes_finished", None)
 
     async def read_output(self, stdout, result):
-        await self.read_commons(_ArpesHeaderStream(stdout, self.observe_line), result)
+        await self.read_commons(ObservedHeaderStream(stdout, self.observe_line), result)
         result.output_lines = []
         async for raw_line in stdout:
             line = raw_line.decode("utf-8", errors="replace").rstrip()
