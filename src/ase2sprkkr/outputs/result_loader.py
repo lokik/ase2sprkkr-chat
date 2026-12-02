@@ -213,60 +213,45 @@ class ResultLoader:
             # the already selected input by the reader. Association must not
             # start another native-input parse.
             return
-        if "input" in result.files:
-            # A file named by the stdout or by the run is authoritative.
-            filename = result.path_to("input")
-            if (result._input_parameters is None
-                    and result.__dict__.get("input_parameters") is None
-                    and result.files["input"].is_current()):
-                try:
-                    parameters, identity = self._parse_input(filename)
-                except _INPUT_DISCOVERY_ERRORS:
-                    # An invalid explicitly named input remains registered so
-                    # a later request can report its actual parse error.
-                    pass
-                else:
-                    result.input_parameters = parameters
-                    result.files["input"].set_attribution(
-                        FileAttribution.LIKELY, observed_version=FileVersion(identity),
-                    )
-                    return True
+        if (result._input_parameters is not None
+                or result.__dict__.get("input_parameters") is not None):
             return
-        if result._input_parameters is not None or result.output_file is None:
-            return
-        try:
-            candidates = self._directory(Path(result.directory)).inputs
-        except (OSError, ValueError):
-            return
-        stem = Path(os.fspath(result.output_file)).stem
-        for suffix in (".inp", ".in"):
-            name = str(Path(result.directory) / (stem + suffix))
-            if name in candidates:
-                candidates = (name,)
-                break
-        else:
-            if len(candidates) != 1:
+        explicit = "input" in result.files
+        if explicit:
+            item = result.files["input"]
+            if not item.is_current():
                 return
-        for filename in candidates:
-            if not result.file_is_current(filename):
-                continue
+            filename = item.path()
+        else:
+            if result.output_file is None:
+                return
             try:
-                parameters, identity = self._parse_input(filename)
-            except _INPUT_DISCOVERY_ERRORS:
-                continue
+                candidates = self._directory(Path(result.directory)).inputs
+            except (OSError, ValueError):
+                return
+            stem = Path(os.fspath(result.output_file)).stem
+            for suffix in (".inp", ".in"):
+                filename = str(Path(result.directory) / (stem + suffix))
+                if filename in candidates:
+                    break
+            else:
+                if len(candidates) != 1:
+                    return
+                filename = candidates[0]
+            if not result.file_is_current(filename):
+                return
+        try:
+            parameters, identity = self._parse_input(filename)
+        except _INPUT_DISCOVERY_ERRORS:
+            # An explicitly named input remains registered for inspection.
+            return
+        if not explicit:
             if (result._task_name is not None
                     and parameters.task_name != result._task_name.upper()):
-                continue
-            result.input_parameters = parameters
-            result.files.add_file("input", filename)
-            result.files["input"].set_attribution(
-                FileAttribution.LIKELY, observed_version=FileVersion(identity),
-            )
-            return True
-
-    def _prepare_input(self, result):
-        """Resolve native inputs once the stdout FILES table has been parsed."""
-        self._discover_input(result)
+                return
+            item = result.files.add_file("input", filename)
+        result.input_parameters = parameters
+        item.set_attribution(FileAttribution.LIKELY, observed_version=FileVersion(identity))
 
     def _expected_files(self, result):
         """Add named inputs/outputs even if a physical file is missing."""
@@ -276,7 +261,6 @@ class ResultLoader:
         # scientific inputs; preserve that conservative fallback contract.
         if isinstance(result, OutputOnlyResult):
             return
-        self._discover_input(result)
         try:
             potential = result.potential_filename
         except _POTENTIAL_DISCOVERY_ERRORS:
@@ -293,14 +277,16 @@ class ResultLoader:
         if name not in result.files:
             result.files.add_file(name, potential)
 
-    def _associate(self, result, output, *, output_version=None):
-        manifest = result_file_manifest(result)
-        if manifest is not None:
-            self._discover_input(result)
-            return
+    @_file_batch
+    def _assemble(self, result, *, output_path=None, output_version=None):
+        """Capture a result whose native input selection is already complete."""
+        if result_file_manifest(result) is not None:
+            return result
         self._expected_files(result)
         if result.run_record is not None:
-            return  # A tracked result without a manifest cannot adopt external bytes.
+            return result  # A tracked result without a manifest cannot adopt external bytes.
+        output = (Path(output_path) if output_path is not None else
+                  Path(result.path_to("output")) if "output" in result.files else None)
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
         versions = {}
@@ -341,8 +327,9 @@ class ResultLoader:
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
         result.file_manifest = manifest
         result._imported_manifest = True
-        if message := result.file_manifest.outputs.availability_message:
+        if message := manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
+        return result
 
     def _attribute_converged(self, result, output, selection, excluded):
         """Refine scientific ownership using the already selected file membership."""
@@ -373,17 +360,15 @@ class ResultLoader:
     @_file_batch
     def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
         """Explicitly assemble a parsed result from its own file references."""
-        path = Path(os.path.abspath(result.path_to("output"))) if "output" in result.files else None
-        self._associate(result, path, output_version=output_version)
-        return result
+        self._discover_input(result)
+        return self._assemble(result, output_version=output_version)
 
     @_file_batch
     def load_file(self, file):
         path = Path(file).expanduser().resolve()
         version = self.file_operations.fingerprint(path, refresh=True)
-        result = TaskResult._parse_file(path, on_files_parsed=self._prepare_input)
-        self._associate(result, path, output_version=FileVersion(version))
-        return result
+        result = TaskResult._parse_file(path, on_files_parsed=self._discover_input)
+        return self._assemble(result, output_path=path, output_version=FileVersion(version))
 
     def load_captured_import(self, files):
         """Inspect an existing external snapshot, without execution provenance."""

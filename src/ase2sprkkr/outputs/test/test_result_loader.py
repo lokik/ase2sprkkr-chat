@@ -189,8 +189,10 @@ def test_explicit_import_reads_changed_input_without_changing_history(tmp_path, 
 
     def parse(_cls, path, *, on_files_parsed=None):
         reads.append(path)
-        return TaskResult(None, None, tmp_path, output_file=path,
-                          input_file=inp, task_name="DOS")
+        result = TaskResult(None, None, tmp_path, output_file=path,
+                            input_file=inp, task_name="DOS")
+        on_files_parsed(result)
+        return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
@@ -384,6 +386,9 @@ def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
     def parse_output(_cls, path, *, on_files_parsed=None):
         reads.append(path)
         result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        on_files_parsed(result)
+        if len(reads) == 1:
+            inp.write_text("repaired native input")
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse_output))
@@ -400,7 +405,6 @@ def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
     first = loader.load_file(output)
     assert "input" not in first.files
 
-    inp.write_text("repaired native input")
     loader.file_operations.invalidate()
     second = loader.load_file(output)
     assert second is not first
@@ -443,8 +447,10 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
     parameters.CONTROL.DATASET = "original"
     inp.write_text(parameters.to_string(validate=False))
 
-    def parse(_cls, path, *, on_files_parsed=None):
-        return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    def parse(_cls, path, *, on_files_parsed):
+        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        on_files_parsed(result)
+        return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
@@ -472,12 +478,12 @@ def test_standalone_from_file_uses_a_new_loader_each_time(tmp_path, monkeypatch)
     parameters.CONTROL.DATASET = "fresh"
     native_input.write_text(parameters.to_string(validate=False))
 
-    monkeypatch.setattr(
-        TaskResult, "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None: _DOS(
-            None, None, tmp_path, output_file=path, task_name="DOS"
-        )),
-    )
+    def parse(_cls, path, *, on_files_parsed):
+        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        on_files_parsed(result)
+        return result
+
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     first = TaskResult.from_file(output)
     second = TaskResult.from_file(output)
 

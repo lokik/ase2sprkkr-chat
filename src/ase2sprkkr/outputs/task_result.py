@@ -441,7 +441,7 @@ class KkrOutputReader:
             from .result_loader import ResultLoader
 
             standalone_loader = ResultLoader()
-            on_files_parsed = standalone_loader._prepare_input
+            on_files_parsed = standalone_loader._discover_input
         result.file_manifest = file_manifest
         result._imported_manifest = imported_manifest
         if file_manifest is not None and input_file is None and self.input_parameters is None:
@@ -470,7 +470,7 @@ class KkrOutputReader:
             if "input" not in result.files:
                 result.files.add_file("input", file_manifest.input_path)
         if standalone_loader is not None:
-            return standalone_loader.associate_result(result, output_version=output_version)
+            return standalone_loader._assemble(result, output_version=output_version)
         if file_manifest is not None:
             from .file_provenance import register_declared_result_files, task_file_declarations
 
