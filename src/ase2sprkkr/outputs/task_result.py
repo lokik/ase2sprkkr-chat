@@ -1,12 +1,12 @@
 """This module contains classes used by parsers of SPR-KKR output files."""
 
 import os
+import stat
 from enum import Enum
 from ..common.decorators import cached_property, maybeclassmethod
 from ..common.file_utils import FilePath, filename_from_file
 from ..potentials.potentials import Potential
 from kkrunner.files import FileVersion
-import stat
 from ..input_parameters import input_parameters as input_parameters
 from .result_options import OutputFileOption, create_files_section
 
@@ -196,23 +196,21 @@ class TaskResult:
         """Read a potential and verify the selected native sources around the read."""
         host = self.host_potential_filename if self.is_embedded else None
 
-        def verify():
-            primary = self.require_current_file(filename, original_input=original_input)
-            host_version = self.require_current_file(host, original_input=True) if host is not None else None
-            return primary, host_version
-
-        fingerprints = verify()
+        primary = self.require_current_file(filename, original_input=original_input)
+        host_version = self.require_current_file(host, original_input=True) if host is not None else None
         if loader is None:
             from ..potentials.cluster_potentials import ClusterPotential
             kind = ClusterPotential if host is not None else Potential
             potential = kind.from_file(filename, host=self.host_potential if host is not None else None,
-                                       check_file_unchanged=fingerprints[0])
+                                       check_file_unchanged=primary)
         else:
-            potential = loader.potential(filename, host=host, fingerprints=fingerprints)
+            potential = loader.potential(filename, host=host, fingerprints=(primary, host_version))
         if not original_input:
             potential = self._interpret_potential(potential)
         result = potential.atoms if atoms else potential
-        verify()
+        for path, fingerprint in ((filename, primary), (host, host_version)):
+            if fingerprint is not None and not FileVersion(fingerprint).is_current(path):
+                raise OSError(f"Result file changed during potential read: {path}")
         return result
 
     @cached_property
