@@ -16,7 +16,7 @@ from ..output_definitions import (
 from ...common.grammar_types import Table, integer, string, Real, RealWithUnits, String, Sequence, Array
 from ..task_result import TaskResult
 from ..result_options import DataOutputOption, create_output_section, generated_output
-from ...common.process_output_reader import ObservedLineStream, readline, readline_until
+from ...common.process_output_reader import LineProgressParser, ObservedLineStream, readline, readline_until
 from ..sprkkr_output_reader import SprKkrOutputParser
 from ...common.decorators import cached_property
 from ...sprkkr.calculator import SPRKKR
@@ -589,7 +589,7 @@ class ScfOutputParser(SprKkrOutputParser):
             raise EOFError("The output ends unexpectedly") from exc
 
 
-class ScfProgressParser(ScfOutputParser):
+class ScfProgressParser(LineProgressParser, ScfOutputParser):
     """Incrementally read *completed* iterations from a growing SCF output.
 
     This lightweight descendant uses the complete parser's numerical extraction
@@ -603,21 +603,8 @@ class ScfProgressParser(ScfOutputParser):
         self.last_iteration = None
         self._started = False
         self._pending = None
-        self._line_buffer = ""
 
-    def feed(self, text):
-        self._line_buffer += text
-        *lines, self._line_buffer = self._line_buffer.split("\n")
-        for line in lines:
-            self._consume(line)
-
-    def finish(self):
-        """Consume an unterminated final line when the source reaches EOF."""
-        if self._line_buffer:
-            self._consume(self._line_buffer)
-            self._line_buffer = ""
-
-    def _consume(self, line):
+    def observe_line(self, line):
         if self._note_tolerance(line):
             return
         if not self._started and "SPRKKR-run for:" in line:
