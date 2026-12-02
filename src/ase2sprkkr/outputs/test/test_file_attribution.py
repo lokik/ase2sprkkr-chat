@@ -46,6 +46,11 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     assert option.attribution_details() == (FileAttribution.LIKELY, None)
     assert len(checks) == 1
 
+    checks.clear()
+    actions, reason = option.actions_with_reason()
+    assert "open" in actions and reason is None
+    assert len(checks) == 1
+
 
 def test_competing_scf_and_tied_mtimes_never_use_potential(tmp_path):
     path = tmp_path / "Fe.pot_new"
@@ -93,12 +98,10 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     assert option.attribution is FileAttribution.VERIFIED
     assert option.attribution_evidence == "run_manifest_digest"
     path.write_text("overwritten")
-    assert option.attribution is FileAttribution.NOT_THIS_RESULT
-    assert not result.file_is_current(path)
+    assert option.actions_with_reason() == (("open_directory",), "recorded_version_changed")
 
     path.unlink()
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "recorded_file_missing"
+    assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
     with pytest.raises(OSError, match="Result file"):
         option.require_current()
 
@@ -324,10 +327,10 @@ def test_nexus_export_checks_file_state_once(tmp_path, monkeypatch):
     original_state = FileVersion.state
     checks = []
 
-    def counted_state(self):
+    def counted_state(self, path):
         if self is version:
             checks.append(1)
-        return original_state(self)
+        return original_state(self, path)
 
     monkeypatch.setattr(FileVersion, "state", counted_state)
     destination = tmp_path / "saved.nxs"
