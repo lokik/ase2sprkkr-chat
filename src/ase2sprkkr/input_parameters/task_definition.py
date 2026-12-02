@@ -466,8 +466,12 @@ class InputParametersRegistry(ModuleRegistry):
             # Duplicate declarations within one role remain validation errors.
             result_files = self.files_for_task(task, parameters, directory, "result")
             explicit_paths = {file.pathname for file in files}
-            return (*files, *(file for file in result_files
-                              if file.pathname not in explicit_paths))
+            scientific_paths = {file.pathname for file in result_files if file.collect}
+            files = (*files, *(file for file in result_files
+                               if file.pathname not in explicit_paths))
+            return tuple(replace(file, scientific=True)
+                         if file.collect and file.pathname in scientific_paths else file
+                         for file in files)
         return files
 
 

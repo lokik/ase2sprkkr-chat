@@ -302,6 +302,8 @@ class OutputFileOption(OutputOption):
         owner = self._container.result
         return owner.path_to(self.name) if owner is not None else os.fspath(self())
 
+    scientific = False
+
     @property
     def file_type(self):
         extension = os.path.splitext(self())[1].lstrip(".").lower()

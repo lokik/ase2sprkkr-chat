@@ -325,36 +325,9 @@ class TaskResult:
 
     @property
     def result_values(self):
-        """Scientific outputs only, selected by the task's result declarations.
-
-        Auxiliary outputs (such as SCF's ``*_new`` potential), input/output logs
-        and caches stay available through output_values and the file manifest,
-        but are not standalone end-of-run result tabs.
-        """
-        from kkrunner.files.paths import declaration_matches
-        from .file_provenance import task_file_declarations
-
-        _params, declarations = task_file_declarations(self, kinds=("result",))
-        patterns = tuple(
-            (os.path.normcase(os.path.abspath(declaration.pathname)), declaration.kind)
-            for _kind, declaration in declarations if declaration.collect
-        )
-        if not patterns:
-            return {}
-        # Several parser keys can refer to the same physical output. A
-        # scientific result represents a file, not an arbitrary alias key.
-        results = {}
-        seen_paths = set()
-        for name, value in self.output_values.items():
-            if not isinstance(value, OutputFileOption):
-                continue
-            path = os.path.normcase(os.path.abspath(os.fspath(value.path())))
-            if path in seen_paths or not any(declaration_matches(path, name, pattern=kind == "pattern", directory=kind == "directory")
-                                              for name, kind in patterns):
-                continue
-            seen_paths.add(path)
-            results[name] = value
-        return results
+        """Registered scientific outputs, without reinterpreting task declarations."""
+        return {name: value for name, value in self.files.items().items()
+                if value.scientific}
 
     def _ordered_output_files(self):
         """Put actual result files first; omit internal, untyped task caches."""
@@ -403,8 +376,13 @@ class TaskResult:
         never creates a run. Use capture_result_file_manifest for an unbound
         snapshot of a result still being assembled.
         """
-        from .file_provenance import capture_result_file_manifest
+        from .file_provenance import (capture_result_file_manifest, result_file_manifest,
+                                      task_file_declarations, register_declared_result_files)
 
+        existing = result_file_manifest(self)
+        if existing is not None:
+            return existing
+        task_declarations = task_file_declarations(self) if selection is None else None
         manifest = capture_result_file_manifest(
             self,
             output_path=output_path,
@@ -412,10 +390,13 @@ class TaskResult:
             result_files=result_files,
             output_version=output_version,
             selection=selection,
+            task_declarations=task_declarations,
         )
         if self.run_record is None and self.file_manifest is None:
             self.file_manifest = manifest
             self._imported_manifest = True
+            if task_declarations is not None:
+                register_declared_result_files(self, task_declarations[1], manifest)
         return manifest
 
     @classmethod

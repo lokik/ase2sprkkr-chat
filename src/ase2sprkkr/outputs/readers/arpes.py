@@ -14,7 +14,10 @@ class ArpesResult(TaskResult):
     containing the results of Angle resolved photoelectron electroscopy,
     using the :py:attr:`~spc` property."""
 
-    _spectral_files = ()
+    def _spectral_files(self):
+        return sorted((file for file in self.result_values.values()
+                       if file.file_type in {"spc", "band_spc", "spleed_spc"}),
+                      key=lambda file: file.path())
 
     def _inferred_spectrum_names(self):
         """Optional native filenames for importing SPEC stdout without an input."""
@@ -33,7 +36,7 @@ class ArpesResult(TaskResult):
     @property
     def spc_filenames(self):
         """Native spectra selected when the scientific result was assembled."""
-        return tuple(file.path() for file in self._spectral_files)
+        return tuple(file.path() for file in self._spectral_files())
 
     @property
     def spc_filename(self):
@@ -46,7 +49,7 @@ class ArpesResult(TaskResult):
 
         A single-polarization calculation still returns a one-element tuple.
         """
-        return tuple(file.parsed_file() for file in self._spectral_files)
+        return tuple(file.parsed_file() for file in self._spectral_files())
 
     @property
     def spc(self):
@@ -69,9 +72,10 @@ class ArpesResult(TaskResult):
 
     @property
     def _spc_file(self):
-        if not self._spectral_files:
+        files = self._spectral_files()
+        if not files:
             raise FileNotFoundError("No SPC output file could be identified")
-        return self._spectral_files[0]
+        return files[0]
 
 
 

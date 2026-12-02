@@ -101,11 +101,13 @@ def register_declared_result_files(result, declarations, manifest):
 
     # A path is a stronger identity than a FILES-table key or extension:
     # preserve parser-owned entries and prevent duplicate buttons in the GUI.
-    registered = {
-        local_path(option.path()): key
-        for key, option in result.files.items().items()
-    }
+    registered = {}
+    for key, option in result.files.items().items():
+        path = local_path(option.path())
+        if path not in registered or (option.file_type and not result.files[registered[path]].file_type):
+            registered[path] = key
     known_formats = ResultFile.definitions
+
     def result_key(path):
         """Retain the historical accessors for recognized structured outputs."""
         task = result.task_name.upper()
@@ -129,12 +131,13 @@ def register_declared_result_files(result, declarations, manifest):
                      if entry.local_path is not None and entry.kind == "file"
                      and entry.availability_state == "available")
 
-    def register(path, key, file_type, *, spectrum=False):
+    def register(path, key, file_type, *, scientific=False, spectrum=False):
         if path in registered:
             key = registered[path]
             option = result.files[key]
             if file_type and (spectrum or not option.file_type):
                 result.files.set_file_type(key, file_type)
+            option.scientific |= scientific
             return option
         if key in result.files:
             # Distinct paths may share a basename or a conventional accessor.
@@ -145,6 +148,7 @@ def register_declared_result_files(result, declarations, manifest):
                 index += 1
         option = result.files.add_file(key, str(path), file_type)
         registered[path] = key
+        option.scientific = scientific
         return option
 
     # SPC is scientifically interpreted by its reader, but participates in
@@ -153,10 +157,9 @@ def register_declared_result_files(result, declarations, manifest):
         spectra = sorted({path for path in captured if path.suffix.lower() == ".spc"})
         file_type = result._spectrum_file_type() if spectra else None
         if file_type is not None:
-            result._spectral_files = tuple(
-                register(path, "SPC" if index == 0 else f"SPC_{index + 1}", file_type, spectrum=True)
-                for index, path in enumerate(spectra)
-            )
+            for index, path in enumerate(spectra):
+                register(path, "SPC" if index == 0 else f"SPC_{index + 1}",
+                         file_type, scientific=True, spectrum=True)
 
     for role, declaration in declarations:
         if role != "output" or not declaration.collect:
@@ -170,7 +173,7 @@ def register_declared_result_files(result, declarations, manifest):
         file_type = hint.lower() if hint and hint.lower() in known_formats else None
         for path in found:
             if not spectral or path.suffix.lower() != ".spc":
-                register(path, result_key(path), file_type)
+                register(path, result_key(path), file_type, scientific=declaration.scientific)
 
 
 
@@ -259,6 +262,7 @@ def capture_result_file_manifest(
     result_files: Mapping[str, FileVersion] | None = None,
     output_version: FileVersion | None = None,
     selection: FileManifest | None = None,
+    task_declarations=None,
 ) -> FileManifest:
     """Capture external members with the same materializer as a real run."""
     from kkrunner.files.availability import capture_local_manifest
@@ -283,7 +287,9 @@ def capture_result_file_manifest(
         elif option.observed_version is not None:
             known.setdefault(path, option.observed_version)
     if selection is None:
-        selection = import_declarations(result, *task_file_declarations(result),
+        if task_declarations is None:
+            task_declarations = task_file_declarations(result)
+        selection = import_declarations(result, *task_declarations,
                                         output_path=output_path, potential_path=potential_path, extra_paths=known)
     return capture_local_manifest(selection, versions=known, excluded=excluded,
                                   require_outputs=result.return_code in (None, 0))
