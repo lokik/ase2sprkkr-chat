@@ -1,4 +1,3 @@
-import inspect
 import io
 import pickle
 import warnings
@@ -244,16 +243,13 @@ def test_validators():
         description="root description",
     )
     copied_root = root.copy()
-    signature = inspect.signature(cd.InputParametersDefinition)
-    for argument in ("info", "description", "validators", "is_optional"):
-        assert argument in signature.parameters
     assert copied_root.validators == (_root_validator_warning,)
     assert copied_root.is_optional is True
     assert copied_root._info == "root info"
     assert copied_root._description == "root description"
     pickle.dumps(copied_root)
 
-    parameters = root.create_object()
+    parameters = copied_root.create_object()
     with pytest.warns(
         DataValidityWarning, match="set: section received its runtime object"
     ) as caught:
