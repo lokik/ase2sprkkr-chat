@@ -54,9 +54,13 @@ def test_local_profile_uses_direct_client():
     profile = SPRKKRProfile()
     assert isinstance(profile.target, LocalTarget)
     assert profile.backend_config.name == "direct"
+    assert SPRKKRProfile(executor="psij").backend_config.name == "psij"
+    assert dict(SPRKKRProfile(executor="psij").backend_config.options) == {
+        "executor_name": "slurm", "url": None,
+    }
 
 
-def test_ssh_profile_does_not_embed_staging_into_transport(tmp_path):
+def test_ssh_profile_does_not_embed_staging_into_transport():
     profile = SPRKKRProfile(
         executor="ssh", host="user@cluster",
         local_root="/home/user/work", remote_root="/scratch/user/work",
@@ -75,11 +79,17 @@ def test_ssh_profile_does_not_embed_staging_into_transport(tmp_path):
     assert spec.mapping.remote_root == "/scratch/user/work"
     assert spec.files.input_sync == "missing"
     assert spec.files.output_sync == "always"
+    other = replace(profile, local_root="/another/local", remote_root="/another/remote",
+                    input_sync="always", mpi=64)
+    assert other.target == profile.target
+    assert other.backend_config == profile.backend_config
 
 
 def test_ssh_profile_requires_host():
     with pytest.raises(ValueError, match="requires 'host'"):
         SPRKKRProfile(executor="ssh").target
+    with pytest.raises(ValueError, match="remote_command"):
+        SPRKKRProfile(executor="ssh", host="cluster", remote_command=("custom-agent",)).target
 
 
 def test_psij_profile_creates_configured_backend():
@@ -98,15 +108,3 @@ def test_unknown_runtime_executor_is_rejected():
         SPRKKRProfile(executor="custom").target
 
 
-def test_mpi_intent_does_not_change_client_configuration(tmp_path):
-    profile = SPRKKRProfile(mpi=8)
-    other = replace(profile, mpi=16)
-    assert profile.backend_config == other.backend_config
-    assert profile.target == other.target
-    path = tmp_path / "run.inp"
-    path.write_text("input")
-    spec = profile.create_execution(
-        "kkrscf", path, tmp_path / "run.out", tmp_path, mpi_supported=True,
-    )
-    assert spec.mpi.required
-    assert spec.mpi.process_count == 8

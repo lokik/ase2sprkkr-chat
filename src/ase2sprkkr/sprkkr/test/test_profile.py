@@ -107,6 +107,10 @@ def test_runtime_profile_splits_endpoint_from_launch_parameters():
     assert profile.backend_config == BackendConfig(
         "psij", {"executor_name": "slurm", "url": "ssh://scheduler"},
     )
+    from dataclasses import replace
+    direct = replace(profile, backend="direct")
+    assert direct.target == profile.target
+    assert direct.backend_config.name == "direct"
     assert profile.launch_parameters == LaunchParameters(
         executable_dir="/opt/sprkkr",
         executable_suffix="_v8",
@@ -164,6 +168,11 @@ def test_profiles_with_same_backend_share_endpoint_identity():
     assert first.target == second.target
     assert first.backend_config == second.backend_config
     assert first.launch_parameters != second.launch_parameters
+    local = SPRKKRProfile()
+    unused = SPRKKRProfile(host="unused", ssh_options=("-p", "2222"),
+                           ssh_zstd=True, psij_backend="unused", psij_url="unused", mpi=64)
+    assert local.target == unused.target
+    assert local.backend_config == unused.backend_config
 
 
 @pytest.mark.parametrize(

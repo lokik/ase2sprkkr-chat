@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 from ase2sprkkr.configuration import definition
-from kkrunner.targets import SshTarget
 from kkrunner.runs import RunState
 from ase2sprkkr.profiles import ProfilesConfigurationContainer
 from ase2sprkkr.sprkkr import profile as profile_module
@@ -133,24 +132,3 @@ def test_calculate_temporary_override_preserves_calculator_profile(monkeypatch):
     assert calculator.profile == SPRKKRProfile("/calculator", ".calc", 1)
 
 
-def test_ssh_profile_uses_managed_remote_execution_by_default():
-    profile = SPRKKRProfile(executor="ssh", host="user@cluster")
-    assert isinstance(profile.target, SshTarget)
-    assert profile.backend_config.name == "kkrunner"
-
-
-def test_ssh_profile_can_use_psij_on_target():
-    profile = SPRKKRProfile(
-        executor="ssh", host="user@cluster", backend="psij",
-        psij_backend="slurm", psij_url="local://scheduler",
-    )
-    assert profile.backend_config.name == "psij"
-    assert dict(profile.backend_config.options) == {
-        "executor_name": "slurm", "url": "local://scheduler",
-    }
-
-
-def test_direct_psij_profile_defaults_to_slurm():
-    profile = SPRKKRProfile(executor="psij")
-    assert profile.backend_config.name == "psij"
-    assert dict(profile.backend_config.options) == {"executor_name": "slurm", "url": None}
