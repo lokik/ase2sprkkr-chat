@@ -114,6 +114,7 @@ def test_invalid_default_profile_is_ignored_while_valid_profiles_load(
     assert document["default_profile"] == default_name
 
 
+@pytest.mark.filterwarnings("ignore:^config.executables.dir is deprecated:FutureWarning")
 @pytest.mark.parametrize("local_preexisting", (True, False), ids=("existing-local", "added-local"))
 def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting):
     path = tmp_path / "config.yaml"
@@ -127,6 +128,9 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
         "      nonsense: true\n"
         "unknown_future_option:\n"
         "  value: 17\n"
+        "default_profile: missing  # keep invalid value\n"
+        "running:\n"
+        "  print_output: 42\n"
         "nomad:\n"
         "  token: old\n",
         encoding="utf8",
@@ -142,6 +146,7 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
     else:
         config.profiles.add("local").mpi.set(4)
     config.nomad.token.set("new")
+    config.running.mpi_warning.set(False)
     save_configuration_yaml(config, path, document)
 
     data = load_yaml_document(path)
@@ -152,53 +157,11 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
     assert data["nomad"]["token"] == "new"
     assert "# keep document comment" in text
     assert "# keep broken profile" in text
-
-
-@pytest.mark.filterwarnings("ignore:^config.executables.dir is deprecated:FutureWarning")
-def test_save_preserves_only_invalid_children_of_known_section(tmp_path):
-    path = tmp_path / "config.yaml"
-    path.write_text(
-        "running:\n"
-        "  print_output: 42\n",
-        encoding="utf8",
-    )
-
-    document = load_yaml_document(path)
-    config = fresh_config()
-    with pytest.warns(YamlConfigurationWarning):
-        load_configuration_yaml(config, path)
-
-    config.running.mpi_warning.set(False)
-    save_configuration_yaml(config, path, document)
-
-    data = load_yaml_document(path)
+    assert data["default_profile"] == "missing"
+    assert "# keep invalid value" in text
     assert data["running"]["print_output"] == 42
     assert "mpi_warning" not in data["running"]
     assert data["profiles"]["legacy"]["mpi_warning"] is False
-
-
-def test_invalid_default_profile_survives_unrelated_save(tmp_path):
-    path = tmp_path / "config.yaml"
-    path.write_text(
-        "default_profile: missing  # keep invalid value\n"
-        "nomad:\n"
-        "  token: old\n",
-        encoding="utf8",
-    )
-
-    document = load_yaml_document(path)
-    config = fresh_config()
-    with pytest.warns(YamlConfigurationWarning):
-        load_configuration_yaml(config, path)
-
-    config.nomad.token.set("new")
-    save_configuration_yaml(config, path, document)
-
-    data = load_yaml_document(path)
-    text = path.read_text(encoding="utf8")
-    assert data["default_profile"] == "missing"
-    assert data["nomad"]["token"] == "new"
-    assert "# keep invalid value" in text
 
 
 def test_explicit_valid_profile_replaces_invalid_raw_profile(tmp_path):
