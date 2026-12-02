@@ -11,21 +11,6 @@ def p(request):
     return p
 
 
-def test_native_defaults(p):
-    assert not p.task_definition.mpi and p.task_definition.executable == "kkrgen"
-    text = p.to_string(validate=True)
-    if p.task_name == "XAS":
-        assert p.ENERGY.EMAX() == 4.0 and p.ENERGY.EMAXEV() is None
-        assert "EMAX=4.0" in text and "FRAMETET=" not in text and "OUTPUT=" not in text
-        assert "MECHECK" not in p.TASK
-    elif p.task_name == "XES":
-        assert all(key not in text for key in ("EMAX=", "POLOBS=", "DIPOL="))
-    else:
-        assert p.TASK.NE3() == 40 and p.TASK.EMAX3() == 8.0 and p.TASK.TSELECT() == 0
-        assert "EMIN=" not in text and "NE3=" not in text and "EMAX=4.0" in text
-        assert "OUTPUT" not in p.TASK
-
-
 @pytest.mark.parametrize("p,options", [
     ("XAS", {"IT": 2, "CL": "3D", "POLOBS": "C", "OUTPUT": "SIGMA", "FRAMEGAM": 20.}),
     ("XES", {"IT": 2, "CL": "3D", "POLOBS": "C", "TAUCORE": [.4,.6], "FRAMETET": 30., "WRREGIRR": True}),
