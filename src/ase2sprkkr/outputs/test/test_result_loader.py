@@ -201,31 +201,6 @@ def test_file_attribution_reset_when_repointed(tmp_path):
     assert file.attribution is FileAttribution.UNKNOWN
 
 
-def test_explicit_import_reads_changed_input_without_changing_history(tmp_path, monkeypatch):
-    output = _output(tmp_path / "dos.out", scf=False)
-    inp = tmp_path / "dos.inp"
-    inp.write_text("old")
-    reads = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        reads.append(path)
-        result = TaskResult(None, None, tmp_path, output_file=path,
-                            input_file=inp, task_name="DOS")
-        on_files_parsed(result)
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
-    original = loader.load_file(output)
-    assert len(reads) == 1
-    inp.write_text("newer input parameters")
-    loader.file_operations.invalidate()
-    changed = loader.load_file(output)
-    assert changed is not original
-    assert not original.files["input"].is_current()
-    assert len(reads) == 2
-
-
 def test_batch_preserves_good_results_after_one_bad_file(tmp_path, monkeypatch):
     valid = _output(tmp_path / "valid.out", scf=False)
     missing = tmp_path / "missing.out"
@@ -303,67 +278,58 @@ def test_companion_rejects_disagreement_between_registered_file_and_result(tmp_p
     assert loader.companion_scf(loader.load_file(consumer)) is None
 
 
-def test_explicit_import_can_discover_repaired_input(tmp_path, monkeypatch):
-    output = _output(tmp_path / "dos.out", scf=False)
-    inp = tmp_path / "dos.inp"
-    inp.write_text("invalid input")
+@pytest.mark.parametrize("source", ("input", "invalid_input", "potential", "late_potential"))
+def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, monkeypatch, source):
+    from ase2sprkkr import InputParameters
+    from ase2sprkkr.input_parameters.input_parameters import NativeInputError
+
+    input_case = source in ("input", "invalid_input")
+    scf = source == "potential"
+    output = _output(tmp_path / "run.out", scf=scf)
+    path = tmp_path / ("run.inp" if input_case else "Fe.pot_new")
+    if source != "late_potential":
+        path.write_text("before")
+    loader = ResultLoader()
     reads = []
 
-    def parse_output(_cls, path, *, on_files_parsed=None):
-        reads.append(path)
-        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    def parse(_cls, filename, *, on_files_parsed=None):
+        reads.append(filename)
+        kind = _SCF if scf else _DOS
+        result = kind(None, None, tmp_path, output_file=filename,
+                      input_file=path if source == "input" else None,
+                      task_name="SCF" if scf else "DOS")
         on_files_parsed(result)
-        if len(reads) == 1:
-            inp.write_text("repaired native input")
         return result
 
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse_output))
-    loader = ResultLoader()
-
-    def parse_input(path):
-        from ase2sprkkr.input_parameters.input_parameters import NativeInputError
-        if inp.read_text() == "invalid input":
+    def parse_input(filename):
+        if source == "invalid_input" and path.read_text() == "before":
             raise NativeInputError("invalid input")
-        from ase2sprkkr import InputParameters
-        return InputParameters.create("DOS"), loader.file_operations.fingerprint(path)
-
-    monkeypatch.setattr(loader, "_parse_input", parse_input)
-    first = loader.load_file(output)
-    assert "input" not in first.files
-
-    loader.file_operations.invalidate()
-    second = loader.load_file(output)
-    assert second is not first
-    assert Path(second.path_to("input")) == inp
-    assert "input" not in first.files
-    assert len(reads) == 2
-
-
-def test_explicit_import_captures_replaced_potential(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("before")
-    output = _output(tmp_path / "scf.out")
-    reads = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        reads.append(path)
-        return _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
+        return InputParameters.create("DOS"), loader.file_operations.fingerprint(filename)
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
+    monkeypatch.setattr(loader, "_parse_input", parse_input)
     first = loader.load_file(output)
-    assert len(reads) == 1
-    potential.write_text("after rewrite")
+    manifest = first.file_manifest
+    role = "input" if input_case else "converged" if scf else "potential"
+    if source == "invalid_input":
+        assert role not in first.files
+    path.write_text("replacement bytes")
+    if role in first.files:
+        assert not first.files[role].is_current()
     loader.file_operations.invalidate()
     second = loader.load_file(output)
     assert second is not first
     assert len(reads) == 2
-    assert second.files["converged"].attribution is FileAttribution.LIKELY
-    assert not first.files["converged"].is_current()
-    assert not first.file_is_current(potential)
+    assert first.file_manifest is manifest
+    assert second.files[role].is_current()
+    if source == "invalid_input":
+        assert role not in first.files
+    if scf:
+        assert second.files[role].attribution is FileAttribution.LIKELY
+        assert not first.file_is_current(path)
 
 
-def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch):
+def test_imported_parameters_are_independent_of_loader_and_other_imports(tmp_path, monkeypatch):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
@@ -382,43 +348,19 @@ def test_retained_result_does_not_keep_entire_loader_alive(tmp_path, monkeypatch
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
     result = loader.load_file(output)
-    assert result.input_parameters_file == str(inp)
-    assert result.input_parameters.CONTROL.DATASET() == "original"
-    assert "_input_cache" not in vars(result)
-
+    first, second = TaskResult.from_file(output), TaskResult.from_file(output)
+    assert first is not second
+    assert first.input_parameters is not second.input_parameters
+    for imported in (result, first, second):
+        assert imported.input_parameters_file == str(inp)
+        assert imported.input_parameters.CONTROL.DATASET() == "original"
+        assert "_input_cache" not in vars(imported)
     loader_ref = weakref.ref(loader)
     del loader
     gc.collect()
     assert loader_ref() is None
-
-    # The parsed parameters are detached and remain usable without a loader.
     inp.write_text("overwritten after import")
     assert result.input_parameters.CONTROL.DATASET() == "original"
-
-
-def test_standalone_from_file_uses_a_new_loader_each_time(tmp_path, monkeypatch):
-    from ase2sprkkr import InputParameters
-
-    output = _output(tmp_path / "dos.out", scf=False)
-    native_input = tmp_path / "dos.inp"
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "fresh"
-    native_input.write_text(parameters.to_string(validate=False))
-
-    def parse(_cls, path, *, on_files_parsed):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
-        on_files_parsed(result)
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    first = TaskResult.from_file(output)
-    second = TaskResult.from_file(output)
-
-    assert first is not second
-    assert first.input_parameters is not second.input_parameters
-    assert first.input_parameters_file == second.input_parameters_file == str(native_input)
-    assert first.input_parameters.CONTROL.DATASET() == "fresh"
-    assert "_input_cache" not in vars(first)
 
 
 @pytest.mark.parametrize(("task", "native_task", "matches"), (
@@ -451,33 +393,30 @@ def test_native_input_is_available_after_files_header(tmp_path, monkeypatch, tas
     assert result.task_name == (task if matches else native_task).lower()
 
 
-def test_file_operations_cache_is_shared_by_nested_import(tmp_path, monkeypatch):
-    first = _output(tmp_path / "one.out", scf=False)
-    second = _output(tmp_path / "two.out", scf=False)
+def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, monkeypatch):
+    first = _output(tmp_path / "first.out", scf=False)
+    _output(tmp_path / "second.out", scf=False)
+    (tmp_path / "irrelevant.dat").write_bytes(b"skip")
     operations = FileOperations()
     loader = ResultLoader(file_operations=operations)
     assert loader.file_operations is operations
+    scans = []
+    original_listdir = FileOperations.listdir
 
-    def parse(_cls, path, *, on_files_parsed=None):
-        return _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    def listdir(self, directory, *, refresh=False):
+        scans.append(Path(directory))
+        return original_listdir(self, directory, refresh=refresh)
 
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    invalidations = []
-    original_invalidate = operations.invalidate
-
-    def invalidate():
-        invalidations.append(1)
-        original_invalidate()
-
-    monkeypatch.setattr(operations, "invalidate", invalidate)
-    batch = loader.load_files((first, second))
+    monkeypatch.setattr(FileOperations, "listdir", listdir)
+    monkeypatch.setattr(operations, "invalidate", lambda: pytest.fail("Caller cache discarded"))
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
+        lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+    ))
+    batch = loader.load_directory(tmp_path)
     assert len(batch.results) == 2
     assert not batch.failures
-    # Neither nested nor independent calls may discard a supplied cache.
-    assert len(invalidations) == 0
-
+    assert scans == [tmp_path]
     assert loader.load_file(first) is not batch.results[0]
-    assert len(invalidations) == 0
 
 
 def test_file_operations_loader_preserves_cache_until_explicit_invalidation(tmp_path):
@@ -507,18 +446,6 @@ def test_directory_scan_stats_only_candidate_files(tmp_path, monkeypatch):
     monkeypatch.setattr(loader.file_operations, "is_file", observe)
     assert [path.name for path in loader.find_outputs(tmp_path)] == ["task.out"]
     assert set(examined) == {"task.out", "task.inp"}
-
-
-def test_loader_rejects_stdout_rewritten_while_parsing(tmp_path, monkeypatch):
-    path = _output(tmp_path / "task.out", scf=False)
-
-    def parse(_cls, output, *, on_files_parsed=None):
-        Path(output).write_text("changed during parsing")
-        return _DOS(None, None, tmp_path, output_file=output, task_name="DOS")
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    with pytest.raises(RuntimeError, match="File changed after parsing"):
-        ResultLoader().load_file(path)
 
 
 def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
@@ -564,31 +491,6 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     assert loader.find_outputs(root) == (link,)
 
 
-def test_load_directory_scans_candidates_once_across_nested_calls(tmp_path, monkeypatch):
-    from kkrunner.files import FileOperations
-
-    first = _output(tmp_path / "first.out", scf=False)
-    second = _output(tmp_path / "second.out", scf=False)
-    (tmp_path / "irrelevant.dat").write_bytes(b"skip")
-    scans = []
-    original_listdir = FileOperations.listdir
-
-    def listdir(self, directory, *, refresh=False):
-        scans.append(Path(directory))
-        return original_listdir(self, directory, refresh=refresh)
-
-    monkeypatch.setattr(FileOperations, "listdir", listdir)
-    monkeypatch.setattr(
-        TaskResult,
-        "_parse_file",
-        classmethod(lambda _cls, path, *, on_files_parsed=None:
-                    _DOS(None, None, tmp_path, output_file=path, task_name="DOS"))
-    )
-    batch = ResultLoader.load_directory(tmp_path)
-    assert len(batch.results) == 2
-    assert not batch.failures
-    assert scans == [tmp_path]
-
 def test_native_input_cache_is_caller_scoped(tmp_path, monkeypatch):
     from ase2sprkkr.outputs import result_loader as module
 
@@ -631,22 +533,6 @@ def test_run_record_without_available_manifest_never_adopts_scf_potential(tmp_pa
     assert not result.file_is_current(potential)
 
 
-def test_late_file_requires_explicit_new_import(tmp_path, monkeypatch):
-    output = _output(tmp_path / "dos.out", scf=False)
-    potential = tmp_path / "Fe.pot_new"
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
-        lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
-    ))
-    first = ResultLoader().load_file(output)
-    manifest = first.file_manifest
-    potential.write_text("now available")
-    assert first.files["output"].is_current()
-    assert not first.files["potential"].is_current()
-    assert first.file_manifest is manifest
-    second = ResultLoader().load_file(output)
-    assert second.files["potential"].is_current()
-
-
 def test_scf_ownership_is_recomputed_only_on_explicit_import(tmp_path, monkeypatch):
     (tmp_path / "Fe.pot_new").write_text("current potential")
     output = _output(tmp_path / "first.out")
@@ -665,8 +551,8 @@ def test_scf_ownership_is_recomputed_only_on_explicit_import(tmp_path, monkeypat
     assert second.files["converged"].attributed_to == competitor
 
 
-@pytest.mark.parametrize("explicit_input", (True, False))
-def test_input_rewrite_after_parse_cannot_adopt_new_version(tmp_path, monkeypatch, explicit_input):
+@pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
+def test_rewrite_after_parse_cannot_adopt_new_version(tmp_path, monkeypatch, changed):
     from ase2sprkkr.outputs import result_loader as module
 
     output = _output(tmp_path / "calc.out", scf=False)
@@ -679,10 +565,11 @@ def test_input_rewrite_after_parse_cannot_adopt_new_version(tmp_path, monkeypatc
 
     def parse(_cls, path, *, on_files_parsed):
         result = TaskResult(None, None, tmp_path, output_file=path,
-                            input_file=native_input if explicit_input else None, task_name="DOS")
-        on_files_parsed(result)
-        assert result.files["input"].observed_version is not None
-        native_input.write_text("replacement input")
+                            input_file=native_input if changed == "explicit_input" else None, task_name="DOS")
+        if changed != "stdout":
+            on_files_parsed(result)
+            assert result.files["input"].observed_version is not None
+        (output if changed == "stdout" else native_input).write_text("replacement bytes")
         return result
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
