@@ -126,8 +126,8 @@ class TaskResult:
         """Registered input path. Native-input discovery belongs to ResultLoader."""
         if "input" not in self.files:
             return None
-        filename = self.path_to("input")
-        return filename if self.files["input"].is_current() else None
+        option = self.files["input"]
+        return option.path() if option.is_current() else None
 
     @property
     def is_embedded(self):
@@ -331,15 +331,13 @@ class TaskResult:
 
         manifest = result_file_manifest(self)
         cache_paths = {entry.local_path for entry in manifest.outputs.caches} if manifest else set()
-        visible = {
-            name: value for name, value in self.files.items().items()
-            if value.file_type or (
-                name.casefold() not in {"taudir", "tau_dir"}
-                and os.path.abspath(value.path()) not in cache_paths
-            )
-        }
-        task_files = {name: value for name, value in visible.items() if value.file_type}
-        task_files.update({name: value for name, value in visible.items() if not value.file_type})
+        task_files, other_files = {}, {}
+        for name, value in self.files.items().items():
+            if value.file_type:
+                task_files[name] = value
+            elif name.casefold() not in {"taudir", "tau_dir"} and value.path() not in cache_paths:
+                other_files[name] = value
+        task_files.update(other_files)
         return task_files
 
     @classmethod

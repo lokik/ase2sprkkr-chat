@@ -466,8 +466,9 @@ class OutputFilesSection(Section):
 
     def set_file_type(self, name, file_type):
         """Set the parser type for an already registered output file."""
-        self[name]._definition.file_type = file_type
-        return self[name]
+        option = self[name]
+        option._definition.file_type = file_type
+        return option
 
 
 def create_files_section(result=None):

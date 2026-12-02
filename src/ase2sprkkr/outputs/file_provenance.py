@@ -119,10 +119,10 @@ def register_declared_result_files(result, declarations, manifest):
                      if entry.kind == "file" and entry.local_path is not None
                      and entry.availability_state == "available")
     registered = {}
-    for key, option in result.files.items().items():
+    for option in result.files.items().values():
         path = Path(option.path())
-        if path not in registered or (option.file_type and not result.files[registered[path]].file_type):
-            registered[path] = key
+        if path not in registered or (option.file_type and not registered[path].file_type):
+            registered[path] = option
 
     annotations = (annotate(result, captured, declarations) if annotate is not None
                    else match_result_declarations(directory, declarations, captured))
@@ -131,13 +131,12 @@ def register_declared_result_files(result, declarations, manifest):
         if file_type and file_type not in ResultFile.definitions:
             file_type = None
         if path in registered:
-            key = registered[path]
-            option = result.files[key]
+            option = registered[path]
             # A task-specific format may refine the generic extension type.
             # Preserve a more specific type supplied by the native parser.
             if file_type and (current := option.file_type) != file_type and (
                     not current or current == path.suffix[1:].lower()):
-                result.files.set_file_type(key, file_type)
+                result.files.set_file_type(option.name, file_type)
             option.scientific |= declaration.scientific
             continue
         key = declaration.result_name or path.name
@@ -149,7 +148,7 @@ def register_declared_result_files(result, declarations, manifest):
                 index += 1
         option = result.files.add_file(key, str(path), file_type)
         option.scientific = declaration.scientific
-        registered[path] = key
+        registered[path] = option
 
 
 def import_declarations(result, parameters, declarations, *, output_path=None):
