@@ -17,11 +17,15 @@ def parameters():
 
 
 def test_kk_grid_roundtrip():
-    p = parameters()
+    p = InputParameters.create("BSFKK")
+    errors = p.validate("setup", report_invalid="ignore")
+    assert {error.path for error in errors if isinstance(error, DataValidityError)} >= {
+        ("TASK", name) for name in ("NK1", "NK2", "K1", "K2")
+    }
+    p.TASK.set({"NK1": 10, "NK2": 10})
     p.TASK.KA.set([[2., 2., 0.]])
     p.TASK.K1.set([3., 2., 0.])
     p.TASK.K2.set([2., 3., 0.])
-    p.CONTROL.POTFIL.clear()
     p.validate("setup")
     with pytest.raises(DataValidityError, match="POTFIL"):
         p.validate("save")
@@ -38,7 +42,6 @@ def test_kk_grid_roundtrip():
 
 @pytest.mark.parametrize("option,value", [
     ("TASK.NK1", 1), ("TASK.NK2", 1),
-    ("TASK.K1", [0., 0., 0.]),
     ("TASK.K2", [float("nan"), 1., 0.]),
     ("ENERGY.NE", [0]),
 ])

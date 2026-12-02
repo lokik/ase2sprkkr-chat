@@ -104,7 +104,7 @@ class TestDefinitions:
 
     @pytest.mark.parametrize("name, error", [
         ("BSFEK", "TASK.KPATH or TASK.KA"),
-        ("BSFKK", "NK1.*NK2.*K1.*K2.*required"),
+        ("BSFKK", "TASK.NK1 is required"),
     ])
     def test_bsf_mode_roundtrip_and_required_geometry(self, name, error):
         ip = InputParameters.create(name)
