@@ -106,14 +106,17 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
         option.require_current()
 
 
-def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path):
+@pytest.mark.parametrize("captured", [False, True])
+def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path, captured):
     path = tmp_path / "unknown.dat"
     path.write_text("fresh data")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(
-        files=FileManifest(outputs=OutputFiles(declarations=None, captured_at="2026-11-22T00:00:00+00:00")),
+        files=FileManifest(outputs=OutputFiles(declarations=None, captured_at="2026-11-22T00:00:00+00:00"))
+        if captured else None,
     )
     option = result.files.add_file("unknown", path)
+    assert option.recorded_version is None
 
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "not_in_manifest"
