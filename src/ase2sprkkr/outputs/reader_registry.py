@@ -148,25 +148,24 @@ class OutputReaderRegistry(ModuleRegistry):
         ).read_from_file(filename)
 
     @staticmethod
-    def _task_from_paired_input(file):
+    def _task_from_paired_input(file, input_candidates):
         """Use only one unambiguous, explicitly task-marked sibling INP/IN.
 
         A same-stem input is a useful hint for a legacy output, but an
         arbitrary input from the directory must not be associated with it.
         No result or input-parameter cache is retained by this detection.
         """
-        from ..input_parameters.input_parameters import InputParameters, NATIVE_INPUT_ERRORS
+        from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
         from ..input_parameters.input_parameters_definitions import (
-            _read_input_text, _scan_task_selectors, _snapshot_stream,
+            _read_input_text, _scan_task_selectors, _read_selected_definitions,
             _task_selector_map,
         )
 
         path = Path(os.fspath(file))
         try:
-            candidates = [
-                candidate for suffix in (".inp", ".in")
-                if (candidate := path.with_suffix(suffix)).is_file()
-            ]
+            candidates = ([candidate for suffix in (".inp", ".in")
+                           if (candidate := path.with_suffix(suffix)).is_file()]
+                          if input_candidates is None else list(map(Path, input_candidates)))
             if len(candidates) != 1:
                 return None
             candidate = candidates[0]
@@ -174,11 +173,10 @@ class OutputReaderRegistry(ModuleRegistry):
             text = _read_input_text(candidate)
             # Native INP without TASK defaults to SCF in the input parser.
             # That default is not evidence that this stdout belongs to SCF.
-            if not _scan_task_selectors(text, _task_selector_map()):
+            selectors = _scan_task_selectors(text, _task_selector_map())
+            if not selectors:
                 return None
-            parameters = InputParameters.from_file(
-                _snapshot_stream(text, str(candidate))
-            )
+            parameters = _read_selected_definitions(text, selectors, filename=str(candidate))
             # A rewritten INP cannot be trusted as evidence of stdout type.
             current = candidate.stat()
             if (snapshot.st_size, snapshot.st_mtime_ns, snapshot.st_ctime_ns) != (
@@ -190,7 +188,7 @@ class OutputReaderRegistry(ModuleRegistry):
             # detection using the stdout's own weaker fingerprints.
             return None
 
-    def detect(self, file):
+    def detect(self, file, *, input_candidates=None):
         """Detect the task represented by a standalone SPR-KKR output file.
 
         Modern outputs identify their task explicitly. Older outputs that do
@@ -199,6 +197,7 @@ class OutputReaderRegistry(ModuleRegistry):
         Definite fingerprints take priority over tentative matches. If no
         definite match exists, an unambiguous same-stem input file with an
         explicit native TASK selector outranks a tentative stdout fingerprint.
+        Explicit input_candidates restrict inference to already selected paths.
         Multiple equally strong remaining matches are treated as ambiguous.
         """
         with open(os.fspath(file), "rb") as output:
@@ -243,7 +242,7 @@ class OutputReaderRegistry(ModuleRegistry):
 
         # Input inference is allowed only below authoritative stdout evidence.
         # It may override a weak DOS hint, or fill in an otherwise unknown task.
-        input_task = self._task_from_paired_input(file)
+        input_task = self._task_from_paired_input(file, input_candidates)
         if input_task is not None:
             return input_task
 
