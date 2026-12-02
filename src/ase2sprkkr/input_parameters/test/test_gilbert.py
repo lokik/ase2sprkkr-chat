@@ -30,6 +30,8 @@ def test_defaults_and_discovery(tmp_path):
 def test_mlin_spin():
     p = parameters()
     p.TASK.SETFLUCT.set("MLIN")
+    with pytest.raises(ERRORS, match="TMPMIN"):
+        p.validate("save")
     p.TASK.TMPMIN.set(0.)
     p.TASK.TMPMAX.set(300.)
     p.TASK.NTMP.set(4)
@@ -46,13 +48,14 @@ def test_mlin_spin():
     assert q.TASK.TDEBYE() == 400.
 
 
-def test_m_t_file():
+def test_m_t_file(tmp_path):
     p = parameters()
     p.TASK.SETFLUCT.set("M_T")
     with pytest.raises(ERRORS, match="FLUCTFIL"):
         p.validate("save")
     p.TASK.FLUCTFIL.set("mag.dat")
     p.validate("save")
+    assert p.input_files(str(tmp_path)) == (str(tmp_path / "mag.dat"),)
     p.TASK.NTMP.set(4)
     with pytest.raises(ERRORS, match="temperature mesh"):
         p.validate("save")
@@ -97,8 +100,3 @@ def test_wrong_grid():
         p.validate("save")
 
 
-def test_missing_mlin_temperature():
-    p = parameters()
-    p.TASK.SETFLUCT.set("MLIN")
-    with pytest.raises(ERRORS, match="TMPMIN"):
-        p.validate("save")

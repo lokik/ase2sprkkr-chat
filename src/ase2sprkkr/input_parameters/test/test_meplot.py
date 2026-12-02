@@ -37,6 +37,8 @@ def test_explicit_default_nephot_is_not_written():
 def test_complete_photon_scan_and_relative_initial_energy():
     p = parameters()
     p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})
+    with pytest.raises(DataValidityError, match="overwrites"):
+        p.validate("save")
     p.ENERGY.set({"NE": 1, "EMINEV": -2.0, "EMAXEV": -2.0})
     text = p.to_string(validate=True)
     assert "NEPHOT=5" in text
@@ -45,15 +47,23 @@ def test_complete_photon_scan_and_relative_initial_energy():
     assert "EMINEV=-2.0" in text and "EMAXEV=-2.0" in text
     parsed = p._definition.read_from_string(text)
     assert parsed.to_dict() == p.to_dict()
+    p.TASK.set({"EPHOT": 200.0, "SEFIN": 1})
+    with pytest.warns(DataValidityWarning) as warnings:
+        p.validate("save")
+    assert any("disables TASK.SEFIN" in str(w.message) for w in warnings)
+    assert any("EPHOT is ignored" in str(w.message) for w in warnings)
 
 
-@pytest.mark.parametrize("missing", ["EPHOTMIN", "EPHOTMAX"])
-def test_photon_scan_requires_both_bounds(missing):
+@pytest.mark.parametrize("bounds, message", [
+    ({"EPHOTMIN": 10.0}, "requires both"),
+    ({"EPHOTMAX": 100.0}, "requires both"),
+    ({"EPHOTMIN": 100.0, "EPHOTMAX": 10.0}, "must be >="),
+])
+def test_invalid_photon_scan_bounds(bounds, message):
     p = parameters()
     p.ENERGY.NE = 1
-    p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})
-    p.TASK[missing].clear()
-    with pytest.raises(DataValidityError, match="requires both"):
+    p.TASK.set({"NEPHOT": 5, **bounds})
+    with pytest.raises(DataValidityError, match=message):
         p.validate("save")
 
 
@@ -64,32 +74,6 @@ def test_range_without_photon_scan_is_rejected(bounds):
     p.TASK.set(bounds)
     with pytest.raises(DataValidityError, match="require NEPHOT>1"):
         p.validate("save")
-
-
-def test_photon_scan_cannot_silently_overwrite_initial_energy_results():
-    p = parameters()
-    p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})
-    with pytest.raises(DataValidityError, match="overwrites"):
-        p.validate("save")
-
-
-def test_reversed_photon_range_is_rejected():
-    p = parameters()
-    p.ENERGY.NE = 1
-    p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 100.0, "EPHOTMAX": 10.0})
-    with pytest.raises(DataValidityError, match="must be >="):
-        p.validate("save")
-
-
-def test_photon_scan_warns_about_ignored_sefin_and_fixed_energy():
-    p = parameters()
-    p.ENERGY.NE = 1
-    p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0,
-                "EPHOT": 200.0, "SEFIN": 1})
-    with pytest.warns(DataValidityWarning) as warnings:
-        p.validate("save")
-    assert any("disables TASK.SEFIN" in str(w.message) for w in warnings)
-    assert any("EPHOT is ignored" in str(w.message) for w in warnings)
 
 
 def test_core_uses_final_energy_grid_and_shell_without_photon_input():
