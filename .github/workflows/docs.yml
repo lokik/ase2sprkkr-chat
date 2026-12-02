@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [develop, refactor-independent-run-states]
   push:
-    branches: [develop]
+    branches: [develop, integration/345-390-develop-6a65e8b0]
     paths:
       - 'doc_src/**'
       - 'src/**'
@@ -32,14 +32,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y graphviz pandoc
       - name: Checkout matching KKRunner refactor
-        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "reduce/explicit-result-assembly", "reduce/manifest-source-reuse", "reduce/import-declaration-roles", "reduce/scientific-file-membership", "reduce/captured-spectrum-registration", "reduce/manifest-owned-output-diagnostics", "reduce/authoritative-result-manifest", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
+        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'integration/345-390-develop-6a65e8b0' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "reduce/explicit-result-assembly", "reduce/manifest-source-reuse", "reduce/import-declaration-roles", "reduce/scientific-file-membership", "reduce/captured-spectrum-registration", "reduce/manifest-owned-output-diagnostics", "reduce/authoritative-result-manifest", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
         uses: actions/checkout@v6
         with:
           repository: lokik/kkrunner-chat
           ref: 55c206e6fdcf574a0cf5699e23916f2b123913de
           path: .ci/kkrunner
       - name: Install matching KKRunner
-        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "reduce/explicit-result-assembly", "reduce/manifest-source-reuse", "reduce/import-declaration-roles", "reduce/scientific-file-membership", "reduce/captured-spectrum-registration", "reduce/manifest-owned-output-diagnostics", "reduce/authoritative-result-manifest", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
+        if: github.repository == 'lokik/ase2sprkkr-chat' && (github.base_ref == 'refactor-independent-run-states' || (github.head_ref || github.ref_name) == 'integration/345-390-develop-6a65e8b0' || contains(fromJSON('["refactor-independent-run-states", "refactor/import-common-member-discovery", "reduce/explicit-result-assembly", "reduce/manifest-source-reuse", "reduce/import-declaration-roles", "reduce/scientific-file-membership", "reduce/captured-spectrum-registration", "reduce/manifest-owned-output-diagnostics", "reduce/authoritative-result-manifest", "audit/project-membership-per-calculation", "audit8-current-kkrunner-ci"]'), (github.head_ref || github.ref_name)))
         run: python -m pip install ./.ci/kkrunner
       - name: Install ASE2SPRKKR and documentation tools
         run: |
