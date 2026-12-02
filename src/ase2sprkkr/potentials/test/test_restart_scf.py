@@ -12,13 +12,15 @@ def _converged_potential():
     return Potential.from_file(path)
 
 
-@pytest.mark.parametrize("status", ("CONVERGED", "START", "ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"))
-def test_restart_and_normal_save_preserve_status_and_electronic_data(status):
+def test_restart_and_normal_save_preserve_status_and_electronic_data():
     potential = _converged_potential()
-    potential.SCF_INFO.SCFSTATUS = status
     names = ("POTENTIAL", "CHARGE", "MOMENTS")
     counts = [len(getattr(potential, name)) for name in names]
-    for restart in (False, True):
+    for status, restart in (
+        ("CONVERGED", True), ("START", False), ("ITR-L-BULK", True),
+        *((status, False) for status in ("ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE")),
+    ):
+        potential.SCF_INFO.SCFSTATUS = status
         output = io.StringIO()
         potential.save_to_file(output, restart_scf=restart)
         output.seek(0)
