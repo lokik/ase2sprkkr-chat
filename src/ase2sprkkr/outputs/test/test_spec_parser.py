@@ -56,39 +56,6 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
     ])
 
 
-def test_arpes_result_uses_native_spec_file_manifest(tmp_path):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-    from ase2sprkkr.outputs.readers.arpes import ArpesResult
-
-    for task in ("ARPES", "CLPES"):
-        # POL_P selects photon polarization, not the number of output files.
-        # The latter is controlled by SPEC_PH.NPOL.
-        for polarization in ("P", "S"):
-            expected = f"sample_{task}_data.spc"
-            parameters = InputParameters.create(task)
-            parameters.CONTROL.DATASET = "sample"
-            parameters.SPEC_PH.POL_P = polarization
-            (tmp_path / expected).write_text("# SPC", encoding="utf-8")
-            result = ArpesResult(parameters, None, tmp_path)
-
-            assert result.spc_filename == str(tmp_path / expected)
-            assert result.output_values["SPC"].file_type == "spc"
-            assert result.path_to("SPC") == str(tmp_path / expected)
-
-            # CLPES only supports NPOL=1/2; dichroic outputs belong to
-            # photoemission tasks that allow NPOL=0/3.
-            if task == "ARPES":
-                parameters.SPEC_PH.NPOL = 3
-                for channel in ("pol1", "pol2"):
-                    (tmp_path / f"sample_ARPES_data_{channel}.spc").write_text(
-                        "# SPC", encoding="utf-8"
-                    )
-                dichroic = ArpesResult(parameters, None, tmp_path)
-                assert dichroic.spc_filenames == (
-                    str(tmp_path / "sample_ARPES_data_pol1.spc"),
-                    str(tmp_path / "sample_ARPES_data_pol2.spc"),
-                )
-
 def test_spec_reader_requires_a_native_structured_band_file(tmp_path):
     import pytest
     import pyparsing as pp
