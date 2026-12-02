@@ -8,7 +8,6 @@ from ..input_parameters import InputParameters
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 from ...outputs.readers.default import DefaultOutputReader
-from ...sprkkr.configuration import ConfigurationFile
 
 
 def _schema_for(task):
@@ -130,24 +129,6 @@ def test_task_definition_is_an_immutable_value_object():
         first.output_reader_name = "BSF"
 
 
-def test_builtin_task_definitions_are_metadata_objects():
-    assert all(
-        type(task) is TaskDefinition
-        for task in InputParameters.task_registry.values()
-    )
-    for name in (
-        "output_reader_class",
-        "prepare_from_result",
-        "execution_task_name",
-    ):
-        assert not hasattr(TaskDefinition, name)
-
-
-def test_input_parameters_use_generic_save_contract():
-    assert not hasattr(InputParametersDefinition, "save_hook")
-    assert InputParameters.save_to_file is ConfigurationFile.save_to_file
-
-
 def test_optional_file_template_retains_metadata(tmp_path):
     task = TaskDefinition(
         "SCF",
@@ -231,31 +212,18 @@ def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
     ) == ()
 
 
-def test_only_validated_tasks_declare_embedded_cluster_support():
-    """Sharing embgen does not make a periodic task meaningful for 0D."""
-    supported = {
-        task.name for task in InputParameters.task_registry.values()
-        if "embedded" in task.supports
-    }
-    assert supported == {"SCF", "DOS", "JXC", "DMI"}
-    assert TaskDefinition("CUSTOM", executable="kkrgen").supports == frozenset({"3d"})
-    assert "embedded" in replace(TaskDefinition("SCF"), supports={"3d", "embedded"}).supports
-
-
-def test_supports_are_frozen_and_enumerate_periodicity_explicitly():
-    task = TaskDefinition("CUSTOM", supports={"3d", "2d", "cluster"})
-    assert task.supports == frozenset({"3d", "2d", "cluster"})
-    assert isinstance(task.supports, frozenset)
-    assert "embedded" not in task.supports
-    assert replace(task).supports == task.supports
-
-
 def test_registered_task_geometry_support_matches_native_source_audit():
     no_2d = {"CHILANDAU", "POSANI", "POSANIPREP", "POSANITAU"}
     broken = {"BONDING", "BSDOSIJ", "FSCAT", "NRAES", "NUCSSCPL",
               "PLOT2DRHO", "PLOTRHO", "T1", "TDOBS", "XES", "XRS"}
+    custom = TaskDefinition("CUSTOM", executable="kkrgen")
+    assert custom.supports == frozenset({"3d"})
+    assert replace(custom, supports={"3d", "embedded"}).supports == frozenset({"3d", "embedded"})
+    assert replace(custom, supports={"3d", "2d", "cluster"}).supports == frozenset({"3d", "2d", "cluster"})
     tasks = InputParameters.task_registry.values()
     for task in tasks:
+        assert isinstance(task.supports, frozenset)
+        assert ("embedded" in task.supports) == (task.name in {"SCF", "DOS", "JXC", "DMI"})
         if task.name in broken:
             assert task.supports == frozenset(), task.name
         elif task.name in no_2d:

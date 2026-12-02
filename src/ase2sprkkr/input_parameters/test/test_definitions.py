@@ -187,9 +187,11 @@ class TestDefinitions:
         )):
             ip.validate("save")
         if ek:
-            ip.TASK.KPATH = 1
+            ip.TASK.KPATH = 6
         else:
             self.set_bsfkk_grid(ip)
+            ip.TASK.NK1 = 45
+            ip.TASK.NK2 = 55
             ip.TASK.KA = [[0., 0., 0.]]
             assert ip.ENERGY.GRID().tolist() == ["0"]
             assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
@@ -199,7 +201,9 @@ class TestDefinitions:
             assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
         else:
             assert "\n\tKA={0.0,0.0,0.0}" in text and "\n\tKA1=" not in text
-        parsed = definition.read_from_string(text)
+        from io import StringIO
+        parsed = InputParameters.from_file(StringIO(text))
+        assert parsed.CONTROL.ADSI() == "BLOCHSF"
         assert parsed.name == ip.name == "bsf"
         assert parsed.task_name == name
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
@@ -220,8 +224,8 @@ class TestDefinitions:
                 ip.TASK["K1"].set([1., 0., 0.])
             else:
                 ip.TASK["KPATH"].set(1)
-        mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
-                 else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
+        mixed = (text.replace("\tKPATH=6", "\tKPATH=6\n\tNK1=10") if ek
+                 else text.replace("\tNK1=45", "\tNK=300\n\tNK1=45"))
         with pytest.warns(DataValidityError, match=message):
             definition.read_from_string(mixed)
 
@@ -327,6 +331,11 @@ class TestDefinitions:
             ip.CONTROL.POTFIL = "Fe.pot"
             definition = ip._definition
             task = InputParameters.task_registry[name]
+            assert type(task) is TaskDefinition
+            assert ip.task_definition is task and ip.requested_task_name == name
+            assert task.name == name and task.input_parameters_definition_name == ip.definition_name
+            if name in {"JXC", "DMI", "BSFEK", "BSFKK", "ARPES"}:
+                assert definition._task_definition is None
             restored = pickle.loads(pickle.dumps(task))
             assert restored == task
             assert ip.input_parameters_registry.definition_for_task(restored) is definition

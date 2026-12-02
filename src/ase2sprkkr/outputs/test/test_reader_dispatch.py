@@ -18,13 +18,6 @@ def _reader_package(tmp_path, monkeypatch, name, modules):
     return importlib.import_module(name)
 
 
-def test_missing_task_reader_uses_default_reader():
-    assert (
-        reader_registry.class_for_task_name("definitely_missing_reader")
-        is DefaultOutputReader
-    )
-
-
 def test_reader_registry_detection_stays_lazy_until_class_lookup(
     tmp_path, monkeypatch,
 ):
@@ -197,6 +190,7 @@ def test_builtin_legacy_output_fingerprints(tmp_path):
     unrelated = tmp_path / "unrelated.out"
     unrelated.write_bytes(b"DOS: not part of a FILES section\n")
     assert reader_registry.detect(unrelated) is None
+    assert reader_registry.class_for_task_name("definitely_missing_reader") is DefaultOutputReader
 
 
 @pytest.mark.parametrize(
@@ -213,28 +207,15 @@ def test_reader_registry_rejects_invalid_module_exports(
         tmp_path,
         monkeypatch,
         f"_ase2sprkkr_reader_registry_invalid_{case}",
-        {"broken": module_source},
+        {"broken": module_source, "missing_dependency": "import _ase2sprkkr_missing_reader_dependency\n"},
     )
     registry = OutputReaderRegistry(package)
 
     with pytest.raises(RegistryDefinitionError, match=diagnostic):
         registry.class_for_task_name("BROKEN")
-
-
-def test_reader_dependency_errors_remain_visible(tmp_path, monkeypatch):
-    missing_dependency = "_ase2sprkkr_missing_reader_dependency"
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_dependency",
-        {"broken": f"import {missing_dependency}\n"},
-    )
-    registry = OutputReaderRegistry(package)
-
-    with pytest.raises(ModuleNotFoundError) as exc_info:
-        registry.class_for_task_name("BROKEN")
-
-    assert exc_info.value.name == missing_dependency
+    with pytest.raises(ModuleNotFoundError) as caught:
+        registry.class_for_task_name("MISSING_DEPENDENCY")
+    assert caught.value.name == "_ase2sprkkr_missing_reader_dependency"
 
 
 @pytest.mark.parametrize("task", ("PLOT2DPOT", "PLOT2DRHO", "PLOTSFN", "SCF"))
