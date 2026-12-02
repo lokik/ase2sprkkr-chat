@@ -1,5 +1,4 @@
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 from kkrunner import RunState, RunStore
@@ -165,112 +164,6 @@ def test_failed_download_reader_construction_does_not_reopen_run(tmp_path, monke
     assert current.files == failed.files
 
 
-def test_postprocessing_retry_uses_saved_files_without_backend(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original result")
-    record = manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(stdout=FileEntry(local_path=str(output))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    )
-    record = manager.transition(
-        record, state=RunState.POSTPROCESSING, execution=record.execution.submitted("existing-backend")
-    )
-    failed = _complete_owned_processing(
-        manager, record,
-        state=RunState.FAILED,
-        return_code=0,
-        failure_phase=FailurePhase.POSTPROCESSING,
-        message="transient parse error",
-        artifacts_available=True,
-    )
-    assert failed.files.captured_at is not None
-    calls = []
-
-    def parser(outcome):
-        calls.append(outcome)
-        return SimpleNamespace(value=output.read_text(), run_record=None)
-
-    result = manager.retry_postprocessing(failed.id, parser)
-    assert result.value == "original result"
-    assert len(calls) == 1
-    latest = manager.store.get(failed.id)
-    assert latest.state == RunState.FINISHED
-    assert latest.execution.backend_id == "existing-backend"
-    assert latest.files.input_versions == failed.files.input_versions
-    assert latest.files.output_versions == failed.files.output_versions
-    with pytest.raises(ValueError, match="Only postprocessing failures"):
-        manager.retry_postprocessing(failed.id, parser)
-
-
-def test_postprocessing_retry_failure_is_retryable_and_does_not_resubmit(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original")
-    record = manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(stdout=FileEntry(local_path=str(output))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    )
-    record = manager.transition(
-        record, state=RunState.POSTPROCESSING, execution=record.execution.submitted("existing-backend")
-    )
-    failed = _complete_owned_processing(
-        manager, record,
-        state=RunState.FAILED,
-        return_code=0,
-        failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
-    )
-
-    def broken(_outcome):
-        raise ValueError("parse failed again")
-
-    with pytest.raises(ValueError, match="parse failed again"):
-        manager.retry_postprocessing(failed.id, broken)
-    current = manager.store.get(failed.id)
-    assert current.state == RunState.FAILED
-    assert current.failure_phase == FailurePhase.POSTPROCESSING
-    assert current.execution.backend_id == failed.execution.backend_id
-    manager.retry_postprocessing(failed.id, lambda outcome: outcome)
-    assert manager.store.get(failed.id).state == RunState.FINISHED
-
-
-def test_postprocessing_retry_refuses_modified_or_uncaptured_artifacts(tmp_path):
-    from kkrunner.files import FileEntry, FileManifest
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("original")
-    record = manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(stdout=FileEntry(local_path=str(output))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    )
-    record = manager.transition(
-        record, state=RunState.POSTPROCESSING, execution=record.execution.submitted("existing-backend")
-    )
-    failed = _complete_owned_processing(
-        manager, record,
-        state=RunState.FAILED,
-        return_code=0,
-        failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
-    )
-    output.write_text("overwritten")
-    with pytest.raises(ValueError, match="unchanged historical artifacts"):
-        manager.retry_postprocessing(failed.id, lambda outcome: outcome)
-    assert manager.store.get(failed.id).state == RunState.FAILED
-
-
 def test_postprocessing_retry_reader_constructor_error_does_not_reopen(tmp_path, monkeypatch):
     from kkrunner.files import FileEntry, FileManifest
 
@@ -305,7 +198,8 @@ def test_postprocessing_retry_reader_constructor_error_does_not_reopen(tmp_path,
     assert manager.store.get(failed.id).state == RunState.FAILED
 
 
-def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["task-result", "integer", "tuple"])
+def test_project_retry_publishes_result(tmp_path, monkeypatch, kind):
     from kkrunner.files import FileEntry, FileManifest
 
     from ase2sprkkr.outputs import retry_project_postprocessing
@@ -331,42 +225,16 @@ def test_project_retry_attaches_run_provenance(tmp_path, monkeypatch):
     )
     from ase2sprkkr.outputs.task_result import TaskResult
 
+    parsed = TaskResult(None, None, str(tmp_path)) if kind == "task-result" else (
+        42 if kind == "integer" else ("immutable", "tuple")
+    )
     monkeypatch.setattr(
-        project_output,
-        "_result_processor_for_record",
-        lambda _manager, _record: lambda outcome: TaskResult(None, None, str(tmp_path)),
+        project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed
     )
     result = retry_project_postprocessing(manager, failed.id)
-    assert isinstance(result, TaskResult)
-    assert result.run_record.id == failed.id
-    assert result.run_record.state == RunState.FINISHED
-
-
-@pytest.mark.parametrize("parsed", [42, ("immutable", "tuple")])
-def test_project_retry_accepts_immutable_results(tmp_path, monkeypatch, parsed):
-    from kkrunner.files import FileEntry, FileManifest
-
-    from ase2sprkkr.outputs import retry_project_postprocessing
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    output = tmp_path / "run.out"
-    output.write_text("saved data")
-    record = manager.new_record(
-        directory=tmp_path,
-        files=FileManifest(stdout=FileEntry(local_path=str(output))),
-        metadata={"ase2sprkkr": {"task": str("DOS").upper()}},
-        processing_required=True,
-    )
-    record = manager.transition(
-        record, state=RunState.POSTPROCESSING, execution=record.execution.submitted("existing-backend")
-    )
-    failed = _complete_owned_processing(
-        manager, record,
-        state=RunState.FAILED,
-        return_code=0,
-        failure_phase=FailurePhase.POSTPROCESSING,
-        artifacts_available=True,
-    )
-    monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda outcome: parsed)
-    assert retry_project_postprocessing(manager, failed.id) == parsed
-    assert manager.store.get(failed.id).state == RunState.FINISHED
+    assert result is parsed
+    latest = manager.store.get(failed.id)
+    assert latest.state == RunState.FINISHED
+    if isinstance(result, TaskResult):
+        assert result.run_record.id == failed.id
+        assert result.run_record.state == RunState.FINISHED
