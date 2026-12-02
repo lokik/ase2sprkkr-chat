@@ -29,7 +29,7 @@ def result_file_version(result: TaskResult, path, *, require_digest=False,
     """
     files = result_file_manifest(result)
     if files is None and result.run_record is None:
-        return FileVersion.capture(path, require_digest=require_digest)
+        return FileVersion.capture(path, strict=require_digest)
     return manifest_file_version(files, path, original_input=original_input)
 
 

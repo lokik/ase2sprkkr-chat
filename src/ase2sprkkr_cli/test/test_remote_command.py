@@ -295,7 +295,7 @@ def test_unavailable_output_has_no_scf_progress(tmp_path, monkeypatch, terminal)
     if terminal:
         output.write_text("original")
         record.files = FileManifest(outputs=OutputFiles(declarations=None,
-            members=(FileEntry(str(output), version=FileVersion.capture(output, require_digest=True)),),
+            members=(FileEntry(str(output), version=FileVersion.capture(output, strict=True)),),
             stdout_index=0, captured_at="2026-11-30T00:00:00+00:00"))
         output.write_text("replacement output")
 

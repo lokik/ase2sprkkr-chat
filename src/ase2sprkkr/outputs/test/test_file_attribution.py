@@ -40,7 +40,7 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
 def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
     path = tmp_path / "saved.dat"
     path.write_text("old")
-    version = FileVersion.capture(path, require_digest=digest, digest=digest)
+    version = FileVersion.capture(path, strict=digest, digest=digest)
     manifest = FileManifest(outputs=OutputFiles(
         declarations=None, members=(FileEntry(path, version=version),),
         captured_at="2026-11-22T00:00:00+00:00",
@@ -186,7 +186,7 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     if source == "overwritten":
         result.file_manifest = FileManifest(
             input_path=native, input_declarations=None,
-            input_members=(FileEntry(native, version=FileVersion.capture(native, require_digest=True)),),
+            input_members=(FileEntry(native, version=FileVersion.capture(native, strict=True)),),
             outputs=OutputFiles(declarations=None, members=(FileEntry(spectrum, version=version),),
                                 captured_at="2026-11-22T00:00:00+00:00"),
         )
@@ -222,7 +222,7 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     old, new = tmp_path / "old.dat", tmp_path / "new.dat"
     old.write_text("original")
     new.write_text("unrelated")
-    version = FileVersion.capture(old, require_digest=True)
+    version = FileVersion.capture(old, strict=True)
     observed = FileVersion.capture(old, digest=False)
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=FileManifest(

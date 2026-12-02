@@ -47,7 +47,7 @@ def test_copy_to_has_no_dialog_and_preserves_file_metadata(tmp_path, monkeypatch
     assert destination.read_bytes() == path.read_bytes()
     assert destination.stat().st_mtime_ns == path.stat().st_mtime_ns
     option._container.result.file_manifest = FileManifest(outputs=OutputFiles(
-        declarations=None, members=(FileEntry(path, version=FileVersion.capture(path, require_digest=True)),),
+        declarations=None, members=(FileEntry(path, version=FileVersion.capture(path, strict=True)),),
         captured_at="2026-11-22T00:00:00+00:00",
     ))
     path.write_text("new contents")
