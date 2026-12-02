@@ -89,13 +89,11 @@ def test_2d_symmetry_only_repeats_in_plane_and_preserves_normal():
     images = symmetry.equivalent_sites(native)
     assert len(images) == 4
     assert all(s.translations(host)[4] == 2 for s in images)
-
-
-def test_2d_flat_cell_with_zero_third_lattice_vector():
-    host = Atoms("Cu", positions=[[0, 0, 0]],
-                 cell=[[2, 0, 0], [0, 2, 0], [0, 0, 0]], pbc=(True, True, False))
-    symmetry = EmbeddingSymmetry(host, HostSite(0, (0, 0)))
-    assert len(symmetry.equivalent_sites(HostSite(0, (1, 0)))) == 4
+    for height in (0, 10):
+        flat = Atoms("Cu", positions=[[0, 0, 0]], cell=[2, 2, height], pbc=(True, True, False))
+        assert len(EmbeddingSymmetry(flat, HostSite(0, (0, 0))).equivalent_sites(HostSite(0, (1, 0)))) == 4
+        region = embedding_sites_within_radius(flat, (0., 0., 0.), 2.01)
+        assert len(region) == 5 and all(len(s.cell_index) == 2 for s in region)
 
 
 def test_radius_and_coordination_shells_for_cubic_host():
@@ -109,14 +107,6 @@ def test_radius_and_coordination_shells_for_cubic_host():
     # Multiple centres are the union, not a sphere around their centroid.
     both = embedding_sites_within_radius(host, [center, HostSite(0, (2, 0, 0))], 0.01)
     assert set(both) == {center, HostSite(0, (2, 0, 0))}
-
-
-def test_2d_radius_never_enumerates_third_dimension():
-    host = Atoms("Cu", positions=[[0, 0, 0]],
-                 cell=[2, 2, 10], pbc=(True, True, False))
-    result = embedding_sites_within_radius(host, (0., 0., 0.), 2.01)
-    assert len(result) == 5
-    assert all(len(s.cell_index) == 2 for s in result)
 
 
 def test_empty_or_invalid_region_and_duplicates():
