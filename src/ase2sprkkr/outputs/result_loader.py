@@ -16,7 +16,7 @@ import warnings
 from pathlib import Path
 from typing import Iterable
 
-from kkrunner.files import FileFingerprint, FileOperations, FileVersion
+from kkrunner.files import FileOperations, FileVersion
 
 from ..input_parameters import input_parameters as input_parameters
 from ..input_parameters.input_parameters import NATIVE_INPUT_ERRORS
@@ -50,7 +50,6 @@ def _file_batch(method):
 
 @dataclass(frozen=True)
 class _DirectoryIndex:
-    version: FileFingerprint
     outputs: tuple[Path, ...]
     inputs: tuple[str, ...]
 
@@ -150,9 +149,6 @@ class ResultLoader:
         cached = self._directories.get(folder)
         if cached is not None:
             return cached
-        version = self.file_operations.fingerprint(folder)
-        if not stat_module.S_ISDIR(version.mode):
-            raise NotADirectoryError(folder)
         # Only candidates need a stat: large run directories may contain
         # many unrelated binary outputs and caches.
         paths = tuple(
@@ -162,7 +158,6 @@ class ResultLoader:
             and self.file_operations.is_file(folder / name)
         )
         cached = _DirectoryIndex(
-            version,
             tuple(sorted((p for p in paths if p.suffix.casefold() == ".out"),
                          key=lambda p: (p.name.casefold(), str(p)))),
             tuple(sorted(str(p) for p in paths
@@ -402,10 +397,12 @@ class ResultLoader:
         return FileAttribution.LIKELY, "newest_scf_stdout", None
 
     def _observe_source(self, path):
-        version = self.file_operations.capture_version(path, digest=False)
-        if version.fingerprint is not None and not stat_module.S_ISREG(version.fingerprint.mode):
-            return FileVersion(None)
-        return version
+        try:
+            fingerprint = self.file_operations.fingerprint(path)
+        except OSError:
+            fingerprint = None
+        return FileVersion(fingerprint if fingerprint is not None
+                           and stat_module.S_ISREG(fingerprint.mode) else None)
 
     @_file_batch
     def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
