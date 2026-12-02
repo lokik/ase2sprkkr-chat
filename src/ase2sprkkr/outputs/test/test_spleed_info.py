@@ -18,9 +18,9 @@ def diagram(rows):
     )
 
 
-def test_streamed_progress_chunk_safe_and_no_fabricated_percent():
+def test_streamed_progress_chunk_safe_and_no_fabricated_percent(capsys):
     events = []
-    parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
+    parser = SpleedProgressParser(print_info=True, on_info=lambda **event: events.append(event))
     output = diagram([(11., 2.), (12., 3.)])
     parser.feed(output[:9])
     assert events == []
@@ -38,6 +38,7 @@ def test_streamed_progress_chunk_safe_and_no_fabricated_percent():
     assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
     assert parser.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
     assert not any("%" in (parser.format_info(**e) or "") for e in events)
+    assert capsys.readouterr().out.splitlines() == [parser.format_info(**event) for event in events]
 
 
 def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
@@ -49,17 +50,6 @@ def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
     assert parser._points == 0
     assert not any(e["kind"] in {"spleed_point", "spleed_diagram_complete", "spleed_finished"}
                    for e in events)
-
-
-def test_spleed_print_info_matches_callback(capsys):
-    events = []
-    parser = SpleedProgressParser(
-        print_info=True, on_info=lambda **event: events.append(event)
-    )
-    parser.feed(diagram([(10., 1.)]))
-    parser.feed("end of table\n")
-    lines = capsys.readouterr().out.splitlines()
-    assert lines == [parser.format_info(**event) for event in events]
 
 
 def test_native_rotation_diagram_first_column_is_energy():

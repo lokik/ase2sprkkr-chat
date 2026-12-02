@@ -103,38 +103,29 @@ def test_spec_reader_requires_a_native_structured_band_file(tmp_path):
         _ = result.spectral_data
 
 
-def test_spectra_unpolarized_is_a_tuple_and_spc_is_deprecated(tmp_path, monkeypatch):
-    import pytest
+@pytest.mark.parametrize("kind,polarized", [("arpes", False), ("arpes", True), ("spec", True)])
+def test_spectra_result_values(tmp_path, monkeypatch, kind, polarized):
     from ase2sprkkr.outputs.readers.arpes import ArpesResult
 
-    (tmp_path / "Fe_data.spc").write_text("# example\\n")
-    result = ArpesResult(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="ARPES")
-    spectrum = object()
-    monkeypatch.setattr(result, "parse_result_file", lambda file, potential=None: spectrum)
-    assert result.spectra == (spectrum,)
+    names = ("Fe_data_pol1.spc", "Fe_data_pol2.spc") if polarized else ("Fe_data.spc",)
+    paths = tuple(str(tmp_path / name) for name in names)
+    for path in paths:
+        from pathlib import Path
+        Path(path).write_text("# example\n")
+    result_class = ArpesResult if kind == "arpes" else SpecResult
+    result = result_class(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="ARPES")
+    monkeypatch.setattr(result, "parse_result_file", lambda file, potential=None: file.path())
+    assert result.spc_filename == paths[0]
+    assert result.spectra == paths
     assert result.spectra is result.spectra
-    assert "SPC" in result.output_values
-    with pytest.warns(DeprecationWarning, match="result.spectra"):
-        assert result.spc is spectrum
-
-
-def test_spectra_includes_both_polarizations_in_result_values(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs.readers.arpes import ArpesResult
-    from ase2sprkkr.outputs.readers.spec import SpecResult
-
-    for suffix in ("_data_pol1.spc", "_data_pol2.spc"):
-        (tmp_path / ("Fe" + suffix)).write_text("# example\\n")
-    for result_class in (ArpesResult, SpecResult):
-        result = result_class(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="ARPES")
-        assert result.spc_filename == str(tmp_path / "Fe_data_pol1.spc")
-        assert result.path_to("SPC_2") == str(tmp_path / "Fe_data_pol2.spc")
-        monkeypatch.setattr(result, "parse_result_file", lambda file, potential=None: file.path())
-        assert result.spectra == (
-            str(tmp_path / "Fe_data_pol1.spc"),
-            str(tmp_path / "Fe_data_pol2.spc"),
-        )
-        assert tuple(k for k in result.output_values if k.startswith("SPC")) == ("SPC", "SPC_2")
-        assert result.output_values["SPC_2"].path() == str(tmp_path / "Fe_data_pol2.spc")
+    keys = ("SPC", "SPC_2") if polarized else ("SPC",)
+    assert tuple(k for k in result.output_values if k.startswith("SPC")) == keys
+    for key, path in zip(keys, paths):
+        assert result.path_to(key) == path
+        assert result.output_values[key].path() == path
+    if not polarized:
+        with pytest.warns(DeprecationWarning, match="result.spectra"):
+            assert result.spc == paths[0]
 
 
 @pytest.mark.parametrize("has_disk_output", [False, True])
@@ -144,6 +135,8 @@ def test_spec_parser_uses_stream_text_without_reopening_output(tmp_path, monkeyp
     if has_disk_output:
         output.write_text("# ibar: 99\n")
     result = SpecResult(None, None, tmp_path, output_file=output if has_disk_output else None, task_name="BAND")
+    if has_disk_output:
+        assert SpecResult(None, None, tmp_path, output_file=output, task_name="BAND").potential_barrier == {"ibar": 99}
     parser = SpecOutputReader(None, None, tmp_path).parser
     assert isinstance(parser, SpecOutputParser)
 
@@ -175,14 +168,6 @@ def test_spec_parser_uses_stream_text_without_reopening_output(tmp_path, monkeyp
     np.testing.assert_allclose(result.basis_vectors["real"][0], [1, 0])
     np.testing.assert_allclose(result.spectral_data, [[1, 2, 3, 4, 5, 6]])
     assert result._get_file_content() is result._file_content
-
-
-def test_spec_result_falls_back_to_file_without_parser_output(tmp_path):
-    output = tmp_path / "from-file.out"
-    output.write_text("# ibar: 3\n")
-    result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
-
-    assert result.potential_barrier == {"ibar": 3}
 
 
 def test_spec_saved_stream_keeps_paired_input_fallback(tmp_path):
