@@ -124,6 +124,7 @@ def test_explicit_input_precedence_and_original_options(tmp_path,monkeypatch):
         assert "k_basis" not in f["entry/data"]
 
 
+
 def test_explicit_invalid_input_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         write_arpes_nexus(SPC(),tmp_path/"no.nxs",
@@ -340,50 +341,41 @@ def test_static_separate_plots_with_callable_data(tmp_path):
     plt.close("all")
 
 
-def test_oblique_k_grid_uses_native_two_dimensional_coordinates(tmp_path):
-    spc = SPC("kx_ky", 3)
-    for i in range(spc.NP()):
-        for j in range(spc.NT()):
-            n = i * spc.NT() + j
-            spc.raw[n, 0] = j + 0.3 * i
-            spc.raw[n, 1] = i + 0.2 * j
+@pytest.mark.parametrize("small_offset", [False, True])
+def test_nonseparable_k_grid_preserves_native_coordinates(tmp_path, small_offset):
+    spc = SPC("kx_ky", 2 if small_offset else 3)
+    if small_offset:
+        # np.allclose would silently drop this native offset.
+        spc.raw[spc.NT(), 0] += 1e-10
+    else:
+        for i in range(spc.NP()):
+            for j in range(spc.NT()):
+                n = i * spc.NT() + j
+                spc.raw[n, 0] = j + 0.3 * i
+                spc.raw[n, 1] = i + 0.2 * j
+    dest = tmp_path / "nonseparable.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "oblique.nxs")
-    with h5py.File(tmp_path / "oblique.nxs") as f:
+        write_arpes_nexus(spc, dest)
+    with h5py.File(dest) as f:
         group = f["entry/data"]
         assert list(group.attrs["axes"]) == ["k_y", "k_x"]
         assert list(group.attrs["k_x_indices"]) == [0, 1]
-        assert list(group.attrs["k_y_indices"]) == [0, 1]
         assert "coordinate_warning" not in group.attrs
-        assert group["k_x"].attrs["units"] == "1/angstrom"
-        assert group["k_y"].attrs["units"] == "1/angstrom"
-        np.testing.assert_array_equal(group["k_x"], spc.KX())
-        np.testing.assert_array_equal(group["k_y"], spc.KY())
-        assert group["k_x"][1, 1] == pytest.approx(1.3)
-        assert group["k_y"][1, 1] == pytest.approx(1.2)
-        assert group["k_x"].shape == group["k_y"].shape == spc.TOTAL().shape
-        assert [group["data"].dims[i].label for i in range(2)] == ["k_y", "k_x"]
-        assert all(not list(group["data"].dims[i]) for i in range(2))
+        for axis in ("k_x", "k_y"):
+            assert group[axis].attrs["units"] == "1/angstrom"
         np.testing.assert_array_equal(group["data"], spc.TOTAL())
-
-
-
-def test_small_nonseparable_offset_is_not_lost(tmp_path):
-    # The former np.allclose default tolerance would drop this native value.
-    spc = SPC("kx_ky", 2)
-    spc.raw[spc.NT(), 0] += 1e-10
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "small_offset.nxs")
-    with h5py.File(tmp_path / "small_offset.nxs") as f:
-        group = f["entry/data"]
-        assert list(group.attrs["axes"]) == ["k_y", "k_x"]
-        # Only k_x is coupled; k_y remains a genuine one-dimensional axis.
-        assert group["k_x"].shape == (spc.NP(), spc.NT())
-        assert list(group.attrs["k_x_indices"]) == [0, 1]
-        assert group["k_y"].shape == (spc.NP(),)
-        assert group.attrs["k_y_indices"] == 0
         np.testing.assert_array_equal(group["k_x"], spc.KX())
-        assert group["k_x"][1, 0] != group["k_x"][0, 0]
+        assert group["k_x"].shape == spc.TOTAL().shape
+        if small_offset:
+            assert group["k_y"].shape == (spc.NP(),)
+            assert group.attrs["k_y_indices"] == 0
+            assert group["k_x"][1, 0] != group["k_x"][0, 0]
+        else:
+            assert list(group.attrs["k_y_indices"]) == [0, 1]
+            np.testing.assert_array_equal(group["k_y"], spc.KY())
+            assert group["k_y"].shape == spc.TOTAL().shape
+            assert [group["data"].dims[i].label for i in range(2)] == ["k_y", "k_x"]
+            assert all(not list(group["data"].dims[i]) for i in range(2))
 
 
 def test_three_dimensional_physical_coordinates_are_default(tmp_path):
