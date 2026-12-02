@@ -116,13 +116,11 @@ def register_declared_result_files(result, declarations, manifest):
         return
 
     directory = Path(result.directory)
-    # Literal expected names are inspectable even when not captured.
-    # Patterns, on the other hand, may only use frozen manifest membership.
+    # Missing manifest members remain inspectable, but declarations alone
+    # cannot introduce a new member of an already selected result.
     captured = tuple(dict.fromkeys(
-        [Path(entry.local_path) for entry in manifest.outputs.entries
-         if entry.kind == "file" and entry.local_path is not None]
-        + [Path(os.path.abspath(directory / Path(declaration.pathname).expanduser()))
-           for declaration in declarations if declaration.collect and declaration.kind == "file"]
+        Path(entry.local_path) for entry in manifest.outputs.entries
+        if entry.kind == "file" and entry.local_path is not None
     ))
     registered = {}
     for option in result.files.items().values():
