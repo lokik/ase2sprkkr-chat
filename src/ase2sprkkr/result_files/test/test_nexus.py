@@ -50,28 +50,6 @@ class SPC:
     def KY(self): return self._field(1)
 
 
-def test_companion_autodetection(tmp_path, monkeypatch):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-    p = tmp_path / "Run_ARPES_data.spc"
-    p.touch()
-    inp = tmp_path / "Run.inp"
-    inp.write_text("TASK ARPES\n")
-    spc = SPC()
-    spc._filename = str(p)
-    class Parameters:
-        def to_string(self, *, validate): return "TASK ARPES"
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(lambda cls, f: Parameters()))
-    out = tmp_path / "detected.nxs"
-    write_arpes_nexus(spc, out)
-    with h5py.File(out) as f:
-        assert f["entry/calculation/parameters/source_file"].asstr()[()] == str(inp)
-
-    # A second candidate must disable guessing, even after a successful export.
-    (tmp_path / "Run.in").touch()
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "ambiguous.nxs")
-
-
 def test_atomic_output_on_failure(tmp_path):
     target=tmp_path/"existing.nxs"
     with pytest.raises(FileNotFoundError):
@@ -165,16 +143,8 @@ def test_colormesh_callable_controls_shared():
     assert len(mp.figure.axes) == 4  # 2 panels, options and slider
     plt.close(mp.figure)
 
-
-def test_standalone_controls_and_static():
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from ase2sprkkr.gui.plot import colormesh
-    xx, yy = np.meshgrid(np.arange(3), np.arange(3))
-    opts = {"slice": {"slider": range(3)}}
     colormesh(xx, yy, lambda state: np.full((3, 3), state["slice"] + 1),
-              live=True, live_options=opts, show=False)
+              live=True, live_options={"slice": {"slider": range(3)}}, show=False)
     fig = plt.gcf()
     assert fig._ase2sprkkr_controls.widgets["slice"] is not None
     plt.close(fig)
@@ -360,8 +330,8 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert header["number_of_sites"][()] == 2
 
 
-@pytest.mark.parametrize("explicit_file", [False, True])
-def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_path, monkeypatch, explicit_file):
+@pytest.mark.parametrize("source_kind", ["parameters", "explicit", "companion"])
+def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_path, monkeypatch, source_kind):
     class Opt:
         def __init__(self, value): self.value = value
         def __call__(self): return self.value
@@ -380,20 +350,31 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
 
     dest = tmp_path / "input-metadata.nxs"
     spc = SPC("kx_ky", 2)
-    if explicit_file:
+    if source_kind == "parameters":
+        write_arpes_nexus(spc, dest, input_parameters=Parameters())
+    else:
         from ase2sprkkr.input_parameters.input_parameters import InputParameters
-        source = tmp_path / "correct.inp"
+        source = tmp_path / "Run.inp"
         source.write_text("TASK ARPES\n", encoding="utf-8")
+        spc._filename = str(tmp_path / "Run_ARPES_data.spc")
+        Path(spc._filename).touch()
+
         def read(cls, path):
             assert Path(path) == source
             return Parameters()
+
         monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
-        write_arpes_nexus(spc, dest, input_file=source, input_parameters=object())
-    else:
-        write_arpes_nexus(spc, dest, input_parameters=Parameters())
+        kwargs = {"input_file": source, "input_parameters": object()} if source_kind == "explicit" else {}
+        write_arpes_nexus(spc, dest, **kwargs)
+        if source_kind == "companion":
+            (tmp_path / "Run.in").touch()
+            with pytest.warns(UserWarning, match="No SPR-KKR input"):
+                write_arpes_nexus(spc, tmp_path / "ambiguous.nxs")
     with h5py.File(dest) as f:
         text = f["entry/calculation/parameters/sprkkr_input"].asstr()[()]
-        assert text == ("TASK ARPES\n" if explicit_file else "TASK ARPES")
+        assert text == ("TASK ARPES" if source_kind == "parameters" else "TASK ARPES\n")
+        if source_kind != "parameters":
+            assert f["entry/calculation/parameters/source_file"].asstr()[()] == str(source)
         instrument = f["entry/instrument"]
         assert instrument["source/energy"][()] == pytest.approx(21.2)
         assert instrument["source/energy"].attrs["units"] == "eV"
