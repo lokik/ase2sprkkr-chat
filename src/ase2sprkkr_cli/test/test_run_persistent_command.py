@@ -126,15 +126,22 @@ def test_project_execution_uses_profile_and_directory(monkeypatch, capsys, submi
     assert "Run ID: run-123" in capsys.readouterr().out
 
 
-def test_submit_only_rejects_attached_execution_and_closes_unstarted_runner(monkeypatch):
-    calls = _fake_calculator(monkeypatch, detached=False)
+@pytest.mark.parametrize("submit_only, message", [
+    (True, "requires detached execution"),
+    (False, "calculation failed"),
+])
+def test_project_execution_failure(monkeypatch, submit_only, message):
+    from ase.calculators.calculator import CalculationFailed
+    from kkrunner import RunState
+
+    calls = _fake_calculator(monkeypatch, detached=False, state=RunState.FAILED)
     monkeypatch.setattr(command, "_project_manager", lambda identity: (
         object(), SimpleNamespace(id=identity, directory=None),
     ))
-    with pytest.raises(CLIUsageError, match="requires detached execution"):
-        command.run(_args("sample.pot", "--project-id", uuid4().hex, "--submit-only"), None)
-    assert calls[-1] == ("close",)
-    assert all(c[0] != "submit" for c in calls)
+    mode = ("--submit-only",) if submit_only else ()
+    with pytest.raises(CLIUsageError if submit_only else CalculationFailed, match=message):
+        command.run(_args("sample.pot", "--project-id", uuid4().hex, *mode), None)
+    assert [c[0] for c in calls[1:]] == (["create", "close"] if submit_only else ["create", "run"])
 
 
 def test_normal_run_remains_untracked(monkeypatch):
@@ -143,19 +150,6 @@ def test_normal_run_remains_untracked(monkeypatch):
     assert calls[0] == ("profile", "local")
     assert calls[1][0] == "calculate"
     assert "project" not in calls[1][1]
-
-
-def test_persistent_run_reports_nonfinished_state(monkeypatch):
-    from ase.calculators.calculator import CalculationFailed
-    from kkrunner import RunState
-
-    calls = _fake_calculator(monkeypatch, state=RunState.FAILED)
-    monkeypatch.setattr(command, "_project_manager", lambda identity: (
-        object(), SimpleNamespace(id=identity, directory=None),
-    ))
-    with pytest.raises(CalculationFailed, match="calculation failed"):
-        command.run(_args("sample.pot", "--project-id", uuid4().hex), None)
-    assert [c[0] for c in calls[1:]] == ["create", "run"]
 
 
 def test_global_profiler_has_distinct_option_name(capsys):
