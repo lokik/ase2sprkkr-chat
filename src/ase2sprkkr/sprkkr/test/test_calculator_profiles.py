@@ -44,7 +44,8 @@ def test_calculator_uses_configured_default_profile(monkeypatch):
         name="cluster",
     )
     local = SPRKKR(profile="local").profile
-    assert local == SPRKKRProfile(executable_dir="/local", name="local")
+    assert local.name == "local" and local.executable_dir == "/local"
+    assert local.mpi == "auto" and local.mpi_warning is True
 
 
 def test_calculator_init_overrides_copy_explicit_profile(monkeypatch):
