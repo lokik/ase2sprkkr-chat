@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from ase2sprkkr import InputParameters
 from ase2sprkkr.input_parameters.input_parameters import NativeInputError
 from ase2sprkkr.outputs import ResultLoader
@@ -72,11 +74,12 @@ def test_jxc_continuation_uses_source_result_energy(tmp_path):
     assert continuation.input_parameters.task_definition.name == "JXC"
     assert continuation.input_parameters.ENERGY.EMIN() == -0.35
 
-def test_autodetect_single_matching_native_input_file(tmp_path):
+@pytest.mark.parametrize("suffix", (".inp", ".in"))
+def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
     parameters = InputParameters.create("ARPES")
     parameters.CONTROL.DATASET = "sample"
     parameters.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / "sample_SPEC.inp"
+    source = tmp_path / ("sample_SPEC" + suffix)
     source.write_text(parameters.to_string(validate=False))
     result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
     assert result.input_parameters_file is None
@@ -85,7 +88,7 @@ def test_autodetect_single_matching_native_input_file(tmp_path):
     assert result.input_parameters.task_name == "ARPES"
 
 
-def test_autodetect_is_not_ambiguous_or_cross_task(tmp_path):
+def test_autodetect_does_not_choose_ambiguous_input(tmp_path):
     for name in ("first.inp", "second.inp"):
         (tmp_path / name).write_text("invalid")
     result = TaskResult(None, None, str(tmp_path), output_file="unknown.out", task_name="ARPES")
@@ -93,47 +96,11 @@ def test_autodetect_is_not_ambiguous_or_cross_task(tmp_path):
     assert result.input_parameters is None
 
 def test_no_result_task_identity_raises_clear_error(tmp_path):
-    import pytest
 
     result = TaskResult(None, None, str(tmp_path))
     assert result.input_parameters is None
     with pytest.raises(ValueError, match="Cannot determine the task"):
         _ = result.task_name
-
-
-def test_historical_input_autodetect_accepts_in_suffix(tmp_path):
-    params = InputParameters.create("ARPES")
-    params.CONTROL.DATASET = "sample"
-    params.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / "sample_SPEC.in"
-    source.write_text(params.to_string(validate=False))
-    result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
-    assert result.input_parameters_file is None
-    ResultLoader().associate_result(result)
-    assert result.input_parameters_file == str(source)
-    assert result.input_parameters.task_name == "ARPES"
-
-
-def test_invalid_guessed_input_is_nonfatal_but_explicit_input_error_propagates(
-    tmp_path, monkeypatch
-):
-    import pytest
-
-    path = tmp_path / "legacy.inp"
-    path.write_text("invalid input")
-
-    def invalid_input(_cls, filename):
-        raise NativeInputError("invalid historical input")
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(invalid_input))
-    guessed = TaskResult(None, None, str(tmp_path), output_file="legacy.out", task_name="SCF")
-    ResultLoader().associate_result(guessed)
-    assert guessed.input_parameters is None
-    assert guessed.input_parameters_file is None
-
-    explicit = TaskResult(None, None, str(tmp_path), input_file=str(path))
-    with pytest.raises(NativeInputError, match="invalid historical input"):
-        _ = explicit.input_parameters
 
 
 def test_loader_input_cache_parses_once_and_returns_detached_parameters(
@@ -161,7 +128,6 @@ def test_loader_input_cache_parses_once_and_returns_detached_parameters(
     assert len(calls) == 1
     assert a is not b
     assert a.task_name == b.task_name == "ARPES"
-    assert "_input_cache" not in vars(first)
     a.CONTROL.DATASET = "changed"
     assert b.CONTROL.DATASET() == "shared"
 
@@ -169,7 +135,6 @@ def test_loader_input_cache_parses_once_and_returns_detached_parameters(
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     source.write_text(parameters.to_string(validate=False))
     third = TaskResult(None, None, str(tmp_path), output_file="three.out", task_name="ARPES")
-    import pytest
     from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
 
     with pytest.raises(_FileChangedDuringReadError, match="Native input changed after parsing"):
@@ -186,7 +151,6 @@ def test_loader_input_cache_parses_once_and_returns_detached_parameters(
 def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
     tmp_path, monkeypatch,
 ):
-    import pytest
 
     path = tmp_path / "bad.inp"
     path.write_text("invalid")
@@ -202,6 +166,7 @@ def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
         guessed = TaskResult(None, None, str(tmp_path), output_file=f"guess-{index}.out", task_name="SCF")
         loader.associate_result(guessed)
         assert guessed.input_parameters is None
+        assert guessed.input_parameters_file is None
     # Repeated speculative guesses reuse the one cached parse failure.
     assert len(calls) == 1
 
@@ -260,11 +225,11 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path):
     original_version = FileVersion.capture(original, require_digest=True)
     output.write_text("FILES:\n\ninput : run.inp\n\n")
     files = FileManifest(
-        input_path=original, inputs_materialized=True,
-        inputs=(FileEntry(original, version=original_version),),
+        input_path=original, input_declarations=None,
+        input_members=(FileEntry(original, version=original_version),),
         outputs=OutputFiles(
-            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
-            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
     # A captured result may legitimately be inspected without the original

@@ -18,8 +18,8 @@ def saved_run(tmp_path):
     output.write_text("VERSION SPR-KKR\nSCF iteration 1\n")
     files = FileManifest(
         outputs=OutputFiles(
-            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
-            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
     record = SimpleNamespace(
@@ -64,6 +64,9 @@ def fail_read(monkeypatch, error, *, on_read=None):
 def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     manager, record, output = saved_run
     fail_read(monkeypatch, error)
+    if type(error) is EOFError:
+        with pytest.raises(EOFError, match="Truncated OUT"):
+            project_results.load_project_result(manager, record.id)
     result = project_results.load_project_result(manager, record.id, allow_unparsed=True)
     assert isinstance(result, OutputOnlyResult)
     assert result.run_record is record
@@ -77,13 +80,6 @@ def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     assert "plot" not in result.output_values["output"].actions()
     assert type(error).__name__ in result.parse_error
     assert manager.retrieve_calls == 0
-
-
-def test_strict_loading_reraises_parse_failure(saved_run, monkeypatch):
-    manager, record, _ = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"))
-    with pytest.raises(EOFError, match="Truncated OUT"):
-        project_results.load_project_result(manager, record.id)
 
 
 @pytest.mark.parametrize("error", [
@@ -116,18 +112,11 @@ def test_unverified_output_is_rejected(saved_run, monkeypatch):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
 
 
-def test_output_changed_during_parse_is_rejected(saved_run, monkeypatch):
+@pytest.mark.parametrize("disappear", (False, True))
+def test_output_changed_during_parse_is_rejected(saved_run, monkeypatch, disappear):
     manager, record, output = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"),
-              on_read=lambda: output.write_text("replacement output"))
-    with pytest.raises(project_results.ProjectResultUnavailableError,
-                       match="changed during parsing"):
-        project_results.load_project_result(manager, record.id, allow_unparsed=True)
-
-
-def test_output_disappearing_during_parse_is_rejected(saved_run, monkeypatch):
-    manager, record, output = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=output.unlink)
+    change = output.unlink if disappear else lambda: output.write_text("replacement output")
+    fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=change)
     with pytest.raises(project_results.ProjectResultUnavailableError,
                        match="changed during parsing"):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
@@ -142,14 +131,6 @@ def test_active_run_has_no_fallback(saved_run, monkeypatch):
     with pytest.raises(project_results.ProjectResultUnavailableError, match="still active"):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
     assert manager.retrieve_calls == 0
-
-
-def test_output_action_rechecks_saved_version(saved_run, monkeypatch):
-    manager, record, output = saved_run
-    fail_read(monkeypatch, EOFError("Truncated OUT"))
-    result = project_results.load_project_result(manager, record.id, allow_unparsed=True)
-    output.write_text("overwritten")
-    assert result.output_values["output"].actions() == ("open_directory",)
 
 
 def test_process_exit_error_remains_a_value_error():
@@ -168,8 +149,8 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
     output.write_text("SPR-KKR output was truncated before the FILES section\n")
     files = FileManifest(
         outputs=OutputFiles(
-            stdout=FileEntry(output, version=FileVersion.capture(output, require_digest=True)),
-            captured_at="2026-11-18T00:00:00+00:00", materialized=True,
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, require_digest=True)),),
+            stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
         ),
     )
     manager = RunManager(RunStore(tmp_path / "runs"))

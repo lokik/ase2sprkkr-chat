@@ -325,6 +325,11 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
         kwargs["input_parameters"] = expected
     assert option.export_nexus(destination) == (destination, kwargs)
     assert checks == [str(spectrum)]
+    if source == "provided":
+        other = InputParameters.create("ARPES")
+        assert option.export_nexus(destination, input_parameters=other, discover_input=True) == (
+            destination, {"input_parameters": other, "discover_input": True},
+        )
 
 
 @pytest.mark.parametrize("rollback", (False, True))
