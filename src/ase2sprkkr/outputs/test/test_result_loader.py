@@ -294,7 +294,7 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
 
     def parse(_cls, filename, *, on_files_parsed=None):
         reads.append(filename)
-        kind = _SCF if scf else _DOS
+        kind = _SCF if scf else TaskResult if source == "input" else _DOS
         result = kind(None, None, tmp_path, output_file=filename,
                       input_file=path if source == "input" else None,
                       task_name="SCF" if scf else "DOS")
@@ -412,7 +412,8 @@ def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, m
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
         lambda cls, path, **kwargs: _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
     ))
-    batch = loader.load_directory(tmp_path)
+    with loader._filesystem_batch():
+        batch = loader.load_files(loader.find_outputs(tmp_path))
     assert len(batch.results) == 2
     assert not batch.failures
     assert scans == [tmp_path]
