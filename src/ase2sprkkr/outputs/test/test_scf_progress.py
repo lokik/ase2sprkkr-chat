@@ -22,7 +22,7 @@ def test_latest_scf_iteration_matches_complete_parser():
     assert latest["converged"] == last.converged()
 
 
-def test_scf_progress_ignores_incomplete_iteration():
+def test_scf_progress_ignores_incomplete_iteration(tmp_path):
     output = []
     parser = ScfProgressParser(on_info=lambda **event: output.append(event))
     header = "  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12.00 M 1.2 0.3\n"
@@ -42,29 +42,12 @@ def test_scf_progress_ignores_incomplete_iteration():
     assert "RMS(V)" in formatted and "RMS(B)" in formatted
     assert f"RMS(V) {fortran_format(0.0000123, ':>12e')}" in formatted
     assert f"RMS(B) {fortran_format(0.000000456, ':>12e')}" in formatted
-    parser.feed("  9 ERR 0.111E-05 0.000E+00 EF 0.6 0.0 D 11 M 1.2 0.3\n")
+    partial = "  9 ERR 0.111E-05 0.000E+00 EF 0.6 0.0 D 11 M 1.2 0.3\n"
+    parser.feed(partial)
     assert parser.last_iteration["iteration"] == 8
-
-
-def test_scf_progress_tail_ignores_partial_cycle(tmp_path):
-    content = ("  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
-               " ETOT -42.5 SCF - cycle not converged - continue\n"
-               "  9 ERR 0.222E-04 0.333E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n")
     path = tmp_path / "unfinished.out"
-    path.write_text(content)
+    path.write_text(header + footer + partial)
     assert ScfProgressParser.latest_from_file(path)["iteration"] == 8
-
-
-def test_tolerance_is_emitted_once_and_separately_from_iterations():
-    events = []
-    parser = ScfProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed("  SCF-tol : 0.00001\n")
-    parser.feed("  SCF-tol : 0.00001\n")
-    parser.feed("  1 ERR 0.1E-03 0.2E-03 EF 0.7 0 D 0 M 1 2\n")
-    parser.feed("  ETOT -42.5 SCF - cycle not converged - continue\n")
-    assert [event["kind"] for event in events] == ["scf_tolerance", "scf_iteration"]
-    assert events[0]["data"] == ScfToleranceInfo(1e-5)
-    assert events[1]["data"].convergence_error == 2e-4
 
 
 def test_full_parser_emits_typed_info_and_retains_native_tolerance():
@@ -96,7 +79,7 @@ def test_native_scf_all_three_iteration_footers_and_qmvec_branch():
     ]
     events = []
     parser = ScfProgressParser(on_info=lambda **e: events.append(e))
-    parser.feed(" SCF-tol : 0.0000100000\n")
+    parser.feed(" SCF-tol : 0.0000100000\n" * 2)
     for index, (header, footer) in enumerate(zip(headers, footers), 1):
         parser.feed(header + footer)
         assert parser.last_iteration["iteration"] == index
@@ -105,8 +88,9 @@ def test_native_scf_all_three_iteration_footers_and_qmvec_branch():
     cycles = [e["data"] for e in events if e["kind"] == "scf_iteration"]
     assert len(cycles) == 3
     assert [cycle.converged for cycle in cycles] == [False, False, True]
-    assert cycles[0].iteration == 1
-    assert cycles[-1].iteration == 3
-    assert len([e for e in events if e["kind"] == "scf_tolerance"]) == 1
+    assert [cycle.iteration for cycle in cycles] == [1, 2, 3]
+    assert [e["data"] for e in events if e["kind"] == "scf_tolerance"] == [ScfToleranceInfo(1e-5)]
+    assert events[0]["kind"] == "scf_tolerance"
+    assert cycles[1].convergence_error == 2e-6
 
 

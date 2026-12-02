@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from ase2sprkkr.outputs.task_result import OutputMatch, TaskResult
 from ase2sprkkr.outputs.readers.dos import (
     DosOutputParser,
@@ -17,27 +19,16 @@ def test_dos_files_entry_is_tentative_not_decisive():
     assert DosOutputReader.matches_output(b"TASK = NONE\nFILES:\n potential : Fe2.pot\n\n") is False
 
 
-def test_dos_progress_reports_native_completed_points():
-    events = []
-    parser = DosProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed(" 13/300 done.\n14/300 completed\nDOS energy points: 15 of 300 processed\n")
-    assert [e for e in events if e["kind"] != "progress"] == [
-        {"kind": "dos_started", "data": None},
-        {"kind": "dos_progress", "data": DosProgressInfo(13, 300)},
-        {"kind": "dos_progress", "data": DosProgressInfo(14, 300)},
-        {"kind": "dos_progress", "data": DosProgressInfo(15, 300)},
-    ]
-    assert parser.format_info("dos_progress", DosProgressInfo(15, 300)) == "15/300 done."
-
-
-def test_dos_does_not_invent_progress_from_fractions_or_unfinished_points():
+def test_dos_progress_reports_only_valid_new_completed_points():
     events = []
     parser = DosProgressParser(on_info=lambda **event: events.append(event))
     parser.feed("ENERGY NE=300\n13/300\n1/0 done.\n301/300 done.\n")
     assert [e for e in events if e["kind"] != "progress"] == [{"kind": "dos_started", "data": None}]
-    parser.feed("12/300 done.\n12/300 done.\n")
-    assert events[-1] == {"kind": "dos_progress", "data": DosProgressInfo(12, 300)}
-    assert len([e for e in events if e["kind"] != "progress"]) == 2
+    parser.feed("12/300 done.\n12/300 done.\n13/300 done.\n14/300 completed\nDOS energy points: 15 of 300 processed\n")
+    assert [e["data"] for e in events if e["kind"] == "dos_progress"] == [
+        DosProgressInfo(n, 300) for n in (12, 13, 14, 15)
+    ]
+    assert parser.format_info("dos_progress", DosProgressInfo(15, 300)) == "15/300 done."
 
 
 def test_standalone_dos_output_loads_with_mpi_header(tmp_path):
@@ -84,36 +75,18 @@ def test_full_dos_output_parser_emits_same_events_and_retains_lines(tmp_path):
 
 
 
-def test_native_dos_energy_headers_are_per_energy_not_per_atomic_type():
+@pytest.mark.parametrize("total", (None, 300))
+def test_native_dos_energy_headers_are_per_energy_not_per_atomic_type(total):
     events = []
-    parser = DosProgressParser(
-        on_info=lambda **event: events.append(event), total_points=300
-    )
-    parser.feed(" 13 E= 0.4061 0.0100 IT= 1 Ti\n")
-    parser.feed(" 13 E= 0.4061 0.0100 IT= 2 Co\n")
-    assert [event["kind"] for event in events if event["kind"] != "progress"] == ["dos_started"]
-
-    parser.feed(" 14 E= 0.4081 0.0100 IT= 1 Ti\n")
-    assert events[-1] == {
-        "kind": "dos_progress", "data": DosProgressInfo(13, 300)
-    }
-    parser.feed(" 14 E= 0.4081 0.0100 IT= 2 Co\n")
-    assert sum(event["kind"] == "dos_progress" for event in events) == 1
-    parser.feed(" 15 E= 0.4101 0.0100 IT= 1 Ti\n")
-    assert events[-1] == {
-        "kind": "dos_progress", "data": DosProgressInfo(14, 300)
-    }
-
-
-def test_native_dos_progress_without_known_total_has_no_fake_fraction():
-    events = []
-    parser = DosProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed("34 E= 0.4061 0.0100 IT= 1 Ti\n")
-    parser.feed("35 E= 0.4161 0.0100 IT= 1 Ti\n")
-    assert events[-1] == {
-        "kind": "dos_progress", "data": DosProgressInfo(34, None)
-    }
-    assert parser.format_info(**events[-1]) == "34 energy points done."
+    parser = DosProgressParser(on_info=lambda **event: events.append(event), total_points=total)
+    for index in (13, 14, 15):
+        parser.feed(f" {index} E= 0.4061 0.0100 L= 2 IT= 1 Ti\n")
+        parser.feed(f" {index} E= 0.4061 0.0100 IT= 2 Co\n")
+        assert [e["data"] for e in events if e["kind"] == "dos_progress"] == [
+            DosProgressInfo(n, total) for n in range(13, index)
+        ]
+    if total is None:
+        assert parser.format_info("dos_progress", DosProgressInfo(14, None)) == "14 energy points done."
 
 
 def test_dos_total_requires_one_unambiguous_energy_segment():
@@ -167,67 +140,27 @@ def test_native_dos_mpi_rank_zero_block_provides_approximate_progress():
     ] + [ProgressInfo(200, 200)]
 
 
-def test_native_dos_mpi_uneven_block_size_and_unknown_mapping():
+@pytest.mark.parametrize(("total", "ranks", "indices", "completed"), [
+    (10, 4, (8, 9), (0, 3)),
+    (None, 4, (8,), None),
+    (200, 4, (100,), None),
+    (200, 4, (152,), None),
+    (3, 8, (3,), (0,)),
+])
+def test_native_dos_mpi_requires_known_rank_zero_block(total, ranks, indices, completed):
     from ase2sprkkr.outputs.readers.dos import DosEnergyInfo
 
-    # Rank zero receives 3 of 10 energies (indices 8, 9, 10).
     events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=10)
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 8 E= 0.4 0.01 IT= 1 Fe\n")
-    parser.feed(" 9 E= 0.5 0.01 IT= 1 Fe\n")
-    assert [e["data"] for e in events if e["kind"] == "dos_progress"] == [
-        DosProgressInfo(0, 10, estimated=True),
-        DosProgressInfo(3, 10, estimated=True),
-    ]
-    # Without known total, an observed index is not sufficient.
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e))
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 8 E= 0.4 0.01 IT= 1 Fe\n")
-    assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(8, None)}
-    assert parser.format_info(**events[-1]) == (
-        "DOS energy index 8 observed (MPI completion unknown)"
-    )
-
-
-def test_mpi_parser_does_not_estimate_outside_rank_zero_block():
-    from ase2sprkkr.outputs.readers.dos import DosEnergyInfo
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=200)
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 100 E= 0.4 0.01 IT= 1 Fe\n")
-    assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(100, 200)}
-
-
-def test_mpi_progress_does_not_estimate_from_incomplete_log():
-    from ase2sprkkr.outputs.readers.dos import DosEnergyInfo
-
-    # If the beginning of the reporter's block is missing, do not invent
-    # a fresh 0% from IE=152 (nor pretend IE/NE means 76% finished).
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=200)
-    parser.feed("MPI calculation with NPROCS = 4\n")
-    parser.feed(" 152 E= 0.41 0.01 IT= 1 Fe\n")
-    assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(152, 200)}
-
-
-def test_mpi_with_more_ranks_than_energies_uses_observed_first_point():
-    """MPI_EKLOOP can group several ranks per energy; NPROCS is not NGROUPS."""
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=3)
-    parser.feed("MPI calculation with NPROCS = 8\n")
-    parser.feed(" 3 E= 0.43 0.01 IT= 1 Fe\n")
-    assert events[-1]["data"] == DosProgressInfo(0, 3, estimated=True)
-
-
-def test_native_dos_both_printed_header_variants():
-    """CALCDOS 99006 contains L=, while 99008 omits it (NWRLOG)."""
-    events = []
-    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=3)
-    parser.feed(" 1 E= 0.1234 0.0010 L= 2 IT= 1 Fe\n")
-    parser.feed(" 2 E= 0.1235 0.0010          IT= 1 Fe\n")
-    assert [e["data"].completed for e in events if e["kind"] == "dos_progress"] == [1]
-    parser.feed(" 3 E= 0.1236 0.0010 L= 0 IT= 1 Fe\n")
-    assert [e["data"].completed for e in events if e["kind"] == "dos_progress"] == [1, 2]
-
+    parser = DosProgressParser(on_info=lambda **e: events.append(e), total_points=total)
+    parser.feed(f"MPI calculation with NPROCS = {ranks}\n")
+    for index in indices:
+        parser.feed(f" {index} E= 0.4 0.01 IT= 1 Fe\n")
+    if completed is None:
+        assert events[-1] == {"kind": "dos_energy_index", "data": DosEnergyInfo(indices[-1], total)}
+        assert not any(e["kind"] == "dos_progress" for e in events)
+        if total is None:
+            assert parser.format_info(**events[-1]) == "DOS energy index 8 observed (MPI completion unknown)"
+    else:
+        assert [e["data"] for e in events if e["kind"] == "dos_progress"] == [
+            DosProgressInfo(n, total, estimated=True) for n in completed
+        ]

@@ -19,57 +19,41 @@ def diagram(rows):
     )
 
 
-def test_streamed_progress_reports_diagram_not_fabricated_percent():
-    events = []
-    parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-    output = diagram([(11., 2.), (12., 3.)])
-    parser.feed(output)
-    parser.feed("End of i(e) data\n")
-    parser.feed("program stopped regularly via STOP_REGULAR\n")
-    parser.finish()
-
-    assert [event["kind"] for event in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
-    ]
-    assert events[2]["data"] == SpleedPointInfo(1, 11., 2., "i(e)-diagram")
-    assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
-    assert parser.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
-    assert not any("%" in (parser.format_info(**e) or "") for e in events)
-
-
 def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch, tmp_path):
+    source = (diagram([(11., 2.), (12., 3.)])
+              + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n")
+    streamed, events = [], []
+    progress = SpleedProgressParser(on_info=lambda **event: streamed.append(event))
+    progress.feed(source)
+    progress.finish()
+    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
+
     async def read_commons(stream, _result):
         assert await stream.readline() == b"i(e)-diagram\n"
 
-    parser = SpleedOutputParser()
-    events = []
-    parser.on_info = lambda **event: events.append(event)
     monkeypatch.setattr(parser, "read_commons", read_commons)
     result = SpecResult(None, None, tmp_path, task_name="SPLEED")
 
     async def parse():
         stream = asyncio.StreamReader()
-        stream.feed_data(
-            (diagram([(11., 2.), (12., 3.)])
-             + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n").encode()
-        )
+        stream.feed_data(source.encode())
         stream.feed_eof()
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
-
-    def unexpected(*args, **kwargs):
-        raise AssertionError("The captured diagram must not be parsed again")
-
-    monkeypatch.setattr("ase2sprkkr.outputs.readers.spec.SpecOutputParser.parse_spleed_intensity", unexpected)
+    monkeypatch.setattr("ase2sprkkr.outputs.readers.spec.SpecOutputParser.parse_spleed_intensity",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Captured diagram reparsed")))
     np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
     np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
     assert result.spleed_info_points == 2
+    assert streamed == events
     assert [e["kind"] for e in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
+        "spleed_started", "spleed_diagram", "spleed_point", "spleed_diagram_complete", "spleed_finished",
     ]
+    assert events[2]["data"] == SpleedPointInfo(1, 11., 2., "i(e)-diagram")
+    assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
+    assert progress.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
+    assert not any("%" in (progress.format_info(**e) or "") for e in events)
 
 
 def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
