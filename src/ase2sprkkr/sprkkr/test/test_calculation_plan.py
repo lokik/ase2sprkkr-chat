@@ -14,26 +14,35 @@ def _calculator(tmp_path):
     return SPRKKR(atoms=bulk("Li"), directory=tmp_path, empty_spheres=False, mpi=False)
 
 
-def test_plan_resolves_exact_paths_before_materializing(tmp_path):
+@pytest.mark.parametrize("temporary", (False, True))
+def test_plan_resolves_paths_before_materializing(tmp_path, temporary):
     calculator = _calculator(tmp_path)
-    plan = calculator.plan(input_file="case.inp", potential_file="case.pot", output_file="case.out")
+    names = (False, False, False) if temporary else ("case.inp", "case.pot", "case.out")
+    plan = calculator.plan(input_file=names[0], potential_file=names[1], output_file=names[2])
+    paths = (*plan.written_inputs, *((plan.output_file,) if plan.output_file else ()))
     try:
-        paths = (*plan.written_inputs, plan.output_file)
-        assert set(paths) == {
-            str(tmp_path / name) for name in ("case.inp", "case.pot", "case.out")
-        }
-        assert plan.input_parameters.CONTROL.DATASET.result == "case"
-        assert plan.input_parameters.CONTROL.POTFIL.result == str(tmp_path / "case.pot")
+        assert len(paths) == (2 if temporary else 3)
+        if not temporary:
+            assert set(paths) == {str(tmp_path / name) for name in names}
+            assert plan.input_parameters.CONTROL.DATASET.result == "case"
+            assert plan.input_parameters.CONTROL.POTFIL.result == str(tmp_path / "case.pot")
         assert not any(Path(path).exists() for path in paths)
+        if temporary:
+            plan.create_run(profile=calculator.profile).close()
+            assert not any(Path(path).exists() for path in paths)
         prepared = plan.prepare()
-        assert prepared.input_file.name == str(tmp_path / "case.inp")
-        assert prepared.potential_file == str(tmp_path / "case.pot")
-        assert prepared.output_file.name == str(tmp_path / "case.out")
+        assert prepared.input_file.name == plan.input_file
+        assert prepared.potential_file == plan.potential_file
+        assert prepared.temporary_potential == temporary
+        if not temporary:
+            assert prepared.output_file.name == plan.output_file
         assert all(Path(path).exists() for path in paths)
         with pytest.raises(RuntimeError, match="already materialized"):
             plan.prepare()
     finally:
         plan.close()
+    if temporary:
+        assert not any(Path(path).exists() for path in paths)
 
 
 def test_closing_unmaterialized_plan_does_not_modify_existing_files(tmp_path):
@@ -44,24 +53,6 @@ def test_closing_unmaterialized_plan_does_not_modify_existing_files(tmp_path):
     )
     plan.close()
     assert all((tmp_path / name).read_text() == "original" for name in ("case.inp", "case.pot", "case.out"))
-
-
-def test_temporary_file_paths_are_chosen_before_creation(tmp_path):
-    calculator = _calculator(tmp_path)
-    plan = calculator.plan(input_file=False, potential_file=False, output_file=False)
-    paths = tuple(map(Path, plan.written_inputs))
-    try:
-        assert len(paths) == 2
-        runner = plan.create_run(profile=calculator.profile)
-        assert not any(path.exists() for path in paths)
-        runner.close()
-        assert not any(path.exists() for path in paths)
-        prepared = plan.prepare()
-        assert prepared.temporary_potential
-        assert all(path.exists() for path in paths)
-    finally:
-        plan.close()
-    assert not any(path.exists() for path in paths)
 
 
 def test_save_input_cannot_overwrite_reserved_potential(tmp_path):
@@ -119,44 +110,35 @@ def test_unstarted_runner_does_not_truncate_and_conflicts_before_materialization
         runner.close()
 
 
-def test_relative_open_file_has_one_absolute_execution_and_reservation_path(tmp_path, monkeypatch):
-    from kkrunner import MemoryRunStore, RunManager
-
-    monkeypatch.chdir(tmp_path)
-    directory = tmp_path / "work"
-    directory.mkdir()
-    with open("outside.inp", "w+") as handle:
-        plan = _calculator(directory).plan(
-            input_file=handle, potential_file="case.pot", output_file=False,
-        )
-        assert plan.input_file == str(tmp_path / "outside.inp")
-        manager = RunManager(MemoryRunStore())
-        runner = plan.create_run(profile=_calculator(directory).profile, execution_manager=manager)
-        try:
-            assert runner.spec.files.input_path == str(tmp_path / "outside.inp")
-            assert runner.record.files.input.write
-            assert str(directory / "outside.inp") not in {entry.local_path for entry in runner.record.files.inputs}
-            assert not (directory / "outside.inp").exists()
-        finally:
-            runner.close()
-
-
-def test_relative_prepared_output_uses_same_directory_for_default_stderr(tmp_path, monkeypatch):
+@pytest.mark.parametrize("borrowed", ("input", "output"))
+def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, borrowed):
     from kkrunner import RunManager, MemoryRunStore
 
     monkeypatch.chdir(tmp_path)
     work = tmp_path / "work"
     work.mkdir()
-    with open("outside.out", "w+b") as output:
-        calculator = _calculator(work)
-        prepared = calculator.prepare(input_file="case.inp", potential_file="case.pot", output_file=output)
-        runner = prepared.create_run(profile=calculator.profile, execution_manager=RunManager(MemoryRunStore()))
+    calculator = _calculator(work)
+    manager = RunManager(MemoryRunStore())
+    path = tmp_path / ("outside.inp" if borrowed == "input" else "outside.out")
+    with open(path.name, "w+" if borrowed == "input" else "w+b") as handle:
+        if borrowed == "input":
+            owner = calculator.plan(input_file=handle, potential_file="case.pot", output_file=False)
+            assert owner.input_file == str(path)
+        else:
+            owner = calculator.prepare(input_file="case.inp", potential_file="case.pot", output_file=handle)
+        runner = owner.create_run(profile=calculator.profile, execution_manager=manager)
         try:
-            assert runner.spec.files.outputs.stdout.local_path == str(tmp_path / "outside.out")
-            assert runner.spec.files.outputs.stderr.local_path == str(tmp_path / "outside.out.err")
+            if borrowed == "input":
+                assert runner.spec.files.input_path == str(path)
+                assert runner.record.files.input.write
+                assert str(work / path.name) not in {entry.local_path for entry in runner.record.files.inputs}
+                assert not (work / path.name).exists()
+            else:
+                assert runner.spec.files.outputs.stdout.local_path == str(path)
+                assert runner.spec.files.outputs.stderr.local_path == str(path) + ".err"
         finally:
             runner.close()
-            prepared.close()
+            owner.close()
 
 
 def test_rejected_plan_does_not_close_or_flush_borrowed_stream(tmp_path):

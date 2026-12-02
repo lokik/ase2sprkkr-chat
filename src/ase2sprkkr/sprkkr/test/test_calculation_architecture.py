@@ -22,43 +22,28 @@ def _calculator(atoms, **kwargs):
                   empty_spheres=False, **kwargs)
 
 
-def test_preparation_snapshots_input_parameters(tmp_path, fe_bulk):
+@pytest.mark.parametrize("explicit_task", (False, True))
+def test_preparation_snapshots_parameters_and_effective_task(tmp_path, fe_bulk, explicit_task):
     calculator = _calculator(fe_bulk, directory=tmp_path)
     defaults = calculator.input_parameters
-    original_potfil = defaults.CONTROL.POTFIL.result
-
-    prepared = calculator.prepare(
-        output_file=False,
-        allow_temporary_files=True,
-    )
-
+    parameters = defaults
+    kwargs = {}
+    if explicit_task:
+        parameters = InputParameters.create("ARPES")
+        parameters.change_task("SPLEED")
+        kwargs["input_parameters"] = parameters
+    original_potfil = parameters.CONTROL.POTFIL.result
+    prepared = calculator.prepare(output_file=False, allow_temporary_files=True, **kwargs)
     try:
-        assert prepared.input_parameters is not defaults
-        assert prepared.input_parameters.CONTROL.POTFIL.result
-        assert defaults.CONTROL.POTFIL.result == original_potfil
-
-        prepared_ne = prepared.input_parameters.ENERGY.NE()
-        defaults.ENERGY.NE = prepared_ne + 1
-        assert prepared.input_parameters.ENERGY.NE() == prepared_ne
-    finally:
-        prepared.close()
-
-
-def test_task_survives_preparation_snapshot(tmp_path, fe_bulk):
-    parameters = InputParameters.create("ARPES")
-    parameters.change_task("SPLEED")
-    calculator = _calculator(fe_bulk, directory=tmp_path)
-
-    prepared = calculator.prepare(
-        input_parameters=parameters,
-        output_file=False,
-        allow_temporary_files=True,
-    )
-
-    try:
-        assert prepared.input_parameters.requested_task_name == "SPLEED"
-        assert prepared.input_parameters.task_name == "SPLEED"
-        assert prepared.input_parameters.task_definition.name == "SPLEED"
+        snapshot = prepared.input_parameters
+        assert snapshot is not parameters
+        assert snapshot.CONTROL.POTFIL.result
+        assert parameters.CONTROL.POTFIL.result == original_potfil
+        task = "SPLEED" if explicit_task else "SCF"
+        assert snapshot.requested_task_name == snapshot.task_name == snapshot.task_definition.name == task
+        original_ne = snapshot.ENERGY.NE()
+        parameters.ENERGY.NE = original_ne + 1
+        assert snapshot.ENERGY.NE() == original_ne
     finally:
         prepared.close()
 
@@ -199,32 +184,27 @@ def test_unstarted_run_borrows_temporary_directory(fe_bulk, clear_cache):
     assert not directory.exists()
 
 
-def test_temporary_preparation_handles_are_closed_before_result_owns_paths(fe_bulk):
+@pytest.mark.parametrize("temporary", (False, True))
+def test_release_execution_files_transfers_only_temporary_workspace(tmp_path, fe_bulk, temporary):
     from ...outputs.task_result import TaskResult
 
-    calculator = SPRKKR(atoms=fe_bulk.copy(), mpi=False, empty_spheres=False)
-    prepared = calculator.prepare(directory=False, input_file=False, potential_file=False)
+    calculator = _calculator(fe_bulk, directory=tmp_path)
+    kwargs = dict(directory=False, input_file=False, potential_file=False) if temporary else {}
+    prepared = calculator.prepare(**kwargs)
     directory = Path(prepared.directory)
     input_path = Path(prepared.input_file.name)
     workspace = prepared.release_execution_files()
-    assert prepared.closed
-    assert prepared.input_file.closed
-    assert input_path.is_file()
-    result = TaskResult(prepared.input_parameters, calculator, directory)
-    result._own_workspace(workspace)
-    assert input_path.is_file()
-    result.close()
-    result.close()
-    assert not directory.exists()
-
-
-def test_persistent_preparation_needs_no_temporary_workspace(tmp_path, fe_bulk):
-    calculator = SPRKKR(atoms=fe_bulk.copy(), directory=tmp_path, mpi=False, empty_spheres=False)
-    prepared = calculator.prepare()
-    input_path = Path(prepared.input_file.name)
-    assert prepared.release_execution_files() is None
     assert prepared.closed and prepared.input_file.closed
     assert input_path.is_file()
+    if temporary:
+        result = TaskResult(prepared.input_parameters, calculator, directory)
+        result._own_workspace(workspace)
+        assert input_path.is_file()
+        result.close()
+        result.close()
+        assert not directory.exists()
+    else:
+        assert workspace is None
 
 
 def test_parsed_result_keeps_temporary_workspace_after_run_close(monkeypatch, fe_bulk):
