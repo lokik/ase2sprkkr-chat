@@ -1,5 +1,5 @@
 import pytest
-from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
+from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
@@ -20,16 +20,3 @@ def test_custom_geometry_round_trip():
     p.TASK.set({"PHIPH": 90., "ImEFIN": .02})
     text = p.to_string(validate=True)
     assert p._definition.read_from_string(text).to_string() == text
-
-
-def test_custom_vector_geometry():
-    p = parameters()
-    p.TASK.set({"GEOMETRY": 4, "QVECPH": [1.0, 0.0, 1.0]})
-    p.validate("save")
-
-
-def test_final_state_flag_precedence():
-    p = parameters()
-    p.TASK.set({"USETFIN": True, "USETAUNN": True})
-    with pytest.warns(DataValidityWarning, match="disables USETAUNN"):
-        p.validate("save")

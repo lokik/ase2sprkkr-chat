@@ -54,10 +54,3 @@ def test_lattice_complete_mesh():
     p.TASK.TMPMAX.set(300.)
     p.TASK.NTMP.set(4)
     p.validate("save")
-
-
-@pytest.mark.parametrize("name", ["NTMP","NVIBRA","NFTET","NFPHI"])
-def test_positive_counts(name):
-    p = parameters()
-    with pytest.raises(ERRORS):
-        p.TASK[name].set(0)

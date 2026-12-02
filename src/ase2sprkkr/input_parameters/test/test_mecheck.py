@@ -21,10 +21,13 @@ def test_complex_energies_and_print():
     p = parameters()
     p.CONTROL.PRINT = 2
     assert p.TASK.PRINT() == 2
-    p.TASK.set({"ERYDI": [-0.1, 0.02], "ERYDF": [0.9, 0.03], "PRINT": 3, "ITSEL": 2})
+    p.TASK.set({"ERYDI": [-0.1, 0.02], "ERYDF": [0.9, 0.03], "PRINT": 3, "ITSEL": 2,
+                "NONMAG": True})
     text = p.to_string(validate=True)
     assert "\tPRINT=3" in p.TASK.to_string() and "IPRINT" not in text
     parsed = p._definition.read_from_string(text)
+    assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
+    assert parsed.TASK.NONMAG()
     assert parsed.to_string() == p.to_string()
     np.testing.assert_array_equal(parsed.TASK.ERYDI(), p.TASK.ERYDI())
     np.testing.assert_array_equal(parsed.TASK.ERYDF(), p.TASK.ERYDF())
@@ -76,11 +79,3 @@ def test_band_warns_about_energy_grid():
     p.ENERGY.NE = 10
     with pytest.warns(DataValidityWarning, match="ENERGY does not select"):
         p.validate("save")
-
-
-def test_task_nonmag_is_distinct_from_control():
-    p = parameters()
-    p.TASK.NONMAG = True
-    text = p.to_string(validate=True)
-    assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
-    assert p._definition.read_from_string(text).TASK.NONMAG()

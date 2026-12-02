@@ -18,20 +18,16 @@ def test_iprint_inherits_control_and_uses_the_correct_key():
     p.CONTROL.PRINT = 2
     assert p.TASK.IPRINT() == 2
     assert "IPRINT=" not in p.TASK.to_string()
-    p.TASK.IPRINT = 3
+    p.TASK.set({"IPRINT": 3, "NEPHOT": 1, "EPHOT": 150.0, "NONMAG": True})
     text = p.to_string(validate=True)
     assert "\tIPRINT=3" in text
-    assert p._definition.read_from_string(text).TASK.IPRINT() == 3
-
-
-def test_explicit_default_nephot_is_not_written():
-    p = parameters()
-    p.TASK.NEPHOT = 1
-    p.TASK.EPHOT = 150.0
-    text = p.to_string(validate=True)
     assert "NEPHOT=" not in text
     assert "EPHOT=150.0" in text
-    assert p._definition.read_from_string(text).TASK.EPHOT() == 150.0
+    assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
+    parsed = p._definition.read_from_string(text)
+    assert parsed.TASK.IPRINT() == 3
+    assert parsed.TASK.EPHOT() == 150.0
+    assert parsed.TASK.NONMAG()
 
 
 def test_complete_photon_scan_and_relative_initial_energy():
@@ -100,12 +96,3 @@ def test_core_shell_and_explicit_angular_cutoff_are_checked():
         p.validate("save")
     p.SITES.NL = 4
     p.validate("save")
-
-
-def test_task_nonmag_is_distinct_from_control_nonmag():
-    p = parameters()
-    p.TASK.NONMAG = True
-    text = p.to_string(validate=True)
-    assert "NONMAG" in p.TASK.to_string()
-    assert not p.CONTROL.NONMAG()
-    assert p._definition.read_from_string(text).TASK.NONMAG()
