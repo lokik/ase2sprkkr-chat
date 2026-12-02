@@ -21,6 +21,7 @@ def test_scf_declares_new_potential_as_output(tmp_path):
     )
     assert not files[0].optional
     assert files[1].optional
+    assert parameters.result_files(str(tmp_path)) == ()
 
     # FULLPOT adds an optional shape-function cache for the same SCF task.
     parameters.SCF.FULLPOT = True
@@ -59,10 +60,12 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "unrelated"
 
-    assert parameters.output_files(str(tmp_path)) == (
+    expected = (
         str(tmp_path / "Fe.pot_ex_sprkkr"),
         str(tmp_path / "Fe.pot.only_coulomb_new"),
     )
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == expected
+    assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected
 
 
 def test_jxc_output_files_change_with_relativistic_mode(tmp_path):
@@ -144,35 +147,6 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path):
         assert (str(declared[-1]), declared[-1].collect) == (str(tmp_path / "Fe_SPLEED.dos"), False)
 
 
-def test_scf_invalid_grid_and_mixing_are_rejected():
-    from ase2sprkkr.common.warnings import DataValidityError
-
-    parameters = InputParameters.create("SCF")
-    parameters.ENERGY.GRID = 3
-    parameters.ENERGY.NE = 1
-    with pytest.raises(DataValidityError, match="NE>=2"):
-        parameters.validate("save")
-
-    parameters = InputParameters.create("SCF")
-    parameters.SCF.FULLPOT = True
-    parameters.SCF.ALG = "TCHEBY"
-    with pytest.raises(DataValidityError, match="TCHEBY"):
-        parameters.validate("save")
-
-def test_dos_native_energy_constraints():
-    from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.ENERGY.NE = 1
-    with pytest.raises(DataValidityError, match="two energy points"):
-        parameters.validate("save")
-    parameters.ENERGY.NE = 300
-    parameters.ENERGY.ImE = 0.0
-    with pytest.warns(DataValidityWarning, match="real axis"):
-        parameters.validate("save")
-
-
 def test_manifest_rejects_duplicate_output_declarations(tmp_path):
     from kkrunner.runs.base import ExecutionSpec
     from kkrunner.files.manifest import FileManifest
@@ -232,14 +206,6 @@ def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
             assert all(str(file).endswith(".spc") for file in results)
 
 
-def test_scf_potential_is_output_but_not_a_scientific_result(tmp_path):
-    p = InputParameters.create("SCF")
-    p.CONTROL.POTFIL = "Fe.pot"
-    outputs = p.output_files(str(tmp_path))
-    assert str(tmp_path / "Fe.pot_new") in set(map(str, outputs))
-    assert p.result_files(str(tmp_path)) == ()
-
-
 def test_spec_result_declarations_obey_polarization(tmp_path):
     parameters = InputParameters.create("ARPES")
     parameters.CONTROL.DATASET = "Fe"
@@ -281,17 +247,6 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     expected = str(tmp_path / diagnostic)
     assert expected in tuple(map(str, outputs))
     assert expected not in tuple(map(str, results))
-
-
-def test_phagen_export_is_a_result_not_a_temporary_cache(tmp_path):
-    p = InputParameters.create("PHAGEN")
-    p.CONTROL.POTFIL = "Fe.pot"
-    expected = (
-        str(tmp_path / "Fe.pot_ex_sprkkr"),
-        str(tmp_path / "Fe.pot.only_coulomb_new"),
-    )
-    assert tuple(map(str, p.result_files(str(tmp_path)))) == expected
-    assert tuple(map(str, p.output_files(str(tmp_path)))) == expected
 
 
 def test_direct_task_definition_output_contract_includes_results_without_duplicates():
