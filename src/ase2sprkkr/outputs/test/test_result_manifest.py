@@ -83,6 +83,18 @@ def test_provided_versions_are_reused(tmp_path):
     assert manifest.outputs.state is FileState.OVERWRITTEN
 
 
+def test_import_accepts_digest_only_parser_evidence(tmp_path):
+    from kkrunner.files import FileVersion
+
+    result = _result(tmp_path)
+    output = tmp_path / "run.out"
+    observed = FileVersion.capture(output, require_digest=True)
+    manifest = ResultLoader().associate_result(
+        result, output_version=FileVersion(None, observed.digest),
+    ).file_manifest
+    assert manifest.outputs.stdout.version == observed
+
+
 def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
     from ase2sprkkr import InputParameters
 
