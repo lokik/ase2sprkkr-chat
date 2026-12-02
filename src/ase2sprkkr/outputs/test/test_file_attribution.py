@@ -307,6 +307,37 @@ def test_parse_result_file_rejects_foreign_file_option(tmp_path):
         owner.parse_result_file(foreign)
 
 
+@pytest.mark.parametrize("source", ("provided", "lazy", "replaced"))
+def test_nexus_export_reuses_known_input_parameters(tmp_path, monkeypatch, source):
+    from ase2sprkkr import InputParameters, result_files
+
+    initial = InputParameters.create("ARPES")
+    native = tmp_path / "run.inp"
+    native.write_text("native input")
+    result = TaskResult(initial if source != "lazy" else None, None, tmp_path,
+                        input_file=native, task_name="ARPES")
+    def parse(cls, path):
+        return initial
+
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(parse))
+    if source == "lazy":
+        assert result.known_input_parameters is None
+        assert result.input_parameters is initial
+    expected = InputParameters.create("ARPES") if source == "replaced" else initial
+    if source == "replaced":
+        result.input_parameters = expected
+    native.unlink()
+    spectrum = tmp_path / "data.agr"
+    spectrum.touch()
+    option = result.files.add_file("spectrum", spectrum)
+    monkeypatch.setattr(result_files, "read_plottable_file", lambda *args, **kwargs:
+                        SimpleNamespace(to_nexus=lambda dest, **kw: kw))
+    assert result.input_parameters is expected
+    assert option.export_nexus(tmp_path / "data.nxs") == {
+        "discover_input": False, "input_parameters": expected,
+    }
+
+
 def test_nexus_export_checks_file_state_once(tmp_path, monkeypatch):
     from ase2sprkkr import result_files
 
