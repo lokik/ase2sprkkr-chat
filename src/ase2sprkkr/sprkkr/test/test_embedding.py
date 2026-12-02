@@ -122,26 +122,6 @@ def test_repeat_creates_distinct_sites_and_preserves_displacement():
     np.testing.assert_array_equal(atoms.positions, before)
 
 
-def test_potential_factory_uses_cluster_for_zero_dimensional_atoms():
-    from ..sprkkr_atoms import SPRKKRAtoms
-    from ...potentials.potentials import Potential, PeriodicPotential
-    from ...potentials.cluster_potentials import ClusterPotential, EmbeddedPotential
-
-    bulk_host = host()
-    # The host must provide a native POTFIL, not merely ASE geometry.
-    native_host = Potential.from_atoms(bulk_host)
-    assert isinstance(native_host, PeriodicPotential)
-    cluster_atoms = SPRKKRAtoms.from_embedding(
-        native_host, [(0, (0, 0, 0), "Fe")]
-    )
-
-    potential = Potential.from_atoms(cluster_atoms)
-    assert isinstance(potential, ClusterPotential) and isinstance(potential, EmbeddedPotential)
-    assert potential.host is native_host
-    assert Potential.from_atoms(cluster_atoms) is potential
-    assert not potential.is_scf_converged()
-
-
 def test_zero_dimensional_atoms_without_host_cannot_make_potential():
     from ...potentials.potentials import Potential
 

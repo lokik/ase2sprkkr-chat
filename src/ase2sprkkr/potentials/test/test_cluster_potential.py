@@ -154,11 +154,17 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     import numpy as np
     from ase import Atoms
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
+    from ..potentials import Potential
+    from ..cluster_potentials import EmbeddedPotential
 
-    host = PeriodicPotential(Atoms("Cu", positions=[[0., 0., 0.]], cell=[2., 2., 2.], pbc=True))
+    host = Potential.from_atoms(Atoms("Cu", positions=[[0., 0., 0.]], cell=[2., 2., 2.], pbc=True))
     atoms = SPRKKRAtoms.from_embedding(host, [(0, (1, 0, 0), "Fe")])
     atoms.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
-    cluster = ClusterPotential.from_atoms(atoms)
+    assert isinstance(host, PeriodicPotential)
+    cluster = Potential.from_atoms(atoms)
+    assert isinstance(cluster, ClusterPotential) and isinstance(cluster, EmbeddedPotential)
+    assert cluster.host is host and Potential.from_atoms(atoms) is cluster
+    assert not cluster.is_scf_converged()
 
     assert cluster.SCF_INFO.SCFSTATUS() == "START"
     assert cluster.GLOBAL_SYSTEM_PARAMETER.NQCLU() == 1
