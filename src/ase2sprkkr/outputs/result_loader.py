@@ -264,10 +264,6 @@ class ResultLoader:
             )
             return True
 
-    def _prepare_input(self, result):
-        """Resolve native inputs once the stdout FILES table has been parsed."""
-        self._discover_input(result)
-
     def _expected_files(self, result):
         """Add named inputs/outputs even if a physical file is missing."""
         from .output_only_result import OutputOnlyResult
@@ -276,7 +272,6 @@ class ResultLoader:
         # scientific inputs; preserve that conservative fallback contract.
         if isinstance(result, OutputOnlyResult):
             return
-        self._discover_input(result)
         try:
             potential = result.potential_filename
         except _POTENTIAL_DISCOVERY_ERRORS:
@@ -293,14 +288,15 @@ class ResultLoader:
         if name not in result.files:
             result.files.add_file(name, potential)
 
-    def _associate(self, result, output, *, output_version=None):
-        manifest = result_file_manifest(result)
-        if manifest is not None:
-            self._discover_input(result)
-            return
+    @_file_batch
+    def _assemble(self, result, *, output_version=None):
+        """Capture a result whose native input selection is already complete."""
+        if result_file_manifest(result) is not None:
+            return result
         self._expected_files(result)
         if result.run_record is not None:
-            return  # A tracked result without a manifest cannot adopt external bytes.
+            return result  # A tracked result without a manifest cannot adopt external bytes.
+        output = Path(result.path_to("output")) if "output" in result.files else None
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
         versions = {}
@@ -341,8 +337,9 @@ class ResultLoader:
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
         result.file_manifest = manifest
         result._imported_manifest = True
-        if message := result.file_manifest.outputs.availability_message:
+        if message := manifest.outputs.availability_message:
             warnings.warn(message, RuntimeWarning, stacklevel=2)
+        return result
 
     def _attribute_converged(self, result, output, selection, excluded):
         """Refine scientific ownership using the already selected file membership."""
@@ -373,17 +370,15 @@ class ResultLoader:
     @_file_batch
     def associate_result(self, result: TaskResult, *, output_version=None) -> TaskResult:
         """Explicitly assemble a parsed result from its own file references."""
-        path = Path(os.path.abspath(result.path_to("output"))) if "output" in result.files else None
-        self._associate(result, path, output_version=output_version)
-        return result
+        self._discover_input(result)
+        return self._assemble(result, output_version=output_version)
 
     @_file_batch
     def load_file(self, file):
         path = Path(file).expanduser().resolve()
         version = self.file_operations.fingerprint(path, refresh=True)
-        result = TaskResult._parse_file(path, on_files_parsed=self._prepare_input)
-        self._associate(result, path, output_version=FileVersion(version))
-        return result
+        result = TaskResult._parse_file(path, on_files_parsed=self._discover_input)
+        return self._assemble(result, output_version=FileVersion(version))
 
     def load_captured_import(self, files):
         """Inspect an existing external snapshot, without execution provenance."""
