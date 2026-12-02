@@ -15,18 +15,6 @@ from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ...sprkkr.atoms_region import AtomsRegion
 
 
-def test_dataset_and_transformation_use_tag_classes():
-    atoms = bulk("NaCl", "rocksalt", a=5.64)
-    tags = site_equivalence_tags(atoms)
-    dataset = symmetry_dataset(atoms.cell, atoms.get_scaled_positions(), tags)
-    assert dataset.number == 225
-    transformed = transform_cell(
-        atoms.cell, atoms.get_scaled_positions(), tags, to_primitive=True,
-    )
-    assert len(transformed.tags) == 2
-    assert set(transformed.tags) == set(tags)
-
-
 def test_site_tags_respect_initialized_types_regions_and_partial_sites():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
     _ = atoms.sites
@@ -195,6 +183,10 @@ def test_explicit_kinds_override_automatic_species_partition(material, kinds, ex
     tags = site_equivalence_tags(atoms, atomic_kinds=kinds)
     dataset = symmetry_dataset(atoms.cell, atoms.get_scaled_positions(), tags)
     assert UniqueValuesMapping(dataset.equivalent_atoms).is_equivalent_to(expected)
+    if material == "NaCl" and kinds is None:
+        assert dataset.number == 225
+        transformed = transform_cell(atoms.cell, atoms.get_scaled_positions(), tags, to_primitive=True)
+        assert len(transformed.tags) == 2 and set(transformed.tags) == set(tags)
 
 
 @pytest.mark.parametrize("legacy", (False, True))

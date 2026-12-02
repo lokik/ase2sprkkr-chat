@@ -75,7 +75,7 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
     path.write_text(
         "# keep document comment\n"
         "profiles:\n"
-        + ("  local:\n    mpi: 4\n" if local_preexisting else "")
+        + ("  local:\n    mpi: 4\n    # executable installation\n    executable_dir: /old/path\n" if local_preexisting else "")
         + "  broken:\n"
         "    # keep broken profile\n"
         "    mpi:\n"
@@ -99,6 +99,7 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
         assert config.profiles["local"].mpi() == 4
     else:
         config.profiles.add("local").mpi.set(4)
+    config.profiles["local"].executable_dir.set("/new/path")
     config.nomad.token.set("new")
     config.running.mpi_warning.set(False)
     save_configuration_yaml(config, path, document)
@@ -116,6 +117,9 @@ def test_save_preserves_invalid_and_unknown_raw_yaml(tmp_path, local_preexisting
     assert data["running"]["print_output"] == 42
     assert "mpi_warning" not in data["running"]
     assert data["profiles"]["legacy"]["mpi_warning"] is False
+    assert data["profiles"]["local"]["executable_dir"] == "/new/path"
+    if local_preexisting:
+        assert "# executable installation" in text
 
 
 def test_explicit_valid_profile_replaces_invalid_raw_profile(tmp_path):
