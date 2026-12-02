@@ -50,51 +50,6 @@ class SPC:
     def KY(self): return self._field(1)
 
 
-@pytest.mark.parametrize("mode,np_", [("energy",1),("kx_ky",2)])
-def test_native_modes(tmp_path, mode, np_):
-    spc=SPC(mode,np_)
-    dest=tmp_path/"map.nxs"
-    with pytest.warns(UserWarning,match="No SPR-KKR input"):
-        assert write_arpes_nexus(spc,dest)==dest
-    expected = (2, 3) if mode == "energy" else (np_, 3)
-    with h5py.File(dest) as f:
-        assert f.attrs["file_name"] == dest.name
-        data=f["entry/data"]
-        assert data["data"].shape==expected
-        np.testing.assert_array_equal(data["data"],spc.raw[:,2].reshape(expected))
-        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"],spc.raw)
-        assert len(f["entry/sprkkr_spc/raw_data"].attrs["columns"])==spc.raw.shape[1]
-        assert "original_input" not in f["entry/calculation"]
-        if mode=="kx_ky":
-            assert "energy" not in data
-            assert "coordinate_warning" not in data.attrs
-            assert list(data.attrs["axes"]) == ["k_y", "k_x"]
-            assert data.attrs["k_y_indices"] == 0
-            assert data.attrs["k_x_indices"] == 1
-            np.testing.assert_allclose(data["k_x"], spc.KX()[0])
-            np.testing.assert_allclose(data["k_y"], spc.KY()[:, 0])
-            assert data["k_x"].attrs["units"] == "1/angstrom"
-            assert data["k_y"].attrs["units"] == "1/angstrom"
-            assert "k_origin" not in data
-            assert "k_basis" not in data
-        else:
-            assert data["energy"].attrs["units"]=="eV"
-            assert data["k_parallel"].attrs["units"] == "1/angstrom"
-            assert "native_units" not in data["k_parallel"].attrs
-            assert list(data.attrs["axes"]) == ["energy", "theta"]
-            assert data.attrs["energy_indices"] == 0
-            assert data.attrs["theta_indices"] == 1
-            np.testing.assert_array_equal(data["energy"], spc.ENERGY()[:, 0])
-            np.testing.assert_array_equal(data["theta"], spc.THETA()[0, :])
-
-
-def test_explicit_invalid_input_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        write_arpes_nexus(SPC(),tmp_path/"no.nxs",
-                          input_file=tmp_path/"missing.inp")
-    assert not (tmp_path/"no.nxs").exists()
-
-
 def test_companion_autodetection(tmp_path, monkeypatch):
     from ase2sprkkr.input_parameters.input_parameters import InputParameters
     p = tmp_path / "Run_ARPES_data.spc"
@@ -119,6 +74,9 @@ def test_companion_autodetection(tmp_path, monkeypatch):
 
 def test_atomic_output_on_failure(tmp_path):
     target=tmp_path/"existing.nxs"
+    with pytest.raises(FileNotFoundError):
+        write_arpes_nexus(SPC(), target, input_file=tmp_path / "missing.inp")
+    assert not target.exists()
     target.write_bytes(b"do not overwrite")
     invalid=SPC()
     invalid.raw=np.ones((4,7))
@@ -350,6 +308,8 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
 
     with h5py.File(target) as f:
         assert f.attrs["creator"] == "ase2sprkkr"
+        assert f.attrs["file_name"] == target.name
+        assert "original_input" not in f["entry/calculation"]
         datetime.fromisoformat(f.attrs["file_time"])
         assert f["entry/program_name"].asstr()[()] == "ase2sprkkr"
         assert f["entry/export"].attrs["NX_class"] == "NXprocess"
@@ -366,6 +326,11 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert data["spin_polarization"].attrs["units"] == "1"
         assert data["determinant"].attrs["long_name"]
         assert "units" not in data["determinant"].attrs
+        assert data["energy"].attrs["units"] == "eV"
+        assert data["k_parallel"].attrs["units"] == "1/angstrom"
+        assert "native_units" not in data["k_parallel"].attrs
+        np.testing.assert_array_equal(data["energy"], spc.ENERGY()[:, 0])
+        np.testing.assert_array_equal(data["theta"], spc.THETA()[0, :])
         assert data["energy"].attrs["long_name"] == "Initial-state energy E - E_F"
         assert data["theta"].attrs["long_name"] == "Photoelectron polar angle"
         assert data["k_parallel"].attrs["long_name"] == "Parallel photoelectron momentum"
@@ -384,7 +349,7 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         np.testing.assert_array_equal(native["raw_data"], spc.RAW_DATA())
         assert list(native["raw_data"].attrs["record_shape"]) == [2, 3]
         assert "NT fastest" in native["raw_data"].attrs["record_order"]
-        assert len(native["raw_data"].attrs["column_units"]) == 8
+        assert len(native["raw_data"].attrs["columns"]) == len(native["raw_data"].attrs["column_units"]) == 8
         header = native["header"]
         assert header.attrs["NX_class"] == "NXcollection"
         assert header["keyword"].asstr()[()] == "ARPES"
@@ -458,8 +423,14 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         assert data.attrs["scan_definition"] == "../calculation/original_input/SPEC_EL"
         np.testing.assert_array_equal(data["k_x"], spc.KX()[0])
         np.testing.assert_array_equal(data["k_y"], spc.KY()[:,0])
-        assert "k_basis" not in f["entry/data"]
-        assert list(f["entry/data"].attrs["axes"]) == ["k_y", "k_x"]
+        assert "k_basis" not in data and "k_origin" not in data and "energy" not in data
+        assert "coordinate_warning" not in data.attrs
+        assert list(data.attrs["axes"]) == ["k_y", "k_x"]
+        assert data.attrs["k_y_indices"] == 0 and data.attrs["k_x_indices"] == 1
+        assert data["k_x"].attrs["units"] == data["k_y"].attrs["units"] == "1/angstrom"
+        np.testing.assert_array_equal(data["data"], spc.TOTAL())
+        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
+        assert len(f["entry/sprkkr_spc/raw_data"].attrs["columns"]) == 7
         assert list(f["entry/data/data"].dims[0]) == ["k_y"]
         assert list(f["entry/data/data"].dims[1]) == ["k_x"]
 
@@ -486,4 +457,3 @@ def test_export_nexus_real_spc_contains_owned_task_parameters(tmp_path):
         text = exported["entry/calculation/parameters/sprkkr_input"].asstr()[()]
         assert text == params.to_string(validate=False)
         assert "original_input" in exported["entry/calculation"]
-
