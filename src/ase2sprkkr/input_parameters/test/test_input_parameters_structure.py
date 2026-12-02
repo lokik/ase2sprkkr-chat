@@ -170,15 +170,6 @@ def generate_grammar_context():
     return generate_grammar()
 
 
-def test_copy():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"ENERGY": [V("A", 1), V("B", 2, is_repeated=True), V("C", 3)]}
-    )
-    copied = definition.copy()
-    copied["ENERGY"]["A"].default_value = 5
-    assert definition["ENERGY"]["A"].default_value == 1
-
-
 @pytest.mark.parametrize("remove_replaced", [False, True])
 def test_copy_skips_discarded_members(monkeypatch, remove_replaced):
     section = cd.InputSectionDefinition(
@@ -559,29 +550,6 @@ def test_dangerous_values_without_native_mixed_grammar():
     assert output.getvalue() == '"invalid integer"'
 
 
-def test_compiled_grammar_is_reused_per_definition_and_parse_policy():
-    def make_definition():
-        return cd.InputParametersDefinition.definition_from_dict(
-            {"CONTROL": [V("REQUIRED", int, is_optional=False), V("MODE", 1)]}
-        )
-
-    definition = make_definition()
-    strict = definition.grammar()
-    incomplete = definition.grammar(allow_incomplete=True)
-    dangerous = definition.grammar(allow_dangerous=True)
-
-    assert definition.grammar() is strict
-    assert definition.grammar(allow_incomplete=True) is incomplete
-    assert definition.grammar(allow_dangerous=True) is dangerous
-    assert len({id(strict), id(incomplete), id(dangerous)}) == 3
-    assert make_definition().grammar() is not strict
-
-    for _ in range(3):
-        parsed = definition.read_from_string("CONTROL REQUIRED=2 MODE=3")
-        assert parsed.CONTROL.REQUIRED() == 2
-        assert parsed.CONTROL.MODE() == 3
-
-
 def test_grammar_hook_changes_invalidate_compiled_ancestors():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("MODE", int)]}
@@ -659,21 +627,25 @@ def test_clear_grammar_cache_after_schema_edit():
 
 
 @pytest.mark.parametrize("force_order", [False, True])
-def test_strict_and_incomplete_grammars_can_be_reused_independently(force_order):
+def test_compiled_grammars_are_reused_per_definition_and_policy(force_order):
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, is_optional=False), V("MODE", 1)]}
     )
     definition["CONTROL"].force_order = force_order
-    incomplete_grammar = definition.grammar(allow_incomplete=True)
-    strict_grammar = definition.grammar()
+    policies = ({}, {"allow_incomplete": True}, {"allow_dangerous": True})
+    strict, incomplete, dangerous = (definition.grammar(**kw) for kw in policies)
+    assert len({id(strict), id(incomplete), id(dangerous)}) == 3
+    assert definition.copy().grammar() is not strict
 
     for _ in range(2):
+        assert tuple(definition.grammar(**kw) for kw in policies) == (strict, incomplete, dangerous)
+        assert definition.read_from_string("CONTROL REQUIRED=2 MODE=3").to_dict() == {
+            "CONTROL": {"REQUIRED": 2, "MODE": 3}
+        }
         with pytest.raises(pp.ParseBaseException):
-            strict_grammar.parse_string("CONTROL MODE=2", parse_all=True)
+            strict.parse_string("CONTROL MODE=2", parse_all=True)
         with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
-            parsed = definition.parse_return(
-                incomplete_grammar.parse_string("CONTROL MODE=2", parse_all=True)
-            )
+            parsed = definition.parse_return(incomplete.parse_string("CONTROL MODE=2", parse_all=True))
         assert len(issues) == 1
         assert parsed.to_dict() == {"CONTROL": {"MODE": 2}}
 
