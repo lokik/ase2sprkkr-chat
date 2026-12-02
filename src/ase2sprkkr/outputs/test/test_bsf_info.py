@@ -24,9 +24,7 @@ def test_bsf_ek_native_energy_indices_are_milestones_not_completion_counts():
 
     # The sample native MPI stdout has ONLY IE=151..200, not IE=1..150.
     line = "    IE= 151  E=   -0.8079    0.0010    all matrices set up  -  enter k-loop\n"
-    parser.feed(line[:23])
-    assert len(events) == 2
-    parser.feed(line[23:])
+    parser.feed(line)
     assert events[-1] == {
         "kind": "bsf_energy",
         "data": BsfEnergyInfo(151, -0.8079, 0.001, 200),
@@ -72,18 +70,18 @@ def test_bsf_kk_has_grid_fixed_energy_and_warnings_but_no_kpoint_progress():
     parser.feed("         finished in subroutine <BLOCHSF>\n")
     assert events[-1] == {"kind": "bsf_finished", "data": BsfFinishedInfo(1461)}
     assert "1,461" in parser.format_info(**events[-1])
-    assert not any(event["kind"] == "bsf_progress" for event in events)
+    assert not any(event["kind"] in {"bsf_progress", "progress"} for event in events)
 
 
-def test_bsf_info_parser_handles_partial_last_line_and_d_exponents():
+def test_bsf_info_parser_accepts_d_exponents():
     parser, events = _collect()
-    parser.feed("constant E mode for:\nIE= 1 E= 1.0D-01 2.0D-03 all matrices set up - enter k-loop")
-    assert not any(event["kind"] == "bsf_energy" for event in events)
-    parser.finish()
+    parser.feed("constant E mode for:\nIE= 1 E= 1.0D-01 2.0D-03 all matrices set up - enter k-loop\n")
     assert events[-1]["data"] == BsfEnergyInfo(1, 0.1, 0.002, None)
 
 
 def test_bsf_ek_local_mpi_rank_progress_from_partitioned_energy_indices():
+    from ase2sprkkr.outputs.progress import ProgressInfo
+
     parser, events = _collect()
     parser.feed(
         "MPI calculation with NPROCS = 4\n"
@@ -112,6 +110,9 @@ def test_bsf_ek_local_mpi_rank_progress_from_partitioned_energy_indices():
     assert not any(event["kind"] == "bsf_finished" for event in events)
     parser.feed("finished in subroutine <BLOCHSF>\n")
     assert events[-1]["kind"] == "bsf_finished"
+    assert [e["data"] for e in events if e["kind"] == "progress"] == [
+        ProgressInfo(n, 50, label="Reporting MPI rank: energy loops") for n in (0, 24, 49, 50)
+    ]
 
 
 def test_bsf_ek_single_process_uses_whole_energy_range():
@@ -180,32 +181,3 @@ def test_native_bsf_e_plots_uses_ek_header_when_one_k_vector():
         (event["kind"], event["data"]) for event in events
     ]
 
-def test_task_independent_progress_counts_local_bsf_rank_until_native_finish():
-    from ase2sprkkr.outputs.progress import ProgressInfo
-
-    parser, events = _collect()
-    parser.feed(
-        "MPI calculation with NPROCS = 4\n"
-        "E(k)-relation mode for:\nwith NE = 200 NK = 297\n"
-        "IE= 151 E= -0.8 0.001 all matrices set up - enter k-loop\n"
-        "IE= 175 E= -0.9 0.001 all matrices set up - enter k-loop\n"
-    )
-    assert [e["data"] for e in events if e["kind"] == "progress"] == [
-        ProgressInfo(0, 50, label="Reporting MPI rank: energy loops"),
-        ProgressInfo(24, 50, label="Reporting MPI rank: energy loops"),
-    ]
-    parser.feed("finished in subroutine <BLOCHSF>\n")
-    assert [e["data"] for e in events if e["kind"] == "progress"][-1] == ProgressInfo(
-        50, 50, label="Reporting MPI rank: energy loops"
-    )
-
-
-def test_task_independent_bsf_progress_is_absent_for_kk_without_counter():
-    parser, events = _collect()
-    parser.feed(
-        "constant E mode for:\nNK1 = 60 K1 = (1 0 0)\n"
-        "NK2 = 60 K2 = (0 1 0)\n"
-        "IE= 1 E= 0.12 0.001 all matrices set up - enter k-loop\n"
-        "finished in subroutine <BLOCHSF>\n"
-    )
-    assert not any(e["kind"] == "progress" for e in events)

@@ -133,16 +133,20 @@ def test_observed_line_stream_preserves_structured_reads():
     asyncio.run(check())
 
 
-def test_progress_line_framing_keeps_partial_text_and_flushes_once():
+def test_progress_framing_and_info_delivery(capsys):
     class Parser(LineProgressParser, ProcessOutputParser):
         def observe_line(self, line):
             self.emit_info("line", line)
 
+        def format_info(self, kind, data):
+            return f"{kind}: {data}" if data else None
+
     lines = []
-    parser = Parser(lambda **event: lines.append(event["data"]))
+    parser = Parser(lambda **event: lines.append(event["data"]), print_info=True)
     parser.feed("one\n\ntw")
     parser.feed("o\nlast")
     assert lines == ["one", "", "two"]
     parser.finish()
     parser.finish()
     assert lines == ["one", "", "two", "last"]
+    assert capsys.readouterr().out.splitlines() == ["line: one", "line: two", "line: last"]

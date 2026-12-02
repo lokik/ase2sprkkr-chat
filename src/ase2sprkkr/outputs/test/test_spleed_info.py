@@ -19,14 +19,11 @@ def diagram(rows):
     )
 
 
-def test_streamed_progress_chunk_safe_and_no_fabricated_percent():
+def test_streamed_progress_reports_diagram_not_fabricated_percent():
     events = []
     parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
     output = diagram([(11., 2.), (12., 3.)])
-    parser.feed(output[:9])
-    assert events == []
-    parser.feed(output[9:30])
-    parser.feed(output[30:])
+    parser.feed(output)
     parser.feed("End of i(e) data\n")
     parser.feed("program stopped regularly via STOP_REGULAR\n")
     parser.finish()
@@ -42,13 +39,13 @@ def test_streamed_progress_chunk_safe_and_no_fabricated_percent():
 
 
 def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch, tmp_path):
-    async def skip_common_header(_stream, _result):
-        pass
+    async def read_commons(stream, _result):
+        assert await stream.readline() == b"i(e)-diagram\n"
 
     parser = SpleedOutputParser()
     events = []
     parser.on_info = lambda **event: events.append(event)
-    monkeypatch.setattr(parser, "read_commons", skip_common_header)
+    monkeypatch.setattr(parser, "read_commons", read_commons)
     result = SpecResult(None, None, tmp_path, task_name="SPLEED")
 
     async def parse():
@@ -103,17 +100,6 @@ def test_spleed_registered_to_dedicated_reader():
     assert reader.parser_class is SpleedOutputParser
 
 
-def test_spleed_print_info_matches_callback(capsys):
-    events = []
-    parser = SpleedProgressParser(
-        print_info=True, on_info=lambda **event: events.append(event)
-    )
-    parser.feed(diagram([(10., 1.)]))
-    parser.feed("end of table\n")
-    lines = capsys.readouterr().out.splitlines()
-    assert lines == [parser.format_info(**event) for event in events]
-
-
 def test_native_rotation_diagram_first_column_is_energy():
     events = []
     parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
@@ -124,29 +110,6 @@ def test_native_rotation_diagram_first_column_is_energy():
     assert "rotation diagram" in description
     # SPLOUT writes ENERGY in the first column even for TYP=1/2.
     assert "E = 45 eV" in description
-
-
-def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch, tmp_path):
-    """The shared SPEC capture hook must see lines before FILES parsing ends."""
-    async def read_commons(stream, _result):
-        assert await stream.readline() == b"i(e)-diagram\n"
-
-    events = []
-    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
-    monkeypatch.setattr(parser, "read_commons", read_commons)
-    result = SpecResult(None, None, tmp_path, task_name="SPLEED")
-
-    async def parse():
-        stream = asyncio.StreamReader()
-        stream.feed_data(diagram([(11., 2.)]).encode())
-        stream.feed_eof()
-        await parser.read_output(stream, result)
-
-    asyncio.run(parse())
-    assert result.spleed_info_points == 1
-    assert events[1] == {"kind": "spleed_diagram", "data": "i(e)-diagram"}
-    assert events[2]["kind"] == "spleed_point"
-    assert result.spleed_intensity.RAW_DATA()[0, 0] == 11.
 
 
 def native_record(values, exponent="E"):
@@ -177,9 +140,7 @@ def test_native_splout_branches_2_6_7_columns():
         np.testing.assert_allclose(spectrum.RAW_DATA(), [expected])
         events = []
         parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-        parser.feed(row[:12])
-        assert not any(e["kind"] == "spleed_point" for e in events)
-        parser.feed(row[12:] + "\nnext section\n")
+        parser.feed(row + "\nnext section\n")
         point = next(e["data"] for e in events if e["kind"] == "spleed_point")
         assert point.energy_ev == expected[0]
         assert point.intensity == expected[1]

@@ -39,12 +39,11 @@ def test_jxc_native_output_reports_real_milestones():
     )
 
 
-def test_jxc_live_info_handles_chunk_boundaries():
+def test_jxc_live_info_reports_native_milestones():
     events = []
     parser = JxcProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed(" number of TAU(I,J)'s to be calculated: ")
-    assert not events
-    parser.feed("89\nresults written to file:Fe_JXC_XCPLTEN_Jij.dat\n")
+    parser.feed(" number of TAU(I,J)'s to be calculated: 89\n"
+                "results written to file:Fe_JXC_XCPLTEN_Jij.dat\n")
     assert events == [
         {"kind": "jxc_pair_count", "data": JxcPairCountInfo(89)},
         {"kind": "jxc_result_file", "data": JxcOutputFileInfo(
