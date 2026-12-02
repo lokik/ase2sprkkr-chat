@@ -5,7 +5,7 @@ from ase2sprkkr.common.module_registry import RegistryEntryNotFound
 from kkrunner.files import FileManifest, FileEntry
 from kkrunner.runs import ExecutionMetadata, WorkingDirectory, RunRecord
 from kkrunner.transports import LocalTransport
-from kkrunner import RunState
+from kkrunner import RunState, RunManager, RunStore
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.outputs.project_results import ProjectResultUnavailableError, attach_project_run, _reader_for_record
 from ase2sprkkr.outputs.readers.bsf import BsfOutputReader
@@ -167,7 +167,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("auxiliary_state", ("current", "overwritten", "missing", "unrecorded"))
-def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_state):
+def test_historical_auxiliary_actions_require_original_file(tmp_path, monkeypatch, auxiliary_state):
     """Use the real OUT reader and Grace parser across the persistence boundary."""
     from dataclasses import replace
     from pathlib import Path
@@ -218,12 +218,16 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
         assert option.actions() == ("open_directory",)
         with pytest.raises(HistoricalFileMismatchError):
             option.parsed_file()
+        monkeypatch.setattr("ase2sprkkr.outputs.result_options._open_system_path",
+                            lambda *args: pytest.fail("invalid file opened"))
         with pytest.raises(HistoricalFileMismatchError):
             option.open()
         destination = tmp_path / "copied.agr"
         with pytest.raises(HistoricalFileMismatchError):
             option.copy_to(destination)
         assert not destination.exists()
+        with pytest.raises(HistoricalFileMismatchError):
+            option.export_nexus(tmp_path / "archive.nxs")
 
 
 def test_standalone_output_does_not_invent_an_exit_status():
