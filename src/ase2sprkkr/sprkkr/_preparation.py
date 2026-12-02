@@ -333,7 +333,7 @@ def resolve_input_parameters(
             value = InputParameters.create(value)
         else:
             parameter_filename = calculation_path(value, directory)
-            version = FileVersion.capture(parameter_filename, require_digest=True)
+            version = FileVersion.capture(parameter_filename, strict=True)
             parsed = InputParameters.from_file(parameter_filename)
             if not version.is_current(parameter_filename):
                 raise ValueError(f"Input parameters changed while planning: {parameter_filename}")
