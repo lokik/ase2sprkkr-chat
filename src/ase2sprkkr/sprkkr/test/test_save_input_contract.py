@@ -5,7 +5,7 @@ import pytest
 
 from ...input_parameters.input_parameters import InputParameters
 from ...potentials.potentials import Potential
-from ..calculation import PreparedCalculation
+from ..calculation import CalculationPlan
 from ..calculator import SPRKKR
 
 
@@ -26,6 +26,23 @@ def _calculator(tmp_path, atoms, *, output_file="default.out"):
     )
 
 
+def test_save_input_without_output_has_stable_four_item_result(tmp_path, li_bulk):
+    calculator = _calculator(tmp_path, li_bulk)
+    defaults = calculator.input_parameters
+    original_potfil = defaults.CONTROL.POTFIL.result
+
+    input_parameters, input_file, potential_file, output_file = calculator.save_input(
+        output_file=False
+    )
+
+    assert input_parameters is not defaults
+    assert defaults.CONTROL.POTFIL.result == original_potfil
+    assert Path(input_file).is_file()
+    assert Path(potential_file).is_file()
+    assert output_file is None
+    assert not (tmp_path / "default.out").exists()
+
+
 @pytest.fixture
 def lightweight_serialization(monkeypatch):
     """Preserve real file setup, avoiding unrelated POT/IPD serialization."""
@@ -42,47 +59,36 @@ def lightweight_serialization(monkeypatch):
     monkeypatch.setattr(Potential, "save_to_file", save_potential)
     monkeypatch.setattr(InputParameters, "save_to_file", save_parameters)
     yield
-    assert sorted(calls) == ["input", "potential"]
+    assert calls == []
 
 
-@pytest.mark.parametrize("configured", [False, True])
-def test_create_run_preserves_explicitly_disabled_output(
-    tmp_path, monkeypatch, li_bulk, lightweight_serialization, configured,
-):
-    calculator = _calculator(tmp_path, li_bulk, output_file=False if configured else "default.out")
-    captured = {}
+@pytest.mark.parametrize("per_run", (False, True))
+def test_create_run_preserves_disabled_output(tmp_path, monkeypatch, li_bulk, lightweight_serialization, per_run):
+    calculator = _calculator(tmp_path, li_bulk, output_file="default.out" if per_run else False)
+    captured = []
     runner = object()
 
-    def create_run(prepared, **kwargs):
-        captured["output_file"] = prepared.output_file
-        prepared.close()
+    def create_run(plan, **kwargs):
+        captured.append(plan.output_file)
+        plan.close()
         return runner
 
-    monkeypatch.setattr(PreparedCalculation, "create_run", create_run)
-
-    options = {} if configured else {"output_file": False}
-    assert calculator.create_run(**options) is runner
-
-    assert captured["output_file"] is None
+    monkeypatch.setattr(CalculationPlan, "create_run", create_run)
+    assert calculator.create_run(**({"output_file": False} if per_run else {})) is runner
+    assert captured == [None]
     assert not (tmp_path / "default.out").exists()
 
 
 def test_relative_input_parameter_file_is_resolved_against_work_directory(tmp_path, li_bulk):
     source = _calculator(tmp_path, li_bulk)
-    defaults = source.input_parameters
-    original_potfil = defaults.CONTROL.POTFIL.result
-    parameters, input_name, potential_name, output_name = source.save_input(
+    _, input_name, potential_name, _ = source.save_input(
         input_file="source.inp",
         potential_file="source.pot",
         output_file=False,
     )
 
-    assert parameters is not defaults
-    assert defaults.CONTROL.POTFIL.result == original_potfil
-    assert Path(input_name) == tmp_path / "source.inp" and Path(input_name).is_file()
-    assert Path(potential_name) == tmp_path / "source.pot" and Path(potential_name).is_file()
-    assert output_name is None
-    assert not (tmp_path / "default.out").exists()
+    assert Path(input_name) == tmp_path / "source.inp"
+    assert Path(potential_name) == tmp_path / "source.pot"
 
     calculator = SPRKKR(
         directory=tmp_path,
@@ -103,21 +109,10 @@ def test_relative_input_parameter_file_is_resolved_against_work_directory(tmp_pa
     assert output is None
 
 
-def test_save_input_rejects_temporary_work_directory(tmp_path, li_bulk):
-    calculator = _calculator(tmp_path, li_bulk)
-
-    with pytest.raises(ValueError, match="persistent working directory"):
-        calculator.save_input(directory=False)
-
-
-def test_return_files_requires_persistent_potential_path(tmp_path, li_bulk):
-    calculator = SPRKKR(atoms=li_bulk.copy(), directory=tmp_path, input_file=True,
-                        potential_file=True, empty_spheres=False, mpi=False)
-
-    with pytest.raises(ValueError, match="temporary POTFIL"):
-        calculator.save_input(
-            input_file=False,
-            potential_file=False,
-            output_file=False,
-            return_files=True,
-        )
+@pytest.mark.parametrize(("kwargs", "message"), [
+    ({"directory": False}, "persistent working directory"),
+    ({"input_file": False, "potential_file": False, "output_file": False, "return_files": True}, "temporary POTFIL"),
+])
+def test_save_input_requires_persistent_paths(tmp_path, li_bulk, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        _calculator(tmp_path, li_bulk).save_input(**kwargs)

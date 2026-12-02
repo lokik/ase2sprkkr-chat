@@ -6,7 +6,7 @@ import tempfile
 import numpy as np
 import pyparsing as pp
 import pytest
-from kkrunner import TaskFile
+from ..task_file import TaskFile
 
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, catch_warnings_of
@@ -183,7 +183,7 @@ class TestDefinitions:
         ip.CONTROL.POTFIL = "x"
         ek = name == "BSFEK"
         with pytest.raises(DataValidityError, match=(
-            "TASK.KPATH or TASK.KA" if ek else "NK1.*NK2.*K1.*K2.*required"
+            "TASK.KPATH or TASK.KA" if ek else "TASK.NK1 is required"
         )):
             ip.validate("save")
         if ek:
@@ -202,6 +202,8 @@ class TestDefinitions:
         parsed = definition.read_from_string(text)
         assert parsed.name == ip.name == "bsf"
         assert parsed.task_name == name
+        if ek:
+            assert parsed.TASK.KPATH() == "1"
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
         assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
 
@@ -330,6 +332,7 @@ class TestDefinitions:
             restored = pickle.loads(pickle.dumps(task))
             assert restored == task
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
+            assert ip.input_parameters_registry.create_for_task(restored).task_name == name
             assert not hasattr(task, "_input_parameters_registry")
             try:
                 out = ip.to_string(validate=True)

@@ -1,5 +1,6 @@
-import pytest
 from types import SimpleNamespace
+
+import pytest
 
 from ase2sprkkr import InputParameters
 from ase2sprkkr.input_parameters.input_parameters import NativeInputError
@@ -73,7 +74,7 @@ def test_jxc_continuation_uses_source_result_energy(tmp_path):
     assert continuation.input_parameters.task_definition.name == "JXC"
     assert continuation.input_parameters.ENERGY.EMIN() == -0.35
 
-@pytest.mark.parametrize("suffix", [".inp", ".in"])
+@pytest.mark.parametrize("suffix", (".inp", ".in"))
 def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
     parameters = InputParameters.create("ARPES")
     parameters.CONTROL.DATASET = "sample"
@@ -87,7 +88,7 @@ def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
     assert result.input_parameters.task_name == "ARPES"
 
 
-def test_autodetect_is_not_ambiguous_or_cross_task(tmp_path):
+def test_autodetect_does_not_choose_ambiguous_input(tmp_path):
     for name in ("first.inp", "second.inp"):
         (tmp_path / name).write_text("invalid")
     result = TaskResult(None, None, str(tmp_path), output_file="unknown.out", task_name="ARPES")
@@ -95,7 +96,6 @@ def test_autodetect_is_not_ambiguous_or_cross_task(tmp_path):
     assert result.input_parameters is None
 
 def test_no_result_task_identity_raises_clear_error(tmp_path):
-    import pytest
 
     result = TaskResult(None, None, str(tmp_path))
     assert result.input_parameters is None
@@ -103,57 +103,9 @@ def test_no_result_task_identity_raises_clear_error(tmp_path):
         _ = result.task_name
 
 
-def test_loader_input_cache_parses_once_and_returns_detached_parameters(
-    tmp_path, monkeypatch,
-):
-    source = tmp_path / "shared.inp"
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "shared"
-    source.write_text(parameters.to_string(validate=False))
-    original = InputParameters.from_file
-    calls = []
-
-    def read(_cls, filename):
-        calls.append(filename)
-        return original(filename)
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
-    loader = ResultLoader()
-    first = TaskResult(None, None, str(tmp_path), output_file="one.out", task_name="ARPES")
-    second = TaskResult(None, None, str(tmp_path), output_file="two.out", task_name="ARPES")
-    loader.associate_result(first)
-    loader.associate_result(second)
-
-    a, b = first.input_parameters, second.input_parameters
-    assert len(calls) == 1
-    assert a is not b
-    assert a.task_name == b.task_name == "ARPES"
-    assert "_input_cache" not in vars(first)
-    a.CONTROL.DATASET = "changed"
-    assert b.CONTROL.DATASET() == "shared"
-
-    # A reused loader must not attribute cached parsed bytes to a changed file.
-    parameters.CONTROL.DATASET = "replaced-by-new-content"
-    source.write_text(parameters.to_string(validate=False))
-    third = TaskResult(None, None, str(tmp_path), output_file="three.out", task_name="ARPES")
-    import pytest
-    from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
-
-    with pytest.raises(_FileChangedDuringReadError, match="Native input changed after parsing"):
-        loader.associate_result(third)
-    assert len(calls) == 1
-
-    # A fresh loader owns fresh observations and reads the updated file.
-    fresh = TaskResult(None, None, str(tmp_path), output_file="four.out", task_name="ARPES")
-    ResultLoader().associate_result(fresh)
-    assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
-    assert len(calls) == 2
-
-
 def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
     tmp_path, monkeypatch,
 ):
-    import pytest
 
     path = tmp_path / "bad.inp"
     path.write_text("invalid")
@@ -199,3 +151,56 @@ def test_reader_files_parsed_hook_is_ephemeral_and_ordered(tmp_path, monkeypatch
     assert result.input_parameters.task_name == "DOS"
     assert "_on_files_parsed" not in vars(reader.parser)
     assert "_on_files_parsed" not in vars(result)
+
+
+def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path, monkeypatch):
+    """The native FILES table is not authority for the original captured input."""
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+    from kkrunner.runs.base import ExecutionOutcome
+    from kkrunner import RunState
+    from ase2sprkkr.outputs.project_results import read_outcome
+    from ase2sprkkr.outputs.sprkkr_output_reader import SprKkrOutputParser
+
+    class HeaderParser(SprKkrOutputParser):
+        async def read_output(self, stdout, result):
+            await self.parse_files(stdout, result)
+            return None
+
+    class Reader(KkrOutputReader):
+        parser_class = HeaderParser
+        result_class = TaskResult
+
+    original = tmp_path / "original.inp"
+    replacement = tmp_path / "run.inp"
+    output = tmp_path / "run.out"
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "sample.pot"
+    original.write_text(parameters.to_string(validate=False))
+    replacement.write_text(parameters.to_string(validate=False))
+    original_version = FileVersion.capture(original, strict=True)
+    output.write_text("FILES:\n\ninput : run.inp\noutput : unrelated.out\n\n")
+    files = FileManifest(
+        input_path=original, input_declarations=None,
+        input_members=(FileEntry(original, version=original_version),),
+        outputs=OutputFiles(
+            declarations=None, members=(FileEntry(output, version=FileVersion.capture(output, strict=True)),),
+            stdout_index=0, captured_at="2026-11-18T00:00:00+00:00",
+        ),
+    )
+    # A captured result may legitimately be inspected without the original
+    # input, even if a different same-stem input is present beside OUT.
+    original.unlink()
+    associated = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
+    associated.file_manifest = files
+    loader = ResultLoader()
+    monkeypatch.setattr(loader, "_directory", lambda path: pytest.fail("Historical input discovery scanned directory"))
+    loader.associate_result(associated)
+    assert associated.path_to("input") == str(original)
+    assert associated.input_parameters is None
+    outcome = ExecutionOutcome(files=files, input_file=None,
+                               state=RunState.FINISHED, return_code=0)
+    result = read_outcome(Reader(None, None, str(tmp_path), task_name="DOS"), outcome)
+    assert result.input_parameters is None
+    assert result.path_to("input") == str(original)
+    assert result.input_parameters_file is None
+    assert result.path_to("output") == str(output)

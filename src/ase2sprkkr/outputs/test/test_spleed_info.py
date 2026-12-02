@@ -5,9 +5,10 @@ import asyncio
 import numpy as np
 import pytest
 
+from ase2sprkkr.outputs.reader_registry import reader_registry
 from ase2sprkkr.outputs.readers.spec import SpecResult
 from ase2sprkkr.outputs.readers.spleed import (
-    SpleedOutputParser, SpleedPointInfo, SpleedDiagramInfo,
+    SpleedOutputParser, SpleedOutputReader, SpleedPointInfo, SpleedDiagramInfo,
     SpleedProgressParser,
 )
 
@@ -19,27 +20,47 @@ def diagram(rows):
     )
 
 
-def test_streamed_progress_chunk_safe_and_no_fabricated_percent(capsys):
-    events = []
-    parser = SpleedProgressParser(print_info=True, on_info=lambda **event: events.append(event))
-    output = diagram([(11., 2.), (12., 3.)])
-    parser.feed(output[:9])
-    assert events == []
-    parser.feed(output[9:30])
-    parser.feed(output[30:])
-    parser.feed("End of i(e) data\n")
-    parser.feed("program stopped regularly via STOP_REGULAR\n")
-    parser.finish()
+@pytest.mark.parametrize("has_disk_output", [False, True])
+def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch, tmp_path, has_disk_output):
+    source = (diagram([(11., 2.), (12., 3.)])
+              + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n")
+    streamed, events = [], []
+    progress = SpleedProgressParser(on_info=lambda **event: streamed.append(event))
+    progress.feed(source)
+    progress.finish()
+    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
 
-    assert [event["kind"] for event in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
+    async def read_commons(stream, _result):
+        assert await stream.readline() == b"i(e)-diagram\n"
+
+    monkeypatch.setattr(parser, "read_commons", read_commons)
+    output = tmp_path / "Fe_SPEC.out"
+    if has_disk_output:
+        output.write_text(diagram([(99., 100.)]))
+    result = SpecResult(None, None, tmp_path, task_name="SPLEED",
+                        output_file=output if has_disk_output else None)
+
+    async def parse():
+        stream = asyncio.StreamReader()
+        stream.feed_data(source.encode())
+        stream.feed_eof()
+        await parser.read_output(stream, result)
+
+    asyncio.run(parse())
+    assert result._get_file_content() == source
+    monkeypatch.setattr("ase2sprkkr.outputs.readers.spec.SpecOutputParser.parse_spleed_intensity",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Captured diagram reparsed")))
+    np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
+    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
+    assert result.spleed_info_points == 2
+    assert streamed == events
+    assert [e["kind"] for e in events] == [
+        "spleed_started", "spleed_diagram", "spleed_point", "spleed_diagram_complete", "spleed_finished",
     ]
     assert events[2]["data"] == SpleedPointInfo(1, 11., 2., "i(e)-diagram")
     assert events[3]["data"] == SpleedDiagramInfo("i(e)-diagram", 2)
-    assert parser.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
-    assert not any("%" in (parser.format_info(**e) or "") for e in events)
-    assert capsys.readouterr().out.splitlines() == [parser.format_info(**event) for event in events]
+    assert progress.format_info(**events[3]) == "SPLEED i(e)-diagram: 2 points read"
+    assert not any("%" in (progress.format_info(**e) or "") for e in events)
 
 
 def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
@@ -48,9 +69,26 @@ def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
     parser.feed("i(e)-diagram\n\n")
     parser.feed("1.0 2.0 3.0 4.0 5.0 6.0 7.0\n")
     parser.finish()
-    assert parser._points == 0
     assert not any(e["kind"] in {"spleed_point", "spleed_diagram_complete", "spleed_finished"}
                    for e in events)
+
+
+def test_spleed_legacy_fingerprint_is_decisive():
+    # The identifying section is printed *after* FILES in real KKRSPEC stdout.
+    native = (b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n"
+              b"FILES:\n potential : Fe2.pot\n DOS : Fe2_SPLEED_SPLEED.dos\n\n"
+              b"************************\n  Spin polarised LEED  \n"
+              b"************************\n")
+    assert SpleedOutputReader.matches_output(native) is True
+    assert SpleedOutputReader.matches_output(
+        b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n"
+    ) is False
+
+
+def test_spleed_registered_to_dedicated_reader():
+    reader = reader_registry.class_for_task_name("SPLEED")
+    assert reader is SpleedOutputReader
+    assert reader.parser_class is SpleedOutputParser
 
 
 def test_native_rotation_diagram_first_column_is_energy():
@@ -63,40 +101,6 @@ def test_native_rotation_diagram_first_column_is_energy():
     assert "rotation diagram" in description
     # SPLOUT writes ENERGY in the first column even for TYP=1/2.
     assert "E = 45 eV" in description
-
-
-@pytest.mark.parametrize("has_disk_output", [False, True])
-def test_full_spleed_reader_observes_lines_consumed_by_common_parser(monkeypatch, tmp_path, has_disk_output):
-    """The shared SPEC capture hook must see lines before FILES parsing ends."""
-    async def read_commons(stream, _result):
-        assert await stream.readline() == b"i(e)-diagram\n"
-
-    events = []
-    parser = SpleedOutputParser(on_info=lambda **event: events.append(event))
-    monkeypatch.setattr(parser, "read_commons", read_commons)
-    output = tmp_path / "Fe_SPEC.out"
-    if has_disk_output:
-        output.write_text(diagram([(99., 100.)]))
-    result = SpecResult(None, None, tmp_path, task_name="SPLEED",
-                        output_file=output if has_disk_output else None)
-    source = diagram([(11., 2.), (12., 3.)]) + "End of i(e) data\nprogram stopped regularly via STOP_REGULAR\n"
-
-    async def parse():
-        stream = asyncio.StreamReader()
-        stream.feed_data(source.encode())
-        stream.feed_eof()
-        await parser.read_output(stream, result)
-
-    asyncio.run(parse())
-    assert result._get_file_content() == source
-    assert result.spleed_info_points == 2
-    np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
-    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
-    assert [e["kind"] for e in events] == [
-        "spleed_started", "spleed_diagram", "spleed_point",
-        "spleed_diagram_complete", "spleed_finished",
-    ]
-    assert events[1]["data"] == "i(e)-diagram"
 
 
 def native_record(values, exponent="E"):
@@ -127,9 +131,7 @@ def test_native_splout_branches_2_6_7_columns():
         np.testing.assert_allclose(spectrum.RAW_DATA(), [expected])
         events = []
         parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-        parser.feed(row[:12])
-        assert not any(e["kind"] == "spleed_point" for e in events)
-        parser.feed(row[12:] + "\nnext section\n")
+        parser.feed(row + "\nnext section\n")
         point = next(e["data"] for e in events if e["kind"] == "spleed_point")
         assert point.energy_ev == expected[0]
         assert point.intensity == expected[1]

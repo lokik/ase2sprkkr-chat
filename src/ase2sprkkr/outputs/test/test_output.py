@@ -39,17 +39,13 @@ class TestOutput:
                 input_file=str(input_filename),
             )
             assert result.sfn_generated is None
-            assert isinstance(result.output_file, FilePath)
+            assert result.output_file is result.files["output"]()
             assert isinstance(result.input_file, FilePath)
             assert str(result.output_file) == "result.out"
             assert os.fspath(result.output_file) == str(filename)
             assert os.fspath(result.input_file) == str(input_filename)
             assert result.path_to("output") == str(filename)
             assert isinstance(result.files["output"], Option)
-            assert isinstance(result.files["output"](), FilePath)
-            assert str(result.files["output"]()) == "result.out"
-            assert os.fspath(result.files["output"]()) == str(filename)
-            assert result.files["output"].path() == str(filename)
             assert result.files["output"].value_label() == "result.out"
             assert "open" in result.files["output"].actions()
 
@@ -73,7 +69,8 @@ class TestOutput:
 
         no_output = TaskResult(None, None, str(tmp_path))
         assert no_output.output_file is None
-        assert "output" not in no_output.files
+        no_output.files.add_file("output", filename)
+        assert no_output.output_file is no_output.files["output"]()
 
     def test_scf_atomic_types(self):
         atomic_types_definition.parse(
@@ -283,10 +280,7 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
 
     def test_jxc(self):
         directory = os.path.realpath(EXAMPLES)
-        filename = os.path.join(directory, "Fe_jxc.out")
-        with open(filename, "rb") as output:
-            result = JxcOutputReader.read_from_file(output, directory=directory)
-        assert result.path_to("output") == result.files["output"].path() == filename
+        result = JxcOutputReader.read_from_file("Fe_jxc.out", directory=directory)
         assert result.jxc_filename == os.path.join(directory, "Fe_JXC_XCPLTEN_Jij.dat")
         assert result.dij_filename == os.path.join(directory, "Fe_JXC_XCPLTEN_Dij.dat")
         assert result.dmi_filename == os.path.join(directory, "Fe_JXC_DMIVEC_Dij.dat")
@@ -298,6 +292,17 @@ dipole moment   1      0.0000000000000000      0.0000000000000000      0.0000000
         )
         assert callable(result.output_values["jxc"].parsed_file)
         assert result.mean_field_curie_temperature == 763.4
+
+    def test_reader_keeps_underlying_output_filename(self):
+        directory = os.path.realpath(EXAMPLES)
+        filename = os.path.join(directory, "Fe_jxc.out")
+        with open(filename, "rb") as output:
+            result = JxcOutputReader.read_from_file(output, directory=directory)
+        assert result.path_to("output") == filename
+        assert result.files["output"].path() == filename
+        assert result.file_manifest.outputs.stdout.local_path == filename
+        assert result.files["output"].recorded_version is result.file_manifest.outputs.stdout.version
+
 
 def test_grace_result_file_has_plot_action_and_parses_without_potential(tmp_path, monkeypatch):
     from ...result_files import GraceFile

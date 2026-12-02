@@ -107,29 +107,27 @@ class TestCalculator:
         calculator = SPRKKR(atoms=atoms, **calc_args())
         _fast_atoms(atoms)
 
-        calculator.input_parameters.set(NE=21111)
-        assert calculator.input_parameters.get("NE") == 21111
-        calculator.set(NE=31111)
-        assert calculator.input_parameters.get("NE") == 31111
-        assert calculator.input_parameters.get("ENERGY.NE") == 31111
-        calculator.input_parameters.set({"ENERGY.NE": 41111})
-        assert calculator.input_parameters.get("NE") == 41111
-        calculator.set({"ENERGY.NE": 51111})
-        assert calculator.input_parameters.get("NE") == 51111
-        calculator.set("ENERGY.NE", 451111)
-        assert calculator.input_parameters.get("NE") == 451111
+        for target in (calculator.input_parameters, calculator):
+            target.set(NE=21111)
+            assert calculator.input_parameters.get("ENERGY.NE") == 21111
+        for target, args, value in (
+            (calculator.input_parameters, ({"ENERGY.NE": 41111},), 41111),
+            (calculator, ({"ENERGY.NE": 51111},), 51111),
+            (calculator, ("ENERGY.NE", 451111), 451111),
+        ):
+            target.set(*args)
+            assert calculator.input_parameters.get("NE") == value
+            assert calculator.input_parameters.get("ENERGY.NE") == value
 
         calculator.input_parameters.set(NE=11111)
         assert calculator.input_parameters.get("NE") == 11111
         assert calculator.get("NE") == 11111
         assert calculator.input_parameters.ENERGY.NE() == 11111
         assert calculator.input_parameters.TASK.TASK() == "SCF"
-        calculator.change_task("DOS", retain_values=True)
-        assert calculator.input_parameters.TASK.TASK() == "DOS"
-        assert calculator.input_parameters.get("NE") == 11111
-        calculator.input_parameters.change_task("JXC", retain_values=True)
-        assert calculator.input_parameters.TASK.TASK() == "JXC"
-        assert calculator.input_parameters.get("NE") == 11111
+        for target, task in ((calculator, "DOS"), (calculator.input_parameters, "JXC")):
+            target.change_task(task, retain_values=True)
+            assert calculator.input_parameters.TASK.TASK() == task
+            assert calculator.input_parameters.get("NE") == 11111
         calculator.input_parameters = "PHAGEN"
         assert calculator.input_parameters.TASK.TASK() == "PHAGEN"
         assert calculator.input_parameters.get("NE") != 11111
@@ -156,26 +154,18 @@ class TestCalculator:
                     os.utime(filename, (mtime, mtime))
 
         assert_change(True, True)
-        assert_change(False, False)
-        calculator.save_input()
-        assert_change(True, True)
-        assert_change(False, False)
-        calculator.save_input(input_parameters=inp_file)
-        assert_change(True, True)
-        calculator.save_input(input_parameters=inp_file, potential=False)
-        assert_change(False, False)
-        calculator.save_input(input_parameters=inp_file, options={"NITER": 2}, potential=False)
-        assert_change(True, False)
-        calculator.save_input(input_parameters=inp_file, potential=atoms.potential)
-        assert_change(True, True)
-
-        # Compare paths by their resolved meaning. Re-selecting the POTFIL
-        # already referenced by the input does not rewrite the input; selecting
-        # a genuinely different POTFIL does.
-        calculator.save_input(input_parameters=inp_file, potential=pot_file)
-        assert_change(False, False)
-        calculator.save_input(input_parameters=inp_file, potential=other_pot_file)
-        assert_change(True, False)
+        for kwargs, expected in (
+            ({}, (True, True)),
+            ({"input_parameters": inp_file}, (True, True)),
+            ({"input_parameters": inp_file, "potential": False}, (False, False)),
+            ({"input_parameters": inp_file, "options": {"NITER": 2}, "potential": False}, (True, False)),
+            ({"input_parameters": inp_file, "potential": atoms.potential}, (True, True)),
+            ({"input_parameters": inp_file, "potential": pot_file}, (False, False)),
+            ({"input_parameters": inp_file, "potential": other_pot_file}, (True, False)),
+        ):
+            assert_change(False, False)
+            calculator.save_input(**kwargs)
+            assert_change(*expected)
 
     @pytest.mark.slow
     def test_run(self, calc_args, tmp_path):
