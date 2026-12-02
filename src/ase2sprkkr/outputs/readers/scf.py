@@ -72,7 +72,7 @@ class ScfResult(TaskResult):
         self.iterations = scf_section.create_object()
         self.scf_tolerance = None
 
-    def _with_output_scf_status(self, potential):
+    def _interpret_potential(self, potential):
         """Project the final SCF convergence onto this result's embedded state.
 
         Native CLUPOT can retain SCFSTATUS=ITERATING after its OUT converges.
@@ -103,10 +103,6 @@ class ScfResult(TaskResult):
         selected.potential.SCF_INFO.SCFSTATUS = "CONVERGED"
         selected.info["sprkkr_embedding_scf_status"] = "CONVERGED"
         return selected.potential
-
-    def _load_result_potential(self, loader=None):
-        """Return the SCF potential with result-specific convergence applied."""
-        return self._with_output_scf_status(super()._load_result_potential(loader))
 
     @cached_property
     def calculator(self):
