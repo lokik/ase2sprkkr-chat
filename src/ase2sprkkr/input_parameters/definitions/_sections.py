@@ -9,6 +9,7 @@ from ..input_parameters_definitions import InputSectionDefinition as Section, In
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
 from functools import partial
 from ...common.warnings import DataValidityError
+from ...common.dangerous_values import DangerousValue
 from ._energy import energy_bound
 from ._identifiers import _DatasetString, _AdsiString, _FilenameString
 
@@ -38,13 +39,12 @@ def _validate_single_site_contour(section, _container, why):
     if why not in ('setup', 'save') or not section._container.uses_separate_single_site_contour():
         return
     for name in ("GRID", "NE"):
-        if name in section:
-            values = section[name]()
-            if values is None or len(values) < 2 or values[1] is None:
-                yield DataValidityError(
-                    f"ENERGY.{name} requires a second value for the separate single-site contour.",
-                    path=("ENERGY", name, 1),
-                )
+        values = section[name](unpack=False)
+        if not isinstance(values, DangerousValue) and (values is None or len(values) < 2):
+            yield DataValidityError(
+                f"ENERGY.{name} requires a second value for the separate single-site contour.",
+                path=("ENERGY", name, 1),
+            )
 
 
 def _sections_tau_bzint_default_value(option):
