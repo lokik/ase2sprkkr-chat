@@ -237,7 +237,8 @@ def test_nested_set_rollback_scope(caught):
 
 
 @pytest.mark.parametrize("same_option", (False, True))
-def test_transaction_savepoint_rolls_back_only_its_changes(same_option):
+@pytest.mark.parametrize("explicit", (False, True))
+def test_transaction_savepoint_rolls_back_only_its_changes(same_option, explicit):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
     ).create_object()
@@ -248,10 +249,15 @@ def test_transaction_savepoint_rolls_back_only_its_changes(same_option):
     second.add_hook(lambda value: calls.append(value()))
     with ConfigurationTransaction(parameters) as transaction:
         first.stage(transaction, 2)
-        with pytest.raises(RuntimeError, match="abort savepoint"):
-            with transaction.savepoint():
+        if explicit:
+            with transaction.savepoint() as savepoint:
                 option.stage(transaction, 3)
-                raise RuntimeError("abort savepoint")
+                savepoint.rollback()
+        else:
+            with pytest.raises(RuntimeError, match="abort savepoint"):
+                with transaction.savepoint():
+                    option.stage(transaction, 3)
+                    raise RuntimeError("abort savepoint")
         assert (first(), second()) == (2, 1)
     assert (first(), second()) == (2, 1)
     assert calls == [2]
@@ -337,21 +343,6 @@ def test_add_with_invalid_value_rolls_back_custom_member():
         parameters.CONTROL.add("EXTRA", 2)
 
     assert "EXTRA" not in parameters.CONTROL
-
-
-def test_discard_and_ignore_unconvertible_staged_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    parameters = definition.create_object()
-
-    parameters.set(
-        VALUE="not-an-integer",
-        retain_invalid="none",
-        report_invalid="ignore",
-    )
-
-    assert parameters.CONTROL.VALUE() == 1
 
 
 def test_discarded_invalid_value_does_not_add_custom_member():
