@@ -90,7 +90,8 @@ def _patch_reader(monkeypatch, parsed):
     monkeypatch.setattr(project_results, '_reader_for_record', lambda record, input_file, **kwargs: Reader())
 
 
-def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, monkeypatch):
+@pytest.mark.parametrize("changed", [False, True])
+def test_history_listing_and_restoration(tmp_path, monkeypatch, changed):
     manager, executor, record = _terminal_run(tmp_path, monkeypatch)
     output_path = tmp_path / 'run.out'
     output_path.unlink()
@@ -107,6 +108,15 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     with pytest.raises(ProjectResultUnavailableError, match="unavailable"):
         TaskResult.from_run(record.id, manager, restore_missing=False)
     assert not executor.fetch_calls
+    if changed:
+        executor.restored_output = "changed output with different contents"
+        monkeypatch.setattr(project_results, "_reader_for_record",
+                            lambda *args, **kwargs: pytest.fail("Unverified output must not be parsed"))
+        with pytest.raises(ProjectResultUnavailableError, match="overwritten") as error:
+            load_project_result(manager, record.id, restore_missing=True)
+        assert error.value.record.files.outputs.stdout.availability_state == "failed"
+        assert not output_path.exists()
+        return
     result = TaskResult.from_run(record.id, manager)
     assert executor.fetch_calls == [(("run.out", "run.out"),)]
     assert output_path.read_text() == 'original output'
@@ -115,19 +125,6 @@ def test_history_listing_is_lazy_but_loading_restores_missing_output(tmp_path, m
     assert result.run_record.state == RunState.FINISHED
     assert result.run_record.files.outputs.state == FileState.CURRENT
     assert result.run_record.files.outputs.stdout.availability_state == "available"
-
-
-def test_restored_changed_content_is_rejected_as_overwritten(tmp_path, monkeypatch):
-    manager, executor, record = _terminal_run(tmp_path, monkeypatch)
-    path = tmp_path / 'run.out'
-    path.unlink()
-    executor.restored_output = 'changed output with different contents'
-    monkeypatch.setattr(project_results, '_reader_for_record',
-                        lambda *args, **kwargs: pytest.fail("Unverified output must not be parsed"))
-    with pytest.raises(ProjectResultUnavailableError, match='overwritten') as error:
-        load_project_result(manager, record.id, restore_missing=True)
-    assert error.value.record.files.outputs.stdout.availability_state == "failed"
-    assert not path.exists()
 
 
 @pytest.mark.parametrize("later_output", (False, True))

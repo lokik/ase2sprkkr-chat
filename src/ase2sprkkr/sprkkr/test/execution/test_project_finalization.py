@@ -13,52 +13,36 @@ import ase2sprkkr.outputs.project_results as project_output
 from ase2sprkkr.outputs.project_results import UnrecoverableProjectResultError, attach_project_run
 
 
-def test_unrecoverable_processor_reconstruction_fails_postprocessing(tmp_path):
-    store = RunStore(tmp_path / "runs")
-    manager = RunManager(store)
+@pytest.mark.parametrize("invalid_task", [True, False])
+def test_processor_reconstruction_failure(tmp_path, monkeypatch, invalid_task):
+    manager = RunManager(RunStore(tmp_path / "runs"))
     record = manager.store.save(RunRecord.new(
-        directory=tmp_path, metadata={"ase2sprkkr": {"task": "NO_SUCH_TASK"}}, processing_required=True
+        directory=tmp_path, metadata={"ase2sprkkr": {"task": "NO_SUCH_TASK" if invalid_task else "DOS"}},
+        processing_required=True,
     ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_local_manifest(record.files),
-    )
-    with pytest.raises(UnrecoverableProjectResultError):
-        project_output.retry_project_postprocessing(manager, record)
-    failed = store.get(record.id)
-    # Invalid immutable task metadata can still be rejected before the claim.
-    assert failed.file_state == RunFileState.POSTPROCESSING
-    assert failed.failure_phase is None
-    assert failed.finished_at is None
-
-
-def test_owned_reader_constructor_error_is_processing_failure(tmp_path, monkeypatch):
-    store = RunStore(tmp_path / "runs")
-    manager = RunManager(store)
-    record = manager.store.save(RunRecord.new(
-        directory=tmp_path, metadata={"ase2sprkkr": {"task": "DOS"}}, processing_required=True
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
-        return_code=0, files=capture_local_manifest(record.files),
-    )
+    record = save_snapshot(record, state=RunState.FINISHED, file_state=RunFileState.POSTPROCESSING,
+                           return_code=0, files=capture_local_manifest(record.files))
     error = RuntimeError("reader constructor failed")
 
     class BrokenReader:
         def __init__(self, *_args, **_kwargs):
-            assert store.get(record.id).file_state == RunFileState.POSTPROCESSING
+            assert manager.store.get(record.id).file_state == RunFileState.POSTPROCESSING
             raise error
 
-    monkeypatch.setattr(project_output.reader_registry, "class_for_task", lambda _task_definition: BrokenReader)
-    with pytest.raises(RuntimeError, match="reader constructor failed") as exc_info:
+    if not invalid_task:
+        monkeypatch.setattr(project_output.reader_registry, "class_for_task", lambda _: BrokenReader)
+    with pytest.raises(UnrecoverableProjectResultError if invalid_task else RuntimeError) as exc:
         project_output.retry_project_postprocessing(manager, record)
-    assert exc_info.value is error
-    current = store.get(record.id)
-    assert current.file_state == RunFileState.FAILED
-    assert current.file_failure_phase == FailurePhase.POSTPROCESSING
-    assert current.file_message == str(error)
-    assert current.message is None
-    assert current.finished_at is not None
+    current = manager.store.get(record.id)
+    if invalid_task:
+        assert current.file_state == RunFileState.POSTPROCESSING
+        assert current.failure_phase is None and current.finished_at is None
+    else:
+        assert exc.value is error
+        assert current.file_state == RunFileState.FAILED
+        assert current.file_failure_phase == FailurePhase.POSTPROCESSING
+        assert current.file_message == str(error)
+        assert current.message is None and current.finished_at is not None
 
 
 @pytest.mark.parametrize("stale", [False, True])
@@ -127,7 +111,8 @@ def test_transient_attach_failure_keeps_publication_wait_active(tmp_path, monkey
     assert current.finished_at is None
 
 
-def test_failed_download_collects_and_processes_without_reattaching(tmp_path, monkeypatch):
+@pytest.mark.parametrize("broken_processor", [False, True])
+def test_failed_download_recovery(tmp_path, monkeypatch, broken_processor):
     manager = RunManager(RunStore(tmp_path / "runs"))
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
 
@@ -146,64 +131,39 @@ def test_failed_download_collects_and_processes_without_reattaching(tmp_path, mo
     record = save_snapshot(
         record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend-id")
     )
-    save_snapshot(
+    failed = save_snapshot(
         record,
         state=RunState.FINISHED, file_state=RunFileState.FAILED,
         return_code=0,
         file_failure_phase=FailurePhase.DOWNLOAD,
         file_message="connection dropped",
     )
-    import ase2sprkkr.outputs.project_results as project_results
+    if broken_processor:
+        def broken_reader(*args):
+            raise RuntimeError("Reader constructor is broken")
+        monkeypatch.setattr(project_output, "_result_processor_for_record", broken_reader)
+        with pytest.raises(RuntimeError, match="Reader constructor is broken"):
+            project_output.finish_project_files(manager, failed.id)
+        current = manager.store.get(failed.id)
+        assert current.file_state == RunFileState.FAILED
+        assert current.file_failure_phase == FailurePhase.DOWNLOAD
+        assert current.files == failed.files
+        return
 
-    monkeypatch.setattr(project_results, "_result_processor_for_record", lambda *_: lambda result: result)
+    monkeypatch.setattr(project_output, "_result_processor_for_record", lambda *_: lambda result: result)
     def unexpected_attach(*args, **kwargs):
         pytest.fail("Published files must not create a Job")
 
     monkeypatch.setattr(manager, "attach", unexpected_attach)
-    with pytest.raises(project_results.ProjectResultUnavailableError, match="finish_project_files"):
+    with pytest.raises(project_output.ProjectResultUnavailableError, match="finish_project_files"):
         attach_project_run(manager, record.id)
-    result = project_results.finish_project_files(manager, record.id)
+    result = project_output.finish_project_files(manager, record.id)
     saved = manager.store.get(record.id)
     assert saved.file_state == RunFileState.POSTPROCESSED
     assert saved.execution.backend_id == "existing-backend-id"
     assert saved.finished_at is not None
     assert result.return_code == 0
     assert output.read_bytes() == b"partial output"
-
-
-def test_failed_download_invalid_task_metadata_does_not_reopen_run(tmp_path, monkeypatch):
-    from kkrunner.files import FileEntry, FileManifest, OutputFiles
-
-    manager = RunManager(RunStore(tmp_path / "runs"))
-    record = manager.store.save(RunRecord.new(
-        directory=tmp_path,
-        files=FileManifest(outputs=OutputFiles(
-            declarations=None, members=(FileEntry(
-                local_path=str(tmp_path / "out"),
-                availability_state="failed",
-                availability_message="original download failure",
-            ),), stdout_index=0,
-        )),
-        metadata={"ase2sprkkr": {"task": "DOS"}},
-        processing_required=True,
-    ))
-    record = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.COLLECTING, execution=record.execution.submitted("existing-backend")
-    )
-    failed = save_snapshot(
-        record, state=RunState.FINISHED, file_state=RunFileState.FAILED, return_code=0, file_failure_phase=FailurePhase.DOWNLOAD
-    )
-
-    def broken_reader(*args):
-        raise RuntimeError("Reader constructor is broken")
-
-    monkeypatch.setattr(project_output, "_result_processor_for_record", broken_reader)
-    with pytest.raises(RuntimeError, match="Reader constructor is broken"):
-        project_output.finish_project_files(manager, failed.id)
-    current = manager.store.get(failed.id)
-    assert current.file_state == RunFileState.FAILED
-    assert current.file_failure_phase == FailurePhase.DOWNLOAD
-    assert current.files == failed.files
 
 
 @pytest.fixture
