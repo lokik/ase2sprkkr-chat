@@ -41,6 +41,14 @@ def test_cubic_orbit_and_unique_bulk_sites():
     assert set(symmetry.expand_symmetry([HostSite(0, (1, 0, 0)),
                                         HostSite(0, (0, 1, 0))])) == expected
     assert symmetry.equivalent_sites(HostSite(0, (0, 0, 0))) == (HostSite(0, (0, 0, 0)),)
+    rotated = next(op for op in symmetry.operations
+                   if not np.allclose(op.rotation, np.eye(3)))
+    shift = np.array([0.04, 0.02, 0.01])
+    result = symmetry.transform_displacement(shift, rotated)
+    np.testing.assert_allclose(result, shift @ rotated.rotation)
+    assert np.isclose(np.linalg.norm(result), np.linalg.norm(shift))
+    with pytest.raises(ValueError, match="does not belong"):
+        symmetry.transform_displacement(shift, object())
 
 
 @pytest.mark.parametrize("host,center,site,expected", [
@@ -62,18 +70,6 @@ def test_cartesian_centre_must_be_fixed_in_real_space():
     assert len(symmetry.operations) == 1
     site = HostSite(0, (1, 0, 0))
     assert symmetry.equivalent_sites(site) == (site,)
-
-
-def test_displacement_rotates_and_is_not_made_periodic():
-    symmetry = EmbeddingSymmetry(cubic(), HostSite(0, (0, 0, 0)))
-    rotated = next(op for op in symmetry.operations
-                   if not np.allclose(op.rotation, np.eye(3)))
-    shift = np.array([0.04, 0.02, 0.01])
-    result = symmetry.transform_displacement(shift, rotated)
-    np.testing.assert_allclose(result, shift @ rotated.rotation)
-    assert np.isclose(np.linalg.norm(result), np.linalg.norm(shift))
-    with pytest.raises(ValueError, match="does not belong"):
-        symmetry.transform_displacement(shift, object())
 
 
 def test_2d_symmetry_only_repeats_in_plane_and_preserves_normal():

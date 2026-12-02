@@ -31,6 +31,14 @@ class TestSpacegroupInfo:
             with (pytest.raises(RuntimeError, match="boom") if fail else nullcontext()):
                 with sgi.block_updating():
                     with sgi.block_updating():
+                        sgi.recompute(init=True, copy=True, consider_old=False,
+                                      precision=1e-7, angular_precision=2e-7)
+                        block = sgi._block
+                        assert block.init and block.copy and block.update_info and block.do
+                        assert not block.consider_old
+                        assert block.precision == 1e-7 and block.angular_precision == 2e-7
+                        with pytest.raises(NotImplementedError):
+                            sgi.recompute(atomic_kinds=np.array([0]))
                         recompute.assert_not_called()
                         if fail:
                             raise RuntimeError("boom")
@@ -40,34 +48,6 @@ class TestSpacegroupInfo:
             with sgi.block_updating():
                 pass
             assert sgi._block is None and recompute.call_count == 2
-
-    def test_block_updating_accumulates_recompute_options(self):
-        sgi = SpacegroupInfo(SPRKKRAtoms("H"))
-
-        with patch.object(SpacegroupInfoBlock, "recompute"):
-            with sgi.block_updating():
-                sgi.recompute(
-                    init=True,
-                    copy=True,
-                    consider_old=False,
-                    precision=1e-7,
-                    angular_precision=2e-7,
-                )
-                block = sgi._block
-                assert block.init
-                assert block.copy
-                assert block.update_info
-                assert not block.consider_old
-                assert block.precision == 1e-7
-                assert block.angular_precision == 2e-7
-                assert block.do
-
-    def test_block_updating_rejects_atomic_kinds_array(self):
-        sgi = SpacegroupInfo(SPRKKRAtoms("H"))
-
-        with sgi.block_updating():
-            with pytest.raises(NotImplementedError):
-                sgi.recompute(atomic_kinds=np.array([0]))
 
     def test_update_spacegroup_kinds_if_required_repairs_invalid_state_only(self):
         atoms = SPRKKRAtoms("NaCl", symmetry=False)

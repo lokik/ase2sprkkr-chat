@@ -14,17 +14,34 @@ from ..symmetry import SymmetryError, analyze_symmetry
 from ase2sprkkr_cli.commands import symmetry as symmetry_command
 
 
-def test_primitive_bcc_from_plain_ase():
+@pytest.mark.parametrize("symmetry", [None, False, True])
+def test_primitive_bcc_preserves_uninitialized_source(symmetry):
+    from ase import Atoms
+
     original = bulk("Fe", "bcc", a=2.87, cubic=True)
+    if symmetry is not None:
+        original = SPRKKRAtoms(original, symmetry=symmetry)
+        assert not original.are_sites_inited()
+        info = original.spacegroup_info
     original.info["label"] = {"sample": ["alpha"]}
-    before = original.copy()
-    analysis = analyze_symmetry(original)
+    before = original.positions.copy()
+    with patch.object(original, "copy", side_effect=AssertionError("copy was called")), \
+         patch.object(SPRKKRAtoms, "promote_ase_atoms", side_effect=AssertionError("promotion was called")):
+        analysis = analyze_symmetry(original)
     assert analysis.dataset.number == 229
+    if symmetry is not None:
+        assert original.spacegroup_info is info and info._dataset is None
+        assert not original.are_sites_inited()
+    else:
+        assert all(not isinstance(value, Atoms) for value in vars(analysis).values())
+        assert type(original) is Atoms
+
     primitive = analysis.find_primitive(original)
     assert isinstance(primitive, SPRKKRAtoms)
-    assert len(primitive) == 1
-    assert len(original) == 2
-    np.testing.assert_allclose(original.positions, before.positions)
+    assert len(primitive) == 1 and len(original) == 2
+    if symmetry is not None:
+        assert not original.are_sites_inited()
+    np.testing.assert_allclose(original.positions, before)
     assert primitive.sites[0].site_type.atoms is primitive
     assert primitive.info["label"] == {"sample": ["alpha"]}
     primitive.info["label"]["sample"].append("beta")
@@ -127,32 +144,6 @@ def test_nonperiodic_is_rejected():
         analyze_symmetry(atoms)
 
 
-def test_command_roundtrip_and_idealize_only(tmp_path, capsys):
-    source = tmp_path / "source.cif"
-    primitive = tmp_path / "primitive.cif"
-    ideal = tmp_path / "ideal.cif"
-    write(source, bulk("Fe", "bcc", a=2.87, cubic=True))
-    parser = argparse.ArgumentParser()
-    symmetry_command.parser(parser)
-    symmetry_command.run(parser.parse_args([str(source), "--primitive", "-o", str(primitive)]))
-    symmetry_command.run(parser.parse_args([str(source), "--idealize", "-o", str(ideal)]))
-    assert len(read(primitive)) == 1
-    assert len(read(ideal)) == 2
-    assert "Space group" in capsys.readouterr().out
-
-
-def test_does_not_initialize_caller_sites():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87), symmetry=False)
-    assert not atoms.are_sites_inited()
-    info = atoms.spacegroup_info
-    with patch.object(atoms, "copy", side_effect=AssertionError("copy was called")):
-        analysis = analyze_symmetry(atoms)
-    assert analysis.dataset.number == 229
-    assert not atoms.are_sites_inited()
-    assert atoms.spacegroup_info is info
-    assert atoms.spacegroup_info._dataset is None
-
-
 def test_ase_equality_only_within_translation_classes():
     from ase import Atoms
 
@@ -176,14 +167,17 @@ def test_ase_equality_only_within_translation_classes():
 
 def test_ase_array_policy_can_choose_initial_magmoms():
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    atoms.set_initial_magnetic_moments([1.0, 2.0])
+    atoms.set_initial_magnetic_moments([2.0, -2.0])
+    strict = analyze_symmetry(atoms).find_primitive(atoms)
+    assert len(strict) == 2
+    np.testing.assert_allclose(np.sort(strict.get_initial_magnetic_moments()), [-2., 2.])
     analysis = analyze_symmetry(atoms, equivalence="occupation")
     with pytest.raises(SymmetryError, match="initial_magmoms"):
         analysis.find_primitive(atoms)
     with pytest.warns(RuntimeWarning, match="initial_magmoms"):
         result = analysis.find_primitive(atoms, ase_arrays="choose-first")
     assert len(result) == 1
-    assert result.get_initial_magnetic_moments()[0] in (1.0, 2.0)
+    assert result.get_initial_magnetic_moments()[0] in (2.0, -2.0)
 
 
 def test_primitive_conversion_copies_radial_potential_independently():
@@ -203,16 +197,6 @@ def test_primitive_conversion_copies_radial_potential_independently():
     np.testing.assert_allclose(
         target_atomic.potential.raw_value,
         atype.potential.raw_value,
-    )
-
-
-def test_strict_initial_magmoms_prevent_reduction_without_data_loss():
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    atoms.set_initial_magnetic_moments([2.0, -2.0])
-    result = analyze_symmetry(atoms).find_primitive(atoms)
-    assert len(result) == 2
-    np.testing.assert_allclose(
-        np.sort(result.get_initial_magnetic_moments()), [-2.0, 2.0]
     )
 
 
@@ -267,22 +251,6 @@ def test_potential_serialization_roundtrip_after_cell_conversion():
     assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
 
 
-def test_analysis_never_copies_or_promotes_plain_ase_atoms(monkeypatch):
-    from ase import Atoms
-
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError("symmetry analysis must not copy or promote Atoms")
-
-    monkeypatch.setattr(atoms, "copy", forbidden)
-    monkeypatch.setattr(SPRKKRAtoms, "promote_ase_atoms", forbidden)
-    analysis = analyze_symmetry(atoms)
-    assert analysis.dataset.number == 229
-    assert all(not isinstance(v, Atoms) for v in vars(analysis).values())
-    assert type(atoms) is Atoms
-
-
 def test_analysis_with_partial_sites_never_repairs_source_in_place():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
     original = atoms.sites.copy()
@@ -295,28 +263,15 @@ def test_analysis_with_partial_sites_never_repairs_source_in_place():
     assert atoms.arrays["sprkkr_sites_data"][1] is original[1]
 
 
-def test_analysis_rejects_atoms_changed_after_dataset_was_computed():
+@pytest.mark.parametrize("geometry", [True, False])
+def test_analysis_rejects_atoms_changed_after_dataset_was_computed(geometry):
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
     analysis = analyze_symmetry(atoms)
-    atoms.positions[0, 0] += 0.1
-    with pytest.raises(SymmetryError, match="Geometry changed"):
-        analysis.find_primitive(atoms)
-
-
-def test_conversion_without_source_site_initialization():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True)
-    assert not atoms.are_sites_inited()
-    result = analyze_symmetry(atoms).find_primitive(atoms)
-    assert len(result) == 1
-    assert not atoms.are_sites_inited()
-    assert result.sites[0].site_type.atoms is result
-
-
-def test_site_classification_change_invalidates_cached_analysis():
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    analysis = analyze_symmetry(atoms)
-    atoms.set_initial_magnetic_moments([1.0, -1.0])
-    with pytest.raises(SymmetryError, match="Site classification changed"):
+    if geometry:
+        atoms.positions[0, 0] += 0.1
+    else:
+        atoms.set_initial_magnetic_moments([1.0, -1.0])
+    with pytest.raises(SymmetryError, match="Geometry changed" if geometry else "Site classification changed"):
         analysis.find_primitive(atoms)
 
 
@@ -348,50 +303,30 @@ def test_declared_cif_symmetry_handles_legacy_and_modern_tags():
     ) is None
 
 
-def test_cli_preserves_cif_declared_symmetry_and_reports_difference(tmp_path, capsys):
+@pytest.mark.parametrize("extension", ["cif", "traj"])
+def test_cli_reports_symmetry_and_preserves_cif_metadata(tmp_path, capsys, extension):
     import json
 
-    cif_path = tmp_path / "bcc.cif"
+    source = tmp_path / f"bcc.{extension}"
     report_path = tmp_path / "symmetry.json"
-    # ASE's CIF writer deliberately declares P1 even for a symmetric cell.
-    # spglib must independently discover Im-3m (No. 229).
-    write(cif_path, bulk("Fe", "bcc", a=2.87, cubic=True))
+    primitive = tmp_path / "primitive.cif"
+    ideal = tmp_path / "ideal.cif"
+    write(source, bulk("Fe", "bcc", a=2.87, cubic=True))
 
     parser = argparse.ArgumentParser()
     symmetry_command.parser(parser)
-    symmetry_command.run(
-        parser.parse_args([
-            str(cif_path), "--operations", "--report", str(report_path),
-        ])
-    )
+    symmetry_command.run(parser.parse_args([str(source), "--operations", "--report", str(report_path)]))
     printed = capsys.readouterr().out
     result = json.loads(report_path.read_text(encoding="utf-8"))
-
     assert result["spacegroup_number"] == 229
-    assert result["cif_declared_symmetry"]["number"] == 1
-    assert result["cif_declared_symmetry"]["hermann_mauguin"] == "P 1"
-    assert "CIF-declared space group: P 1 (No. 1)" in printed
-    assert "Space group (calculated):" in printed
-    assert "numbers differ" in printed
-    assert "CIF operation 1:" in printed
-
-
-def test_cli_does_not_invent_cif_symmetry_for_other_formats(tmp_path, capsys):
-    import json
-
-    structure_path = tmp_path / "bcc.traj"
-    report_path = tmp_path / "report.json"
-    write(structure_path, bulk("Fe", "bcc", a=2.87, cubic=True))
-
-    parser = argparse.ArgumentParser()
-    symmetry_command.parser(parser)
-    symmetry_command.run(
-        parser.parse_args([
-            str(structure_path), "--report", str(report_path),
-        ])
-    )
-    result = json.loads(report_path.read_text(encoding="utf-8"))
-    printed = capsys.readouterr().out
-    assert result["spacegroup_number"] == 229
-    assert "cif_declared_symmetry" not in result
-    assert "CIF-declared" not in printed
+    if extension == "cif":
+        assert result["cif_declared_symmetry"]["number"] == 1
+        assert result["cif_declared_symmetry"]["hermann_mauguin"] == "P 1"
+        assert "CIF-declared space group: P 1 (No. 1)" in printed
+        assert "Space group (calculated):" in printed
+        assert "numbers differ" in printed and "CIF operation 1:" in printed
+        symmetry_command.run(parser.parse_args([str(source), "--primitive", "-o", str(primitive)]))
+        symmetry_command.run(parser.parse_args([str(source), "--idealize", "-o", str(ideal)]))
+        assert len(read(primitive)) == 1 and len(read(ideal)) == 2
+    else:
+        assert "cif_declared_symmetry" not in result and "CIF-declared" not in printed

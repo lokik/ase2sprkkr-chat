@@ -15,18 +15,6 @@ from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ...sprkkr.atoms_region import AtomsRegion
 
 
-def test_dataset_and_transformation_use_tag_classes():
-    atoms = bulk("NaCl", "rocksalt", a=5.64)
-    tags = site_equivalence_tags(atoms)
-    dataset = symmetry_dataset(atoms.cell, atoms.get_scaled_positions(), tags)
-    assert dataset.number == 225
-    transformed = transform_cell(
-        atoms.cell, atoms.get_scaled_positions(), tags, to_primitive=True,
-    )
-    assert len(transformed.tags) == 2
-    assert set(transformed.tags) == set(tags)
-
-
 def test_region_wrapped_arrays_and_partial_sites():
     atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
     _ = atoms.sites
@@ -209,11 +197,12 @@ def test_legacy_symmetry_scenarios_use_new_single_dataset_api():
         assert UniqueValuesMapping(dataset.equivalent_atoms).is_equivalent_to(expected)
 
     nacl = bulk("NaCl", "rocksalt", a=5.64)
-    classes(
-        symmetry_dataset(nacl.cell, nacl.get_scaled_positions(),
-                         site_equivalence_tags(nacl)),
-        [0, 1],
-    )
+    tags = site_equivalence_tags(nacl)
+    dataset = symmetry_dataset(nacl.cell, nacl.get_scaled_positions(), tags)
+    assert dataset.number == 225
+    classes(dataset, [0, 1])
+    transformed = transform_cell(nacl.cell, nacl.get_scaled_positions(), tags, to_primitive=True)
+    assert len(transformed.tags) == 2 and set(transformed.tags) == set(tags)
     classes(
         symmetry_dataset(
             nacl.cell, nacl.get_scaled_positions(),
