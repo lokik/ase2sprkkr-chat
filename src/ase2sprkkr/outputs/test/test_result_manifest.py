@@ -55,7 +55,7 @@ def test_provided_versions_are_reused(tmp_path, digest_only):
 
     result = _result(tmp_path)
     out = tmp_path / "run.out"
-    version = FileVersion.capture(out, require_digest=True)
+    version = FileVersion.capture(out, strict=True)
     evidence = FileVersion(None, version.digest) if digest_only else version
     manifest = ResultLoader().associate_result(result, output_version=evidence).file_manifest
     assert manifest.outputs.stdout.version == version

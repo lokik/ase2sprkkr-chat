@@ -118,7 +118,7 @@ def test_history_listing_and_restoration(tmp_path, monkeypatch, changed):
         assert not output_path.exists()
         return
     result = TaskResult.from_run(record.id, manager)
-    assert executor.fetch_calls == [(("run.out", "run.out"),)]
+    assert executor.fetch_calls == [(("run.out", ("run.out", record.files.outputs.stdout.version.digest)),)]
     assert output_path.read_text() == 'original output'
     assert parsed[0][0] == str(output_path)
     assert result.return_code == 0

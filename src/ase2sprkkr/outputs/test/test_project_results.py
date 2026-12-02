@@ -34,7 +34,7 @@ def _record(tmp_path, task, *, input_definition=None, input_file=None):
     files = FileManifest() if input_file is None else FileManifest(
         input_path=str(input_file),
         input_members=(FileEntry(local_path=str(input_file),
-                          version=FileVersion.capture(input_file, require_digest=True)),),
+                          version=FileVersion.capture(input_file, strict=True)),),
         input_declarations=None,
     )
     metadata = {'ase2sprkkr': {'task': str(task).upper()}}
@@ -119,7 +119,7 @@ def test_load_historical_scf_with_missing_auxiliary_output(tmp_path, monkeypatch
     files = FileManifest(outputs=OutputFiles(
         declarations=None,
         members=(FileEntry(str(output), availability_state="available",
-                         version=FileVersion.capture(output, require_digest=True)),
+                         version=FileVersion.capture(output, strict=True)),
                  FileEntry(str(missing_dos), optional=True, availability_state="failed",
                            availability_message="Historical file was not retrieved")),
         stdout_index=0, captured_at="2026-11-13T00:00:00+00:00",
@@ -168,8 +168,8 @@ def test_historical_auxiliary_actions_require_original_file(tmp_path, auxiliary_
     output.write_text(text.replace("Al.pot_new\n", "Al.pot_new\n          curve : (9) curve.agr\n", 1))
     auxiliary = tmp_path / "curve.agr"
     auxiliary.write_text("@type xy\n0 1\n&\n")
-    output_version = FileVersion.capture(output, require_digest=True)
-    auxiliary_version = FileVersion.capture(auxiliary, require_digest=True)
+    output_version = FileVersion.capture(output, strict=True)
+    auxiliary_version = FileVersion.capture(auxiliary, strict=True)
     files = FileManifest(outputs=OutputFiles(
         declarations=None,
         members=(FileEntry(str(output), version=output_version),
@@ -234,7 +234,7 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
         files=replace(
             record.files, outputs=OutputFiles(
                 declarations=None,
-                members=(FileEntry(str(output_file), version=FileVersion.capture(output_file, require_digest=True)),),
+                members=(FileEntry(str(output_file), version=FileVersion.capture(output_file, strict=True)),),
                 stdout_index=0, captured_at="2026-11-16T00:00:00+00:00",
             ),
         ),
@@ -268,10 +268,9 @@ def test_historical_result_checks_both_files_again_after_parsing(tmp_path, monke
             project_results.load_project_result(manager, record.id)
 
 
-@pytest.mark.parametrize("file_state", [RunFileState.DISCOVERING, RunFileState.COLLECTING])
-def test_attach_rejects_files_only_finalization(tmp_path, file_state):
+def test_attach_rejects_files_only_finalization(tmp_path):
     record = replace(_record(tmp_path, "DOS", input_definition="dos"),
-                     state=RunState.FINISHED, file_state=file_state)
+                     state=RunState.FINISHED, file_state=RunFileState.FINALIZING)
     with pytest.raises(ProjectResultUnavailableError, match="use finish_project_files"):
         attach_project_run(_Manager(record), record.id)
 

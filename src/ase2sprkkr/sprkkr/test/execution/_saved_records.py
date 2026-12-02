@@ -8,4 +8,4 @@ def save_snapshot(record, **fields):
     now = datetime.now(timezone.utc).isoformat()
     if "file_state" in fields and fields["file_state"].is_terminal:
         fields.setdefault("finished_at", now)
-    return record.store.update(record, lambda current: replace(current, updated_at=now, **fields))
+    return record.store._update(record, lambda current: replace(current, updated_at=now, **fields))
