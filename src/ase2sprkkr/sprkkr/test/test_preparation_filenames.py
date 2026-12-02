@@ -88,29 +88,6 @@ def test_nested_files_use_calculation_directory_for_serialized_references(
         prepared.close()
 
 
-def test_reused_nested_input_resolves_potfil_against_calculation_directory(
-    tmp_path, li_bulk
-):
-    source = _calculator(tmp_path, li_bulk)
-    _, input_name, potential_name, _ = source.save_input(
-        input_file="inputs/source.inp",
-        potential_file="potentials/source.pot",
-        output_file=False,
-        create_subdirs=True,
-    )
-    original = Path(input_name).read_bytes()
-    prepared = _calculator(tmp_path).prepare(
-        input_parameters="inputs/source.inp", potential=False
-    )
-    try:
-        assert prepared.input_file.name == input_name
-        assert prepared.potential_file == potential_name
-        assert Path(prepared.potential_file).is_file()
-        assert Path(input_name).read_bytes() == original
-    finally:
-        prepared.close()
-
-
 @pytest.mark.parametrize("absolute", [False, True])
 def test_equivalent_potential_paths_do_not_rewrite_existing_input(
     tmp_path, li_bulk, absolute
@@ -208,20 +185,25 @@ def test_automatic_output_name_follows_reused_input_basename(
     tmp_path, li_bulk, input_name, output_name
 ):
     source = _calculator(tmp_path, li_bulk)
-    source.save_input(
+    _, saved_input, saved_potential, _ = source.save_input(
         input_file="inputs/" + input_name,
-        potential_file="case.pot",
+        potential_file="potentials/case.pot",
         output_file=False,
         create_subdirs=True,
     )
+    original = Path(saved_input).read_bytes()
     prepared = _calculator(tmp_path).prepare(
         input_parameters="inputs/" + input_name,
         potential=False,
         output_file=True,
     )
     try:
+        assert prepared.input_file.name == saved_input
+        assert prepared.potential_file == saved_potential
+        assert Path(saved_potential).is_file()
+        assert Path(saved_input).read_bytes() == original
         assert Path(prepared.output_file.name) == tmp_path / output_name
-        assert Path(prepared.potential_file) == tmp_path / "case.pot"
+        assert Path(prepared.potential_file) == tmp_path / "potentials/case.pot"
     finally:
         prepared.close()
 

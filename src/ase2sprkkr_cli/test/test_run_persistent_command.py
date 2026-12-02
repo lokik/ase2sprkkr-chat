@@ -107,38 +107,22 @@ def _fake_calculator(monkeypatch, *, detached=True, state=None):
     return calls
 
 
-def test_project_submit_only_uses_profile_and_project_directory(monkeypatch, capsys):
-    calls = _fake_calculator(monkeypatch)
+@pytest.mark.parametrize(("submit_only", "detached"), [(True, True), (False, True), (False, False)])
+def test_project_execution_uses_profile_and_directory(monkeypatch, capsys, submit_only, detached):
+    calls = _fake_calculator(monkeypatch, detached=detached)
     project_id = uuid4().hex
     manager = SimpleNamespace(project_id=project_id)
     project = SimpleNamespace(id=project_id, directory="/project/work")
     monkeypatch.setattr(command, "_project_manager", lambda identity: (manager, project))
+    mode = ("--submit-only",) if submit_only else ("--directory", "/another")
+    command.run(_args("sample.pot", "--profile", "cluster", "--project-id", project_id, *mode), None)
 
-    command.run(
-        _args("sample.pot", "--profile", "cluster", "--project-id", project_id, "--submit-only"),
-        None,
-    )
     assert calls[0] == ("profile", "cluster")
     assert calls[1][0] == "create"
     assert calls[1][1]["project"] == project_id
     assert calls[1][1]["execution_manager"] is manager
-    assert calls[1][1]["directory"] == "/project/work"
-    assert [c[0] for c in calls[2:]] == ["submit", "close"]
-    assert "Run ID: run-123" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("detached", [False, True])
-def test_project_waits_and_explicit_directory_overrides_project(monkeypatch, capsys, detached):
-    calls = _fake_calculator(monkeypatch, detached=detached)
-    monkeypatch.setattr(command, "_project_manager", lambda identity: (
-        object(), SimpleNamespace(id=identity, directory="/project/work"),
-    ))
-    command.run(
-        _args("sample.pot", "--project-id", uuid4().hex, "--directory", "/another"),
-        None,
-    )
-    assert calls[1][1]["directory"] == "/another"
-    assert [c[0] for c in calls[2:]] == ["run"]
+    assert calls[1][1]["directory"] == ("/project/work" if submit_only else "/another")
+    assert [c[0] for c in calls[2:]] == (["submit", "close"] if submit_only else ["run"])
     assert "Run ID: run-123" in capsys.readouterr().out
 
 

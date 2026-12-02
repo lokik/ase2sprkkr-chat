@@ -47,10 +47,14 @@ def test_closing_unmaterialized_plan_does_not_modify_existing_files(tmp_path):
 
 
 def test_temporary_file_paths_are_chosen_before_creation(tmp_path):
-    plan = _calculator(tmp_path).plan(input_file=False, potential_file=False, output_file=False)
+    calculator = _calculator(tmp_path)
+    plan = calculator.plan(input_file=False, potential_file=False, output_file=False)
     paths = tuple(map(Path, plan.written_inputs))
     try:
         assert len(paths) == 2
+        runner = plan.create_run(profile=calculator.profile)
+        assert not any(path.exists() for path in paths)
+        runner.close()
         assert not any(path.exists() for path in paths)
         prepared = plan.prepare()
         assert prepared.temporary_potential
