@@ -44,16 +44,6 @@ def _task_source(schema, name):
     )
 
 
-def test_standard_task_comes_from_input_parameters_definition():
-    schema = InputParameters.input_parameters_registry["SCF"]
-    task = InputParameters.task_registry["SCF"]
-
-    assert schema._task_definition is task
-    assert task.input_parameters_definition_name == "SCF"
-    assert InputParameters.input_parameters_registry.definition_for_task(task) is schema
-    assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
-
-
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     schema = InputParameters.input_parameters_registry["ARPES"]
     spleed = InputParameters.create("SPLEED")
@@ -72,6 +62,11 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     assert spleed.task_name == "ARPES"
     assert spleed.task_definition is InputParameters.task_registry.task_for_parameters(spleed)
     assert spleed.task_definition.name == "ARPES"
+    with pytest.raises(RuntimeError, match="change_task"):
+        spleed.task_definition_required()
+    spleed.change_task("ARPES")
+    assert spleed._definition is schema
+    assert spleed.task_definition_required().name == "ARPES"
 
 
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
@@ -115,6 +110,11 @@ def test_input_and_task_registry_namespaces_are_distinct():
 
 def test_input_parameters_factory_entry_points():
     scf_schema = InputParameters.definition("SCF")
+    task = InputParameters.task_registry["SCF"]
+    assert scf_schema._task_definition is task
+    assert task.input_parameters_definition_name == "SCF"
+    assert InputParameters.input_parameters_registry.definition_for_task(task) is scf_schema
+    assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
 
     from_definition = InputParameters.for_definition("SCF")
     assert from_definition._definition is scf_schema
@@ -195,15 +195,10 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert parameters.ENERGY.EMIN.is_set()
 
 
-def test_jxc_without_result_keeps_normal_emin_default():
-    parameters = InputParameters.create("JXC")
-
-    assert parameters.ENERGY.EMIN() == -0.2
-    assert not parameters.ENERGY.EMIN.is_set()
-
-
 def test_instance_default_can_be_cleared():
     parameters = InputParameters.create("JXC")
+    assert parameters.ENERGY.EMIN() == -0.2
+    assert not parameters.ENERGY.EMIN.is_set()
     parameters.ENERGY.EMIN.set_default(-0.35)
 
     assert parameters.ENERGY.EMIN() == -0.35
