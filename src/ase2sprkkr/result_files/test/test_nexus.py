@@ -183,6 +183,20 @@ def test_native_spectrum_export(tmp_path, filename, mode):
     spc = ResultFile.from_file(str(source), try_only="spc")
     assert spc.MODE() == mode
     assert spc.RAW_DATA().shape[1] == (7 if mode == "kx_ky" else 8)
+    if filename == "WSe2_ARPES.spc":
+        # At fixed theta, the free-electron dispersion independently fixes k units.
+        assert spc.NP() == 1
+        # The NT points at each energy have the same polar angles.
+        last_angle_per_energy = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
+        assert np.allclose(last_angle_per_energy[:, 0], 20)
+        angle = np.deg2rad(last_angle_per_energy[:, 0])
+        k_parallel = last_angle_per_energy[:, 6]
+        kinetic_energy = 3.80998212 * (k_parallel / np.sin(angle))**2
+        initial_energy = last_angle_per_energy[:, 1]
+        slope = np.polyfit(initial_energy, kinetic_energy, 1)[0]
+        assert slope == pytest.approx(1.0, abs=0.002)
+        # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
+        assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
     out = tmp_path / "native.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
         spc.to_nexus(out)
@@ -205,32 +219,6 @@ def test_independent_nexus_reader(tmp_path):
         write_arpes_nexus(SPC("kx_ky",2),dest)
     with nxopen(str(dest)) as root:
         assert root.get_default().nxsignal.shape==(2,3)
-
-
-
-def test_no_physics_reconstructed_from_input(tmp_path):
-    """Original vectors are provenance; export must not recalculate K coordinates."""
-    class Value:
-        def __init__(self,value): self.value=value
-        def __call__(self): return self.value
-    class Group:
-        def __init__(self,**values):
-            for name,value in values.items(): setattr(self,name,Value(value))
-    class Parameters:
-        SPEC_EL=Group(KA=[.3,.4],K1=[1.5,0.],K2=[.5,2.],NK1=3,NK2=2)
-        def to_string(self,*,validate): return "TASK ARPES"
-    path=tmp_path/"native.nxs"
-    write_arpes_nexus(SPC("kx_ky",2),path,input_parameters=Parameters())
-    with h5py.File(path) as f:
-        spec=f["entry/calculation/original_input/SPEC_EL"]
-        np.testing.assert_array_equal(spec["KA"],[.3,.4])
-        np.testing.assert_array_equal(spec["K1"],[1.5,0.])
-        np.testing.assert_array_equal(spec["K2"],[.5,2.])
-        assert spec["NK1"][()]==3
-        assert spec["NK2"][()]==2
-        data=f["entry/data"]
-        assert "k_basis" not in data
-        assert data.attrs["scan_definition"]=="../calculation/original_input/SPEC_EL"
 
 
 
@@ -437,58 +425,6 @@ def test_three_dimensional_physical_coordinates_are_default(tmp_path):
         np.testing.assert_array_equal(data["theta"], spc.THETA())
 
 
-def test_extended_scan_provenance(tmp_path):
-    class Opt:
-        def __init__(self, value): self.value = value
-        def __call__(self): return self.value
-    class Sect:
-        def __init__(self, **options):
-            for key, value in options.items():
-                setattr(self, key, Opt(value))
-    class Parameters:
-        TASK = Sect(INPVER=1, STRVER=1, IQ_AT_SURF=2)
-        SPEC_EL = Sect(K3=[1., 0.], K4=[0., 1.], NK3=7, NK4=8,
-                       TYP=3, ISTR=[1, 2], POL0=[0, 0, 1])
-        SPEC_STR = Sect(NLAT_G_VEC=57, TRANSP_BAR=False)
-        def to_string(self, *, validate): return "TASK ARPES"
-    write_arpes_nexus(SPC(), tmp_path / "provenance.nxs",
-                      input_parameters=Parameters())
-    with h5py.File(tmp_path / "provenance.nxs") as f:
-        original = f["entry/calculation/original_input"]
-        assert original["TASK/IQ_AT_SURF"][()] == 2
-        assert original["SPEC_EL/NK3"][()] == 7
-        assert original["SPEC_EL/NK4"][()] == 8
-        assert original["SPEC_EL/TYP"][()] == 3
-        np.testing.assert_array_equal(original["SPEC_EL/K3"], [1., 0.])
-        np.testing.assert_array_equal(original["SPEC_EL/K4"], [0., 1.])
-        assert original["SPEC_STR/NLAT_G_VEC"][()] == 57
-        assert not bool(original["SPEC_STR/TRANSP_BAR"][()])
-
-
-def test_native_wse2_k_parallel_physical_units_from_energy_dispersion():
-    """Energy spacing independently establishes 1/angstrom, not pi/angstrom.
-
-    At fixed theta, the free-electron relation yields
-    dE = (hbar^2 / 2m) * d(k_parallel^2) / sin(theta)^2.
-    This does not require knowing the photon energy or work function.
-    """
-    from ase2sprkkr.result_files import ResultFile
-    source = Path(__file__).resolve().parents[1] / "examples" / "WSe2_ARPES.spc"
-    spc = ResultFile.from_file(str(source), try_only="spc")
-    assert spc.NP() == 1
-    # The NT points at each energy have the same polar angles.
-    last_angle_per_energy = spc.RAW_DATA()[spc.NT() - 1::spc.NT()]
-    assert np.allclose(last_angle_per_energy[:, 0], 20)
-    angle = np.deg2rad(last_angle_per_energy[:, 0])
-    k_parallel = last_angle_per_energy[:, 6]
-    kinetic_energy = 3.80998212 * (k_parallel / np.sin(angle))**2
-    initial_energy = last_angle_per_energy[:, 1]
-    slope = np.polyfit(initial_energy, kinetic_energy, 1)[0]
-    assert slope == pytest.approx(1.0, abs=0.002)
-    # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
-    assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
-
-
 def test_export_metadata_provenance_and_native_header(tmp_path):
     """Labels, version provenance and native header must be recoverable."""
     from datetime import datetime
@@ -565,10 +501,12 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
             for name, value in values.items():
                 setattr(self, name, Opt(value))
     class Parameters:
-        TASK = Sect(INPVER=1, STRVER=1, MILLER_HKL=[1, 0, 0])
+        TASK = Sect(INPVER=1, STRVER=1, MILLER_HKL=[1, 0, 0], IQ_AT_SURF=2)
         ENERGY = Sect(EWORK_EV=4.5, IMV_FIN_EV=0.05)
         SPEC_PH = Sect(EPHOT=21.2, THETA=33., PHI=14., POL_P="P")
-        SPEC_EL = Sect(K1=[1., 0.], NK1=3)
+        SPEC_EL = Sect(KA=[.3,.4], K1=[1.5,0.], K2=[.5,2.], NK1=3, NK2=2,
+                       K3=[1.,0.], K4=[0.,1.], NK3=7, NK4=8, TYP=3, ISTR=[1,2], POL0=[0,0,1])
+        SPEC_STR = Sect(NLAT_G_VEC=57, TRANSP_BAR=False)
         def to_string(self, *, validate): return "TASK ARPES"
 
     dest = tmp_path / "input-metadata.nxs"
@@ -590,6 +528,18 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         assert original["SPEC_PH/EPHOT"].attrs["units"] == "eV"
         assert original["SPEC_PH/THETA"].attrs["units"] == "degree"
         assert original["SPEC_EL"].attrs["NX_class"] == "NXcollection"
+        spec = original["SPEC_EL"]
+        for key, expected in {"KA":[.3,.4], "K1":[1.5,0.], "K2":[.5,2.],
+                              "K3":[1.,0.], "K4":[0.,1.], "NK1":3, "NK2":2,
+                              "NK3":7, "NK4":8, "TYP":3}.items():
+            np.testing.assert_array_equal(spec[key], expected)
+        assert original["TASK/IQ_AT_SURF"][()] == 2
+        assert original["SPEC_STR/NLAT_G_VEC"][()] == 57
+        assert not bool(original["SPEC_STR/TRANSP_BAR"][()])
+        data = f["entry/data"]
+        assert data.attrs["scan_definition"] == "../calculation/original_input/SPEC_EL"
+        np.testing.assert_array_equal(data["k_x"], spc.KX()[0])
+        np.testing.assert_array_equal(data["k_y"], spc.KY()[:,0])
         assert "k_basis" not in f["entry/data"]
         assert list(f["entry/data"].attrs["axes"]) == ["k_y", "k_x"]
         assert list(f["entry/data/data"].dims[0]) == ["k_y"]
