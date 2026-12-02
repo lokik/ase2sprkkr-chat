@@ -218,24 +218,13 @@ def test_sparse_numbered():
         {"ENERGY": {"NE": as_array(1), "Ime": {1: 0.4, 5: 0.8}}},
     )
     check_invalid("ENERGY NE=1 Ime=0.5 Ime=2.0")
-    check_parse(
-        "ENERGY NE=1 Ime=0.5 Ime1=0.4 Ime5=0.8",
-        {
-            "ENERGY": {
-                "NE": as_array(1),
-                "Ime": {"def": 0.5, 1: 0.4, 5: 0.8},
-            }
-        },
-    )
-
     parameters = definition.read_from_file(
         io.StringIO("ENERGY NE=1 Ime=0.5 Ime1=0.4 Ime5=0.8")
     )
     assert parameters.ENERGY.Ime() == 0.5
     assert parameters.ENERGY.Ime[5] == 0.8
     assert_equal(parameters.ENERGY.Ime[:], [0.4, 0.5, 0.5, 0.5, 0.8])
-    assert parameters.ENERGY.Ime.as_dict() == {"def": 0.5, 1: 0.4, 5: 0.8}
-    assert parameters.ENERGY.Ime(all_values=True) == {"def": 0.5, 1: 0.4, 5: 0.8}
+    assert parameters.ENERGY.Ime.as_dict() == parameters.ENERGY.Ime(all_values=True) == {"def": 0.5, 1: 0.4, 5: 0.8}
 
     parameters.ENERGY.Ime[1] = 0.7
     parameters.ENERGY.Ime[9] = 0.9
@@ -243,21 +232,17 @@ def test_sparse_numbered():
         "ENERGY GRID={3} NE={1} Ime=0.5 Ime1=0.7 Ime5=0.8 Ime9=0.9"
     )
 
-    parameters.ENERGY.Ime[[1, 4, 9]] = 0.2
-    assert_equal(parameters.ENERGY.Ime[1, 5, 9], [0.2, 0.8, 0.2])
     parameters.ENERGY.Ime[[1, 4, 9]] = 0.3
+    assert_equal(parameters.ENERGY.Ime[1, 5, 9], [0.3, 0.8, 0.3])
     assert_equal(parameters.ENERGY.Ime[[1, 5, 9]], [0.3, 0.8, 0.3])
     parameters.ENERGY.Ime[5:9] = 0.2
     assert_equal(parameters.ENERGY.Ime[5:10], [0.2, 0.2, 0.2, 0.2, 0.3])
 
-    with pytest.raises(KeyError):
-        _ = parameters.ENERGY.Ime[5.0]
-    with pytest.raises(KeyError):
-        parameters.ENERGY.Ime[5.0] = 1
-    with pytest.raises(KeyError):
-        _ = parameters.ENERGY.Ime["5"]
-    with pytest.raises(KeyError):
-        parameters.ENERGY.Ime["5"] = 1
+    for invalid_index in (5.0, "5"):
+        with pytest.raises(KeyError):
+            _ = parameters.ENERGY.Ime[invalid_index]
+        with pytest.raises(KeyError):
+            parameters.ENERGY.Ime[invalid_index] = 1
 
     assert_equal(parameters.ENERGY.Ime[[1, 5, 9]], [0.3, 0.2, 0.3])
     parameters.ENERGY.Ime = {3: 5.0, "def": 3.0}

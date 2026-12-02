@@ -118,7 +118,12 @@ def test_is_required():
     with pytest.raises(DataValidityError):
         parameters.validate()
     energy = parameters.ENERGY
+    energy.E = 2
+    with pytest.raises(DataValidityError, match="F"):
+        energy.E = 1
+    assert energy.E() == 2
     energy.F = 2
+    energy.E = 1
     parameters.validate()
     with pytest.raises(DataValidityError):
         energy.F = None
@@ -192,6 +197,7 @@ def test_validators():
 
     with pytest.warns(DataValidityError, match="parse: VALUE must not be three"):
         invalid = root.read_from_string("CONTROL\n\tVALUE=3\n")
+    assert invalid.copy().CONTROL.VALUE() == 3
     with pytest.warns(DataValidityError, match="save: VALUE must not be three"):
         invalid.validate("save", report_invalid="warn")
     with pytest.warns(DataValidityError, match="save: VALUE must not be three"):
