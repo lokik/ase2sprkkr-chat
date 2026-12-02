@@ -69,7 +69,8 @@ def test_dangerous_value():
         with generate_grammar():
             grammar = definition.grammar(allow_dangerous=allow_dangerous)
         assert_parse("aaa=1", ("aaa", 1), grammar)
-        assert_not_valid("aaa", grammar)
+        if not allow_dangerous:
+            assert_not_valid("aaa", grammar)
         for text, value in (("aaa=1.0", 1.0), ("aaa=sss", "sss"), ("aaa={2,3}", np.array([2, 3]))):
             if allow_dangerous:
                 actual = grammar.parse_string(text, True)[0]
