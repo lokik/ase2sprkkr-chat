@@ -27,12 +27,7 @@ def test_single_point_unsafe(grid):
     p.ENERGY.NE.set([1])
     with pytest.raises(ERRORS, match="two energy"):
         p.validate("save")
-
-
-def test_grid_zero_single_point():
-    p = parameters()
     p.ENERGY.GRID.set([0])
-    p.ENERGY.NE.set([1])
     p.validate("save")
 
 
