@@ -246,9 +246,14 @@ class ResultLoader:
             # An explicitly named input remains registered for inspection.
             return
         if not explicit:
-            if (result._task_name is not None
-                    and parameters.task_name != result._task_name.upper()):
-                return
+            task = parameters.task_name
+            if result._task_name is not None and task != result._task_name.upper():
+                # Native TASK can identify a shared schema (e.g. BSF).
+                if ("TASK" not in parameters or "TASK" not in parameters.TASK
+                        or parameters.TASK.TASK() != result._task_name.upper()):
+                    return
+            if task is not None:
+                result._task_name = task.lower()
             item = result.files.add_file("input", filename)
         result.input_parameters = parameters
         item.set_attribution(FileAttribution.LIKELY, observed_version=FileVersion(identity))
