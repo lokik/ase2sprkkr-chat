@@ -145,8 +145,7 @@ class ScfResult(TaskResult):
     def start_potential(self):
         """Potential used as input for the SCF calculation."""
 
-        self.require_current_file(self.start_potential_filename)
-        return self._read_potential(self.start_potential_filename)
+        return self._load_potential(self.start_potential_filename, original_input=True)
 
     @property
     def any_potential(self):

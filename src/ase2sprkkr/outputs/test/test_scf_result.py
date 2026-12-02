@@ -195,7 +195,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
         prepared.close()
 
 
-def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path, monkeypatch):
+def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path):
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "host.pot"
     parameters.CONTROL.CLUTYPE = "embedded"
@@ -205,11 +205,9 @@ def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path, monke
 
     parameters.CONTROL.POTFIL_CLU = "cluster.pot"
     result = ScfResult(parameters, None, tmp_path)
-    verified = []
-    monkeypatch.setattr(result, "require_current_file", verified.append)
-    with pytest.raises(OSError):
-        result._read_potential(str(tmp_path / "cluster.pot"))
-    assert verified == [str(tmp_path / "host.pot")]
+    (tmp_path / "cluster.pot").touch()
+    with pytest.raises(OSError, match="host.pot"):
+        _ = result.start_potential
 
 
 def test_saving_existing_embedded_result_derives_native_settings(tmp_path, embedded_scf_result):
@@ -378,8 +376,10 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
     if changed == "host_before":
         host.write_bytes(host.read_bytes() + b"\n")
         outputs.append(FileEntry(host, version=FileVersion.capture(host)))
+    start = Path(result.start_potential_filename)
     result.file_manifest = FileManifest(
-        input_declarations=None, input_members=(FileEntry(host, version=original),),
+        input_declarations=None, input_members=(FileEntry(host, version=original),
+                                                FileEntry(start, version=FileVersion.capture(start))),
         outputs=OutputFiles(declarations=None, members=tuple(outputs), captured_at="recorded"),
     )
 
@@ -398,3 +398,7 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
     monkeypatch.setattr(loader, "potential", parse)
     with pytest.raises(OSError, match="Result file"):
         result.get_atoms(loader=loader)
+    if changed == "host_before":
+        # The start potential must use the original host, not a collected replacement.
+        with pytest.raises(OSError, match="host.pot"):
+            _ = result.start_potential

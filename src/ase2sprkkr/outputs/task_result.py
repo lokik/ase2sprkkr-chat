@@ -155,13 +155,6 @@ class TaskResult:
         self.require_current_file(path, original_input=True)
         return Potential.from_file(path, check_file_unchanged=True)
 
-    def _read_potential(self, filename):
-        if not self.is_embedded:
-            return Potential.from_file(filename)
-        from ..potentials.cluster_potentials import ClusterPotential
-
-        return ClusterPotential.from_file(filename, host=self.host_potential)
-
     def _input_potential_filename(self):
         """Native POTFIL used as input, independent of any produced file."""
         parameters = self.input_parameters
@@ -198,21 +191,25 @@ class TaskResult:
     def _interpret_potential(self, potential):
         return potential
 
-    def _load_result_potential(self, loader=None, *, atoms=False):
-        """Read and interpret native data under the result's provenance checks."""
-        filename = self.potential_filename
+    def _load_potential(self, filename, *, loader=None, atoms=False, original_input=False):
+        """Read a potential and verify the selected native sources around the read."""
         host = self.host_potential_filename if self.is_embedded else None
 
         def verify():
-            self.require_current_file(filename)
+            self.require_current_file(filename, original_input=original_input)
             if host is not None:
                 self.require_current_file(host, original_input=True)
 
         verify()
-        potential = self._interpret_potential(
-            self._read_potential(filename) if loader is None
-            else loader.potential(filename, host=host)
-        )
+        if loader is None:
+            from ..potentials.cluster_potentials import ClusterPotential
+            kind = ClusterPotential if host is not None else Potential
+            potential = kind.from_file(filename, host=self.host_potential if host is not None else None,
+                                       check_file_unchanged=True)
+        else:
+            potential = loader.potential(filename, host=host)
+        if not original_input:
+            potential = self._interpret_potential(potential)
         result = potential.atoms if atoms else potential
         verify()
         return result
@@ -220,7 +217,7 @@ class TaskResult:
     @cached_property
     def potential(self):
         """Scientifically interpreted potential belonging to this result."""
-        return self._load_result_potential()
+        return self._load_potential(self.potential_filename)
 
     def get_atoms(self, *, loader=None):
         """Return this result's atoms, optionally sharing raw parses via loader.
@@ -230,7 +227,7 @@ class TaskResult:
         """
         if loader is None:
             return self.potential.atoms
-        return self._load_result_potential(loader, atoms=True)
+        return self._load_potential(self.potential_filename, loader=loader, atoms=True)
 
     @property
     def any_potential(self):
