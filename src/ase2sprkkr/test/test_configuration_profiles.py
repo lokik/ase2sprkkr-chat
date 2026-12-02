@@ -5,7 +5,6 @@ import warnings
 import pytest
 
 from ase2sprkkr.configuration import definition
-from ase2sprkkr.configuration_yaml import apply_yaml_document
 from ase2sprkkr.profiles import ProfilesConfigurationContainer
 
 
@@ -129,31 +128,6 @@ def test_legacy_write_warning_is_emitted_once_at_external_caller(tmp_path):
         assert expected in message
 
 
-def test_persisted_legacy_profile_backs_deprecated_options():
-    config = fresh_config()
-
-    apply_yaml_document(
-        config,
-        {
-            "profiles": {
-                "legacy": {
-                    "mpi": 6,
-                    "mpi_warning": False,
-                    "executable_dir": "/opt/legacy",
-                    "executable_suffix": "_v",
-                }
-            }
-        },
-    )
-
-    assert config.running.mpi() == 6
-    assert config.running.mpi_warning() is False
-    assert config.executables.dir() == "/opt/legacy"
-    assert config.executables.suffix() == "_v"
-    with pytest.raises(TypeError, match="read-only"):
-        config.profiles["legacy"].mpi.set(2)
-
-
 def test_reserved_virtual_profile_names_cannot_be_added():
     config = fresh_config()
 
@@ -163,7 +137,8 @@ def test_reserved_virtual_profile_names_cannot_be_added():
         config.profiles.add("ase")
 
 
-def test_ase_profile_uses_common_profile_schema(monkeypatch):
+def test_ase_profile_uses_common_profile_schema(monkeypatch, tmp_path):
+    from ase2sprkkr.configuration_yaml import save_configuration_yaml, load_yaml_document
     external = ase_config(
         "/opt/sprkkr/kkrscf.mpi",
         mpi=8,
@@ -198,28 +173,24 @@ def test_ase_profile_uses_common_profile_schema(monkeypatch):
     assert profile.read_only is False
 
     assert "ase" not in (config.as_dict().get("profiles") or {})
+    path = tmp_path / "config.yaml"
+    save_configuration_yaml(config, path)
+    assert "ase" not in (load_yaml_document(path).get("profiles") or {})
 
 
-@pytest.mark.parametrize(
-    "command",
-    (
-        "mpirun -n 8 /opt/sprkkr/kkrscf",
-        "srun /opt/sprkkr/kkrscf",
-        "/opt/sprkkr/kkrspec",
-        "/opt/sprkkr/{}.mpi",
-    ),
-)
-def test_ase_profile_rejects_noncanonical_command(monkeypatch, command):
+@pytest.mark.parametrize("command", (
+    "mpirun -n 8 /opt/sprkkr/kkrscf", "srun /opt/sprkkr/kkrscf",
+    "/opt/sprkkr/kkrspec", "/opt/sprkkr/{}.mpi",
+))
+def test_ase_command_rejected_by_both_profile_entry_points(monkeypatch, command):
+    from ase2sprkkr.sprkkr.profile import profile_from_ase_command
+
     external = ase_config(command)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = fresh_config()
-
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config", staticmethod(lambda: external))
     with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
-        config.profiles["ase"].configuration_profile()
+        fresh_config().profiles["ase"].configuration_profile()
+    with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
+        profile_from_ase_command(command)
 
 
 def test_ase_profile_reuses_common_validation(monkeypatch):

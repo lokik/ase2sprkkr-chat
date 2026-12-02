@@ -91,6 +91,7 @@ def test_yaml_persists_legacy_backing_profile(tmp_path):
         config.running.mpi.set(8)
     config.running.mpi_warning.set(False)
     config.executables.dir.set("/opt/legacy")
+    config.executables.suffix.set("_v")
 
     save_configuration_yaml(config, path)
     data = load_yaml_document(path)
@@ -99,6 +100,7 @@ def test_yaml_persists_legacy_backing_profile(tmp_path):
         "mpi": 8,
         "mpi_warning": False,
         "executable_dir": "/opt/legacy",
+        "executable_suffix": "_v",
     }
     assert "running" not in data or "mpi" not in data["running"]
     assert "running" not in data or "mpi_warning" not in data["running"]
@@ -109,6 +111,7 @@ def test_yaml_persists_legacy_backing_profile(tmp_path):
     assert loaded.running.mpi() == 8
     assert loaded.running.mpi_warning() is False
     assert loaded.executables.dir() == "/opt/legacy"
+    assert loaded.executables.suffix() == "_v"
     with pytest.raises(TypeError, match="read-only"):
         loaded.profiles["legacy"].mpi.set(2)
 
@@ -128,29 +131,6 @@ def test_set_permanent_writes_typed_yaml_and_preserves_comments(tmp_path, monkey
     assert data["nomad"]["token"] == "new"
     text = path.read_text(encoding="utf8")
     assert "# keep me" in text and "# token comment" in text
-
-
-def test_yaml_does_not_persist_ase_profile(tmp_path, monkeypatch):
-    import configparser
-    from types import SimpleNamespace
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-
-    parser = configparser.ConfigParser()
-    parser["sprkkr"] = {"command": "sprkkr"}
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: SimpleNamespace(parser=parser)),
-    )
-
-    path = tmp_path / "config.yaml"
-    config = fresh_config()
-    assert "ase" in config.profiles
-
-    save_configuration_yaml(config, path)
-    data = load_yaml_document(path)
-
-    assert "ase" not in (data.get("profiles") or {})
 
 
 def test_yaml_save_preserves_comments(tmp_path):
@@ -237,42 +217,15 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
     }
 
 
-def test_clean_legacy_configuration_removes_top_level_assignments(tmp_path):
+@pytest.mark.parametrize("dynamic", (False, True))
+def test_clean_legacy_configuration_removes_only_top_level_assignments(tmp_path, dynamic):
     path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "\n"
-        "# MPI configuration\n"
-        "config.running.mpi = [\n"
-        "    'mpirun',\n"
-        "    '-n',\n"
-        "    '4',\n"
-        "]\n"
-        "\n"
-        "value = 42\n",
-        encoding="utf8",
-    )
-
+    prefix = "from ase2sprkkr.configuration import config\n"
+    body = "if enabled:\n    config.running.mpi = 8\n" if dynamic else "value = 42\n"
+    path.write_text(prefix + "\n# MPI configuration\nconfig.running.mpi = [\n    'mpirun', '-n', '4',\n]\n\n" + body)
     assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.running.mpi" not in text
+    text = path.read_text()
+    assert "config.running.mpi = [" not in text
     assert "# MPI configuration" not in text
-    assert "from ase2sprkkr.configuration import config" not in text
-    assert "value = 42" in text
-
-
-def test_clean_legacy_configuration_keeps_dynamic_config_use(tmp_path):
-    path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "config.executables.dir = '/opt/sprkkr'\n"
-        "if enabled:\n"
-        "    config.running.mpi = 8\n",
-        encoding="utf8",
-    )
-
-    assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.executables.dir" not in text
-    assert "from ase2sprkkr.configuration import config" in text
-    assert "config.running.mpi = 8" in text
+    assert (prefix in text) is dynamic
+    assert body in text

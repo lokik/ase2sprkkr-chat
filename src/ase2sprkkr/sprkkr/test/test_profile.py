@@ -171,20 +171,6 @@ def test_profiles_with_same_backend_share_endpoint_identity():
     assert local.backend_config == unused.backend_config
 
 
-@pytest.mark.parametrize(
-    "command",
-    (
-        "mpirun -n 8 /opt/sprkkr/kkrscf",
-        "srun /opt/sprkkr/kkrscf",
-        "/opt/sprkkr/kkrspec",
-        "/opt/sprkkr/{}.mpi",
-    ),
-)
-def test_ase_command_requires_direct_kkrscf(command):
-    with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
-        profile_from_ase_command(command)
-
-
 def test_profile_identity_survives_default_resolution_and_overrides():
     config = definition.create_object()
     config.profiles.set({

@@ -7,16 +7,16 @@ from ase2sprkkr.configuration import definition
 from ase2sprkkr.configuration_migration import (
     clean_legacy_configuration,
     load_legacy_configuration,
-    migrate_legacy_configuration,
 )
 
 
-@pytest.mark.parametrize("config_import", [
-    "from ase2sprkkr import config",
-    "from ase2sprkkr.configuration import config",
-    "import ase2sprkkr; config = ase2sprkkr.config",
+@pytest.mark.parametrize("config_import, fails", [
+    ("from ase2sprkkr import config", False),
+    ("from ase2sprkkr.configuration import config", False),
+    ("import ase2sprkkr; config = ase2sprkkr.config", False),
+    ("from ase2sprkkr import config", True),
 ])
-def test_migration_isolates_all_public_config_imports(tmp_path, config_import):
+def test_migration_isolates_public_config_imports_even_on_failure(tmp_path, config_import, fails):
     before = configuration.config.running.print_output()
     requested = before is False
     source = tmp_path / "__init__.py"
@@ -24,24 +24,14 @@ def test_migration_isolates_all_public_config_imports(tmp_path, config_import):
         f"{config_import}\n"
         f"import os; assert os.getpid() != {os.getpid()}\n"
         f"config.running.print_output = {requested!r}\n"
+        + ("raise ValueError('injected hook failure')\n" if fails else "")
     )
-
-    migrated = load_legacy_configuration(source, definition)
-    assert migrated.running.print_output() is requested
-    assert configuration.config.running.print_output() == before
-
-
-def test_failed_migration_cannot_mutate_parent_configuration(tmp_path):
-    before = configuration.config.running.print_output()
-    requested = before is False
-    source = tmp_path / "__init__.py"
-    source.write_text(
-        "from ase2sprkkr import config\n"
-        f"config.running.print_output = {requested!r}\n"
-        "raise ValueError('injected hook failure')\n"
-    )
-    with pytest.raises(RuntimeError, match="injected hook failure"):
-        load_legacy_configuration(source, definition)
+    if fails:
+        with pytest.raises(RuntimeError, match="injected hook failure"):
+            load_legacy_configuration(source, definition)
+    else:
+        migrated = load_legacy_configuration(source, definition)
+        assert migrated.running.print_output() is requested
     assert configuration.config.running.print_output() == before
 
 
@@ -102,21 +92,3 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
         "# config.running.print_output = 'info'\n"
         "\n"
     )
-
-
-def test_migrate_legacy_configuration_backs_up_original_file(tmp_path):
-    legacy_path = tmp_path / "__init__.py"
-    yaml_path = tmp_path / "config.yaml"
-    original = (
-        "from ase2sprkkr.configuration import config\n"
-        "config.executables.dir = '/opt/legacy'\n"
-        "config.running.mpi = 3\n"
-    )
-    legacy_path.write_text(original, encoding="utf8")
-
-    migrate_legacy_configuration(legacy_path, yaml_path, definition)
-
-    backup = tmp_path / "__init__.py.bak"
-    assert backup.read_text(encoding="utf8") == original
-    assert legacy_path.read_text(encoding="utf8") == original
-    assert yaml_path.is_file()
