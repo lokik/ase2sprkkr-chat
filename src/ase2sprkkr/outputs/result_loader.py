@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import wraps
+from heapq import heapify, heappop
 import os
 import warnings
 from pathlib import Path
@@ -183,16 +184,18 @@ class ResultLoader:
                 found.append(output)
         return tuple(found)
 
-    def _newest(self, paths):
+    def _newest_first(self, paths):
+        """Yield unambiguous candidates from one set of observed timestamps."""
         try:
-            versions = [(self.file_operations.fingerprint(p).mtime_ns, p) for p in set(paths)]
+            versions = [(-self.file_operations.fingerprint(p).mtime_ns, p) for p in paths]
         except OSError:
-            return None
-        if not versions:
-            return None
-        newest = max(t for t, _ in versions)
-        matches = [p for t, p in versions if t == newest]
-        return matches[0] if len(matches) == 1 else None
+            return
+        heapify(versions)
+        while versions:
+            timestamp, path = heappop(versions)
+            if versions and versions[0][0] == timestamp:
+                return  # Tied mtimes are insufficient provenance.
+            yield path
 
     def _discover_input(self, result):
         """Attach the native input and its own parsed data to a result.
@@ -351,7 +354,7 @@ class ResultLoader:
         candidates.add(output)
         if len(candidates) == 1:
             status, evidence, owner = FileAttribution.LIKELY, "output_or_input_reference", None
-        elif (newest := self._newest(candidates)) is None:
+        elif (newest := next(self._newest_first(candidates), None)) is None:
             status, evidence, owner = FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None
         elif newest != output:
             status, evidence, owner = FileAttribution.NOT_THIS_RESULT, "newer_scf_stdout", newest
@@ -412,12 +415,7 @@ class ResultLoader:
             potential = Path(result.potential_filename).resolve()
         except _POTENTIAL_DISCOVERY_ERRORS:
             return None
-        candidates = set(self.scf_claims(source.parent, potential))
-        while candidates:
-            match = self._newest(candidates)
-            if match is None:
-                return None  # tied mtimes are insufficient provenance
-            candidates.remove(match)
+        for match in self._newest_first(self.scf_claims(source.parent, potential)):
             try:
                 companion = self.load_file(match)
             except _COMPANION_READ_ERRORS:
