@@ -97,7 +97,7 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert older.files["converged"].attributed_to == second.resolve()
     assert older.files["converged"].attribution_evidence == "newer_scf_stdout"
     assert older.files["converged"].recorded_version is None
-    assert newer.files["converged"].attribution is FileAttribution.LIKELY
+    assert newer.files["converged"].attribution_details() == (FileAttribution.LIKELY, "import_manifest")
     assert dos.files["potential"].attribution is FileAttribution.LIKELY
     with pytest.raises(OSError, match="Result file"):
         older.require_current_file(potential)
@@ -164,28 +164,6 @@ def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch)
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
     potential.write_text("original")
     assert option.attribution is FileAttribution.VERIFIED
-
-
-def test_file_attribution_reset_when_repointed(tmp_path):
-    (tmp_path / "old.pot").write_text("old")
-    (tmp_path / "other.pot").write_text("other")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    file = result.files.add_file("potential", "old.pot")
-    file.set_attribution(FileAttribution.LIKELY, evidence="native_input")
-    assert result.files.add_file("potential", "old.pot") is file
-    assert file.attribution is FileAttribution.LIKELY
-    # The option already stores a canonical absolute FilePath. A second
-    # registration with a different spelling of the *same* path is not a
-    # change of file identity and must preserve the association.
-    result.files.add_file("potential", str(tmp_path / "old.pot"))
-    assert file.attribution is FileAttribution.LIKELY
-    result.files.add_file("potential", "other.pot")
-    assert file.attribution is FileAttribution.UNKNOWN
-    file.set_attribution(FileAttribution.LIKELY, evidence="repointed")
-    file.set(str(tmp_path / "other.pot"))
-    assert file.attribution is FileAttribution.LIKELY
-    file.set("third.pot")
-    assert file.attribution is FileAttribution.UNKNOWN
 
 
 def test_batch_preserves_good_results_after_one_bad_file(tmp_path, monkeypatch):

@@ -144,18 +144,11 @@ class OutputFileOption(OutputOption):
 
         def __init__(self, option):
             super().__init__(option)
-            self.attribution = option._file_attribution
-            self.evidence = option._file_attribution_evidence
-            self.observed = option.observed_version
-            self.attributed_to = option.attributed_to
+            self.evidence = option._file_evidence
 
         def rollback(self):
             super().rollback()
-            self.option.set_attribution(
-                self.attribution, evidence=self.evidence,
-                observed_version=self.observed,
-                attributed_to=self.attributed_to,
-            )
+            self.option._file_evidence = self.evidence
 
     def stage(self, transaction, value, **kwargs):
         """Invalidate evidence on every pathname change, including bulk edits."""
@@ -166,10 +159,11 @@ class OutputFileOption(OutputOption):
         return changed
 
     def _rejected_attribution(self):
-        if self._file_attribution is FileAttribution.NOT_THIS_RESULT:
-            return self._file_attribution, self._file_attribution_evidence
-        if self._file_attribution_evidence == "scf_mtime_tie_or_unreadable":
-            return FileAttribution.UNKNOWN, self._file_attribution_evidence
+        attribution, evidence, _, _ = self._file_evidence
+        if attribution is FileAttribution.NOT_THIS_RESULT:
+            return attribution, evidence
+        if evidence == "scf_mtime_tie_or_unreadable":
+            return FileAttribution.UNKNOWN, evidence
         return None
 
     def _assess_file(self):
@@ -179,6 +173,7 @@ class OutputFileOption(OutputOption):
         owner = self._container.result
         manifest = result_file_manifest(owner) if owner is not None else None
         recorded = self._version_from_manifest(manifest)
+        original, evidence, observed, _ = self._file_evidence
         rejected = self._rejected_attribution()
         if recorded is None:
             if rejected:
@@ -186,7 +181,7 @@ class OutputFileOption(OutputOption):
             if manifest is not None or (owner is not None and owner.run_record is not None):
                 return FileAttribution.UNKNOWN, "not_in_manifest", None
 
-        expected = recorded if recorded is not None else self.observed_version
+        expected = recorded if recorded is not None else observed
         if expected is not None and expected.fingerprint is not None and not stat.S_ISREG(expected.fingerprint.mode):
             return FileAttribution.UNKNOWN, "not_regular_file", None
         try:
@@ -209,11 +204,10 @@ class OutputFileOption(OutputOption):
                                 (FileAttribution.VERIFIED, "run_manifest_digest", fingerprint))
                     if rejected:
                         return (*rejected, None)
-                    return FileAttribution.LIKELY, self._file_attribution_evidence or (
+                    return FileAttribution.LIKELY, evidence or (
                         "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), fingerprint
-                original = self._file_attribution
                 return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
-                        self._file_attribution_evidence, fingerprint)
+                        evidence, fingerprint)
             reason = "missing"
         if recorded is None:
             reason = "observed_version_changed" if expected is not None else "missing"
@@ -239,7 +233,7 @@ class OutputFileOption(OutputOption):
     @property
     def attributed_to(self):
         """Other SCF output identified as the likely source of these bytes."""
-        return self._file_attributed_to
+        return self._file_evidence[3]
 
     @property
     def recorded_version(self):
@@ -259,7 +253,7 @@ class OutputFileOption(OutputOption):
     @property
     def observed_version(self):
         """Version captured at import, not proof of original-run identity."""
-        return self._file_observed_version
+        return self._file_evidence[2]
 
     def set_attribution(
         self, attribution, *, evidence=None,
@@ -267,10 +261,7 @@ class OutputFileOption(OutputOption):
     ):
         if not isinstance(attribution, FileAttribution):
             raise TypeError("attribution must be a FileAttribution")
-        self._file_attribution = attribution
-        self._file_attribution_evidence = evidence
-        self._file_observed_version = observed_version
-        self._file_attributed_to = attributed_to
+        self._file_evidence = (attribution, evidence, observed_version, attributed_to)
         return self
 
     def clear_attribution(self):

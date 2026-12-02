@@ -232,6 +232,9 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
     option = result.files.add_file("curve", old)
     option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
     assert option.is_current()
+    assert result.files.add_file(option.name, str(old)) is option
+    option.set(old.name)
+    assert option.observed_version is observed
 
     def change():
         # A section mutation calls stage(), not OutputFileOption.set().
