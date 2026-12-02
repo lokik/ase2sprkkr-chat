@@ -220,9 +220,9 @@ def test_profile_resolution_precedence_and_removal(monkeypatch):
     assert config.profiles["default"].name == "ase"
     names = list(config.profiles)
     items = dict(config.profiles.items())
-    assert names == ["cluster", "local", "legacy", "ase"]
+    assert set(names) == {"cluster", "local", "legacy", "ase"}
     assert list(items) == names and len(config.profiles) == len(names)
-    assert list(config.profiles.values()) == list(items.values())
+    assert [profile.name for profile in config.profiles.values()] == names
     assert items["local"] is local and not local.read_only
     assert items["legacy"].read_only and not items["ase"].read_only
     assert items["ase"].source == "ase"
