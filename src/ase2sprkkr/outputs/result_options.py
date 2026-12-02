@@ -166,8 +166,10 @@ class OutputFileOption(OutputOption):
         return changed
 
     def _rejected_attribution(self):
-        if self._file_attribution is FileAttribution.NOT_THIS_RESULT or self._file_attribution_evidence == "scf_mtime_tie_or_unreadable":
+        if self._file_attribution is FileAttribution.NOT_THIS_RESULT:
             return self._file_attribution, self._file_attribution_evidence
+        if self._file_attribution_evidence == "scf_mtime_tie_or_unreadable":
+            return FileAttribution.UNKNOWN, self._file_attribution_evidence
         return None
 
     def _assess_file(self):

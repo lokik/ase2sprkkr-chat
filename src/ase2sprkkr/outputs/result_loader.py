@@ -352,7 +352,7 @@ class ResultLoader:
             return  # A tracked result without a manifest cannot adopt external bytes.
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
-        versions = {Path(result.directory, path).expanduser().absolute(): version
+        versions = {Path(os.path.abspath(Path(result.directory, Path(path).expanduser()))): version
                     for path, version in (result_files or {}).items()}
         if output is not None and output_version is not None:
             versions[output] = output_version
@@ -366,22 +366,22 @@ class ResultLoader:
         sources, excluded = {}, set()
         for name, item in result.files.items().items():
             try:
-                path = Path(item.path()).expanduser().absolute()
+                path = Path(os.path.abspath(Path(item.path()).expanduser()))
             except (OSError, ValueError):
                 continue
-            observed = versions.get(path, item.observed_version)
-            if observed is not None:
-                if not observed.is_current(path):
+            if path not in sources:
+                observed = versions.get(path, item.observed_version)
+                if observed is None:
+                    observed = self._observe_source(path)
+                elif not observed.is_current(path):
                     raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
-            else:
-                observed = self._observe_source(path)
-            sources[path] = observed
+                sources[path] = versions[path] = observed
+            observed = sources[path]
             if item._rejected_attribution():
                 excluded.add(path)
             elif observed.fingerprint is None:
                 item.set_attribution(FileAttribution.UNKNOWN, evidence="missing")
             else:
-                versions[path] = observed
                 item.set_attribution(FileAttribution.LIKELY, observed_version=observed,
                                      evidence="output_or_input_reference")
 
@@ -396,7 +396,7 @@ class ResultLoader:
                 item.set_attribution(status, evidence=evidence, attributed_to=owner,
                                      observed_version=item.observed_version)
                 if item._rejected_attribution():
-                    excluded.add(Path(item.path()).absolute())
+                    excluded.add(Path(os.path.abspath(item.path())))
         result.file_manifest = capture_local_manifest(
             selection, versions=versions, excluded=excluded,
         )
@@ -471,7 +471,7 @@ class ResultLoader:
         """Assemble an existing result, or reuse its recorded manifest."""
         if output_path is None and "output" in result.files:
             output_path = result.path_to("output")
-        path = None if output_path is None else Path(result.directory, output_path).expanduser().absolute()
+        path = None if output_path is None else Path(os.path.abspath(Path(result.directory, Path(output_path).expanduser())))
         self._associate(result, path, output_version=output_version,
                         potential_path=potential_path, result_files=result_files)
         return result

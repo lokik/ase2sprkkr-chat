@@ -70,12 +70,14 @@ def test_sfn_role_tracks_generation(tmp_path):
 
 def test_provided_versions_are_reused(tmp_path):
     from kkrunner.files import FileVersion
+    from ase2sprkkr.outputs import ResultLoader
 
     result = _result(tmp_path)
     out = tmp_path / "run.out"
-    version = FileVersion.capture(out)
+    version = FileVersion.capture(out, require_digest=True)
     manifest = result.to_file_manifest(output_version=version)
     assert manifest.outputs.stdout.version is version
+    assert ResultLoader().associate_result(result).file_manifest is manifest
 
     out.write_text("overwritten", encoding="utf-8")
     assert manifest.outputs.state is FileState.OVERWRITTEN
@@ -104,6 +106,7 @@ def test_effective_task_declarations_supply_unlisted_outputs(tmp_path):
         "run.out", "Fe_DOS.dos",
     }
     assert result.result_values["DOS"].path() == str(tmp_path / "Fe_DOS.dos")
+    assert result.to_file_manifest() is materialized
 
 
 def test_task_cache_and_optional_output_pattern_are_resolved(tmp_path):

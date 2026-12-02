@@ -1,8 +1,6 @@
 """SPR-KKR output readers and project-result reconstruction helpers."""
 
-from .file_provenance import (
-    result_file_version,
-)
+from .file_provenance import result_file_version
 from .output_detection import looks_like_scf_output
 from .output_only_result import OutputOnlyResult
 from .project_results import (
