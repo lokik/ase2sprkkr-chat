@@ -237,11 +237,11 @@ def test_parse_result_file_rejects_foreign_file_option(tmp_path):
         owner.parse_result_file(foreign)
 
 
-@pytest.mark.parametrize("source", ("none", "provided", "lazy", "replaced"))
+@pytest.mark.parametrize("source", ("none", "provided", "lazy", "replaced", "registered", "overwritten"))
 def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatch, source):
     from ase2sprkkr import InputParameters, result_files
 
-    initial = InputParameters.create("ARPES") if source != "none" else None
+    initial = InputParameters.create("ARPES") if source in ("provided", "lazy", "replaced") else None
     native = tmp_path / "run.inp"
     native.write_text("native input")
     result = TaskResult(initial if source != "lazy" else None, None, tmp_path,
@@ -253,7 +253,8 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     expected = InputParameters.create("ARPES") if source == "replaced" else initial
     if source == "replaced":
         result.input_parameters = expected
-    native.unlink()
+    if source not in ("registered", "overwritten"):
+        native.unlink()
 
     spectrum = tmp_path / "data.agr"
     spectrum.touch()
@@ -262,6 +263,14 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     option.set_attribution(FileAttribution.LIKELY, observed_version=version)
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *args, **kwargs:
                         SimpleNamespace(to_nexus=lambda dest, **kw: (dest, kw)))
+    if source == "overwritten":
+        result.file_manifest = FileManifest(
+            input_path=native, input_declarations=None,
+            input_members=(FileEntry(native, version=FileVersion.capture(native, require_digest=True)),),
+            outputs=OutputFiles(declarations=None, members=(FileEntry(spectrum, version=version),),
+                                captured_at="2026-11-22T00:00:00+00:00"),
+        )
+        native.write_text("replacement input bytes")
     original_state = FileVersion.state
     checks = []
 
@@ -275,6 +284,8 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     kwargs = {"discover_input": False}
     if expected is not None:
         kwargs["input_parameters"] = expected
+    elif source == "registered":
+        kwargs["input_file"] = str(native)
     assert option.export_nexus(destination) == (destination, kwargs)
     assert checks == [str(spectrum)]
     if source == "provided":
