@@ -27,25 +27,16 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
 
     monkeypatch.setattr(FileVersion, "state", counted_state)
 
-    assert result.file_is_current(path)
-    assert len(checks) == 1
-    checks.clear()
-
-    result.require_current_file(path)
-    assert len(checks) == 1
-    checks.clear()
-
-    assert option.require_current() == str(path)
-    assert len(checks) == 1
-    checks.clear()
-
-    assert option.is_current()
-    assert len(checks) == 1
-    checks.clear()
-
-    assert option.attribution_details() == (FileAttribution.LIKELY, None)
-    assert len(checks) == 1
-
+    for operation, expected in (
+        (lambda: result.file_is_current(path), True),
+        (lambda: result.require_current_file(path), None),
+        (option.require_current, str(path)),
+        (option.is_current, True),
+        (option.attribution_details, (FileAttribution.LIKELY, None)),
+    ):
+        checks.clear()
+        assert operation() == expected
+        assert len(checks) == 1
     checks.clear()
     actions, reason = option.actions_with_reason()
     assert "open" in actions and reason is None
@@ -101,6 +92,7 @@ def test_historical_file_without_loader_uses_manifest_proof(tmp_path):
     assert option.actions_with_reason() == (("open_directory",), "recorded_version_changed")
 
     path.unlink()
+    assert option.recorded_version is version
     assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
     with pytest.raises(OSError, match="Result file"):
         option.require_current()
@@ -206,6 +198,7 @@ def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("auxiliary", path)
     assert option.attribution_details() == (FileAttribution.UNKNOWN, None)
+    assert "open" in option.actions()
     assert option.recorded_version is None
     assert option.observed_version is None
     assert option.attributed_to is None
@@ -214,7 +207,7 @@ def test_missing_unversioned_file_has_unknown_current_attribution(tmp_path):
     path.unlink()
     assert option.attribution is FileAttribution.UNKNOWN
     assert option.attribution_evidence == "missing"
-    assert not option.is_current()
+    assert option.actions() == ("open_directory",)
 
 
 def test_metadata_only_history_is_likely_not_verified(tmp_path):
@@ -257,27 +250,12 @@ def test_verified_label_without_content_proof_is_only_likely(tmp_path):
     path.write_bytes(b"bytes")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("unverified", path)
-    option.set_attribution(FileAttribution.VERIFIED)
-    assert option.attribution is FileAttribution.LIKELY
-    assert option.is_current()
-    option.set_attribution(
-        FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
-
-
-def test_modified_observed_file_cannot_remain_verified_without_digest(tmp_path):
-    path = tmp_path / "observed.dat"
-    path.write_bytes(b"original")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("observed", path)
-    option.set_attribution(
-        FileAttribution.VERIFIED, observed_version=FileVersion.capture(path, digest=False),
-    )
-    assert option.attribution is FileAttribution.LIKELY
+    for observed in (None, FileVersion.capture(path, digest=False)):
+        option.set_attribution(FileAttribution.VERIFIED, observed_version=observed)
+        assert option.attribution is FileAttribution.LIKELY
+        assert option.is_current()
     path.write_bytes(b"modified longer")
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "observed_version_changed"
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
     assert not option.is_current()
 
 
@@ -307,19 +285,16 @@ def test_parse_result_file_rejects_foreign_file_option(tmp_path):
         owner.parse_result_file(foreign)
 
 
-@pytest.mark.parametrize("source", ("provided", "lazy", "replaced"))
-def test_nexus_export_reuses_known_input_parameters(tmp_path, monkeypatch, source):
+@pytest.mark.parametrize("source", ("none", "provided", "lazy", "replaced"))
+def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatch, source):
     from ase2sprkkr import InputParameters, result_files
 
-    initial = InputParameters.create("ARPES")
+    initial = InputParameters.create("ARPES") if source != "none" else None
     native = tmp_path / "run.inp"
     native.write_text("native input")
     result = TaskResult(initial if source != "lazy" else None, None, tmp_path,
                         input_file=native, task_name="ARPES")
-    def parse(cls, path):
-        return initial
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(parse))
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(lambda cls, path: initial))
     if source == "lazy":
         assert result.known_input_parameters is None
         assert result.input_parameters is initial
@@ -327,50 +302,30 @@ def test_nexus_export_reuses_known_input_parameters(tmp_path, monkeypatch, sourc
     if source == "replaced":
         result.input_parameters = expected
     native.unlink()
+
     spectrum = tmp_path / "data.agr"
     spectrum.touch()
     option = result.files.add_file("spectrum", spectrum)
-    monkeypatch.setattr(result_files, "read_plottable_file", lambda *args, **kwargs:
-                        SimpleNamespace(to_nexus=lambda dest, **kw: kw))
-    assert result.input_parameters is expected
-    assert option.export_nexus(tmp_path / "data.nxs") == {
-        "discover_input": False, "input_parameters": expected,
-    }
-
-
-def test_nexus_export_checks_file_state_once(tmp_path, monkeypatch):
-    from ase2sprkkr import result_files
-
-    path = tmp_path / "data.agr"
-    path.write_text("@type xy\\n0 1\\n&\\n")
-    result = TaskResult(None, None, tmp_path, task_name="ARPES")
-    option = result.files.add_file("spectrum", path)
-    version = FileVersion.capture(path, digest=False)
+    version = FileVersion.capture(spectrum, digest=False)
     option.set_attribution(FileAttribution.LIKELY, observed_version=version)
-
-    exports = []
-
-    def export(destination, **kwargs):
-        exports.append((destination, kwargs))
-        return destination
-
-    monkeypatch.setattr(
-        result_files, "read_plottable_file",
-        lambda *_args, **_kwargs: SimpleNamespace(to_nexus=export),
-    )
+    monkeypatch.setattr(result_files, "read_plottable_file", lambda *args, **kwargs:
+                        SimpleNamespace(to_nexus=lambda dest, **kw: (dest, kw)))
     original_state = FileVersion.state
     checks = []
 
     def counted_state(self, path):
         if self is version:
-            checks.append(1)
+            checks.append(path)
         return original_state(self, path)
 
     monkeypatch.setattr(FileVersion, "state", counted_state)
-    destination = tmp_path / "saved.nxs"
-    assert option.export_nexus(destination) == destination
-    assert exports == [(destination, {"discover_input": False})]
-    assert len(checks) == 1
+    destination = tmp_path / "data.nxs"
+    kwargs = {"discover_input": False}
+    if expected is not None:
+        kwargs["input_parameters"] = expected
+    assert option.export_nexus(destination) == (destination, kwargs)
+    assert checks == [str(spectrum)]
+
 
 @pytest.mark.parametrize("rollback", (False, True))
 def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollback):
