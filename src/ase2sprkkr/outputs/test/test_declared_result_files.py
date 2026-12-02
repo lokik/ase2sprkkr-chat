@@ -201,54 +201,29 @@ def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):
     assert list(imported_again.files.items()).count("Bloch-SF") == 1
 
 
-def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp_path):
+@pytest.mark.parametrize("registered", (False, True))
+def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp_path, registered):
     parameters = _parameters("JXC")
-    declared = parameters.output_files(str(tmp_path))
-    jij = next(
-        Path(x.pathname) for x in declared
-        if x.pathname.endswith("_XCPLTEN_Jij.dat")
-    )
-    plot_pattern = next(
-        x.pathname for x in declared
-        if "_XCPLTEN_Jij_" in x.pathname and ".agr" in x.pathname
-    )
+    jij = _declare_file(parameters, tmp_path, "_XCPLTEN_Jij.dat")
+    plot_pattern = next(x.pathname for x in parameters.output_files(str(tmp_path))
+                        if "_XCPLTEN_Jij_" in x.pathname and ".agr" in x.pathname)
     plot = Path(plot_pattern.replace("*", "Fe"))
     jij.write_bytes(b"couplings")
     plot.write_bytes(b"agr data")
-
-    # A historical file manifest needs the primary OUT as its provenance root.
     (tmp_path / "run.out").write_bytes(b"OUT")
-    result = JxcResult(
-        parameters, None, str(tmp_path), output_file="run.out", task_name="JXC",
-    )
-    # A parser-provided entry wins, even if the task also declares its path.
-    observed = result.files.add_file("jxc", str(jij), "jxc")
+    result = JxcResult(parameters, None, tmp_path, output_file="run.out", task_name="JXC")
+    observed = result.files.add_file("jxc", str(jij), "jxc") if registered else None
     with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)
         ResultLoader().associate_result(result)
-
-    assert result.files["jxc"] is observed
-    assert result.files[plot.name].path() == str(plot)
-    assert plot.name in result.output_values
-    assert "open" in result.output_values[plot.name].actions()
-    assert len([v for v in result.files.items().values() if v.path() == str(jij)]) == 1
-
-    manifest = result.file_manifest
-    assert str(plot) in {entry.local_path for entry in manifest.outputs.entries}
-
-
-def test_existing_unreported_jxc_data_keeps_public_accessor(tmp_path):
-    parameters = _parameters("JXC")
-    jij = next(
-        Path(x.pathname) for x in parameters.output_files(str(tmp_path))
-        if x.pathname.endswith("_XCPLTEN_Jij.dat")
-    )
-    jij.write_bytes(b"couplings")
-
-    result = JxcResult(parameters, None, str(tmp_path), task_name="JXC")
-    ResultLoader().associate_result(result)
     assert result.files["jxc"].path() == str(jij)
     assert result.output_values["jxc"].file_type == "jxc"
+    if registered:
+        assert result.files["jxc"] is observed
+    assert result.files[plot.name].path() == str(plot)
+    assert "open" in result.output_values[plot.name].actions()
+    assert sum(v.path() == str(jij) for v in result.files.items().values()) == 1
+    assert str(plot) in {entry.local_path for entry in result.file_manifest.outputs.entries}
 
 
 @pytest.mark.parametrize("task, file_type", [
