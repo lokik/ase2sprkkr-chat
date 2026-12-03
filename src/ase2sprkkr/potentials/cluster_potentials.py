@@ -48,12 +48,7 @@ def _host_potential(atoms):
 
 
 def _host_value(host, name, default):
-    value = host.SCF_INFO[name]()
-    if value is None:
-        return default
-    if isinstance(value, (list, tuple, np.ndarray)):
-        return value[-1] if len(value) else default
-    return value
+    return host.atoms.sprkkr_scf.get(name, default)
 
 
 class EmbeddedPotential(Potential):
@@ -163,7 +158,7 @@ class EmbeddedPotential(Potential):
 
     def synchronize_start(self):
         """Refresh START geometry and occupations without replacing the potential."""
-        if self.SCF_INFO.SCFSTATUS() != "START":
+        if self.atoms.sprkkr_scf.get("SCFSTATUS", "START") != "START":
             raise ValueError("Only START CLUPOT supports in-place structural synchronization")
         if (self.MESH_INFORMATION.DATA() is not None
                 or self["CORE STATES"].DATA() is not None
@@ -205,9 +200,7 @@ class EmbeddedPotential(Potential):
             occupations.append(components)
 
         if scf_status is None:
-            attached = atoms.potential if atoms.has_potential() else None
-            scf_status = (attached.SCF_INFO.SCFSTATUS() if isinstance(attached, EmbeddedPotential)
-                          else atoms.info.get("sprkkr_embedding_scf_status"))
+            scf_status = atoms.sprkkr_scf.get("SCFSTATUS")
         if scf_status is not None:
             scf_status = str(scf_status).upper()
             if scf_status not in ("START", "ITERATING", "CONVERGED"):
@@ -287,7 +280,7 @@ class EmbeddedPotential(Potential):
                 "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
                 "BREITINT": _host_value(host, "BREITINT", False),
                 "NONMAG": _host_value(host, "NONMAG", False),
-                "ORBPOL": _host_value(atoms.potential if atoms.has_potential() else host, "ORBPOL", "NONE"),
+                "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
                 "EXTFIELD": _host_value(host, "EXTFIELD", False),
                 "BLCOUPL": _host_value(host, "BLCOUPL", False),
                 "BEXT": _host_value(host, "BEXT", 0.0),
@@ -307,6 +300,10 @@ class EmbeddedPotential(Potential):
                 "VMTZ": _host_value(host, "VMTZ", 0.7),
             }
             self.SCF_INFO.set(scf_values)
+        self.SCF_INFO._set_from_atoms(atoms, None)
+        self.SCF_INFO.SCFSTATUS = scf_status
+        if has_fullpot:
+            self.SCF_INFO.FULLPOT = True
         self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
         self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
@@ -579,6 +576,7 @@ class EmbeddedPotential(Potential):
                 raise ValueError("FORCES must contain one row per cluster site")
             atoms.set_array("sprkkr_forces", np.column_stack([forces[name] for name in ("FQX", "FQY", "FQZ")]))
 
+        self.SCF_INFO._update_atoms(atoms, None)
         atoms._potential = self
         self._atoms = atoms
         return atoms
