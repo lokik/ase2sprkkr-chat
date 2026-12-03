@@ -102,7 +102,7 @@ def test_task_cache_pattern_and_shape_function_origin(tmp_path):
 
 
 @pytest.mark.parametrize("task, cache_name", [("XAS", "Fe_XAS.tau.dir"), ("BSFEK", "Fe_BLOCHSF.tau.dir")])
-def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path, task, cache_name):
+def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path, task, cache_name, monkeypatch):
     from ase2sprkkr import InputParameters
 
     parameters = InputParameters.create(task)
@@ -122,6 +122,21 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path, task,
     assert entry.kind == "directory"
     assert entry.availability_state == "available"
     assert tau.as_posix() not in {item.local_path for item in manifest.outputs.entries}
+
+    from dataclasses import replace
+    from kkrunner.files import FileEntry
+    baseline = tuple(result.output_values)
+    result.file_manifest = replace(manifest, outputs=replace(manifest.outputs, caches=(
+        *manifest.outputs.caches, FileEntry(tmp_path / "cache.dat"), FileEntry(tmp_path / "typed.dos"),
+    )))
+    for name, filename, *kind in (
+        ("internal", "cache.dat"), ("typed", "typed.dos", "dos"), ("other", "other.dat"),
+        ("second", "second.dos", "dos"), ("late", "cache-other.dat"),
+    ):
+        result.files.add_file(name, filename, *kind)
+    monkeypatch.setattr(InputParameters, "cache_files",
+                        lambda *args: pytest.fail("Recorded cache membership must not depend on task declarations"))
+    assert tuple(result.output_values) == ("typed", "second", *baseline, "other", "late")
 
 
 def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path, monkeypatch):

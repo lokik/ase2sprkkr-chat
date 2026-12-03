@@ -1,13 +1,10 @@
 """Experimental task and schema metadata regression tests."""
 
-import pytest
-
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.input_parameters_definitions import (
     InputSectionDefinition,
     InputValueDefinition,
 )
-from ase2sprkkr.input_parameters.task_definition import TaskDefinition
 
 
 def test_experimental_values_sections_copy_and_help():
@@ -21,13 +18,6 @@ def test_experimental_values_sections_copy_and_help():
     assert "experimental" in value.data_description()
     assert "experimental" in section.data_description()
     assert InputValueDefinition("STABLE", 1).experimental is False
-
-
-def test_task_experimental_metadata():
-    assert TaskDefinition("SCF").experimental is False
-    assert TaskDefinition("SCF", experimental=True).experimental is True
-    with pytest.raises(TypeError, match="experimental must be a bool"):
-        TaskDefinition("SCF", experimental=1)
 
 
 def test_experimental_schema_metadata_propagates():

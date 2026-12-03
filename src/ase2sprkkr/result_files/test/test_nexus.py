@@ -70,13 +70,20 @@ def test_atomic_output_on_failure(tmp_path):
     ("Mo2Se4_ARPES_ARPES_data.spc", "energy"),
     ("Au_kx_ky_ARPES_data.spc", "kx_ky"),
 ])
-def test_native_spectrum_export(tmp_path, filename, mode, capsys):
+def test_native_spectrum_export(tmp_path, filename, mode, capsys, monkeypatch):
     from ase2sprkkr.result_files import ResultFile
     source = Path(__file__).resolve().parents[1] / "examples" / filename
     from shutil import copy2
     from ase2sprkkr_cli.main import run as cli_run
 
     source = Path(copy2(source, tmp_path / source.name))
+    parsed = []
+    read = ResultFile.from_file
+    def capture(*args, **kwargs):
+        result = read(*args, **kwargs)
+        parsed.append(result)
+        return result
+    monkeypatch.setattr(ResultFile, "from_file", capture)
     params = None
     if mode == "kx_ky":
         from ase2sprkkr import InputParameters
@@ -86,9 +93,19 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys):
         params = InputParameters.create("ARPES")
         result = TaskResult(params, None, str(tmp_path), task_name="ARPES")
         option = result.files.add_file("SPC", str(source), "spc")
-        spc = option.parsed_file()
+    out = tmp_path / "native.nxs"
+    if params is not None:
+        assert option.export_nexus(out) == out
     else:
-        spc = ResultFile.from_file(str(source), try_only="spc")
+        arguments = ["nexus", str(source)]
+        if filename == "WSe2_ARPES.spc":
+            out = source.with_suffix(".nxs")
+        else:
+            arguments += ["--output", str(out)]
+        with pytest.warns(UserWarning, match="No SPR-KKR input"):
+            cli_run(arguments)
+        assert str(out) in capsys.readouterr().out
+    spc, = parsed
     assert spc.MODE() == mode
     assert spc.RAW_DATA().shape[1] == (7 if mode == "kx_ky" else 8)
     if filename == "WSe2_ARPES.spc":
@@ -105,18 +122,6 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys):
         assert slope == pytest.approx(1.0, abs=0.002)
         # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
         assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
-    out = tmp_path / "native.nxs"
-    if params is not None:
-        assert option.export_nexus(out) == out
-    else:
-        arguments = ["nexus", str(source)]
-        if filename == "WSe2_ARPES.spc":
-            out = source.with_suffix(".nxs")
-        else:
-            arguments += ["--output", str(out)]
-        with pytest.warns(UserWarning, match="No SPR-KKR input"):
-            cli_run(arguments)
-        assert str(out) in capsys.readouterr().out
     with h5py.File(out) as f:
         if params is not None:
             assert f["entry/calculation/parameters/sprkkr_input"].asstr()[()] == params.to_string(validate=False)
