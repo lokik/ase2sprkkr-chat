@@ -20,6 +20,7 @@ from ..readers.jxc import (
 )
 from ..readers.scf import ScfProgressParser, ScfResult
 from ..task_result import TaskResult
+from .. import looks_like_scf_output
 from ..sprkkr_output_reader import SprKkrOutputParser
 
 
@@ -79,6 +80,9 @@ class TestOutput:
     def test_output(self):
         directory = os.path.realpath(EXAMPLES)
         filename = FilePath("scf.out", directory)
+        assert looks_like_scf_output(EXAMPLES / "scf.out")
+        assert looks_like_scf_output(EXAMPLES / "scf.out", EXAMPLES / "CoPt_mag001-bas.pot_new")
+        assert not looks_like_scf_output(EXAMPLES / "scf.out", EXAMPLES / "unrelated.pot_new")
         result = InputParameters.create("scf").read_output_from_file(filename)
         assert str(result.output_file) == "scf.out"
         assert os.fspath(result.output_file) == result.path_to("output") == os.path.join(directory, "scf.out")
@@ -146,6 +150,7 @@ class TestOutput:
     @pytest.mark.parametrize("generated", [True, False])
     def test_scf_parser_registers_reported_sfn(self, tmp_path, generated, monkeypatch):
         output = EXAMPLES / "Fe2Al_SCF.out"
+        assert looks_like_scf_output(output)
         if not generated:
             content = output.read_bytes()
             report = (b"          the shape functions have been read successfully\n"
@@ -223,6 +228,8 @@ class TestOutput:
     def test_jxc(self, stream):
         directory = os.path.realpath(EXAMPLES)
         filename = os.path.join(directory, "Fe_jxc.out")
+        if not stream:
+            assert not looks_like_scf_output(filename)
         if stream:
             with open(filename, "rb") as output:
                 result = JxcOutputReader.read_from_file(output, directory=directory)

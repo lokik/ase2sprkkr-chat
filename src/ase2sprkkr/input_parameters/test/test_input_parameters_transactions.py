@@ -170,7 +170,7 @@ def test_transaction_mutation_requires_context():
     assert parameters.CONTROL.VALUE() == 3
 
 
-def test_nested_set_rollback():
+def test_savepoint_rollback_and_coalesced_hooks():
     def reject_two(option, values, _why):
         if option() == 2:
             return DataValidityError("two rejected")
@@ -189,13 +189,8 @@ def test_nested_set_rollback():
         with pytest.raises(DataValidityError, match="two rejected"):
             second.set(2)
     assert (first(), second()) == (2, 1)
+    first.set(1)
 
-
-def test_savepoint_rollback_and_coalesced_hooks():
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("FIRST", 1), V("SECOND", 1)]}
-    ).create_object()
-    first, second = parameters.CONTROL.FIRST, parameters.CONTROL.SECOND
     calls = []
     for option in (first, second):
         option.add_hook(lambda option: calls.append((option.name, option(), ConfigurationTransaction.current(option))))

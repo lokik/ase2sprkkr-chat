@@ -24,53 +24,41 @@ SITES NL={3}
     assert parsed.SCF.NITER() == 80
 
 
-@pytest.mark.parametrize(
-    ("requested", "include_secondary_jxc", "expected_task"),
-    (
-        pytest.param("DMI", False, "DMI", id="dmi-only"),
-        pytest.param("DMI", True, "JXC", id="both-flags"),
-    ),
-)
-def test_native_jxc_dmi_flags_roundtrip(
-    requested, include_secondary_jxc, expected_task,
-):
-    params = InputParameters.create(requested)
-    params.CONTROL.POTFIL = "Fe.pot"
-    assert params.requested_task_name == params.task_name == requested
-    assert params.TASK.JXC() == (requested == "JXC")
-    assert params.TASK.DMI() == (requested == "DMI")
-    if include_secondary_jxc:
-        params.TASK.JXC = True
-
-    assert params.requested_task_name == requested
-    assert params.task_name == expected_task
-    assert params.TASK.DMI() and params.TASK.JXC() == (expected_task == "JXC")
-    text = params.to_string(validate=True)
-    restored = InputParameters.from_file(io.StringIO(text))
-
-    assert restored.definition_name == "JXC"
-    assert restored.TASK.DMI()
-    assert restored.TASK.JXC() == (expected_task == "JXC")
-    assert restored.task_name == expected_task
-    assert restored.task_definition is InputParameters.task_registry[expected_task]
-    assert restored.TASK.TASK() == expected_task
-
+def test_native_jxc_dmi_flags_roundtrip():
     from ..task_definition import TaskMismatchError
-    registry = InputParameters.input_parameters_registry
-    parsed = registry.read_for_task(InputParameters.task_registry[expected_task], io.StringIO(text))
-    assert parsed.task_name == parsed.requested_task_name == expected_task
-    assert parsed.task_definition is InputParameters.task_registry[expected_task]
-    other = "JXC" if expected_task == "DMI" else "DMI"
-    with pytest.raises(TaskMismatchError):
-        registry.read_for_task(InputParameters.task_registry[other], io.StringIO(text))
 
-    if include_secondary_jxc:
-        # Both requested modes serialize to the same native two-flag task.
-        for task in ("DMI", "JXC"):
-            parsed.change_task(task)
-            assert parsed.requested_task_name == parsed.task_name == task
-            assert parsed.TASK.DMI() == (task == "DMI")
-            assert parsed.TASK.JXC() == (task == "JXC")
-        parsed.TASK.DMI = True
-        assert parsed.requested_task_name == parsed.task_name == "JXC"
-        assert parsed.TASK.to_string() == restored.TASK.to_string()
+    params = InputParameters.create("DMI")
+    params.CONTROL.POTFIL = "Fe.pot"
+    registry = InputParameters.input_parameters_registry
+    assert params.requested_task_name == params.task_name == "DMI"
+    assert params.TASK.DMI() and not params.TASK.JXC()
+    for expected_task in ("DMI", "JXC"):
+        if expected_task == "JXC":
+            params.TASK.JXC = True
+        assert params.requested_task_name == "DMI"
+        assert params.task_name == expected_task
+        assert params.TASK.DMI() and params.TASK.JXC() == (expected_task == "JXC")
+        text = params.to_string(validate=True)
+        restored = InputParameters.from_file(io.StringIO(text))
+        assert restored.definition_name == "JXC"
+        assert restored.TASK.DMI()
+        assert restored.TASK.JXC() == (expected_task == "JXC")
+        assert restored.task_name == restored.TASK.TASK() == expected_task
+        assert restored.task_definition is InputParameters.task_registry[expected_task]
+
+        parsed = registry.read_for_task(InputParameters.task_registry[expected_task], io.StringIO(text))
+        assert parsed.task_name == parsed.requested_task_name == expected_task
+        assert parsed.task_definition is restored.task_definition
+        other = "JXC" if expected_task == "DMI" else "DMI"
+        with pytest.raises(TaskMismatchError):
+            registry.read_for_task(InputParameters.task_registry[other], io.StringIO(text))
+
+    # Both requested modes serialize to the same native two-flag task.
+    for task in ("DMI", "JXC"):
+        parsed.change_task(task)
+        assert parsed.requested_task_name == parsed.task_name == task
+        assert parsed.TASK.DMI() == (task == "DMI")
+        assert parsed.TASK.JXC() == (task == "JXC")
+    parsed.TASK.DMI = True
+    assert parsed.requested_task_name == parsed.task_name == "JXC"
+    assert parsed.TASK.to_string() == restored.TASK.to_string()

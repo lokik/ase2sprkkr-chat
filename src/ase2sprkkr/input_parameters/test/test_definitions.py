@@ -305,9 +305,33 @@ class TestDefinitions:
             definition.read_from_string(mixed)
 
         if ek:
+            path_type = ip.TASK.KPATH._definition.type
+            assert isinstance(path_type, Keyword)
+            paths = (0, 1, 2, 3, 4, 5, 6, 7, 10)
+            assert {value for value, _ in path_type.items()} == set(paths)
+            for path in paths:
+                # Both accepted input types select the same KPATH value.
+                for value in (path, str(path)):
+                    ip.TASK.KPATH = value
+                    assert ip.TASK.KPATH() == str(path)
+
+                # Formatting and parsing depend on the chosen path, not on
+                # whether its setter received an int or a numeric string.
+                if path == 1:
+                    continue  # This path was already serialized and parsed above.
+                text = ip.to_string(validate=True)
+                assert f"\n\tKPATH={path}\n" in text
+                parsed = InputParameters.definition("BSF").read_from_string(text)
+                assert parsed.TASK.KPATH() == str(path)
+            for path in (8, 9, 11, "custom"):
+                with pytest.raises(DataValidityError):
+                    ip.TASK.KPATH = path
+                assert ip.TASK.KPATH() == "10"
             with pytest.raises(Exception):
                 ip.TASK.NKDIR = 2
             ip.TASK.KPATH = None
+            with pytest.raises(DataValidityError, match="NKDIR cannot be greater than 9"):
+                ip.TASK.NKDIR = 10
             ip.TASK.NKDIR = 2
             text = ip.to_string(validate=True)
             assert "\n\tKA1=" in text and "\n\tKE1=" in text
@@ -366,34 +390,6 @@ class TestDefinitions:
         with catch_warnings_of(DataValidityWarning) as found:
             bsfek.validate("setup")
         assert not found
-
-    def test_bsf_path_limits(self):
-        ip = InputParameters.create("BSFEK")
-        ip.CONTROL.POTFIL = "x"
-        path_type = ip.TASK.KPATH._definition.type
-        assert isinstance(path_type, Keyword)
-        paths = (0, 1, 2, 3, 4, 5, 6, 7, 10)
-        assert {value for value, _ in path_type.items()} == set(paths)
-        for path in paths:
-            # Both accepted input types select the same KPATH value.
-            for value in (path, str(path)):
-                ip.TASK.KPATH = value
-                assert ip.TASK.KPATH() == str(path)
-
-            # Formatting and parsing depend on the chosen path, not on
-            # whether its setter received an int or a numeric string.
-            text = ip.to_string(validate=True)
-            assert f"\n\tKPATH={path}\n" in text
-            parsed = InputParameters.definition("BSF").read_from_string(text)
-            assert parsed.TASK.KPATH() == str(path)
-        for path in (8, 9, 11, "custom"):
-            with pytest.raises(DataValidityError):
-                ip.TASK.KPATH = path
-            assert ip.TASK.KPATH() == "10"
-
-        ip.TASK.KPATH = None
-        with pytest.raises(DataValidityError, match="NKDIR cannot be greater than 9"):
-            ip.TASK.NKDIR = 10
 
     # This test checks default input serialization, not whether incomplete
     # physical defaults are suitable for a production calculation.
