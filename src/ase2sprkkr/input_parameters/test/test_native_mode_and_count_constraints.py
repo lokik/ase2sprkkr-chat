@@ -9,6 +9,10 @@ def _parameters(task):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = {"BONDING": "molecule.pot", "PHAGEN": "Cu.pot",
                         "TORQUE": "rotated.pot"}.get(task, "Fe.pot")
+    if task in ("COMPTON", "POSANI"):
+        p.TASK.PNMAX.set(3.0)
+    elif task in ("POSANIPREP", "POSANITAU"):
+        p.ENERGY.EMIN.set(-0.1)
     return p
 
 
@@ -61,10 +65,14 @@ def test_native_mode_restriction(task, option, value, message):
     *((task,"TASK","CL","6S") for task in ("APS","NRAES")),
     *(("DOS","ENERGY","NE",[value]) for value in (0,-1)),
     *(("GILBERT","TASK",key,0) for key in ("NTMP","NVIBRA","NFTET","NFPHI")),
+    *((task,"TASK",key,value) for task in ("COMPTON","POSANI")
+      for key,value in [("NPMAX",1),("NPMAX",10001),("MEMODE",3),("NPN",0),("USE_PEQUIV",3)]),
+    ("COMPTON","ENERGY","NE",[0,50]), ("POSANI","ENERGY","NE",[0]),
 ])
 def test_invalid_native_option(task, section, option, value):
     p = _parameters(task)
-    with pytest.raises(DataValidityError, match="TASK.CL" if task in ("APS", "NRAES") else None):
+    with pytest.raises((DataValidityError, DataValidityErrors) if task in ("COMPTON", "POSANI") else DataValidityError,
+                       match="TASK.CL" if task in ("APS", "NRAES") else None):
         p[section][option].set(value)
 
 
@@ -106,11 +114,23 @@ def test_invalid_native_option(task, section, option, value):
     *(("XRS","TASK","EMAX3",value) for value in (4.,float("inf"))),
     ("TORQUE","TASK","THETAQ",[float("nan")]),
     ("TORQUE","TASK","PHIQ",[float("inf")]),
+    *(pytest.param(task,section,key,value,
+                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
+      for task in ("POSANIPREP","POSANITAU") for section,key,value in [
+        ("MODE","MODE","SREL"),("MODE","MODE","SP-SREL"),("MODE","MODE","NREL"),
+        ("SCF","FULLPOT",True),("ENERGY","EMINEV",1.),("TAU","BZINT","CLUSTER"),
+      ]),
+    *(pytest.param(task,"ENERGY",key,value,
+                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
+      for task,key,value in [("POSANIPREP","GRID",[5]),("POSANIPREP","NE",[2]),
+                             ("POSANITAU","GRID",[0]),("POSANITAU","NE",[30,30]),
+                             ("POSANITAU","EMAXEV",1.)]),
 ])
 def test_native_save_restriction(task, section, option, value):
     p = _parameters(task)
     p[section][option].set(value)
-    with pytest.raises(DataValidityError):
+    errors = (DataValidityError, DataValidityErrors) if task in ("POSANIPREP","POSANITAU") else DataValidityError
+    with pytest.raises(errors):
         p.validate("save")
 
 
@@ -253,6 +273,11 @@ def test_native_input_domain(task, option, value, message):
     *(("GILBERT","MODE","MODE",mode,"FREL") for mode in ("NREL","SREL","SP-SREL")),
     ("GILBERT","CONTROL","NONMAG",True,"FREL"),
     ("GILBERT","ENERGY","GRID",[3],"GRID=0"),
+    ("ARPES","SPEC_EL","K3",[1.,0.],"does not read"),
+    *((task,"MODE","MODE",mode,"FREL") for task in ("COMPTON","POSANI") for mode in ("NREL","SREL","SP-SREL")),
+    *((task,section,"SPLITSS",task=="POSANI","SPLITSS")
+      for task in ("COMPTON","POSANI") for section in ("ENERGY","TASK")),
+    ("POSANI","CONTROL","RDTAU",False,"RDTAU"),
     *(pytest.param("JXC",section,key,value,"magnetic|magnetic calculation",
                     marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for section,key,value in (("MODE","MODE","NREL"),("MODE","MODE","SREL"),("CONTROL","NONMAG",True))),
@@ -261,10 +286,10 @@ def test_native_input_domain(task, option, value, message):
       for mode in ("NREL","SREL","SP-SREL")),
 ])
 def test_native_save_diagnostic(task, section, option, value, message):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = _parameters(task)
     p[section][option].set(value)
-    with pytest.raises(DataValidityError, match=message):
+    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI") else DataValidityError
+    with pytest.raises(errors, match=message):
         p.validate("save")
 
 
@@ -281,6 +306,14 @@ def test_native_save_diagnostic(task, section, option, value, message):
     ("MEPLOT","MODE","MODE","NREL","relativistic kappa"),
     ("PLOT2DPR","TASK","BVEC",[1.,2.,0.],"orthogonalizes"),
     ("DOS","ENERGY","ImE",0.,"real axis"),
+    ("WFPLOT","MODE","MODE","NREL","forces fully relativistic"),
+    ("WFPLOT","ENERGY","NE",3,"only the first energy point"),
+    *(pytest.param("MECHECK","TASK",key,value,message,
+                   marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning"))
+      for key,value,message in [("ERYDI",[0.,0.],"magnitude"), ("ERYDF",[0.,0.],"magnitude"),
+                               *(("NMEFORM",v,"overwrites") for v in (1,2,3))]),
+    pytest.param("MECHECK","ENERGY","NE",10,"ENERGY does not select",
+                 marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
 ])
 def test_native_save_warning(task, section, option, value, message):
     p = _parameters(task)
@@ -311,4 +344,33 @@ def test_native_option_combination_warning(task, values, message):
     p = _parameters(task)
     p.set(values)
     with pytest.warns(DataValidityWarning, match=message):
+        p.validate("save")
+
+
+
+@pytest.mark.parametrize("task,values,message", [
+    ("SCF", {"ENERGY.GRID": [3], "ENERGY.NE": [1]}, "NE>=2"),
+    ("POSANI", {"TASK.MD2D": True, "TASK.SQQ_RESOLVED": True}, "not implemented"),
+    *((task, {"TASK." + key: value for key,value in values.items()}, None)
+      for task in ("COMPTON","POSANI") for values in [
+        dict(PNVEC=[0.,0.,0.]), dict(PPVEC1=[1.,0.,0.]),
+        dict(PNVEC=[0.,0.,1.], PPVEC1=[1.,0.,1.]), dict(PNVEC=[0.,0.,1.], PPVEC2=[0.,1.,0.]),
+      ]),
+    ("CLXPS", {"TASK.ANGQ2": [0.,0.], "TASK.ANGE2": [90.,0.], "TASK.ANGK2": [45.,0.]}, "consecutive"),
+    *(("PLOT2DPR", {"TASK.AVEC": a, "TASK.BVEC": b}, "nonzero, nonparallel")
+      for a,b in [([0.,0.,0.],[0.,1.,0.]), ([1.,0.,0.],[2.,0.,0.]), ([1.,0.,0.],[0.,0.,0.])]),
+    *(("MEPLOT", {"ENERGY.NE": 1, "TASK.NEPHOT": 5, **bounds}, message)
+      for bounds,message in [({"TASK.EPHOTMIN": 10.}, "requires both"),
+                             ({"TASK.EPHOTMAX": 100.}, "requires both"),
+                             ({"TASK.EPHOTMIN": 100., "TASK.EPHOTMAX": 10.}, "must be >=")]),
+    *(("MEPLOT", bounds, "require NEPHOT>1") for bounds in [
+        {"TASK.EPHOTMIN": 10.}, {"TASK.EPHOTMAX": 100.},
+        {"TASK.EPHOTMIN": 10., "TASK.EPHOTMAX": 100.},
+    ]),
+])
+def test_native_option_combination_rejected(task, values, message):
+    p = _parameters(task)
+    p.set(values)
+    errors = (DataValidityError, DataValidityErrors) if task in ("SCF","COMPTON","POSANI") else DataValidityError
+    with pytest.raises(errors, match=message):
         p.validate("save")

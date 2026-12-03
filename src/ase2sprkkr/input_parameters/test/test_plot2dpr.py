@@ -30,15 +30,6 @@ def test_density_selection_warns_about_asa():
     assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
 
 
-@pytest.mark.parametrize("a,b", [([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]), ([1.0, 0.0, 0.0], [2.0, 0.0, 0.0]),
-                                 ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0])])
-def test_degenerate_window_rejected(a, b):
-    p = parameters()
-    p.TASK.set({"AVEC": a, "BVEC": b})
-    with pytest.raises(DataValidityError, match="nonzero, nonparallel"):
-        p.validate("save")
-
-
 def test_auto_nb_must_not_round_to_zero():
     p = parameters()
     p.TASK.BVEC = [0.0, 0.001, 0.0]

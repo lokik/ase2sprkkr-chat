@@ -51,30 +51,6 @@ def test_default_zero_warning(p):
 
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
-def test_mode(p, mode):
-    p.MODE.MODE.set(mode)
-    with pytest.raises(ERRORS, match="FREL"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("section", ["ENERGY", "TASK"])
-def test_splitss(p, section):
-    p[section].SPLITSS.set(p.task_name == "POSANI")
-    with pytest.raises(ERRORS, match="SPLITSS"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("values", [dict(PNVEC=[0.,0.,0.]), dict(PPVEC1=[1.,0.,0.]),
-                                     dict(PNVEC=[0.,0.,1.], PPVEC1=[1.,0.,1.]),
-                                     dict(PNVEC=[0.,0.,1.], PPVEC2=[0.,1.,0.])])
-def test_invalid_vectors(p, values):
-    for name, value in values.items():
-        p.TASK[name].set(value)
-    with pytest.raises(ERRORS):
-        p.validate("save")
-
-
 def test_transverse_pair(p):
     p.TASK.PPVEC1.set([1.,0.,0.])
     p.TASK.PPVEC2.set([0.,1.,0.])
@@ -101,17 +77,6 @@ def test_emd2d(p):
     p.validate("save")
 
 
-@pytest.mark.parametrize("name,value", [("NPMAX",1), ("NPMAX",10001), ("MEMODE",3), ("NPN",0), ("USE_PEQUIV",3)])
-def test_invalid_counts(p, name,value):
-    with pytest.raises(ERRORS):
-        p.TASK[name].set(value)
-
-
-def test_energy_ne(p):
-    with pytest.raises(ERRORS):
-        p.ENERGY.NE.set([0,50] if p.task_name == "COMPTON" else [0])
-
-
 def test_contour_and_bz(p):
     p.ENERGY.GRID.set([3,5] if p.task_name == "COMPTON" else [3])
     with pytest.raises(ERRORS, match="GRID=5"):
@@ -119,19 +84,4 @@ def test_contour_and_bz(p):
     p.ENERGY.GRID.set([5,5] if p.task_name == "COMPTON" else [5])
     p.TAU.BZINT.set("CLUSTER")
     with pytest.raises(ERRORS, match="POINTS"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("p", ["POSANI"], indirect=True)
-def test_rdtaudata_required(p):
-    p.CONTROL.RDTAU.set(False)
-    with pytest.raises(ERRORS, match="RDTAU"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("p", ["POSANI"], indirect=True)
-def test_sqq_2d_unsupported(p):
-    p.TASK.MD2D.set(True)
-    p.TASK.SQQ_RESOLVED.set(True)
-    with pytest.raises(ERRORS, match="not implemented"):
         p.validate("save")

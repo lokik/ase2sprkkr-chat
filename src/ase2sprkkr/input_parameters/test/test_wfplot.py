@@ -68,16 +68,3 @@ def test_relative_single_point_energy_writes_both_bounds():
     text = p.to_string(validate=True)
     assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
     assert "\tEMIN=" not in text and "\tEMAX=" not in text
-
-
-def test_ignored_mode_and_extra_energy_points_warn():
-    p = parameters()
-    p.MODE.MODE = "NREL"
-    with pytest.warns(DataValidityWarning, match="forces fully relativistic"):
-        p.validate("save")
-    p.MODE.MODE = "FREL"
-    p.ENERGY.NE = 3
-    with pytest.warns(DataValidityWarning, match="only the first energy point"):
-        p.validate("save")
-
-

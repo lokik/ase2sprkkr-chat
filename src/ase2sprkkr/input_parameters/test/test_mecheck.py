@@ -33,22 +33,6 @@ def test_complex_energies_and_print():
     np.testing.assert_array_equal(parsed.TASK.ERYDF(), p.TASK.ERYDF())
 
 
-@pytest.mark.parametrize("key", ["ERYDI", "ERYDF"])
-def test_zero_energy_warns(key):
-    p = parameters()
-    p.TASK[key].set([0.0, 0.0])
-    with pytest.warns(DataValidityWarning, match="magnitude"):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("value", [1, 2, 3])
-def test_nmeform_is_overwritten(value):
-    p = parameters()
-    p.TASK.NMEFORM = value
-    with pytest.warns(DataValidityWarning, match="overwrites"):
-        p.validate("save")
-
-
 def test_core_scan_and_ignored_energies():
     p = parameters()
     p.TASK.set({"INITIALSTATE": "CORE", "CL": "1S"})
@@ -71,11 +55,4 @@ def test_core_shell_validation():
     p.TASK.CL = "4F"
     p.SITES.NL = 3
     with pytest.raises(DataValidityError, match="SITES.NL"):
-        p.validate("save")
-
-
-def test_band_warns_about_energy_grid():
-    p = parameters()
-    p.ENERGY.NE = 10
-    with pytest.warns(DataValidityWarning, match="ENERGY does not select"):
         p.validate("save")

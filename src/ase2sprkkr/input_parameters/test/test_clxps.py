@@ -21,13 +21,6 @@ def test_geometry_zero_round_trip():
     assert p._definition.read_from_string(text).to_string() == text
 
 
-def test_gap_in_geometries_rejected():
-    p = parameters()
-    p.TASK.set({"ANGQ2": [0.0, 0.0], "ANGE2": [90.0, 0.0], "ANGK2": [45.0, 0.0]})
-    with pytest.raises(DataValidityError, match="consecutive"):
-        p.validate("save")
-
-
 def test_core_allocation_and_shell():
     p = parameters()
     p.TASK.CL = "4F"
