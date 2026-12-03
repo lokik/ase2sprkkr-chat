@@ -84,11 +84,10 @@ class ScfResult(TaskResult):
             not self.is_embedded
             or self.return_code != 0
             or not self.converged
-            or potential.atoms.sprkkr_scf.get("SCFSTATUS") != "ITERATING"
         ):
             return potential
         atoms = potential.atoms
-        if atoms is None:
+        if atoms is None or atoms.sprkkr_scf.get("SCFSTATUS") != "ITERATING":
             return potential
 
         # A fresh parse is private. Only a shared native CLUPOT needs separate
