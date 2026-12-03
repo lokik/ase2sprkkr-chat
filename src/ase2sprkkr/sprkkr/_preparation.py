@@ -353,11 +353,12 @@ def resolve_input_parameters(
                 write_input = False
                 source_version = version
             value = parsed
-
-    if value is None:
+    elif value is None:
         raise ValueError("No input parameters are available for the calculation")
+    else:
+        value = value.copy(copy_values=True)
 
-    input_parameters = value.copy(copy_values=True)
+    input_parameters = value
     input_parameters.directory = directory
     if task:
         input_parameters.change_task(task)
