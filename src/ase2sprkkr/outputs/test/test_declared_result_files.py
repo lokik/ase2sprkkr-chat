@@ -101,16 +101,17 @@ def test_dos_registration_and_scientific_presentation(tmp_path, monkeypatch, reg
             ResultLoader().load_file(other)
 
 
-@pytest.mark.parametrize("kind", ["file", "pattern"])
+@pytest.mark.parametrize("kind", ["file", "pattern", "native-spectrum"])
 def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monkeypatch, kind):
     from ase2sprkkr.input_parameters.task_file import TaskFile
     from kkrunner.files import FileEntry, FileManifest, OutputFiles
     from kkrunner.files.availability import capture_local_manifest
 
-    parameters = _parameters("DOS")
+    native = kind == "native-spectrum"
+    parameters = _parameters("ARPES" if native else "DOS")
     output = tmp_path / "run.out"
-    selected = tmp_path / "selected.dos"
-    late = tmp_path / "late.dos"
+    selected = tmp_path / ("captured_data.spc" if native else "selected.dos")
+    late = _declare_file(parameters, tmp_path, ".spc") if native else tmp_path / "late.dos"
     output.write_bytes(b"OUT")
     selected.write_bytes(b"captured DOS")
     manifest = capture_local_manifest(FileManifest(outputs=OutputFiles(
@@ -119,14 +120,20 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     late.write_bytes(b"unrelated DOS")
     declaration = TaskFile(
         tmp_path / "*.dos" if kind == "pattern" else late,
-        kind=kind, optional=True, type="dos", scientific=True, result_name="selected-result",
+        kind="pattern" if kind == "pattern" else "file",
+        optional=True, type="dos", scientific=True, result_name="selected-result",
     )
-    monkeypatch.setattr(InputParameters, "file_declarations",
-                        lambda self, directory, *kinds: {kind: (declaration,) for kind in kinds})
+    if native:
+        selected.unlink()
+    else:
+        monkeypatch.setattr(InputParameters, "file_declarations",
+                            lambda self, directory, *kinds: {kind: (declaration,) for kind in kinds})
     reader = parameters.output_reader(directory=str(tmp_path))
 
     def parse(output_stream, error_stream, results, code):
         assert results[0].file_manifest is manifest
+        if native:
+            results[0].files.add_file("native-spectrum", str(selected))
         return None, None, code
 
     monkeypatch.setattr(reader.parser, "read_from_file", parse)
@@ -137,6 +144,13 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
 
     monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
     result = reader.read_from_file(str(output), file_manifest=manifest)
+    if native:
+        assert result.spc_filenames == (str(selected),)
+        assert result.files["native-spectrum"].file_type == "spc"
+        assert tuple(result.result_values) == ("native-spectrum",)
+        assert "SPC" not in result.files
+        assert result.output_values["native-spectrum"].actions() == ("open_directory",)
+        return
     paths = {item.path() for item in result.files.items().values()}
     assert paths == ({str(output), str(selected)} if kind == "pattern" else {str(output)})
     assert [value.path() for value in result.result_values.values()] == (
@@ -275,35 +289,6 @@ def test_spectra_are_registered_during_import(tmp_path, task, npol, polarization
     for path in paths:
         assert path.name not in result.files
         assert sum(x.path() == str(path) for x in result.files.items().values()) == 1
-
-
-def test_recorded_spectra_do_not_adopt_later_files(tmp_path, monkeypatch):
-    from kkrunner.files import FileManifest
-    from kkrunner.files.availability import capture_local_manifest
-
-    parameters = _parameters("ARPES")
-    output = tmp_path / "run.out"
-    selected = tmp_path / "captured_data.spc"
-    output.write_bytes(b"OUT")
-    selected.write_bytes(b"captured spectrum")
-    files = capture_local_manifest(FileManifest.from_declarations(
-        output_file=output, output_files=(selected,),
-    ))
-    late = _declare_file(parameters, tmp_path, ".spc")
-    late.write_bytes(b"unrelated spectrum")
-    reader = parameters.output_reader(directory=str(tmp_path))
-    def parse(output, error, results, code):
-        results[0].files.add_file("native-spectrum", str(selected))
-        return None, None, code
-
-    monkeypatch.setattr(reader.parser, "read_from_file", parse)
-    selected.unlink()
-    reopened = reader.read_from_file(output, file_manifest=files)
-    assert reopened.spc_filenames == (str(selected),)
-    assert reopened.files["native-spectrum"].file_type == "spc"
-    assert tuple(reopened.result_values) == ("native-spectrum",)
-    assert "SPC" not in reopened.files
-    assert reopened.output_values["native-spectrum"].actions() == ("open_directory",)
 
 
 def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
