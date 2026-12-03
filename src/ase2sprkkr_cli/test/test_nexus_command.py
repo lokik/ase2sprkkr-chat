@@ -56,29 +56,3 @@ def test_invalid_nexus_paths_are_usage_errors(tmp_path, option, match):
         nexus.run(parse_args(*arguments))
     if source.exists():
         assert source.read_text() == "native data"
-
-
-def test_explicit_input_file_is_forwarded_to_writer(tmp_path, monkeypatch, capsys):
-    pytest.importorskip("h5py")
-    from ase2sprkkr.result_files import ResultFile
-
-    source = tmp_path / "spectrum.spc"
-    source.touch()
-    params = tmp_path / "experiment.inp"
-    params.write_text("TASK ARPES\n", encoding="utf-8")
-    target = tmp_path / "output.nxs"
-    received = []
-
-    class Spectrum:
-        def to_nexus(self, path, *, input_file):
-            received.append((path, input_file))
-            return path
-
-    monkeypatch.setattr(
-        ResultFile, "from_file", staticmethod(
-            lambda path, *, try_only: Spectrum()
-        ),
-    )
-    cli_run(["nexus", str(source), "-o", str(target), "-i", str(params)])
-    assert received == [(target, params)]
-    assert str(target) in capsys.readouterr().out

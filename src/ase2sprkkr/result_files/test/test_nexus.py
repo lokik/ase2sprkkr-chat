@@ -85,6 +85,7 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys, monkeypatch):
         return result
     monkeypatch.setattr(ResultFile, "from_file", capture)
     params = None
+    explicit_input = None
     if mode == "kx_ky":
         from ase2sprkkr import InputParameters
         from ase2sprkkr.outputs.task_result import TaskResult
@@ -101,8 +102,17 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys, monkeypatch):
         if filename == "WSe2_ARPES.spc":
             out = source.with_suffix(".nxs")
         else:
-            arguments += ["--output", str(out)]
-        with pytest.warns(UserWarning, match="No SPR-KKR input"):
+            from ase2sprkkr import InputParameters
+
+            explicit_input = tmp_path / "experiment.inp"
+            parameters = InputParameters.create("ARPES")
+            parameters.CONTROL.POTFIL = "Fe.pot"
+            explicit_input.write_text(parameters.to_string(validate=False))
+            arguments += ["--output", str(out), "--input-file", str(explicit_input)]
+        if explicit_input is None:
+            with pytest.warns(UserWarning, match="No SPR-KKR input"):
+                cli_run(arguments)
+        else:
             cli_run(arguments)
         assert str(out) in capsys.readouterr().out
     spc, = parsed
@@ -126,6 +136,10 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys, monkeypatch):
         if params is not None:
             assert f["entry/calculation/parameters/sprkkr_input"].asstr()[()] == params.to_string(validate=False)
             assert "original_input" in f["entry/calculation"]
+        if explicit_input is not None:
+            provenance = f["entry/calculation/parameters"]
+            assert provenance["sprkkr_input"].asstr()[()] == explicit_input.read_text()
+            assert provenance["source_file"].asstr()[()] == str(explicit_input)
         data = f["entry/data"]
         assert data.attrs["sprkkr_mode"] == mode
         np.testing.assert_array_equal(data["data"], spc.TOTAL())
