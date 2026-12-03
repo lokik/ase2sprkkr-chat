@@ -8,6 +8,7 @@ import pytest
 from ase.build import bulk
 
 from ...common.file_utils import FilePath, filename_from_file
+from ...common.process_output_reader import AsyncioFileReader
 from ...common.options import Option
 from ...input_parameters.input_parameters import InputParameters
 from ...result_files.definitions.sfn import SFNResultFile
@@ -222,13 +223,8 @@ class TestOutput:
             getattr(result, accessor)
         filename = "result.dat"
         (tmp_path / filename).write_bytes(b"result")
-        async def parse():
-            stream = asyncio.StreamReader()
-            stream.feed_data(f"FILES:\n\n{name}: {filename}\n\n".encode())
-            stream.feed_eof()
-            await SprKkrOutputParser().parse_files(stream, result)
-
-        asyncio.run(parse())
+        stream = AsyncioFileReader(BytesIO(f"FILES:\n\n{name}: {filename}\n\n".encode()))
+        asyncio.run(SprKkrOutputParser().parse_files(stream, result))
         option = result.files[name]
         assert option.file_type == suffix and option.value_label() == filename
         assert getattr(result, accessor + "_filename") == str(tmp_path / filename)
