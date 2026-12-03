@@ -144,6 +144,16 @@ class TestSPRKKRAtoms:
         SPRKKRAtoms.promote_ase_atoms(atoms, symmetry=True)
         shared(True)
 
+        first, second = atoms.sites[1], atoms.sites[3]
+        with pytest.raises(RuntimeError):
+            first.occupation["Cl"] = 0.5
+        first.site_type.occupation["Cl"] = 0.4
+        first.site_type.occupation["I"] = 0.6
+        assert atoms.symbols[1] == atoms.symbols[3] == "I"
+        first.break_symmetry()
+        first.occupation["Cl"] = 0.7
+        assert atoms.symbols[1] == "Cl" and atoms.symbols[3] == "I"
+
     @pytest.mark.parametrize("mixed", (False, True))
     def test_occupancy(self, licl_supercell, mixed):
         atoms = licl_supercell.copy()

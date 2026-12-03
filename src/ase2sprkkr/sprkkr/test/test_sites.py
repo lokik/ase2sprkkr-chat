@@ -140,6 +140,12 @@ class TestSites:
             invalid.check()
 
     def test_occupancy_and_spacegroup_kinds(self):
+        atoms = ase.io.read(os.path.join(os.path.dirname(__file__), "test.cif"))
+        SPRKKRAtoms.promote_ase_atoms(atoms)
+        assert atoms.sites[0].occupation["Hf"] == 0.7025
+        assert atoms.sites[0].occupation["Ti"] == 0.2975
+        assert atoms.sites[-1].occupation["H"] == 0.233
+
         atoms = ase.io.read(os.path.join(os.path.dirname(__file__), "test2.cif"))
         SPRKKRAtoms.promote_ase_atoms(atoms)
         assert str(atoms.symbols) == "X2I2FeX11"

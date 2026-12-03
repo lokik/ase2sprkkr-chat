@@ -261,18 +261,6 @@ def test_potential_serialization_roundtrip_after_cell_conversion():
     assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
 
 
-def test_analysis_with_partial_sites_never_repairs_source_in_place():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=False)
-    original = atoms.sites.copy()
-    partial = original.copy()
-    partial[0] = 0
-    atoms.set_array("sprkkr_sites_data", partial)
-    analysis = analyze_symmetry(atoms)
-    assert analysis.dataset is not None
-    assert atoms.arrays["sprkkr_sites_data"][0] == 0
-    assert atoms.arrays["sprkkr_sites_data"][1] is original[1]
-
-
 def test_declared_cif_symmetry_handles_legacy_and_modern_tags():
     info = {
         "_Space_Group.IT_number": 225,

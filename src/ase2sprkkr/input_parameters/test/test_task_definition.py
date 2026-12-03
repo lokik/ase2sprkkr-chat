@@ -137,6 +137,17 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind, tmp
         TaskDefinition("SCF", **{field: ([1, 2],)})
     with pytest.raises(TypeError, match="iterable of path-like strings"):
         TaskDefinition("SCF", **{field: "{dataset}.dat"})
+    if kind == "cache":
+        import os
+        from kkrunner import FileSpec
+        from ..task_file import as_file_spec
+
+        declaration = TaskFile("cache", optional=True, kind="directory", write=True)
+        with pytest.raises(TypeError):
+            os.fspath(declaration)
+        assert as_file_spec(declaration) == FileSpec("cache", optional=True, kind="directory", write=True)
+        with pytest.raises(TypeError):
+            as_file_spec(TaskFile(lambda parameters: "cache"))
 
 
 def test_unset_required_file_template_is_not_silently_dropped(tmp_path):

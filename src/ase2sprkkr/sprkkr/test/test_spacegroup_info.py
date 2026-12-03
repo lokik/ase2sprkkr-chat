@@ -108,17 +108,25 @@ class TestSpacegroupInfo:
         assert info.dataset is False
 
 
-    def test_partial_sites_inherit_existing_symmetric_site_type(self):
+    @pytest.mark.parametrize("symmetry", [False, True])
+    def test_partial_sites_inherit_existing_symmetric_site_type(self, symmetry):
         atoms = SPRKKRAtoms(
-            bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True,
+            bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=symmetry,
         )
         old = atoms.sites.copy()
-        assert old[0].site_type is old[1].site_type
+        assert (old[0].site_type is old[1].site_type) is symmetry
         original_type = old[1].site_type
         old[1].magnetisation[:] = [0.42, -0.19]
         partial = old.copy()
         partial[0] = 0  # first representative is unknown
         atoms.set_array("sprkkr_sites_data", partial)
+
+        from ..symmetry import analyze_symmetry
+        assert analyze_symmetry(atoms).dataset is not None
+        assert atoms.arrays["sprkkr_sites_data"][0] == 0
+        assert atoms.arrays["sprkkr_sites_data"][1] is old[1]
+        if not symmetry:
+            return
 
         atoms.spacegroup_info.recompute(consider_old=True, copy=True)
         restored = atoms.sites

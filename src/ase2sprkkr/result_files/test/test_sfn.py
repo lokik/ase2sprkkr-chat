@@ -97,13 +97,24 @@ def test_sfn_grammar_and_generated_mesh_view(parsed_sfn):
     assert output.mesh_for_idx(3) is None
 
 
-def test_sfn_write_roundtrip(tmp_path, parsed_sfn):
-    output = parsed_sfn
+@pytest.mark.parametrize("short_header", [False, True])
+def test_sfn_write_roundtrip(tmp_path, parsed_sfn, short_header):
     filename = tmp_path / "roundtrip.sfn"
+    if short_header:
+        filename.write_text(SFN.replace("    2    1    3", "    2    1", 1))
+        output = ResultFile.from_file(filename, unknown=False)
+        np.testing.assert_array_equal(output.HEADER(), [2, 1])
+        assert output.NL() == 0
+    else:
+        output = parsed_sfn
+    assert len(output.RADIAL_MESHES) == len(output.VORONOI_MESHES) == 2
     output.save_to_file(filename, validate=True)
+    if short_header:
+        assert filename.read_text().splitlines()[0] == "    2    1"
     reparsed = ResultFile.from_file(filename, unknown=False)
     assert isinstance(reparsed, SFNResultFile)
     assert reparsed.NM() == output.NM() == 2
+    assert reparsed.NL() == (0 if short_header else 3)
     assert repr(reparsed) == "SFNResultFile(nm=2, alat=unknown)"
     with pytest.raises(ValueError, match="potential is required"):
         reparsed.plot_cell(mesh=0, show=False)
@@ -160,20 +171,6 @@ def test_written_sfn_is_accepted_by_sprkkr(tmp_path):
     assert len(second.iterations) == 1
 
 
-def test_sfn_two_field_header(tmp_path):
-    """The native two-field header must not be padded to three integers."""
-    filename = tmp_path / "Fe.sfn"
-    filename.write_text(SFN.replace("    2    1    3", "    2    1", 1))
-    output = ResultFile.from_file(filename, unknown=False)
-    assert isinstance(output, SFNResultFile)
-    np.testing.assert_array_equal(output.HEADER(), [2, 1])
-    assert output.NL() == 0
-    assert len(output.RADIAL_MESHES) == len(output.VORONOI_MESHES) == 2
-
-    output.save_to_file(filename, validate=True)
-    assert filename.read_text().splitlines()[0] == "    2    1"
-
-
 @pytest.mark.parametrize("with_voronoi", [False, True])
 def test_sfn_legacy_format(tmp_path, parsed_sfn, with_voronoi):
     """Old Fortran D records and a complete or absent Voronoi block."""
@@ -207,23 +204,21 @@ def test_sfn_legacy_format(tmp_path, parsed_sfn, with_voronoi):
         with pytest.raises(ValueError, match="no Voronoi geometry"):
             result.plot_mesh(show=False)
 
-    result.save_to_file(path, validate=True)
-    lines = path.read_text().splitlines()
-    assert lines[0] == "    2    0"
-    assert len(lines[1]) == len(lines[2]) == 20
-    assert "D" in lines[1]
-    assert len(lines[5]) == 80 and "D" in lines[5]
-    reread = ResultFile.from_file(path, unknown=False)
-    assert len(reread.VORONOI_MESHES) == len(result.VORONOI_MESHES)
-    np.testing.assert_allclose(reread.meshes[1].sfn, result.meshes[1].sfn)
-
-    # Native Fortran writes three-digit exponents without the D/E marker.
+    # Include the three-digit exponent case in the same legacy write/read.
     result.meshes[0].radial.SHAPE_FUNCTIONS[0].VALUES.set(
         np.array([1.0, -1.23e-100, 1e100])
     )
     result.save_to_file(path, validate=True)
-    assert "  0.100000000000D+01 -0.123000000000D-99  0.100000000000+101" in path.read_text()
+    text = path.read_text()
+    lines = text.splitlines()
+    assert lines[0] == "    2    0"
+    assert len(lines[1]) == len(lines[2]) == 20
+    assert "D" in lines[1]
+    assert len(lines[5]) == 80 and "D" in lines[5]
+    assert "  0.100000000000D+01 -0.123000000000D-99  0.100000000000+101" in text
     reread = ResultFile.from_file(path, unknown=False)
+    assert len(reread.VORONOI_MESHES) == len(result.VORONOI_MESHES)
+    np.testing.assert_allclose(reread.meshes[1].sfn, result.meshes[1].sfn)
     np.testing.assert_allclose(
         reread.meshes[0].sfn[0], [1.0, -1.23e-100, 1e100], atol=0
     )
