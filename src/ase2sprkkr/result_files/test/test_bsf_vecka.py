@@ -13,6 +13,19 @@ FIXTURE = Path(__file__).parent / "data" / "KK_BLOCHSF_VECKA_small.bsf"
 
 @pytest.mark.smoke
 def test_const_e_bsf_grid(tmp_path, monkeypatch):
+    from ...common.configuration_definitions import switch
+    from ...input_parameters import input_parameters_definitions as cd
+    from ..definitions import bsf
+
+    # Compiling an input switch must not make BSF hash separators comments.
+    V = cd.InputValueDefinition
+    inp = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("A", 1), *switch("A", {1: V("B", int), 2: V("C", int)})],
+    })
+    inp.custom_class = inp["ENERGY"].custom_class = None
+    inp["ENERGY"].force_order = True
+    assert inp.read_from_string("ENERGY A=1 B=4").ENERGY.B() == 4
+    bsf.definition.clear_grammar_cache()
     result = ResultFile.from_file(FIXTURE, unknown=False)
     assert (result.KEYWORD(), result.MODE()) == ("BSF", "CONST-E")
     assert (result.NK1(), result.NK2(), result.NQ_EFF()) == (2, 3, 2)
@@ -48,7 +61,6 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
         _ = result + shifted
 
     pytest.importorskip("matplotlib")
-    from ..definitions import bsf
     from ase2sprkkr.gui.plot import colormesh
 
     channels = iter((result.I(), expected, result.I_DOWN()))

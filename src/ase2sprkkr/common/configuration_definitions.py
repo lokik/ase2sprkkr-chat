@@ -939,10 +939,6 @@ class Switch(ControlDefinition):
 
     create_object = None
 
-    with generate_grammar():
-        empty = pp.Empty()
-        empty.set_name("<DISABLED>")
-
     def __init__(self, item, values, condition=lambda x: x, name=None, template=None):
         """
         Parameters
@@ -1027,11 +1023,13 @@ class Switch(ControlDefinition):
         """
         if not self.container.force_order:
             return grammar
-        f = Forward(self.empty)
+        # Ignore rules are mutable and belong to this compiled branch only.
+        empty = pp.Empty().set_name("<DISABLED>")
+        f = Forward(empty)
         f.set_name(f"<IF* ? THEN {str(grammar)}")
 
-        grammar_build_state(self)["grammars"][definition.name] = (grammar, f)
-        register_grammar_reset(lambda: f << self.empty)
+        grammar_build_state(self)["grammars"][definition.name] = (grammar, f, empty)
+        register_grammar_reset(lambda: f << empty)
         return f
 
     def item_hook(self, grammar):
@@ -1042,20 +1040,12 @@ class Switch(ControlDefinition):
 
         def choose(value):
 
-            def ok(original, forward):
-                forward << original
-                return True
-
-            def not_ok(original, forward):
-                forward << self.empty
-                return False
-
             for k, items in self.values.items():
-                fn = ok if k == value else not_ok
-                for kk, i in items.items():
-                    tpl = grammars.get(i.name, None)
+                for i in items.values():
+                    tpl = grammars.get(i.name)
                     if tpl:
-                        fn(tpl[0], tpl[1])
+                        original, forward, empty = tpl
+                        forward << (original if k == value else empty)
                     elif i.output_definition.has_grammar():
                         raise KeyError(f"In Switch, the item {i.name} for case {value} was not prepared")
 
