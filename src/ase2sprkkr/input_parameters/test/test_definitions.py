@@ -219,11 +219,11 @@ class TestDefinitions:
 
         assert registry.files_for_task(
             task, parameters, str(tmp_path), "input"
-        ) == (str(tmp_path / "Fe.aux"),)
+        ) == (TaskFile(str(tmp_path / "Fe.aux")),)
         assert registry.files_for_task(
             task, parameters, str(tmp_path), "cache"
         ) == (
-            str(tmp_path / "Fe.cache"),
+            TaskFile(str(tmp_path / "Fe.cache")),
             TaskFile(str(tmp_path / "Fe_BLOCHSF.tau.dir"), kind="directory"),
         )
 
