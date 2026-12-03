@@ -112,7 +112,7 @@ def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
     with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
     if registered:
-        assert option.actions_with_reason() == (("open_unverified", "open_directory"), "recorded_version_changed")
+        assert option.actions_with_reason() == (("open_unverified", "open_directory", "plot_unverified"), "recorded_version_changed")
         assert not option.is_current()
     path.unlink()
     if registered:
@@ -214,10 +214,12 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     kwargs = {"discover_input": False}
     if expected is not None:
         kwargs["input_parameters"] = expected
-    elif source == "registered":
-        kwargs["input_file"] = str(native)
-    assert option.export_nexus(destination, metadata={"source": "test"}) == (
-        destination, {"metadata": {"source": "test"}, **kwargs})
+    actual_destination, actual_kwargs = option.export_nexus(destination, metadata={"source": "test"})
+    if source == "registered":
+        snapshot = actual_kwargs.pop("input_file")
+        assert snapshot.name == str(native) and snapshot.read() == "native input"
+    assert actual_destination == destination
+    assert actual_kwargs == {"metadata": {"source": "test"}, **kwargs}
     assert checks == [str(spectrum)]
     if source == "provided":
         other = InputParameters.create("ARPES")
