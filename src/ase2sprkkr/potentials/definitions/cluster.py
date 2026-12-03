@@ -14,7 +14,7 @@ from ..potential_definitions import (
 )
 from ..cluster_potentials import EmbeddedPotential
 from .sections import ChargeSectionDefinition, PotentialSectionDefinition, TypesSectionDefinition, MomentsSectionDefinition
-from .sections.scf_info import scf_info_members
+from .sections.scf_info import ScfInfoSectionDefinition
 from .sections.orbital import OrbitalPotentialSectionDefinition
 from .sections.mesh_information import mesh_information_members
 from .sections.occupation import occupation_count_matches
@@ -72,7 +72,7 @@ def _definition():
     )
 
     # Share the periodic SCF fields with native CLUPOT-specific overrides.
-    section("SCF-INFO", scf_info_members(cluster=True), has_hidden_members=True)
+    section("SCF-INFO", cls=ScfInfoSectionDefinition, cluster=True)
 
     # The cluster file contains only the dimensionality/type of the
     # lattice.  All lattice vectors belong to the separate host POTFIL.
