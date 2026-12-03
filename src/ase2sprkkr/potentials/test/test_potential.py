@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 from ase import Atoms
 from ase.build import bulk
-from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ase.constraints import FixAtoms
 from ase.spacegroup import crystal
 
 from ...sprkkr.calculator import SPRKKR
+from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ..potential_sections import PotentialSection
 from ..potentials import Potential
 
@@ -40,7 +40,7 @@ class TestPotential:
             occupation = {"Cu": 0.75, "Ni": 0.25}
             atoms.sites[0].occupation.set(occupation)
             SPRKKR(atoms=atoms).save_input(
-                input_file="Cu.inp", potential_file="Cu.pot", directory=tmp_path,
+                input_file="Cu.inp", potential_file="Cu.pot", directory=tmp_path, empty_spheres=False,
                 options={"SITES.NL": 3, "TAU.BZINT": "POINTS", "TAU.NKTAB3D": 500,
                          "SCF.VXC": "VWN", "SCF.NITER": 200, "SCF.MIX": 0.1,
                          "SCF.MIXOP": 0.1, "SCF.TOL": 1e-5},
