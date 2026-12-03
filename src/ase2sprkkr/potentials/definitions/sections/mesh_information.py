@@ -46,7 +46,10 @@ class MeshInformationSection(UniqueListSection):
         return meshes
 
     def _set_from_atoms(self, atoms: SPRKKRAtoms, write_io_data: WriteIoData):
-        self.write_meshes((number, mesh) for mesh, number in write_io_data.meshes.unique_items())
+        cluster = self._definition.cluster
+        meshes = (write_io_data["potential.cluster_meshes"] if cluster else
+                  ((number, mesh) for mesh, number in write_io_data.meshes.unique_items()))
+        self.write_meshes(meshes, cluster=cluster)
 
     def _update_atoms(self, atoms: SPRKKRAtoms, read_io_data: ReadIoData):
         read_io_data[self._value_name] = list(self.read_meshes().values())
@@ -83,6 +86,7 @@ def mesh_information_members(*, cluster=False):
 
 class MeshInformationSectionDefinition(PotSectionDefinition):
     def __init__(self, name="MESH INFORMATION", *, cluster=False, **kwargs):
+        self.cluster = cluster
         super().__init__(name, mesh_information_members(cluster=cluster),
                          has_hidden_members=True, **kwargs)
 

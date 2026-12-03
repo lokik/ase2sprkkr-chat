@@ -20,10 +20,6 @@ def _host_potential(atoms):
     return host
 
 
-def _host_value(host, name, default):
-    return host.atoms.info.get("sprkkr_scf", {}).get(name, default)
-
-
 
 
 class EmbeddedPotential(Potential):
@@ -206,7 +202,7 @@ class EmbeddedPotential(Potential):
         # CLUSYMMETRY assigns displaced meshes when reading START.
         nm = len(cluster_meshes) if with_radial else (n if shifted else 0)
         has_fullpot = with_radial and (
-            atoms.sprkkr_scf.get("FULLPOT", _host_value(host, "FULLPOT", False))
+            atoms.sprkkr_scf.get("FULLPOT", False)
             or any(t.potential.fullpot is not None or t.charge.fullpot is not None for t in types)
         )
         if has_fullpot:
@@ -216,39 +212,14 @@ class EmbeddedPotential(Potential):
         # Do not render native text and parse it back into a second object:
         # that would duplicate the grammar and hide formatting differences.
         self.host = host
-        self.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
-        self.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
-        self.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
-        scf_values = {
-            "INFO": "Initial embedded cluster",
-            "SCFSTATUS": scf_status,
-            "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
-            "BREITINT": _host_value(host, "BREITINT", False),
-            "NONMAG": _host_value(host, "NONMAG", False),
-            "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
-            "EXTFIELD": _host_value(host, "EXTFIELD", False),
-            "BLCOUPL": _host_value(host, "BLCOUPL", False),
-            "BEXT": _host_value(host, "BEXT", 0.0),
-            "SEMICORE": _host_value(host, "SEMICORE", False),
-            "LLOYD": _host_value(host, "LLOYD", False),
-            "NE": _host_value(host, "NE", 32),
-            "IBZINT": _host_value(host, "IBZINT", 2),
-            "NKTAB": _host_value(host, "NKTAB", 100),
-            "XC-POT": _host_value(host, "XC-POT", "VWN"),
-            "SCF-ALG": _host_value(host, "SCF-ALG", "BROYDEN"),
-            "SCF-ITER": 0,
-            "SCF-MIX": _host_value(host, "SCF-MIX", 0.2),
-            "SCF-TOL": _host_value(host, "SCF-TOL", 1e-5),
-            "RMSAVV": 999999.0,
-            "RMSAVB": 999999.0,
-            "EF": _host_value(host, "EF", 0.0),
-            "VMTZ": _host_value(host, "VMTZ", 0.7),
-        }
-        self.SCF_INFO.set_from_state(
-            {**atoms.sprkkr_scf, "SCFSTATUS": scf_status,
-             **({"FULLPOT": True} if has_fullpot else {})},
-            defaults=scf_values,
-        )
+        write_io_data.update({
+            "potential.type_offset": host_type_count,
+            "potential.write_radial": with_radial,
+            "potential.cluster_mesh_count": nm,
+            "potential.cluster_meshes": cluster_meshes,
+            "potential.scf_state": {**atoms.sprkkr_scf, "SCFSTATUS": scf_status,
+                                    "FULLPOT": has_fullpot or atoms.sprkkr_scf.get("FULLPOT", False)},
+        })
         self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
         if self.LATTICE.SYSTYPE() is None:
             self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
@@ -285,19 +256,8 @@ class EmbeddedPotential(Potential):
         self.SHIFTS.DATA = shift_rows
         self.OCCUPATION.DATA = occ_rows
         self.MAGNETISATION_DIRECTION.DATA = mag_rows
-        self.TYPES._set_from_atoms(atoms, write_io_data)
-
-        self.MESH_INFORMATION.write_meshes(cluster_meshes, cluster=True)
-        # The block conversion is identical to POTFIL; only numbering differs.
-        from .definitions.sections.orbital import orbital_section
-        orbital = orbital_section(self.SCF_INFO, cluster=True)
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY", "CORE STATES"):
-            if with_radial and (name in ("POTENTIAL", "CHARGE", "MOMENTS", "CORE STATES") or name == orbital):
-                self[name].write_types(write_io_data.types, host_type_count)
-            else:
-                self[name].clear()
-
         self._atoms = atoms
+        return super().set_from_atoms(atoms, write_io_data)
 
     def to_atoms(self, host=None):
         """Convert cluster geometry, occupations and available radial data to atoms.
@@ -349,8 +309,7 @@ class EmbeddedPotential(Potential):
             host_types = host.TYPES.DATA()
             if host_types is None:
                 raise ValueError("Reading radial cluster data requires host TYPES")
-            for section in radial_sections:
-                section.read_types(types, len(host_types))
+            read_io_data["potential.type_offset"] = len(host_types)
 
         # Build geometry without handing the canonical types to from_embedding:
         # that constructor initially allocates default meshes, and would
@@ -432,7 +391,9 @@ class EmbeddedPotential(Potential):
                 raise ValueError("FORCES must contain one row per cluster site")
             atoms.set_array("sprkkr_forces", np.column_stack([forces[name] for name in ("FQX", "FQY", "FQZ")]))
 
-        self.SCF_INFO._update_atoms(atoms, None)
+        for section in radial_sections:
+            section._update_atoms(atoms, read_io_data)
+        self.SCF_INFO._update_atoms(atoms, read_io_data)
         atoms._potential = self
         self._atoms = atoms
         return atoms

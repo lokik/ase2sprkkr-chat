@@ -9,9 +9,6 @@ from ....common.grammar_types import Integer, Table
 
 
 class CoreStatesSection(RepeatedPotentialSection):
-    def _depends_on(self):
-        return ["TYPES"]
-
     def read_data(self, typ, block):
         count, data = block.NCORE(), block.DATA()
         if count == 0 and data is None:
@@ -49,11 +46,11 @@ class CoreStatesSection(RepeatedPotentialSection):
         self._check_spin_counts(types.iter_unique())
         super().write_types(types, offset, include=lambda typ: typ.core_states is not None)
 
-    def _update_atoms(self, atoms, io_data):
-        self.read_types(io_data["types"])
-
     def _set_from_atoms(self, atoms, io_data):
-        self.write_types(io_data.types)
+        if io_data.get("potential.write_radial", True):
+            self.write_types(io_data.types, io_data.get("potential.type_offset", 0))
+        else:
+            self.clear()
 
 
 class CoreStatesSectionDefinition(PotSectionDefinition):

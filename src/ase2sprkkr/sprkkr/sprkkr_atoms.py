@@ -389,6 +389,8 @@ class SPRKKRAtoms(Atoms):
             (indices, np.zeros((len(entries), 5), dtype=int))
         )
         atoms.info[EMBEDDING_HOST] = host
+        from ..potentials.definitions.sections.scf_info import initial_cluster_scf
+        atoms.info["sprkkr_scf"] = initial_cluster_scf(reference.info.get("sprkkr_scf", {}))
         for i, (_, cell_index, occupation) in enumerate(entries):
             atoms.sites[i].embedding.cell_index = cell_index
             atoms.sites[i].occupation = occupation if isinstance(occupation, dict) else {occupation: 1.0}
@@ -412,7 +414,7 @@ class SPRKKRAtoms(Atoms):
         if not self.are_sites_inited():
             return False
         return all(
-            atomic_type.has_converged_data()
+            atomic_type.has_converged_data(self.sprkkr_scf.get("FULLPOT", False))
             for site in self.sites
             for atomic_type in site.occupation.atomic_types()
         )

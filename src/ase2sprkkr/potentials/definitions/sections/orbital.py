@@ -51,13 +51,12 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
                     raise ValueError("Missing or invalid Brooks vector potential")
                 block.DATA = radial.raw_value
 
-    def _update_atoms(self, atoms, io_data):
-        self.read_types(io_data["types"])
-
     def _set_from_atoms(self, atoms, io_data):
-        if (self.name == orbital_section(self._container.SCF_INFO)
-                and io_data.has_converged_data(self._container)):
-            self.write_types(io_data.types)
+        enabled = io_data.get("potential.write_radial")
+        if enabled is None:
+            enabled = io_data.has_converged_data(self._container)
+        if enabled and self.name == orbital_section(self._container.SCF_INFO, cluster=self._definition.cluster):
+            self.write_types(io_data.types, io_data.get("potential.type_offset", 0))
         else:
             self.clear()
 
@@ -65,7 +64,8 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
 class OrbitalPotentialSectionDefinition(PotSectionDefinition):
     repeated_class = OrbitalPotentialSection
 
-    def __init__(self, name, **kwargs):
+    def __init__(self, name, *, cluster=False, **kwargs):
+        self.cluster = cluster
         members = [V("TYPE", int)]
         if name != "VECPOT-BREITINT":
             members.append(V("LOPT", int))

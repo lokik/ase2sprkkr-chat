@@ -156,13 +156,18 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
     from ..potentials import Potential
     host = Potential.from_atoms(Atoms("Cu", positions=[[0., 0., 0.]], cell=[2., 2., 2.], pbc=True))
+    host.atoms.sprkkr_scf.update({"SCF-MIX": 0.35, "SCFSTATUS": "CONVERGED"})
     atoms = SPRKKRAtoms.from_embedding(host, [(0, (1, 0, 0), "Fe")])
+    assert atoms.sprkkr_scf["SCF-MIX"] == 0.35
+    assert atoms.sprkkr_scf["SCFSTATUS"] == "START"
+    host.atoms.sprkkr_scf["SCF-MIX"] = 0.5
     atoms.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
     assert isinstance(Potential(), PeriodicPotential)
     assert isinstance(host, PeriodicPotential)
     atoms.sprkkr_scf["SCFSTATUS"] = "START"
     cluster = Potential.from_atoms(atoms)
     assert cluster.host is host and Potential.from_atoms(atoms) is cluster
+    assert cluster.SCF_INFO["SCF-MIX"]() == 0.35
     assert atoms.sprkkr_scf["SCFSTATUS"] == "START"
     assert not cluster.is_scf_converged()
 

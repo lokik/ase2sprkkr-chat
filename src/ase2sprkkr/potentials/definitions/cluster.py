@@ -15,6 +15,7 @@ from ..potential_definitions import (
 from ..cluster_potentials import EmbeddedPotential
 from .sections import ChargeSectionDefinition, PotentialSectionDefinition, TypesSectionDefinition, MomentsSectionDefinition
 from .sections.scf_info import ScfInfoSectionDefinition
+from .sections.global_system_parameter import GlobalSystemParameterDefinition
 from .sections.core_states import CoreStatesSectionDefinition
 from .sections.orbital import OrbitalPotentialSectionDefinition
 from .sections.mesh_information import MeshInformationSectionDefinition
@@ -68,8 +69,8 @@ def _definition():
     )
     section(
         "GLOBAL SYSTEM PARAMETER",
-        [V("NQCLU", int), V("NTCLU", int), V("NMCLU", int)],
-        has_hidden_members=True,
+        cls=GlobalSystemParameterDefinition,
+        cluster=True,
     )
 
     # Share the periodic SCF fields with native CLUPOT-specific overrides.
@@ -208,7 +209,7 @@ def _definition():
 
     # CLUPOTWR emits optional Brooks orbital-polarization and DMFT blocks.
     for name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
-        section(name, cls=OrbitalPotentialSectionDefinition)
+        section(name, cls=OrbitalPotentialSectionDefinition, cluster=True)
     section("CORE STATES", cls=CoreStatesSectionDefinition)
 
     return ClusterPotentialDefinition(sections)
