@@ -43,6 +43,7 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     data = load_yaml_document(path)["profiles"]["cluster"]
     assert data["mpi"] == "srun -n 8"
     assert data["ssh_options"] == "-p 2222 -i '/tmp/key file'"
+    assert data["remote_python"] == ["python3"]
     loaded = fresh_config(monkeypatch)
     load_configuration_yaml(loaded, path)
     profile = resolve_sprkkr_profile("cluster", configuration=loaded)
@@ -144,7 +145,7 @@ def test_execution_declares_serial_and_mpi_commands(tmp_path, mpi, supported, ex
     assert spec.argv == ("/opt/sprkkr/kkrscf_v97",)
     assert spec.mpi == expected
     assert spec.mpi_argv == (None if expected == MpiSpec() else ("/opt/sprkkr/kkrscf_v97MPI", "Fe.inp"))
-    assert not spec.mpi_uses_stdin
+    assert spec.mpi_uses_stdin == (spec.mpi_argv is None)
     assert spec.stdin is input_file and spec.stdout is output_file
     assert spec.files.input_path == input_file.name
     assert spec.files.stdin.local_path == input_file.name
