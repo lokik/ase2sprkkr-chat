@@ -92,9 +92,6 @@ class TestCalculator:
 
     @pytest.mark.slow
     def test_calculator(self, calc_args, tmp_path):
-        def here(name):
-            return str(tmp_path / name)
-
         atoms = bulk("Li")
         calculator = SPRKKR(atoms=atoms, **calc_args())
         _fast_atoms(atoms)
@@ -108,39 +105,16 @@ class TestCalculator:
         assert calculator.input_parameters.TASK.TASK() == "PHAGEN"
         assert calculator.get("NE") != 11111
 
-        calculator = SPRKKR(atoms=atoms, **calc_args())
-        inp_file = here("output_test_calc.inp")
-        pot_file = here("output_test_calc.pot")
-        other_pot_file = here("other.pot")
-        Path(inp_file).touch()
-        Path(pot_file).touch()
-        Path(other_pot_file).touch()
-
-        times = {"inp": 0, "pot": 0}
-
-        def assert_change(*expected):
-            for extension, should_change in zip(("inp", "pot"), expected):
-                filename = here(f"output_test_calc.{extension}")
-                mtime = os.path.getmtime(filename)
-                changed = abs(mtime - times[extension]) > 2.0
-                assert changed == should_change
-                if changed:
-                    mtime -= 10
-                    times[extension] = mtime
-                    os.utime(filename, (mtime, mtime))
-
-        assert_change(True, True)
-        for kwargs, expected in (
-            ({}, (True, True)),
-            ({"input_parameters": inp_file}, (True, True)),
-            ({"input_parameters": inp_file, "potential": False}, (False, False)),
-            ({"input_parameters": inp_file, "options": {"NITER": 2}, "potential": False}, (True, False)),
-            ({"input_parameters": inp_file, "potential": atoms.potential}, (True, True)),
-            ({"input_parameters": inp_file, "potential": pot_file}, (False, False)),
-            ({"input_parameters": inp_file, "potential": other_pot_file}, (True, False)),
-        ):
-            calculator.save_input(**kwargs)
-            assert_change(*expected)
+        # Reusing a path-only potential and rewriting a native INP are
+        # covered by test_reused_input_paths_and_output_name. Retain the
+        # distinct case: deriving a fresh POTFIL from calculator atoms.
+        calculator.input_parameters = "SCF"
+        _, inp_file, pot_file, _ = calculator.save_input()
+        for filename in (inp_file, pot_file):
+            os.utime(filename, ns=(1_000_000_000, 1_000_000_000))
+        calculator.save_input(input_parameters=inp_file, potential=atoms.potential)
+        assert all(Path(path).stat().st_mtime_ns != 1_000_000_000
+                   for path in (inp_file, pot_file))
 
     @pytest.mark.slow
     def test_run(self, calc_args, tmp_path):
