@@ -3,8 +3,10 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from ..cluster_potentials import EmbeddedPotential
+from .test_restart_scf import check_native_numeric_blocks
 from ..potential_base import Potential
 from ...sprkkr.calculator import SPRKKR
 
@@ -12,10 +14,6 @@ from ...sprkkr.calculator import SPRKKR
 EXAMPLES = Path(__file__).parent.parent / "examples"
 CLUSTER = EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
 HOST = EXAMPLES / "Fe3CoFe3.host.pot"
-
-
-import pytest
-from .test_restart_scf import check_native_numeric_blocks
 
 
 @pytest.mark.smoke
