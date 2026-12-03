@@ -3,7 +3,7 @@
 from enum import Enum, nonmember
 from numbers import Integral
 from typing import Callable, TYPE_CHECKING, Union
-from pyparsing import DelimitedList, Empty
+from pyparsing import DelimitedList, Empty, Optional
 import numpy as np
 
 from .dependencies import DependentValue
@@ -159,7 +159,7 @@ class RepeatedItemGrammar:
             return NotRepeatedItemGrammar.I
         if count is None:
             return AnyRepeatedItemGrammar.I
-        if isinstance(count, int):
+        if isinstance(count, (int, tuple)):
             return ConstRepeatedItemGrammar(count)
         if isinstance(count, RepeatedItemGrammar):
             return count
@@ -187,7 +187,10 @@ class RepeatedItemGrammar:
         if min == max == 1:
             #pyparsing has a bug for DelimitedList(min=1, max=1)
             return TokenConverter(grammar).add_parse_action(lambda x: x.as_list())
-        return DelimitedList(grammar, delimiter, min=min, max=max).set_parse_action(lambda x: x.as_list())
+        out = DelimitedList(grammar, delimiter, min=min or 1, max=max)
+        if min == 0:
+            out = Optional(out)
+        return out.set_parse_action(lambda x: x.as_list())
 
 class NotRepeatedItemGrammar(RepeatedItemGrammar):
     """ Crammar constructor for ordinaryu not-repeated item"""
@@ -251,7 +254,7 @@ class ConstRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
     """ Grammar constructor for item with const number of items """
 
     def __init__(self, count):
-        self.count = count, count if isinstance(count, int) else count
+        self.count = (count, count) if isinstance(count, int) else count
 
     def limits(self, item):
         return self.count

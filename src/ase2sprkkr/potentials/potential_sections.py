@@ -79,10 +79,11 @@ class RepeatedPotentialSection(PotentialSectionTrait, RepeatedConfigurationSecti
             seen.add(number)
             self.read_data(types[index - 1], block)
 
-    def write_types(self, types, offset=0):
+    def write_types(self, types, offset=0, *, include=None):
         self.clear()
         for typ, number in types.unique_items():
-            self.write_data(typ, self.add(), offset + number)
+            if include is None or include(typ):
+                self.write_data(typ, self.add(), offset + number)
 
 
 class AtomicTypePotentialSection(RepeatedPotentialSection):

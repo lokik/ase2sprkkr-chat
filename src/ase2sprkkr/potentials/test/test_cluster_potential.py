@@ -280,7 +280,8 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     assert restored_type.moments.as_tuple() == atom_type.moments.as_tuple()
     assert restored_type.lopt == atom_type.lopt
     assert restored_type.core_states == atom_type.core_states
-    assert saved["CORE STATES"].DATA() == ((9, atom_type.core_states),)
+    assert saved["CORE STATES"][0].TYPE() == 9
+    assert saved["CORE STATES"][0].NCORE() == 2
     np.testing.assert_array_equal(restored_type.vector_potential.raw_value, atom_type.vector_potential.raw_value)
     np.testing.assert_array_equal(restored.arrays["sprkkr_forces"], atoms.arrays["sprkkr_forces"])
     if fullpot:
@@ -294,23 +295,30 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
 
 
 def test_core_states_counts_and_explicit_empty_block():
-    from ...common.grammar import generate_grammar
-    from ..definitions.sections.core_states import CoreStatesData
-    from pyparsing import ParseBaseException
+    host = _radial_host()
+    base = _sample(mesh=True)
+    empty = ClusterPotential.from_string(base)
+    assert len(empty["CORE STATES"]) == 0
+    assert empty.to_atoms(host).sites[0].atomic_type(0).core_states is None
 
-    with generate_grammar():
-        grammar = CoreStatesData()
-        data = ((1, ()), (2, ((0, (-5.0, -4.0)), (1, (-3.0, -2.0)))))
-        assert grammar.parse(grammar.string(data)) == data
-        assert grammar.parse("") == ()
-        text = grammar.string(data)
-        for malformed in (text.replace("NCORE              2", "NCORE              3"),
-                          text.replace("TYPE               2", "TYPE               1"),
-                          text.replace("    1 ", "    2 ", 1),
-                          text[:-79]):
-            assert malformed != text
-            with pytest.raises(ParseBaseException):
-                grammar.parse(malformed)
+    text = base.replace(_section("CORE STATES"), _block("CORE STATES", 9, "NCORE 0"))
+    cluster = ClusterPotential.from_string(text)
+    assert cluster.to_atoms(host).sites[0].atomic_type(0).core_states == ()
+    output = StringIO()
+    cluster.save_to_file(output, False, validate=False)
+    assert ClusterPotential.from_string(output.getvalue()).to_atoms(host).sites[0].atomic_type(0).core_states == ()
+
+    for lines, message in (
+        (("NCORE 2", "L ECORE", "0 -5.0"), "NCORE"),
+        (("NCORE 1", "L ECORE", "0 -5.0", "1 -4.0"), "Inconsistent L"),
+    ):
+        source = base.replace(_section("CORE STATES"), _block("CORE STATES", 9, *lines))
+        with pytest.raises(ValueError, match=message):
+            ClusterPotential.from_string(source).to_atoms(host)
+
+    duplicate = text + "TYPE      9\nNCORE 0\n" + "=" * 79 + "\n"
+    with pytest.raises(ValueError, match="Duplicate CORE STATES TYPE"):
+        ClusterPotential.from_string(duplicate).to_atoms(host)
 
 
 @pytest.mark.parametrize("section", ["POTENTIAL", "CORE STATES"])

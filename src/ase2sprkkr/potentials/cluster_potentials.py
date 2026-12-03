@@ -336,16 +336,11 @@ class EmbeddedPotential(Potential):
         # The block conversion is identical to POTFIL; only numbering differs.
         from .definitions.sections.orbital import orbital_section
         orbital = orbital_section(self.SCF_INFO, cluster=True)
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"):
-            if with_radial and (name in ("POTENTIAL", "CHARGE", "MOMENTS") or name == orbital):
+        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY", "CORE STATES"):
+            if with_radial and (name in ("POTENTIAL", "CHARGE", "MOMENTS", "CORE STATES") or name == orbital):
                 self[name].write_types(write_io_data.types, host_type_count)
             else:
                 self[name].clear()
-
-        if with_radial:
-            self["CORE STATES"].write_types(write_io_data.types, host_type_count)
-        else:
-            self["CORE STATES"].DATA = None
 
         self._atoms = atoms
 
@@ -393,16 +388,14 @@ class EmbeddedPotential(Potential):
         # These sections use global TYPE = NTHOST + ITCLU, unlike the local
         # ITCLU indices used by the OCCUPATION table.
         radial_sections = [self[name] for name in (
-            "POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"
+            "POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY", "CORE STATES"
         ) if len(self[name])]
-        core = self["CORE STATES"]
-        if radial_sections or core.DATA():
+        if radial_sections:
             host_types = host.TYPES.DATA()
             if host_types is None:
                 raise ValueError("Reading radial cluster data requires host TYPES")
             for section in radial_sections:
                 section.read_types(types, len(host_types))
-            core.read_types(types, len(host_types))
 
         # Build geometry without handing the canonical types to from_embedding:
         # that constructor initially allocates default meshes, and would

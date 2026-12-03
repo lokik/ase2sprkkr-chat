@@ -159,7 +159,7 @@ class TestGrammar:
             test_warning(v, r)
 
         type = gt.Real()
-        for val, res in [("1", 1.0), ("a", Error), ("-1.1", -1.1), ("1.1 a", Error), ("-1e-2", -1e-2)]:
+        for val, res in [("1", 1.0), ("a", Error), ("-1.1", -1.1), ("1.1 a", Error), ("-1e-2", -1e-2), ("-1D-2", -1e-2)]:
             test(val, res)
         for v in ["aaaa", (1, 2, 3)]:
             test_invalid(v)
