@@ -120,6 +120,12 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert companion.output_file == newer.output_file
     assert companion.files["converged"].is_current()
     assert len(reads) == 4
+    _output(dos_output)
+    os.utime(dos_output, ns=(3_000_000_000, 3_000_000_000))
+    assert newer.files["converged"].is_current()
+    reimported = ResultLoader().load_file(second)
+    assert reimported.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
+    assert reimported.files["converged"].attributed_to == dos_output
 
 
 def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
@@ -217,10 +223,14 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     scf = source == "potential"
     output = _output(tmp_path / "run.out", scf=scf)
     path = tmp_path / ("run.inp" if input_case else "Fe.pot_new")
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    parameters.CONTROL.DATASET = "before"
     if source != "late_potential":
-        path.write_text("before")
+        path.write_text("TASK\n  TASK=INVALID_TASK_SELECTOR\n" if source == "invalid_input"
+                        else parameters.to_string(validate=False) if input_case else "before")
     loader = ResultLoader()
-    reads = []
+    reads, input_reads = [], []
 
     def parse(_cls, filename, *, on_files_parsed=None):
         reads.append(filename)
@@ -231,21 +241,29 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
         on_files_parsed(result)
         return result
 
-    def parse_input(filename):
-        if source == "invalid_input" and path.read_text() == "before":
-            raise NativeInputError("invalid input")
-        return InputParameters.create("DOS"), loader.file_operations.fingerprint(filename)
+    read_input = InputParameters.from_file
+
+    def parse_input(cls, filename, **kwargs):
+        input_reads.append(filename)
+        return read_input(filename, **kwargs)
 
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    monkeypatch.setattr(loader, "_parse_input", parse_input)
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(parse_input))
     first = loader.load_file(output)
     manifest = first.file_manifest
     role = "input" if input_case else "converged" if scf else "potential"
     if source == "invalid_input":
-        assert role not in first.files
+        assert role not in first.files and first.input_parameters is None
+        guessed = TaskResult(None, None, tmp_path, output_file="another.out", task_name="DOS")
+        loader.associate_result(guessed)
+        assert guessed.input_parameters is None and guessed.input_parameters_file is None
+        assert len(input_reads) == 1
+        with pytest.raises(NativeInputError):
+            _ = TaskResult(None, None, tmp_path, input_file=path).input_parameters
     else:
         assert first.files[role].observed_version is None
-    path.write_text("replacement bytes")
+    parameters.CONTROL.DATASET = "replacement"
+    path.write_text(parameters.to_string(validate=False) if input_case else "replacement bytes")
     if role in first.files:
         assert not first.files[role].is_current()
         assert "open_unverified" in first.files[role].actions()
@@ -256,6 +274,8 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     assert first.file_manifest is manifest
     assert second.files[role].is_current()
     assert second.files[role].observed_version is None
+    if input_case:
+        assert second.input_parameters.CONTROL.DATASET() == "replacement"
     if scf:
         assert second.files[role].attribution is FileAttribution.LIKELY
         assert not first.file_is_current(path)
@@ -439,24 +459,6 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     _output(target / "linked.out", scf=False)
     assert root.stat().st_mtime_ns == before.st_mtime_ns
     assert loader.find_outputs(root) == (link,)
-
-
-def test_scf_ownership_is_recomputed_only_on_explicit_import(tmp_path, monkeypatch):
-    (tmp_path / "Fe.pot_new").write_text("current potential")
-    output = _output(tmp_path / "first.out")
-    competitor = _output(tmp_path / "later.out", scf=False)
-    os.utime(output, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(competitor, ns=(2_000_000_000, 2_000_000_000))
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
-        lambda cls, path, **kwargs: _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-    ))
-    first = ResultLoader().load_file(output)
-    _output(competitor)
-    os.utime(competitor, ns=(3_000_000_000, 3_000_000_000))
-    assert first.files["converged"].is_current()
-    second = ResultLoader().load_file(output)
-    assert second.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
-    assert second.files["converged"].attributed_to == competitor
 
 
 @pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
