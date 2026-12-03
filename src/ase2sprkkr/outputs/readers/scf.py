@@ -121,12 +121,7 @@ class ScfResult(TaskResult):
     @cached_property
     def sfn(self):
         """Shape functions used by a full-potential calculation."""
-        sfn_file = self._sfn_file
-        return sfn_file.parsed_file() if sfn_file is not None else None
-
-    @cached_property
-    def _sfn_file(self):
-        return self.files.set_file_type("SFN", "sfn") if "SFN" in self.files else None
+        return self.files["SFN"].parsed_file() if "SFN" in self.files else None
 
     @property
     def potential_filename(self):
@@ -243,7 +238,6 @@ class ScfResult(TaskResult):
 
     @property
     def output_values(self):
-        self._sfn_file
         output_values = super().output_values
         output_values.update(self._scf_output_values.items())
         return output_values

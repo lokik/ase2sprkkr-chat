@@ -207,9 +207,9 @@ class TestOutput:
             assert result.sfn.nm == 2
 
     @pytest.mark.parametrize("result_class, name, suffix, accessor, display, info", [
-        (DosResult, "DOS", "dos", "_dos_file", "Density of states (DOS)",
+        (DosResult, "DOS", "dos", "dos", "Density of states (DOS)",
          "Density-of-states data produced by the calculation."),
-        (BsfResult, "Bloch-SF", "bsf", "_bsf_file", None, None),
+        (BsfResult, "Bloch-SF", "bsf", "bsf", None, None),
     ])
     def test_result_file_types_are_inferred_without_duplicate_aliases(
         self, tmp_path, result_class, name, suffix, accessor, display, info,
@@ -218,11 +218,11 @@ class TestOutput:
         assert name not in result.output_values
         with pytest.raises(FileNotFoundError, match=f"{suffix.upper()} result file is not listed"):
             getattr(result, accessor)
-        filename = "result." + suffix
+        filename = "result.dat"
         (tmp_path / filename).write_bytes(b"result")
         option = result.files.add_file(name, filename)
-        assert result.output_values[name] is option
         assert option.file_type == suffix and option.value_label() == filename
+        assert result.output_values[name] is option
         assert "plot" in option.actions()
         assert list(result.files.items()) == [name] and next(iter(result.output_values)) == name
         if display:
