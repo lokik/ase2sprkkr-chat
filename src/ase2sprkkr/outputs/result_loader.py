@@ -78,6 +78,7 @@ class ResultLoader:
 
     def __init__(self, *, file_operations: FileOperations | None = None):
         self.file_operations = file_operations if file_operations is not None else FileOperations()
+        self._owns_file_operations = file_operations is None
         self._inputs = {}
         self._directories = None
         self._scf_probes = {}
@@ -108,15 +109,12 @@ class ResultLoader:
 
     @contextmanager
     def _filesystem_batch(self):
-        """Share a derived directory index within one import operation.
-
-        FileOperations owns physical observations, including their lifetime:
-        a caller who passes an instance explicitly controls when it is
-        invalidated. A new ResultLoader creates its own fresh observations.
-        """
+        """Share observations within one operation; callers own injected caches."""
         if self._directories is not None:
             yield
             return
+        if self._owns_file_operations:
+            self.file_operations.invalidate()
         self._directories = {}
         try:
             yield
@@ -172,6 +170,8 @@ class ResultLoader:
             entry = self._scf_probes.get(output)
             if entry is None or entry[0] != version:
                 entry = version, probe_scf_output(output, find_potential=True)[1]
+                if not FileVersion(version).is_current(output):
+                    raise _FileChangedDuringReadError(f"SCF output changed during discovery: {output}")
                 self._scf_probes[output] = entry
             if entry[1] == expected:
                 found.append(output)
@@ -335,9 +335,13 @@ class ResultLoader:
                 and entry.availability_state == "available"
                 for entry in (*selection.inputs, *selection.outputs.entries)):
             return
-        candidates = set(self.scf_claims(output.parent, path))
-        candidates.add(output)
-        if len(candidates) == 1 or (newest := next(self._newest_first(candidates), None)) == output:
+        try:
+            candidates = set(self.scf_claims(output.parent, path))
+            candidates.add(output)
+            newest = next(self._newest_first(candidates), None)
+        except _FileChangedDuringReadError:
+            newest = None
+        if newest == output:
             return  # Successful capture supplies the positive evidence.
         status, evidence = (
             (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable") if newest is None else
@@ -397,9 +401,10 @@ class ResultLoader:
         try:
             source = Path(result.output_file).resolve()
             potential = Path(result.potential_filename).resolve()
-        except _POTENTIAL_DISCOVERY_ERRORS:
+            claims = self.scf_claims(source.parent, potential)
+        except _POTENTIAL_DISCOVERY_ERRORS + (_FileChangedDuringReadError,):
             return None
-        for match in self._newest_first(self.scf_claims(source.parent, potential)):
+        for match in self._newest_first(claims):
             try:
                 companion = self.load_file(match)
             except _COMPANION_READ_ERRORS:

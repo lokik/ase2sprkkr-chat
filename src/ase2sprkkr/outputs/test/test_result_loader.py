@@ -61,8 +61,8 @@ def _output(path, *, scf=True):
     return path
 
 
-@pytest.mark.parametrize("tie", (False, True))
-def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkeypatch, tie):
+@pytest.mark.parametrize("mode", ("newer", "tie", "unstable"))
+def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkeypatch, mode):
     potential = tmp_path / "Fe.pot_new"
     potential.write_text("current")
     first = _output(tmp_path / "older.out")
@@ -72,7 +72,7 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     other.write_bytes(other.read_bytes().replace(b"Fe.pot_new", b"Other.pot_new"))
     (tmp_path / "ignored.log").touch()
     os.utime(first, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(second, ns=((1_000_000_000 if tie else 2_000_000_000),) * 2)
+    os.utime(second, ns=((1_000_000_000 if mode == "tie" else 2_000_000_000),) * 2)
 
     reads = []
 
@@ -98,10 +98,21 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
         assert loader.scf_claims(tmp_path, tmp_path / "Other.pot_new") == (other,)
         assert not loader.scf_claims(tmp_path, tmp_path / "absent.pot_new")
         assert sorted(probes) == sorted((first, second, dos_output, other))
+    if mode == "unstable":
+        from ase2sprkkr.outputs import result_loader
+        probe = result_loader.probe_scf_output
+        other.write_bytes(other.read_bytes() + b"\n")
+
+        def mutate(path, **kwargs):
+            result = probe(path, **kwargs)
+            if path == other:
+                other.write_bytes(other.read_bytes() + b"\n")
+            return result
+        monkeypatch.setattr(result_loader, "probe_scf_output", mutate)
     batch = loader.load_files((first, second, dos_output))
     assert not batch.failures
     older, newer, dos = batch.results
-    if tie:
+    if mode != "newer":
         assert all(r.files["converged"].attribution is FileAttribution.UNKNOWN for r in (older, newer))
         assert loader.companion_scf(dos) is None
         return
@@ -267,7 +278,6 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
     if role in first.files:
         assert not first.files[role].is_current()
         assert "open_unverified" in first.files[role].actions()
-    loader.file_operations.invalidate()
     second = loader.load_file(output)
     assert second is not first
     assert len(reads) == 2
@@ -286,8 +296,6 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
     import gc
     import weakref
     from ase2sprkkr import InputParameters
-    from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
-
     output = _output(tmp_path / "dos.out", scf=False)
     inp = output.with_suffix(suffix)
     parameters = InputParameters.create(task)
@@ -329,14 +337,9 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
 
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     inp.write_text(parameters.to_string(validate=False))
-    with pytest.raises(_FileChangedDuringReadError, match="File changed after parsing"):
-        loader.associate_result(TaskResult(None, None, tmp_path, output_file=output, task_name=task))
-    assert len(calls) == 2
-    fresh = TaskResult.from_file(output)
+    fresh = loader.load_file(output)
     assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
-    loader.file_operations.invalidate()
-    assert loader._parse_input(inp)[0].CONTROL.DATASET() == "replaced-by-new-content"
-    assert len(calls) == 4
+    assert len(calls) == 3
     loader_ref = weakref.ref(loader)
     del loader
     gc.collect()
@@ -459,6 +462,8 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     _output(target / "linked.out", scf=False)
     assert root.stat().st_mtime_ns == before.st_mtime_ns
     assert loader.find_outputs(root) == (link,)
+    new = _output(root / "new.out", scf=False)
+    assert loader.find_outputs(root) == (link, new)
 
 
 @pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
