@@ -2,10 +2,10 @@
 
 import pyparsing as pp
 
-from ...custom_potential_section import SectionString
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
 from ...potential_sections import PotentialSection
-from ....common.grammar_types import GrammarType
+from ....common.grammar import line_end
+from ....common.grammar_types import GrammarType, Integer
 from ....sprkkr.atomic_types import normalize_core_states
 
 
@@ -13,39 +13,34 @@ class CoreStatesData(GrammarType):
     """Variable-length TYPE/NCORE blocks, including the empty CLUPOT section."""
 
     def _grammar(self, param_name=False):
-        def parse(s, loc, tokens):
-            try:
-                blocks = tokens[0].split("=" * 79)
-                if blocks.pop().strip():
-                    raise ValueError("Missing CORE STATES block separator")
-                return [tuple(self._parse_block(block) for block in blocks)]
-            except ValueError as exc:
-                raise pp.ParseException(s, loc, f"Invalid CORE STATES: {exc}") from exc
+        integer = Integer.I.grammar()
+        energy = pp.Regex(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?")
+        energy.set_parse_action(lambda t: float(t[0].upper().replace("D", "E")))
+        blank = pp.Optional(pp.Regex(r"(?:[ \t\r]*\n)+").suppress())
+        eol = line_end + blank
+        row = pp.Group(integer + energy) + eol
+        heading = pp.Suppress(pp.CaselessKeyword("L") + pp.CaselessKeyword("ECORE")) + eol
 
-        return SectionString._grammar.copy().add_parse_action(parse)
+        def field(name):
+            return pp.CaselessKeyword(name).suppress() + integer + eol
 
-    @staticmethod
-    def _parse_block(block):
-        (type_key, number), (count_key, count), *rows = [
-            line.split() for line in block.splitlines() if line.strip()
-        ]
-        count = int(count)
-        if type_key.upper() != "TYPE" or count_key.upper() != "NCORE" or count < 0:
-            raise ValueError("Expected TYPE and nonnegative NCORE")
-        if rows and [word.upper() for word in rows.pop(0)] != ["L", "ECORE"]:
-            raise ValueError("Expected L ECORE heading")
-        if len(rows) not in (count, 2 * count):
-            raise ValueError("NCORE does not match the number of core states")
-        # Native order is spin-major; transpose to (L, spin energies).
-        levels = [(int(l), float(energy.upper().replace("D", "E"))) for l, energy in rows]
-        channels = (levels[:count], levels[count:]) if len(rows) > count else (levels,)
-        states = []
-        for level in zip(*channels):
-            l = level[0][0]
-            if any(other_l != l for other_l, _ in level):
-                raise ValueError("Inconsistent L across spin channels")
-            states.append((l, tuple(energy for _, energy in level)))
-        return int(number), tuple(states)
+        def parse_block(s, loc, tokens):
+            number, count, *rows = tokens
+            if count < 0 or len(rows) not in (count, 2 * count):
+                raise pp.ParseException(s, loc, "NCORE does not match the number of core states")
+            # Native order is spin-major; transpose to (L, spin energies).
+            channels = (rows[:count], rows[count:]) if len(rows) > count else (rows,)
+            states = []
+            for level in zip(*channels):
+                l = level[0][0]
+                if any(other_l != l for other_l, _ in level):
+                    raise pp.ParseException(s, loc, "Inconsistent L across spin channels")
+                states.append((l, tuple(energy for _, energy in level)))
+            return [(number, tuple(states))]
+
+        block = (field("TYPE") + field("NCORE") + pp.Optional(heading + pp.ZeroOrMore(row))
+                 + pp.Suppress("=" * 79)).set_parse_action(parse_block)
+        return (blank + pp.ZeroOrMore(block + pp.Optional(eol))).set_parse_action(lambda t: [tuple(t)])
 
     def convert(self, value):
         return tuple((number, normalize_core_states(states)) for number, states in value)
