@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass
 from numbers import Integral
@@ -12,7 +11,6 @@ from ..progress import ProgressInfo
 from .default import DefaultOutputParser
 from ...common.process_output_reader import LineProgressParser, ObservedLineStream
 from ...common.decorators import cached_property
-from ...input_parameters.definitions._filenames import dataset_adsi
 
 
 def dos_total_points_from_parameters(parameters):
@@ -192,10 +190,7 @@ class DosResult(TaskResult):
     @cached_property
     def dos_filename(self):
         """Density of states file name"""
-        fname = dataset_adsi(self.input_parameters) + ".dos"
-        if self.directory:
-            fname = os.path.join(self.directory, fname)
-        return fname
+        return self.path_to("DOS")
 
     @cached_property
     def dos(self):

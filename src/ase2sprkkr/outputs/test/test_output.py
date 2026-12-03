@@ -222,6 +222,7 @@ class TestOutput:
         (tmp_path / filename).write_bytes(b"result")
         option = result.files.add_file(name, filename)
         assert option.file_type == suffix and option.value_label() == filename
+        assert getattr(result, accessor + "_filename") == str(tmp_path / filename)
         assert result.output_values[name] is option
         assert "plot" in option.actions()
         assert list(result.files.items()) == [name] and next(iter(result.output_values)) == name
