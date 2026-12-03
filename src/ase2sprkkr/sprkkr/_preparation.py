@@ -422,7 +422,7 @@ def validate_task_system(task, resolved_input, resolved_potential):
 def resolve_empty_spheres(
     *, input_parameters, atoms, empty_spheres, default_empty_spheres
 ):
-    """Apply the configured empty-sphere preparation policy."""
+    """Apply the policy and report whether it added sites to the structure."""
     if empty_spheres is None:
         empty_spheres = default_empty_spheres
     if empty_spheres == "auto":
@@ -438,7 +438,7 @@ def resolve_empty_spheres(
             empty_spheres = not any(site.is_vacuum() for site in atoms.sites)
 
     if not empty_spheres or atoms is None:
-        return
+        return False
 
     if isinstance(empty_spheres, tuple):
         if len(empty_spheres) != 2:
@@ -452,7 +452,9 @@ def resolve_empty_spheres(
     if not isinstance(empty_spheres, collections.abc.Mapping):
         empty_spheres = {}
 
+    count = len(atoms)
     add_empty_spheres(atoms, **empty_spheres)
+    return len(atoms) != count
 
 
 def symbols_for_filenames(
