@@ -48,7 +48,7 @@ def _host_potential(atoms):
 
 
 def _host_value(host, name, default):
-    return host.atoms.sprkkr_scf.get(name, default)
+    return host.atoms.info.get("sprkkr_scf", {}).get(name, default)
 
 
 class EmbeddedPotential(Potential):
