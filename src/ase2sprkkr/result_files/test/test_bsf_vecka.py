@@ -24,7 +24,8 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
     })
     inp["ENERGY"].force_order = True
     assert inp.read_from_string("ENERGY A=1 B=4").ENERGY.B() == 4
-    result = bsf.create_definition().read_from_file(FIXTURE)
+    bsf.definition.clear_grammar_cache()
+    result = ResultFile.from_file(FIXTURE, unknown=False)
     assert (result.KEYWORD(), result.MODE()) == ("BSF", "CONST-E")
     assert (result.NK1(), result.NK2(), result.NQ_EFF()) == (2, 3, 2)
     np.testing.assert_array_equal([result.VECKA(), result.VECK1(), result.VECK2()],
