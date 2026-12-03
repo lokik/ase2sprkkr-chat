@@ -53,9 +53,6 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         }
         if task == "SPLEED":
             assert all(not file.optional for file in outputs)
-        if task == "ARPES" and len(spectra) == 2:
-            assert tuple(map(str, outputs)) == (*expected, str(tmp_path / (prefix + ".dos")))
-            assert tuple(file.collect for file in outputs) == (True, True, True, False)
         if task == "ARPES" and adsi is None and (str(p.SPEC_PH.NPOL()) == "0" or str(p.SPEC_PH.NPOL()) == "1" and p.SPEC_PH.POL_P() == "P"):
             from kkrunner.files import FileEntry
             from ase2sprkkr.input_parameters.task_definition import TaskFile

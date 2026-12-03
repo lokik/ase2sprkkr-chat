@@ -14,8 +14,9 @@ def test_native_spc_definitions_are_distinct(monkeypatch):
         return original(self, name)
 
     monkeypatch.setattr(type(registry), "__getitem__", getitem)
-    names = ResultFile.definitions
+    names = registry.by_name()
     assert lookups == list(registry.names(include_aliases=False))
+    assert ResultFile.definitions == names
     assert names["band_spc"].extension == "spc"
     assert names["spleed_spc"].extension == "spc"
     assert names["spc"].extension == "spc"
@@ -31,9 +32,12 @@ def test_native_spc_definitions_are_distinct(monkeypatch):
 
 def test_band_and_spleed_results_register_typed_spectra(tmp_path):
     from ase2sprkkr.outputs.readers.spec import SpecResult
+    from ase2sprkkr.outputs import ResultLoader
     (tmp_path / "Fe_data.spc").write_text("dummy")
+    (tmp_path / "Fe_SPEC.out").touch()
     for task, kind in (("BAND", "band_spc"), ("SPLEED", "spleed_spc")):
-        result = SpecResult(None, None, tmp_path, output_file="Fe_SPEC.out", task_name=task)
+        result = ResultLoader().associate_result(
+            SpecResult(None, None, tmp_path, output_file="Fe_SPEC.out", task_name=task))
         assert result.spc_filenames == (str(tmp_path / "Fe_data.spc"),)
         assert result.output_values["SPC"].file_type == kind
 

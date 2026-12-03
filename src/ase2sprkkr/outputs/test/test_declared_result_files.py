@@ -42,17 +42,17 @@ def test_dos_registration_and_scientific_presentation(tmp_path, monkeypatch, reg
 
     declarations = InputParameters.file_declarations
     calls, requests, checks = [], [], []
-    observe, current = availability.observe_members, FileVersion.is_current
+    capture, current = availability.capture_local_manifest, FileVersion.is_current
 
-    def observe_members(batch, **kwargs):
-        requests.append(tuple(batch))
-        return observe(batch, **kwargs)
+    def capture_manifest(files, **kwargs):
+        requests.append(files)
+        return capture(files, **kwargs)
 
     def is_current(version, path):
         checks.append(Path(path))
         return current(version, path)
 
-    monkeypatch.setattr(availability, "observe_members", observe_members)
+    monkeypatch.setattr(availability, "capture_local_manifest", capture_manifest)
     monkeypatch.setattr(FileVersion, "is_current", is_current)
     def file_declarations(self, directory, *kinds):
         if "output" in kinds:
