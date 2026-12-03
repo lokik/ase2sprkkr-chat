@@ -70,16 +70,18 @@ def test_atomic_output_on_failure(tmp_path):
     ("Mo2Se4_ARPES_ARPES_data.spc", "energy"),
     ("Au_kx_ky_ARPES_data.spc", "kx_ky"),
 ])
-def test_native_spectrum_export(tmp_path, filename, mode):
+def test_native_spectrum_export(tmp_path, filename, mode, capsys):
     from ase2sprkkr.result_files import ResultFile
     source = Path(__file__).resolve().parents[1] / "examples" / filename
+    from shutil import copy2
+    from ase2sprkkr_cli.main import run as cli_run
+
+    source = Path(copy2(source, tmp_path / source.name))
     params = None
     if mode == "kx_ky":
-        from shutil import copy2
         from ase2sprkkr import InputParameters
         from ase2sprkkr.outputs.task_result import TaskResult
 
-        source = Path(copy2(source, tmp_path / source.name))
         source.with_name("Au_kx_ky_ARPES.inp").write_text("INVALID FOREIGN INPUT", encoding="utf-8")
         params = InputParameters.create("ARPES")
         result = TaskResult(params, None, str(tmp_path), task_name="ARPES")
@@ -107,8 +109,14 @@ def test_native_spectrum_export(tmp_path, filename, mode):
     if params is not None:
         assert option.export_nexus(out) == out
     else:
+        arguments = ["nexus", str(source)]
+        if filename == "WSe2_ARPES.spc":
+            out = source.with_suffix(".nxs")
+        else:
+            arguments += ["--output", str(out)]
         with pytest.warns(UserWarning, match="No SPR-KKR input"):
-            spc.to_nexus(out)
+            cli_run(arguments)
+        assert str(out) in capsys.readouterr().out
     with h5py.File(out) as f:
         if params is not None:
             assert f["entry/calculation/parameters/sprkkr_input"].asstr()[()] == params.to_string(validate=False)
@@ -118,19 +126,18 @@ def test_native_spectrum_export(tmp_path, filename, mode):
         np.testing.assert_array_equal(data["data"], spc.TOTAL())
         np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
         if mode == "energy":
+            assert list(data.attrs["axes"]) == ["energy", "theta"]
+            assert np.atleast_1d(data.attrs["energy_indices"]).tolist() in ([0], [0, 1])
+            assert np.atleast_1d(data.attrs["theta_indices"]).tolist() in ([1], [0, 1])
             ds = data["k_parallel"]
             assert ds.attrs["units"] == "1/angstrom"
             assert "native_units" not in ds.attrs
             np.testing.assert_array_equal(ds, spc.K())
-
-
-def test_independent_nexus_reader(tmp_path):
-    nxopen = pytest.importorskip("nexusformat.nexus").nxopen
-    dest=tmp_path/"reader.nxs"
-    with pytest.warns(UserWarning):
-        write_arpes_nexus(SPC("kx_ky",2),dest)
-    with nxopen(str(dest)) as root:
-        assert root.get_default().nxsignal.shape==(2,3)
+        else:
+            assert list(data.attrs["axes"]) == ["k_y", "k_x"]
+            assert data["data"].shape == (spc.NP(), spc.NT())
+            assert np.atleast_1d(data.attrs["k_y_indices"]).tolist() in ([0], [0, 1])
+            assert np.atleast_1d(data.attrs["k_x_indices"]).tolist() in ([1], [0, 1])
 
 
 
@@ -459,3 +466,11 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         assert len(f["entry/sprkkr_spc/raw_data"].attrs["columns"]) == 7
         assert list(f["entry/data/data"].dims[0]) == ["k_y"]
         assert list(f["entry/data/data"].dims[1]) == ["k_x"]
+    if source_kind == "parameters":
+        try:
+            from nexusformat.nexus import nxopen
+        except ImportError:
+            pass  # The independent reader is optional; the h5py assertions above are not.
+        else:
+            with nxopen(str(dest)) as root:
+                assert root.get_default().nxsignal.shape == (2, 3)
