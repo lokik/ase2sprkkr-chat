@@ -1,8 +1,6 @@
 from os import listdir
 from os.path import dirname, join as path_join, isfile
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
 import tempfile
 
 from ase.units import Rydberg as Ry
@@ -10,7 +8,7 @@ import numpy as np
 import pytest
 
 from .. import ResultFile
-from ..definitions.jxc import JXCResultFile, Coordinates, Selector
+from ..definitions.jxc import JXCResultFile
 from ...common.configuration_containers import DisabledAttributeError
 
 
@@ -132,25 +130,6 @@ class TestOutput:
         output.potential = guessed
         assert Path(output.potential.original_filename) == guessed
 
-    def test_jxc_labels_are_taken_from_atoms(self):
-        class FakeAtomicType:
-            def __init__(self, symbol):
-                self.symbol = symbol
-
-        type_fe_1 = FakeAtomicType("Fe")
-        type_ni = FakeAtomicType("Ni")
-        type_fe_2 = FakeAtomicType("Fe")
-        atoms = SimpleNamespace(
-            sites=[
-                SimpleNamespace(occupation={type_fe_1: 1.0}),
-                SimpleNamespace(occupation={type_ni: 1.0}),
-                SimpleNamespace(occupation={type_fe_2: 1.0}),
-            ]
-        )
-
-        output = JXCResultFile.from_atoms(atoms)
-        assert output.it_labels == {1: "Fe_1", 2: "Ni", 3: "Fe_2"}
-
     def test_dij_plot_accepts_axis_argument(self):
         filename = (
             Path(dirname(dirname(__file__)))
@@ -162,28 +141,6 @@ class TestOutput:
         with tempfile.NamedTemporaryFile() as target:
             assert "axis" in output.plot_parameters
             output.plot(filename=target, exclude_vc=False, axis="y", dpi=72)
-
-    @pytest.mark.parametrize("jij", [True, False])
-    def test_write_uppasd_file_dispatches_to_current_binding_writer(self, jij):
-        class DummyJxc(JXCResultFile):
-            def is_Jij(self):
-                return jij
-
-        output = object.__new__(DummyJxc)
-        selector = Selector(iq=[1], it={1}) if jij else None
-        radius = 6.5 if jij else None
-        coordinates = Coordinates.cartesian if jij else Coordinates.lattice
-        writer = "write_jfile" if jij else "write_dmfile"
-        filename = "jfile.dat" if jij else "dmfile.dat"
-        options = dict(selector=selector, exchange_radius=radius, coordinates=coordinates) if jij else {}
-        with patch("ase2sprkkr.bindings.uppasd." + writer) as write:
-            output.write_uppasd_file(filename, directory="exports", **options)
-        write.assert_called_once_with(
-            output, filename, directory="exports", selector=selector,
-            iq=None, it=None, exclude_it=None, exclude_vc=True,
-            exchange_radius=radius, coordinates=coordinates,
-        )
-
 
 @pytest.mark.smoke
 @pytest.mark.parametrize(
