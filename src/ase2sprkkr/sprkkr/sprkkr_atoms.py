@@ -401,7 +401,7 @@ class SPRKKRAtoms(Atoms):
             # being defined can recurse into an unfinished sprkkr.configuration.
             from ..potentials.potential_base import Potential
 
-            self._potential = Potential.from_atoms(self)
+            return Potential.from_atoms(self)
         return self._potential
 
     def has_potential(self):
