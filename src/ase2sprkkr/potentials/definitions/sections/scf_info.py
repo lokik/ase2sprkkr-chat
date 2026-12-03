@@ -73,8 +73,8 @@ def scf_info_members(*, cluster=False):
 
 
 class ScfInfoSectionDefinition(PotSectionDefinition):
-    def __init__(self, name="SCF-INFO", **kwargs):
-        super().__init__(name, scf_info_members(), has_hidden_members=True, **kwargs)
+    def __init__(self, name="SCF-INFO", *, cluster=False, **kwargs):
+        super().__init__(name, scf_info_members(cluster=cluster), has_hidden_members=True, **kwargs)
 
     result_class = ScfInfoSection
 
