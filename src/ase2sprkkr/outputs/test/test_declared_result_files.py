@@ -45,8 +45,7 @@ def test_dos_registration_and_scientific_presentation(tmp_path, monkeypatch, reg
     observe, current = availability.observe_members, FileVersion.is_current
 
     def observe_members(batch, **kwargs):
-        if batch:
-            requests.append(tuple(batch))
+        requests.append(tuple(batch))
         return observe(batch, **kwargs)
 
     def is_current(version, path):

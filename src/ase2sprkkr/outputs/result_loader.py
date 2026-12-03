@@ -281,11 +281,11 @@ class ResultLoader:
         from kkrunner.files.availability import capture_local_manifest, materialize_local_manifest
 
         parameters, declarations = task_file_declarations(result)
-        selection = materialize_local_manifest(
-            import_declarations(result, parameters, declarations),
-            require_outputs=result.return_code == 0,
-        )
-        register_declared_result_files(result, declarations.get("output", ()), selection)
+        selection = import_declarations(result, parameters, declarations)
+        if result.produces_potential:
+            # SCF ownership needs selected membership before capturing identities.
+            selection = materialize_local_manifest(selection, require_outputs=result.return_code == 0)
+            register_declared_result_files(result, declarations.get("output", ()), selection)
         output = Path(selection.outputs.stdout.local_path) if selection.outputs.stdout is not None else None
         versions = {output: output_version} if output is not None and output_version is not None else {}
         excluded = set()
@@ -307,7 +307,8 @@ class ResultLoader:
 
         self._attribute_converged(result, output, selection, excluded)
         try:
-            manifest = capture_local_manifest(selection, versions=versions, excluded=excluded)
+            manifest = capture_local_manifest(selection, versions=versions, excluded=excluded,
+                                              require_outputs=result.return_code == 0)
         except OSError as exc:
             raise _FileChangedDuringReadError(f"File changed after parsing or could not be captured: {exc}") from exc
         for entry in manifest.versioned_entries():
@@ -315,6 +316,8 @@ class ResultLoader:
         for path, observed in versions.items():
             if (observed.fingerprint is not None or observed.digest is not None) and not observed.is_current(path):
                 raise _FileChangedDuringReadError(f"File changed after parsing: {path}")
+        if not result.produces_potential:
+            register_declared_result_files(result, declarations.get("output", ()), manifest)
         for item in result.files.items().values():
             if item.observed_version is not None:
                 attribution, evidence = item._rejected_attribution() or (FileAttribution.UNKNOWN, None)
