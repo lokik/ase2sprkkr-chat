@@ -31,6 +31,9 @@ class TestRepeatedCountParsing:
         copied = source.copy()
         assert list(copied.ITEM) == list(indices)
         assert [item.VAL() for item in copied.ITEM.values()] == [42, 10, 42]
+        for index in indices:
+            assert copied.ITEM.get_member(index) is copied.ITEM[index]
+            assert copied.ITEM.get_member(f"{index}.VAL") is copied.ITEM[index]["VAL"]
 
     def test_container_callbacks_are_deferred_until_first_use(self):
         class CountingValue(V):
@@ -126,17 +129,6 @@ class TestRepeatedCountParsing:
         assert parsed.PARENT.CHILD.ITEM.get_member(0) is parsed.PARENT.CHILD.ITEM[0]
         assert parsed.PARENT.CHILD.ITEM.get_member("0.VAL") is parsed.PARENT.CHILD.ITEM[0]["VAL"]
         assert [instance["VAL"]() for instance in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
-
-        rows = S(
-            "ROWS",
-            members=[V("VAL", int)],
-            is_repeated=Repeated.DICT_SECTION,
-        )
-        dictionary = IP([rows]).create_object()
-        dictionary.ROWS.set({1: {"VAL": 10}})
-        assert dictionary.ROWS.get_member(1) is dictionary.ROWS[1]
-        assert dictionary.ROWS.get_member("1.VAL") is dictionary.ROWS[1]["VAL"]
-
 
 def test_parallel_repeated_counts_are_independent():
     from concurrent.futures import ThreadPoolExecutor

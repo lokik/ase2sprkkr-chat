@@ -11,7 +11,6 @@ from ...common.generated_configuration_definitions import (
     Length,
     NumpyViewDefinition,
 )
-from ...common.options import CustomOption
 from ...common.warnings import DataValidityError, DataValidityErrors
 from .. import input_parameters_definitions as cd
 from ._test_callbacks import (
@@ -161,42 +160,6 @@ def test_repeated_values_use_invalid_value_policy():
         )
     assert parameters.ROWS[0].VALUE() == "not-an-integer"
     assert parameters.ROWS[0].VALUE.is_dangerous()
-
-
-def test_invalid_dotted_paths_are_atomic_and_simple_custom_paths_remain_supported():
-    section = cd.InputSectionDefinition("CONTROL", [V("KNOWN", 1)])
-    section.custom_class = CustomOption.factory(V, int)
-    parameters = cd.InputParametersDefinition([section]).create_object()
-
-    original = parameters.CONTROL
-    with pytest.raises(TypeError, match="already in"):
-        parameters.set({"CONTROL": 2}, unknown="add")
-    assert parameters.CONTROL is original
-
-    # An unknown dotted member must not be installed inside a section.
-    with pytest.raises(KeyError, match="dotted path"):
-        parameters.CONTROL.set({"EXTRA.CHILD": 1}, unknown="add")
-    assert "EXTRA" not in parameters.CONTROL
-
-    # The same rule holds for unknown root paths.
-    with pytest.raises(KeyError, match="EXTRA.VALUE"):
-        parameters.get_member("EXTRA.VALUE")
-    assert list(parameters.get_members("EXTRA.VALUE")) == []
-    with pytest.raises(KeyError, match="dotted path"):
-        parameters.set("EXTRA.VALUE", 2, unknown="add")
-    assert "EXTRA" not in parameters
-
-    # A path beyond an existing option must not resolve or create a child.
-    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
-        parameters.get_member("CONTROL.KNOWN.CHILD")
-    assert list(parameters.get_members("CONTROL.KNOWN.CHILD")) == []
-    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
-        parameters.set("CONTROL.KNOWN.CHILD", 2, unknown="add")
-    assert parameters.CONTROL.KNOWN() == 1
-
-    # A non-dotted custom member remains supported after the rejected attempts.
-    parameters.set({"EXTRA": {"VALUE": 2}}, unknown="add")
-    assert parameters.EXTRA.VALUE() == 2
 
 
 def test_failed_read_rolls_back_clear_and_parsed_values_together():

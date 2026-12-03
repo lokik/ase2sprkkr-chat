@@ -41,7 +41,7 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
     }
     late = "Fe_data.spc" if polarized else "Fe_data_pol2.spc"
     (tmp_path / late).write_text("unrelated late spectrum")
-    monkeypatch.setattr(result, "parse_result_file", lambda file, potential=None: file.path())
+    monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file", lambda path, **kw: path)
     assert result.spectra == paths
     assert result.spectra is result.spectra
     monkeypatch.setattr("os.path.isfile", lambda *_: pytest.fail("Presentation must not discover spectra"))

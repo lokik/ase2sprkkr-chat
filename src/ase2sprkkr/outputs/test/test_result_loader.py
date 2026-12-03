@@ -67,7 +67,9 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     potential.write_text("current")
     first = _output(tmp_path / "older.out")
     second = _output(tmp_path / "newer.out")
-    _output(tmp_path / "dos.out", scf=False)
+    dos_output = _output(tmp_path / "dos.out", scf=False)
+    other = _output(tmp_path / "other.out")
+    other.write_bytes(other.read_bytes().replace(b"Fe.pot_new", b"Other.pot_new"))
     (tmp_path / "ignored.log").touch()
     os.utime(first, ns=(1_000_000_000, 1_000_000_000))
     os.utime(second, ns=((1_000_000_000 if tie else 2_000_000_000),) * 2)
@@ -83,9 +85,20 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
     assert [p.name for p in loader.find_outputs(tmp_path)] == [
-        "dos.out", "newer.out", "older.out",
+        "dos.out", "newer.out", "older.out", "other.out",
     ]
-    batch = loader.load_files((first, second, tmp_path / "dos.out"))
+    real_open = Path.open
+    probes = []
+    def observe(path, *args, **kwargs):
+        probes.append(path)
+        return real_open(path, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", observe)
+        assert loader.scf_claims(tmp_path, potential) == (second, first)
+        assert loader.scf_claims(tmp_path, tmp_path / "Other.pot_new") == (other,)
+        assert not loader.scf_claims(tmp_path, tmp_path / "absent.pot_new")
+        assert sorted(probes) == sorted((first, second, dos_output, other))
+    batch = loader.load_files((first, second, dos_output))
     assert not batch.failures
     older, newer, dos = batch.results
     if tie:
@@ -107,26 +120,6 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert companion.output_file == newer.output_file
     assert companion.files["converged"].is_current()
     assert len(reads) == 4
-
-
-def test_scf_claims_reuse_observed_potfil_across_queries(tmp_path, monkeypatch):
-    first = _output(tmp_path / "first.out")
-    second = _output(tmp_path / "second.out")
-    second.write_bytes(second.read_bytes().replace(b"Fe.pot_new", b"Other.pot_new"))
-    _output(tmp_path / "dos.out", scf=False)
-    real_open = Path.open
-    reads = []
-
-    def observe(path, *args, **kwargs):
-        reads.append(path)
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", observe)
-    loader = ResultLoader()
-    assert loader.scf_claims(tmp_path, tmp_path / "Fe.pot_new") == (first,)
-    assert loader.scf_claims(tmp_path, tmp_path / "Other.pot_new") == (second,)
-    assert loader.scf_claims(tmp_path, tmp_path / "absent.pot_new") == ()
-    assert sorted(reads) == sorted((first, second, tmp_path / "dos.out"))
 
 
 def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
@@ -268,15 +261,16 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
         assert not first.file_is_current(path)
 
 
-def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("task,suffix", [("DOS", ".inp"), ("ARPES", ".in"), ("ARPES", ".inp")])
+def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch, task, suffix):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
     from ase2sprkkr.outputs.result_loader import _FileChangedDuringReadError
 
     output = _output(tmp_path / "dos.out", scf=False)
-    inp = tmp_path / "dos.inp"
-    parameters = InputParameters.create("DOS")
+    inp = output.with_suffix(suffix)
+    parameters = InputParameters.create(task)
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "original"
     inp.write_text(parameters.to_string(validate=False))
@@ -288,7 +282,7 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch)
         return read(filename, **kwargs)
 
     def parse(_cls, path, *, on_files_parsed):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name="DOS")
+        result = _DOS(None, None, tmp_path, output_file=path, task_name=task)
         assert result.input_parameters is None
         on_files_parsed(result)
         assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
@@ -297,7 +291,10 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch)
     monkeypatch.setattr(InputParameters, "from_file", classmethod(observe))
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
-    result, other = loader.load_file(output), loader.load_file(output)
+    result = loader.load_file(output)
+    other = _DOS(None, None, tmp_path, output_file=output, task_name=task)
+    assert other.input_parameters_file is None
+    assert loader.associate_result(other) is other
     assert len(calls) == 1
     assert result is not other
     assert result.input_parameters is not other.input_parameters
@@ -306,13 +303,14 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch)
     for imported in (result, other, first):
         assert imported.input_parameters_file == str(inp)
         assert imported.input_parameters.CONTROL.DATASET() == "original"
+        assert imported.input_parameters.task_name == task
     other.input_parameters.CONTROL.DATASET = "changed"
     assert result.input_parameters.CONTROL.DATASET() == "original"
 
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     inp.write_text(parameters.to_string(validate=False))
     with pytest.raises(_FileChangedDuringReadError, match="File changed after parsing"):
-        loader.associate_result(TaskResult(None, None, tmp_path, output_file=output, task_name="DOS"))
+        loader.associate_result(TaskResult(None, None, tmp_path, output_file=output, task_name=task))
     assert len(calls) == 2
     fresh = TaskResult.from_file(output)
     assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
