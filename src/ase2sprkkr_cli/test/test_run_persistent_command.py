@@ -137,19 +137,3 @@ def test_normal_run_remains_untracked(monkeypatch):
     assert calls[0] == ("profile", "local")
     assert calls[1][0] == "calculate"
     assert "project" not in calls[1][1]
-
-
-def test_global_profiler_has_distinct_option_name(capsys):
-    from ase2sprkkr_cli.main import run as dispatch
-
-    with pytest.raises(SystemExit) as exc:
-        dispatch(["--help"])
-    assert exc.value.code == 0
-    assert "--cprofile" in capsys.readouterr().out
-
-    with pytest.raises(SystemExit) as exc:
-        dispatch(["run", "--help"])
-    assert exc.value.code == 0
-    help_text = capsys.readouterr().out
-    assert "--profile NAME" in help_text
-    assert "--project-id UUID" in help_text

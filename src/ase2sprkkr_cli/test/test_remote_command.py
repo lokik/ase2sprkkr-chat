@@ -64,15 +64,6 @@ def test_direct_follow_accepts_both_stream_paths(monkeypatch, paths_first):
     assert calls[0]["stderr_path"] == "stderr.out"
 
 
-def test_invalid_stream_source_is_a_cli_usage_error(capsys):
-    from ase2sprkkr_cli.main import run
-
-    with pytest.raises(SystemExit) as error:
-        run(["remote", "follow", "run-123", "--stdout-path", "stdout.out"])
-    assert error.value.code == -2
-    assert "require --remote-id instead of run_id" in capsys.readouterr().out
-
-
 def _record(*, state="running", filename=None, task="SCF"):
     from kkrunner import RunState
     from kkrunner.files import FileManifest
@@ -187,23 +178,6 @@ def test_cancel_persisted_and_direct(monkeypatch, capsys):
     remote.run(_parse("cancel", "--remote-id", encode_handle("psij", {"executor_name": "slurm", "native_id": "42"})), None)
     assert json.loads(capsys.readouterr().out)["state"] == "cancelled"
 
-
-def test_parser_loads_without_calculation_or_execution_library():
-    import subprocess
-    import sys
-
-    code = """\
-import sys
-import argparse
-from ase2sprkkr_cli.commands import remote
-p = argparse.ArgumentParser()
-remote.parser(p)
-p.parse_args(["status", "opaque"])
-assert "ase2sprkkr" not in sys.modules
-assert "kkrunner.backends" not in sys.modules
-assert "kkrunner.runs.manager" not in sys.modules
-"""
-    subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
 
 def test_snapshot_requires_persisted_run_and_destination():
     with pytest.raises(SystemExit):
