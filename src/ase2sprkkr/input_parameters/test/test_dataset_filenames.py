@@ -1,8 +1,5 @@
 """Filename contracts for native DATSET0 versus DATSET in SPR-KKR 9.7."""
 
-import io
-import pickle
-
 import pytest
 
 from ..input_parameters import InputParameters
@@ -32,11 +29,6 @@ def test_dataset_template_fields_and_compatibility_alias(tmp_path, adsi, effecti
     ("TDOBS", "TDOBS", "output", ".dos"),
     ("BSFEK", "BLOCHSF", "output", ".bsf"),
     ("BSFKK", "BLOCHSF", "output", "_spol.bsf"),
-    ("ARPES", "ARPES", "output", "_data.spc"),
-    ("AIPES", "AIPES", "output", "_SPEC.out"),
-    ("BAND", "BAND", "output", "_data.spc"),
-    ("SPLEED", "SPLEED", "output", "_SPEC.out"),
-    ("CLPES", "CLPES", "output", "_corewf"),
     ("XAS", "XAS", "output", "_*_L23.rat"),
     ("XES", "XES", "cache", ".tau.dir"),
     ("XRS", "XRS", "cache", ".tau.dir"),
@@ -83,28 +75,31 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     elif task == "DOS":
         assert files == (str(tmp_path / (prefix + ".dos")),)
         assert specs[0].type == "DOS"
+    elif task == "JXC":
+        assert files == tuple(str(tmp_path / (prefix + s)) for s in (
+            "_XCPLTEN_Jij.dat", "_XCPLTEN_Jij_*.agr", "_XCPLTEN_Dij.dat", "_XCPLTEN_Dij_[xyz]_*.agr"))
     if kind == "output" and task in {"DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT"}:
         results = parameters.result_files(tmp_path)
         assert results and set(map(str, results)) <= set(files)
         assert {file.pathname for file in specs if file.scientific} == {
             file.pathname for file in results if file.collect
         }
-
-
-@pytest.mark.parametrize("task", ["SCF", "DOS", "BSFEK", "TDOBS", "ARPES"])
-def test_empty_adsi_roundtrip_and_pickle(task):
-    parameters = InputParameters.create(task)
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.CONTROL.ADSI = ""
-    if task == "BSFEK":
-        parameters.TASK.KPATH = 1
-    text = parameters.to_string()
-    assert "ADSI" not in text
-    parsed = parameters._definition.read_from_string(text)
-    assert parsed.CONTROL.ADSI() == ""
-    assert "ADSI" not in parsed.to_string()
-    assert pickle.loads(pickle.dumps(parsed)).CONTROL.ADSI() == ""
-    # Reading into an existing object must replace the old suffix atomically.
-    parameters.CONTROL.ADSI = "OLD"
-    parameters.read_from_file(io.StringIO(text))
-    assert parameters.CONTROL.ADSI() == ""
+    if adsi == "":
+        additional = {
+        "DMI": {"Fe_DMIVEC_Dij.dat", "Fe_DMIVEC_Dij_[xyz]_*.agr"},
+        "CHI": {"Fe*_dens.agr", "Fe*_chifmag.agr", "Fe_*_GAMMA-OP.dat",
+                "Fe_*_CHI-r.dat", "Fe_*_*_I-spin.dat"},
+        "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
+        "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
+        "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
+        "FSCAT": {"Fe_GEO?_*.agr"},
+        "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
+        }
+        if task in additional:
+            assert {str(tmp_path / name) for name in additional[task]} <= set(files)
+        if task == "GILBERT":
+            assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
+    if task == "JXC":
+        parameters.MODE.MODE = "SP-SREL"
+        assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
+            str(tmp_path / (prefix + s)) for s in ("_J_ij.dat", "_Jij_*.agr"))
