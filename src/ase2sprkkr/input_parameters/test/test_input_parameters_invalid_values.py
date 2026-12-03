@@ -1,4 +1,3 @@
-import io
 from contextlib import nullcontext
 
 import numpy as np
@@ -8,13 +7,11 @@ from ...common import grammar_types as gt
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.generated_configuration_definitions import (
     GeneratedValueDefinition,
-    Length,
     NumpyViewDefinition,
 )
 from ...common.warnings import DataValidityError, DataValidityErrors
 from .. import input_parameters_definitions as cd
 from ._test_callbacks import (
-    generated_source_length_validator,
     get_cross_section_generated,
     reject_cross_section_two,
     reject_negative_raw_data,
@@ -111,26 +108,6 @@ def test_repeated_values_use_invalid_value_policy():
         )
     assert parameters.ROWS[0].VALUE() == "not-an-integer"
     assert parameters.ROWS[0].VALUE.is_dangerous()
-
-
-def test_failed_read_rolls_back_clear_and_parsed_values_together():
-    def reject_parsed_two(_root, values, why):
-        if why == "parse" and values["CONTROL"]["VALUE"]() == 2:
-            raise RuntimeError("parsed value rejected")
-
-    definition = cd.InputParametersDefinition(
-        [cd.InputSectionDefinition("CONTROL", [V("VALUE", 0)])],
-        validators=reject_parsed_two,
-    )
-    parameters = definition.create_object()
-    parameters.CONTROL.VALUE = 1
-
-    with pytest.raises(RuntimeError, match="parsed value rejected"):
-        parameters.read_from_file(io.StringIO("CONTROL\n\tVALUE=2\n"))
-
-    assert parameters.CONTROL.VALUE() == 1
-    assert parameters._parsed_values is None
-    assert parameters.CONTROL._parsed_values is None
 
 
 def test_clear_is_validated_and_rolled_back():
@@ -232,23 +209,6 @@ def test_unconditional_required_values_are_save_time_completeness_checks():
         parameters.validate("save")
     parameters.CONTROL.REQUIRED = 1
     parameters.validate("save")
-
-
-def test_generated_sets_are_transactional():
-    generated = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("NVALUES", Length("VALUES", default_values=1)),
-                V("VALUES", gt.Array(int), is_optional=True),
-            ]
-        }
-    )
-    generated.validators = (generated_source_length_validator,)
-    parameters = generated.create_object()
-    parameters.CONTROL.NVALUES = 1
-    with pytest.raises(DataValidityError, match="generated setter produced too many values"):
-        parameters.CONTROL.NVALUES = 2
-    assert np.array_equal(parameters.CONTROL.VALUES(), [1])
 
 
 @pytest.mark.parametrize("dictionary", [False, True])

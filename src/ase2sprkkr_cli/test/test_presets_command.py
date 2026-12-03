@@ -91,6 +91,11 @@ def test_preset_cli_lifecycle_and_run_option_precedence(tmp_path, monkeypatch, c
     if task_scoped:
         with pytest.raises(CLIUsageError, match="explicitly requested"):
             run.run(_run_args("sample.pot", "--task", "BSFEK", "--preset", name), None)
+        common = InputParameters.for_task("BSFEK")
+        common.TAU.NKTAB.set(523)
+        common.save_preset("input_parameters:bsf.common")
+        with pytest.raises(CLIUsageError, match="select --task"):
+            run.run(_run_args("sample.pot", "--preset", "input_parameters:bsf.common"), None)
     presets.run(_args("delete", name), None)
     assert not destination.exists()
     if not task_scoped:
@@ -105,13 +110,3 @@ def test_invalid_preset_cli_usage(tmp_path, action):
     argv = ("dos.bad", str(bad)) if action == "create" else ("dos.no_such_preset",)
     with pytest.raises(CLIUsageError, match="Preset .* failed"):
         presets.run(_args(action, *argv), None)
-
-
-def test_run_requires_task_for_neutral_shared_schema_preset(monkeypatch):
-    import ase2sprkkr as package
-    monkeypatch.setattr(package.Potential, "from_file", lambda *args, **kwargs: object())
-    common = InputParameters.for_task("BSFEK")
-    common.TAU.NKTAB.set(523)
-    common.save_preset("input_parameters:bsf.common")
-    with pytest.raises(CLIUsageError, match="select --task"):
-        run.run(_run_args("sample.pot", "--preset", "input_parameters:bsf.common"), None)

@@ -224,7 +224,8 @@ def test_length():
             V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
         ],
     })
-    section = pickle.loads(pickle.dumps(definition.copy())).create_object().ENERGY
+    restored = pickle.loads(pickle.dumps(definition.copy()))
+    section = restored.create_object().ENERGY
     section.NK = 3
     np.testing.assert_array_equal(section.K1(), [1] * 3)
     np.testing.assert_array_equal(section.K2(), [2] * 3)
@@ -241,6 +242,16 @@ def test_length():
     old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
     with pytest.raises(DataValidityError):
         section.set(K1=[1, 1, 1], K2=[2, 2])
+    for name, old in old_values.items():
+        np.testing.assert_array_equal(section[name](), old)
+
+    def reject_growth(_root, values, _why):
+        if len(values["ENERGY"]["K1"]()) > 2:
+            return DataValidityError("generated setter produced too many values")
+
+    restored.validators = (reject_growth,)
+    with pytest.raises(DataValidityError, match="generated setter produced too many values"):
+        section.NK = 3
     for name, old in old_values.items():
         np.testing.assert_array_equal(section[name](), old)
 
@@ -319,6 +330,8 @@ def test_parse_validation_sees_keyword_assignments():
             assert "MODE" in section._parsed_values
             assert section._parsed_values.checks == {}
             assert not section._parsed_values.allow_incomplete
+            if section.MODE() == 7:
+                raise RuntimeError("parsed value rejected")
 
     definition = cd.InputParametersDefinition(
         [
@@ -340,6 +353,11 @@ def test_parse_validation_sees_keyword_assignments():
         parameters.CONTROL.set(MODE=6, validation_reason="parse")
     assert parameters.CONTROL.MODE() == 6
     assert parameters.CONTROL._parsed_values is None
+
+    with pytest.raises(RuntimeError, match="parsed value rejected"):
+        parameters.read_from_file(io.StringIO("CONTROL\n\tMODE=7\n"))
+    assert parameters.CONTROL.MODE() == 6
+    assert parameters._parsed_values is parameters.CONTROL._parsed_values is None
 
 
 def test_section_assignment_accepts_read_only_mappings_and_preserves_input():
