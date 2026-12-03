@@ -177,12 +177,11 @@ def test_native_input_domain(task, option, value, message):
 
 @pytest.mark.parametrize("task,section,option,value,message", [
     *((task, "MODE", "OP", method, "does not support MODE.OP" if task == "WFPLOT" else "does not support")
-    for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
-                 "APS", "NRAES", "FSCAT", "PSHIFT", "SOCPAR")
-    for method in ("DMFT", "LDA+U")
-    ),
-    *(    (task, "MODE", "MODE", mode, message)
-    for tasks, modes, message in [
+      for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
+                   "APS", "NRAES", "FSCAT", "PSHIFT", "SOCPAR")
+      for method in ("DMFT", "LDA+U")),
+    *((task, "MODE", "MODE", mode, message)
+      for tasks, modes, message in [
         (("AES","CLXPS","VBPES","MECHECK"), ("NREL","SREL","SP-SREL"), "IREL=3"),
         (("STONER",), ("NREL","SREL","SP-SREL"), "WAVFUN_READ_REL"),
         (("T1",), ("NREL","SREL"), "not available"),

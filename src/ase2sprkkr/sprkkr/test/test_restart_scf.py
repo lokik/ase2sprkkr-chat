@@ -20,7 +20,10 @@ def _converged_potential():
 ])
 def test_scf_status_serialization_follows_effective_task(tmp_path, task, override, status, expected, restart):
     potential = _converged_potential()
-    potential.SCF_INFO.SCFSTATUS = status
+    if restart:
+        assert potential.SCF_INFO.SCFSTATUS() == status
+    else:
+        potential.SCF_INFO.SCFSTATUS = status
     calculator = SPRKKR()
     kwargs = dict(potential=potential, directory=tmp_path, restart_scf=restart,
                   input_file="task.inp", potential_file="task.pot",
