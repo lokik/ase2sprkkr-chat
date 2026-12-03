@@ -309,7 +309,7 @@ class TaskResult:
             )
         )
         return SPRKKR(
-            potential=self.potential if self.is_embedded else self.potential_filename,
+            potential=self.potential,
             input_parameters=parameters,
         )
 
