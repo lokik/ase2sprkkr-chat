@@ -631,10 +631,12 @@ class SPRKKR(BaseCalculator):
         subprocess.Popen(executable, stdout=subprocess.DEVNULL)
 
     def copy_with_potential(self, potential):
-        """Return a shallow calculator copy using *potential*."""
+        """Share *potential* and execution context, but not mutable task defaults or results."""
         out = copy.copy(self)
         out.potential = potential
-        out.results = out.results.copy()
+        if self._input_parameters is not None:
+            out._input_parameters = self._input_parameters.copy(copy_values=True)
+        out.results = {}
         return out
 
     @property
