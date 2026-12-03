@@ -5,7 +5,6 @@ cluster site/type numbers and host site numbers are *different* namespaces.
 A cluster potential is not a periodic potential with extra atomic sites.
 """
 
-from ...common.configuration_definitions import BaseDefinition
 from ...common.grammar_types import Array, Keyword, RawData, Sequence, Table, line_string
 from ..potential_definitions import (
     PotSectionDefinition,
