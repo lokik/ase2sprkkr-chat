@@ -96,6 +96,8 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
         await parser.read_output(stream, result)
 
     asyncio.run(parse())
+    if output is not None:
+        output.unlink()
     assert result._get_file_content() == header + body
     assert result.output_lines == [line.rstrip() for line in body.splitlines()]
     assert result.potential_barrier == {
