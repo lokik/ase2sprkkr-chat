@@ -108,7 +108,7 @@ class ScfResult(TaskResult):
     def calculator(self):
         """The calculator that has the new (output) potential assigned - i.e. that
         can be used for further calculations with the (hopefully) converged wavefunctions etc."""
-        potential = self.potential
+        potential = self._continuation_potential()
         if self._calculator:
             return self._calculator.copy_with_potential(potential)
         return SPRKKR(potential=potential)
