@@ -68,6 +68,16 @@ def test_ipd_origin_defaults_registration_and_copy(tmp_path):
     with pytest.raises(TypeError, match="user_defined"):
         mapping.definitions("ARPES", user_defined="False")
 
+    assert custom.accepted_task_selectors() == ("MYARPES",)
+    custom.task_selectors = "dmi"
+    assert custom.accepted_task_selectors() == ("DMI",)
+    custom.task_selectors = ("jxc", "dmi")
+    assert custom.accepted_task_selectors() == ("JXC", "DMI")
+    for invalid in ((), ("JXC", "jxc"), ("",), ("JXC", 3)):
+        custom.task_selectors = invalid
+        with pytest.raises(ValueError):
+            custom.accepted_task_selectors()
+
 
 @pytest.fixture
 def small_input_limit(monkeypatch):
@@ -228,21 +238,6 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch):
     assert calls == []
 
 
-def test_scalar_task_selector_and_registration_immutability_contract():
-    from .. import input_parameters_definitions as definitions
-
-    schema = InputParametersDefinition("special", [])
-    assert schema.accepted_task_selectors() == ("SPECIAL",)
-    schema.task_selectors = "dmi"
-    assert schema.accepted_task_selectors() == ("DMI",)
-    schema.task_selectors = ("jxc", "dmi")
-    assert schema.accepted_task_selectors() == ("JXC", "DMI")
-    for invalid in ((), ("JXC", "jxc"), ("",), ("JXC", 3)):
-        schema.task_selectors = invalid
-        with pytest.raises(ValueError):
-            schema.accepted_task_selectors()
-
-
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
@@ -306,12 +301,6 @@ def test_incomplete_explicit_ipd_accepts_missing_required_selector():
             spleed, io.StringIO(source), allow_incomplete=True
         )
 
-
-def test_incomplete_parse_does_not_warn_on_failed_parse():
-    from ...common.warnings import DataValidityWarning
-    import warnings
-
-    definition = InputParameters.definition("ARPES")
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
         with pytest.raises(pp.ParseBaseException):

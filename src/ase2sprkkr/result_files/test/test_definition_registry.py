@@ -1,49 +1,23 @@
 """Registry contracts for distinct file formats sharing one extension."""
 
-from types import SimpleNamespace
 import io
 import pytest
 import pyparsing as pp
 
-from ase2sprkkr.result_files.definition_registry import ResultFileDefinitionRegistry
 from ase2sprkkr.result_files import ResultFile
 
 
-def test_multiple_definitions_share_extension_without_overwrite():
-    photo = SimpleNamespace(extension="spc")
-    band = SimpleNamespace(extension="spc")
-    dos = SimpleNamespace(extension="dos")
-
-    class TestRegistry(ResultFileDefinitionRegistry):
-        def __init__(self):
-            self.lookups = []
-
-        def names(self, *, include_aliases=True):
-            return ("SPC", "BAND_SPC", "DOS")
-
-        def __getitem__(self, name):
-            self.lookups.append(name)
-            return {"SPC": photo, "BAND_SPC": band, "DOS": dos}[name.upper()]
-
-        def values(self, *, include_aliases=False):
-            return (photo, band, dos)
-
-    registry = TestRegistry()
-    assert registry.by_extension() == {"spc": (photo, band), "dos": (dos,)}
-    registry.lookups.clear()
-    assert registry.by_name() == {"spc": photo, "band_spc": band, "dos": dos}
-    assert registry.lookups == ["SPC", "BAND_SPC", "DOS"]
-
-
 class Candidate:
-    extension = "spc"
-
-    def __init__(self, name, outcome):
+    def __init__(self, name, outcome, extension="spc", attempted=None):
         self.name = name
         self.outcome = outcome
         self.reads = []
+        self.extension = extension
+        self.attempted = attempted
 
     def read_from_file(self, file, potential=None):
+        if self.attempted is not None:
+            self.attempted.append((self.name, file, potential))
         self.reads.append(file.read() if hasattr(file, "read") else None)
         if isinstance(self.outcome, Exception):
             raise self.outcome
@@ -51,11 +25,7 @@ class Candidate:
 
 
 def install_candidates(monkeypatch, *candidates):
-    from ase2sprkkr.result_files.definition_registry import result_file_definition_registry as registry
     definitions = {candidate.name.lower(): candidate for candidate in candidates}
-    monkeypatch.setattr(registry, "by_extension", lambda: {"spc": candidates})
-    monkeypatch.setattr(registry, "by_name", lambda: definitions)
-    monkeypatch.setattr(registry, "values", lambda include_aliases=False: candidates)
     monkeypatch.setattr(ResultFile, "definitions", definitions)
 
 
@@ -118,3 +88,51 @@ def test_task_file_help_uses_native_format_help_or_explicit_override():
     assert registry.info_for_task_file(TaskFile("example.dos", type="dos")) == definition.info()
     assert registry.info_for_task_file(TaskFile("example.dos", type="dos", info="Specific spectrum")) == "Specific spectrum"
     assert registry.info_for_task_file(TaskFile("example.txt")) is None
+
+
+@pytest.mark.smoke
+@pytest.mark.parametrize(
+    ("filename", "readers", "failing", "options", "expected", "attempted_names"),
+    (
+        pytest.param(
+            "result.dat", ("dos", "bsf"), (),
+            dict(first_try="dos", try_only="bsf", unknown=False, potential="given.pot"),
+            "bsf", ("bsf",), id="hint-cannot-bypass-allowed-types",
+        ),
+        pytest.param(
+            "test.out", ("dos", "bsf", "spc"), ("bsf",),
+            dict(first_try=("bsf", "dos", "bsf"), try_only=("dos", "bsf"), unknown=False),
+            "dos", ("bsf", "dos"), id="priority-and-no-retry",
+        ),
+        pytest.param(
+            "test.out", ("dos", "bsf", "spc"), ("bsf",),
+            dict(first_try="spc", try_only=("dos", "bsf"), unknown=False),
+            "dos", ("dos",), id="hint-outside-allowed-types",
+        ),
+        pytest.param(
+            "result.bsf", ("dos", "bsf"), (),
+            dict(unknown=False),
+            "bsf", ("bsf",), id="filename-extension-preferred",
+        ),
+    ),
+)
+def test_result_file_parser_selection(
+    tmp_path, filename, readers, failing, options, expected, attempted_names,
+):
+    path = tmp_path / filename
+    path.write_bytes(b"fake result")
+    attempted = []
+
+    class TestResult(ResultFile):
+        definitions = {
+            ('custom_' + name if filename == 'result.bsf' else name): Candidate(
+                name, ValueError(f"{name} parse failed") if name in failing else name,
+                extension=name, attempted=attempted,
+            )
+            for name in readers
+        }
+
+    assert TestResult.from_file(str(path), **options) == expected
+    assert attempted == [
+        (name, str(path), options.get("potential")) for name in attempted_names
+    ]

@@ -63,6 +63,11 @@ class TestOutput:
 
         nested = TaskResult(None, None, None, output_file=os.path.join("subdir", "result.out"))
         assert nested.path_to("output") == os.path.join(os.getcwd(), "subdir", "result.out")
+        path = FilePath("results/output.out", str(tmp_path))
+        absolute = str(tmp_path / "results/output.out")
+        assert str(path) == "results/output.out"
+        assert os.fspath(path) == os.path.abspath(path) == absolute
+        assert path == FilePath(absolute, str(tmp_path))
 
         stream = BytesIO(b"output")
         with pytest.raises(TypeError):
@@ -73,7 +78,9 @@ class TestOutput:
         assert "output" not in stream_result.files
 
         no_output = TaskResult(None, None, str(tmp_path))
-        assert no_output.output_file is None
+        assert no_output.output_file is None and no_output.input_parameters is None
+        with pytest.raises(ValueError, match="Cannot determine the task"):
+            _ = no_output.task_name
         no_output.files.add_file("output", filename)
         assert no_output.output_file is no_output.files["output"]()
 
