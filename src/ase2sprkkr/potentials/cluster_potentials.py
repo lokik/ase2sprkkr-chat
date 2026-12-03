@@ -166,7 +166,7 @@ class EmbeddedPotential(Potential):
         if self.SCF_INFO.SCFSTATUS() != "START":
             raise ValueError("Only START CLUPOT supports in-place structural synchronization")
         if (self.MESH_INFORMATION.DATA() is not None or self.FORCES.DATA() is not None
-                or self.CORE_STATES.DATA() is not None
+                or self["CORE STATES"].DATA() is not None
                 or any(len(self[name]) for name in ("POTENTIAL", "CHARGE", "MOMENTS",
                                                     "VECTOR-POTENTIAL", "SELF-ENERGY"))):
             raise ValueError("Cannot rebuild START CLUPOT with additional native data")
@@ -271,15 +271,13 @@ class EmbeddedPotential(Potential):
         # Do not render native text and parse it back into a second object:
         # that would duplicate the grammar and hide formatting differences.
         self.host = host
+        self.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
+        self.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
+        self.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
         if title is not None:
             self.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
             self.HEADER.TITLE = title
             self.HEADER.SYSTEM = "Embedded cluster in a host potential"
-        self.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
-        self.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
-        self.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
-
-        if title is not None:
             scf_values = {
                 "INFO": "Initial embedded cluster",
                 "SCFSTATUS": scf_status,
@@ -376,7 +374,7 @@ class EmbeddedPotential(Potential):
                                 f"{name} for cluster type {i} has {values.shape}, "
                                 f"expected (2, {len(mesh)})"
                             )
-                    block = getattr(cluster, name).add()
+                    block = getattr(self, name).add()
                     block.TYPE = global_type
                     block.DATA = values
                     if fullpot_data:
