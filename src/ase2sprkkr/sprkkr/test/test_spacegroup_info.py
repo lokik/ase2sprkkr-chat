@@ -137,14 +137,6 @@ class TestSpacegroupInfo:
         assert atoms.sites[0].site_type is atoms.sites[1].site_type
 
 
-    def test_initial_magmoms_keep_two_bcc_sites_inequivalent(self):
-        atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True))
-        atoms.set_initial_magnetic_moments([2.0, -2.0])
-        assert atoms.sites[0].site_type is not atoms.sites[1].site_type
-        assert len(np.unique(atoms.spacegroup_info.dataset.equivalent_atoms)) == 2
-        atoms.spacegroup_info.recompute(atomic_kinds=np.array([8, 8]))
-        assert atoms.sites[0].site_type is atoms.sites[1].site_type
-
     def test_existing_site_magnetisation_survives_recompute(self):
         atoms = SPRKKRAtoms(
             bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True,

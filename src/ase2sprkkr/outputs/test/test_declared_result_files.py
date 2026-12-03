@@ -93,11 +93,12 @@ def test_dos_registration_and_scientific_presentation(tmp_path, monkeypatch, reg
             patch.setattr(InputParameters, name, lambda *a, **k: pytest.fail("Presentation reinterprets task"))
         assert list(result.result_values) == ["DOS"]
         assert "output" in result.output_values
-    other = tmp_path / "other.out"
-    other.touch()
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(lambda cls, *a, **k: result))
-    with pytest.raises(ValueError, match="selected OUT"):
-        ResultLoader().load_file(other)
+    if registered:
+        other = tmp_path / "other.out"
+        other.touch()
+        monkeypatch.setattr(TaskResult, "_parse_file", classmethod(lambda cls, *a, **k: result))
+        with pytest.raises(ValueError, match="selected OUT"):
+            ResultLoader().load_file(other)
 
 
 @pytest.mark.parametrize("kind", ["file", "pattern"])

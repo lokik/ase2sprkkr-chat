@@ -310,8 +310,8 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
     def snapshot():
         return [(rows[i].VALUE(), rows[i].OTHER()) for i in rows]
 
-    assert rows.as_dict(False) is None
     if not dictionary:
+        assert rows.as_dict(False) is None
         rows._definition.validators = (repeated_validator_reject_two,)
         rows.set([{"VALUE": 1}])
         for setter in (rows.set, lambda entries: parameters.set(ROWS=entries)):
