@@ -150,3 +150,29 @@ def test_forward_propagates_ignored_comments_to_new_targets():
             assert parser.parse_string(
                 f"A # comment\n{name} # comment\n=1", parse_all=True
             ).as_list() == ["A", name, "=", "1"]
+
+
+def test_comment_grammar_does_not_change_native_table_or_shared_tokens():
+    from ..grammar import line_end
+    from ..grammar_types import Table, integer
+
+    table = Table([int], header=False)
+
+    # Build a comment-aware table first. Its ignore rule must not leak into
+    # a subsequently compiled native table or the shared newline template.
+    def commented():
+        return table.grammar().ignore(pp.Regex(r"(?:\n[ \t\r]*)*#[^\n]*"))
+
+    comment_pool = GrammarPool(commented)
+    comment_pool.parse_string("1\n# comment\n2", parse_all=True)
+
+    def native():
+        return table.grammar() + line_end + pp.Literal("#DATASET")
+
+    native_pool = GrammarPool(native)
+    assert native_pool.parse_string("1\n#DATASET", parse_all=True)[-1] == "#DATASET"
+    assert not line_end.ignoreExprs
+
+    # Static grammar-type syntax is shared independently of Table.
+    GrammarPool(lambda: integer.grammar().ignore("#" + pp.restOfLine + pp.LineEnd())).parse_string("# comment\n1", parse_all=True)
+    assert not integer._grammar.ignoreExprs

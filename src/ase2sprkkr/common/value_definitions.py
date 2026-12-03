@@ -665,7 +665,7 @@ class ValueDefinition(RealItemDefinition):
             body = body ^ danger
 
         if delimiter:
-            body = delimiter + body
+            body = copy_module.deepcopy(delimiter) + body
 
         optional, df, _ = type.missing_value()
         if optional:

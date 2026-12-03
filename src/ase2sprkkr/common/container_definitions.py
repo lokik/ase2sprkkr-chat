@@ -15,6 +15,7 @@ from .warnings import DataValidityError
 from .native_preset_io import reading_preset
 import re
 import inspect
+from copy import deepcopy
 from io import StringIO
 
 
@@ -350,7 +351,7 @@ class ContainerDefinition(RealItemDefinition):
             custom_value = self.custom_member_grammar(self.excluded_names_condition())
         else:
             custom_value = None
-        delimiter = delimiter or self.delimiter
+        delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
         def repeated_grammars():
@@ -364,7 +365,7 @@ class ContainerDefinition(RealItemDefinition):
                 if not g:
                     continue
                 if i.is_repeated and i.repeated_with_name:
-                    g = i.repeated_count.grammar(g, i.repeated_delimiter if i.repeated_delimiter is not None else delimiter)
+                    g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
                     if not self.force_order:
                         upper_bound = i.repeated_count.parsed_upper_bound()
                         if upper_bound is not None:
@@ -489,7 +490,7 @@ class ContainerDefinition(RealItemDefinition):
         return self[name].allow_duplication()
 
     def _create_grammar(self, allow_dangerous=False, *, allow_incomplete=False):
-        delimiter = self.delimiter
+        delimiter = deepcopy(self.delimiter)
         values = self._grammar_of_values(
             allow_dangerous, delimiter, allow_incomplete=allow_incomplete
         )
@@ -498,12 +499,11 @@ class ContainerDefinition(RealItemDefinition):
         return out
 
     @classmethod
-    @cache
     def delimited_custom_value_grammar(cls):
         """Return the grammar for the custom child with delimiter.
         The delimiter can delimite it either from the previous child or from the section name."""
 
-        return cls.child_class.delimiter + cls.custom_value_grammar()
+        return deepcopy(cls.child_class.delimiter) + deepcopy(cls.custom_value_grammar())
 
     custom_name_characters = pp.alphanums + "_-()"
     """ Which characters can appears in an unknown child (value/section) name """
@@ -692,11 +692,10 @@ class SectionDefinition(ContainerDefinition):
     """ Just the name that appears in the grammar, when it is printed."""
 
     @classmethod
-    @cache
     def delimited_custom_value_grammar(cls):
         gt = cls.custom_class.grammar_type
         # here the child (Value) class delimiter should be used
-        out = cls.child_class.delimiter + gt.grammar()
+        out = deepcopy(cls.child_class.delimiter) + gt.grammar()
         optional, df, _ = gt.missing_value()
         if optional:
             out = out | pp.Empty().set_parse_action(lambda x: df)
