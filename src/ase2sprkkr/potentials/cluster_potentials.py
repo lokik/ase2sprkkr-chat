@@ -165,7 +165,7 @@ class EmbeddedPotential(Potential):
         """Refresh START geometry and occupations without replacing the potential."""
         if self.SCF_INFO.SCFSTATUS() != "START":
             raise ValueError("Only START CLUPOT supports in-place structural synchronization")
-        if (self.MESH_INFORMATION.DATA() is not None or self.FORCES.DATA() is not None
+        if (self.MESH_INFORMATION.DATA() is not None
                 or self["CORE STATES"].DATA() is not None
                 or any(len(self[name]) for name in ("POTENTIAL", "CHARGE", "MOMENTS",
                                                     "VECTOR-POTENTIAL", "SELF-ENERGY"))):
@@ -339,7 +339,8 @@ class EmbeddedPotential(Potential):
         self.OCCUPATION.DATA = occ_rows
         self.MAGNETISATION_DIRECTION.DATA = mag_rows
         self.TYPES.DATA = [
-            at.to_tuple() for at in types
+            (at.label or at.symbol, at.atomic_number, at.n_core, at.n_valence, at.n_semicore)
+            for at in types
         ]
 
         if with_radial:
