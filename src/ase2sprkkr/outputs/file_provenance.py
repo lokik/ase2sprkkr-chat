@@ -36,17 +36,17 @@ def result_file_version(result: TaskResult, path, *, require_digest=False,
     return manifest_file_version(files, path, original_input=original_input)
 
 
-def manifest_file_version(files, path, *, original_input=False) -> FileVersion | None:
+def manifest_file_version(files, path, *, original_input=False, include_cache=False) -> FileVersion | None:
     """Select a recorded identity by pathname and role without filesystem I/O."""
     if files is None or files.outputs.captured_at is None:
         return None
     path = normalized_local_path(path)
     version = next((entry.version for entry in files.versioned_entries(original_input=original_input)
                     if entry.local_path == path), None)
-    if version is not None or original_input:
+    if version is not None or original_input or not include_cache:
         return version
-    # An explicitly registered cache file (e.g. the SCF shape functions)
-    # may be read using its captured local identity, but is not original input.
+    # A caller requesting an explicitly registered SFN may use its recorded
+    # cache identity. Cache membership alone is not scientific provenance.
     return next((entry.version for entry in files.outputs.caches
                  if entry.local_path == path and entry.availability_state == "available"), None)
 
