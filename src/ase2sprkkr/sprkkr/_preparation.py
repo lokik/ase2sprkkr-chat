@@ -588,18 +588,19 @@ def write_potential(potential, planned, files, *, task_name, restart_scf):
     """Serialize a previously declared POTFIL, without changing SCF status."""
     if planned is None:
         return
+    atoms = potential.atoms
     handle = files.open(planned)
     status_context = nullcontext()
     if (
         task_name != "SCF"
         and potential.SCF_INFO.SCFSTATUS() == "START"
-        and potential.is_scf_converged()
+        and potential.is_scf_converged(atoms)
     ):
         status_context = temporary_option_value(
             potential.SCF_INFO.SCFSTATUS, "CONVERGED"
         )
     with status_context:
-        potential.save_to_file(handle, restart_scf=restart_scf)
+        potential.save_to_file(handle, atoms, restart_scf=restart_scf)
 
     if isinstance(handle, TemporaryNamedFile):
         handle.close_file()
