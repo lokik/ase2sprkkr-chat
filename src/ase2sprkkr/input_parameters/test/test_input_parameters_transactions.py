@@ -117,29 +117,27 @@ def test_transaction_mutation_requires_context():
         parameters.CONTROL.VALUE.stage(transaction, 2)
     assert parameters.CONTROL.VALUE() == 1
 
+    option = parameters.CONTROL.VALUE
     with transaction:
-        parameters.CONTROL.VALUE.stage(transaction, 2)
-    assert parameters.CONTROL.VALUE() == 2
-
-    with pytest.raises(RuntimeError, match="context manager"):
-        parameters.CONTROL.VALUE.stage(transaction, 3)
-    assert parameters.CONTROL.VALUE() == 2
-
-    with pytest.raises(RuntimeError, match="abort"):
-        with transaction:
-            parameters.CONTROL.VALUE.stage(transaction, 3)
-            assert parameters.CONTROL.VALUE() == 3
-            raise RuntimeError("abort")
-    assert parameters.CONTROL.VALUE() == 2
-
+        option.stage(transaction, 2)
+    for abort in (False, True):
+        with pytest.raises(RuntimeError, match="context manager"):
+            option.stage(transaction, 3)
+        assert option() == 2
+        if abort:
+            with transaction:
+                option.stage(transaction, 3)
+                transaction.abort()
+        else:
+            with pytest.raises(RuntimeError, match="abort"):
+                with transaction:
+                    option.stage(transaction, 3)
+                    assert option() == 3
+                    raise RuntimeError("abort")
+        assert option() == 2
     with transaction:
-        parameters.CONTROL.VALUE.stage(transaction, 3)
-    assert parameters.CONTROL.VALUE() == 3
-
-    with transaction:
-        parameters.CONTROL.VALUE.stage(transaction, 4)
-        transaction.abort()
-    assert parameters.CONTROL.VALUE() == 3
+        option.stage(transaction, 3)
+    assert option() == 3
 
 
 def test_savepoint_rollback_and_coalesced_hooks():

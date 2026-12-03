@@ -104,57 +104,51 @@ def test_direct_status_avoids_persistence_and_uses_handle_backend(monkeypatch, c
     assert json.loads(capsys.readouterr().out)["state"] == "running"
 
 
-@pytest.mark.parametrize("info", (False, True))
-def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys, info):
+@pytest.mark.parametrize("mode", ("filtered", "info", "raw"))
+def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys, mode):
     seen = []
+    messages = [
+        (b"ignore\nER", "out"), (b"ROR: supplemental\n", "out"),
+        (b"ignored stderr\n", "err"),
+        (b"  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
+         b" ETOT -42.5 SCF - cycle not converged - continue\n", "out"),
+    ]
 
     def following(record, emit, *, from_start):
         seen.append((record.id, from_start))
-        emit(b"ignore\nER", "out")
-        emit(b"ROR: supplemental\n", "out")
-        emit(b"ignored stderr\n", "err")
-        emit(
-            b"  8 ERR 0.123E-04 0.456E-06 EF 0.6 0.01 D 12 M 1.2 0.3\n"
-            b" ETOT -42.5 SCF - cycle not converged - continue\n", "out",
-        )
+        for data, stream in messages:
+            emit(data, stream)
         return {"state": "finished"}
 
     from kkrunner.runs import observation
     monkeypatch.setattr(observation, "follow_record", following)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
-    args = ("--info",) if info else ()
+    if mode == "raw":
+        from kkrunner.remote.stream import FrameDecoder
+        capture = io.BytesIO()
+        proxy = SimpleNamespace(buffer=capture, write=lambda *a: None, flush=lambda: None)
+        with monkeypatch.context() as patch:
+            patch.setattr(remote.sys, "stdout", proxy)
+            remote.run(_parse("follow", "run-123", "--raw", "--from-start"), None)
+        decoder = FrameDecoder(None)
+        assert list(decoder.feed(capture.getvalue())) == [
+            *((kind, None, data) for data, kind in messages),
+            ("terminal", 0, {"state": "finished"}),
+        ]
+        decoder.finish()
+        assert seen == [("run-123", True)]
+        return
+    args = ("--info",) if mode == "info" else ()
     remote.run(_parse("follow", "run-123", "--regex", "ERROR", "--from-start", *args), None)
     captured = capsys.readouterr()
     assert seen == [("run-123", True)]
     assert "ERROR: supplemental\n" in captured.out
     assert "ignore" not in captured.out and "ETOT" not in captured.out
-    if info:
+    if mode == "info":
         assert "Iteration     8 RMS(V)" in captured.out
     else:
         assert captured.out == "ERROR: supplemental\n"
     assert captured.err == ""
-
-
-def test_follow_raw_has_framing(monkeypatch):
-    from kkrunner.remote.stream import FrameDecoder
-    capture = io.BytesIO()
-    proxy = SimpleNamespace(buffer=capture, write=lambda *args: None, flush=lambda: None)
-    monkeypatch.setattr(remote.sys, "stdout", proxy)
-
-    def following(_, emit, *, from_start):
-        emit(b"raw", "out")
-        emit(b"error", "err")
-        return {"state": "finished"}
-
-    from kkrunner.runs import observation
-    monkeypatch.setattr(observation, "follow_record", following)
-    monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
-    remote.run(_parse("follow", "run-123", "--raw"), None)
-    decoder = FrameDecoder(None)
-    assert list(decoder.feed(capture.getvalue())) == [
-        ("out", None, b"raw"), ("err", None, b"error"), ("terminal", 0, {"state": "finished"}),
-    ]
-    decoder.finish()
 
 
 def test_cancel_persisted_and_direct(monkeypatch, capsys):

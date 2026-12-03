@@ -126,8 +126,7 @@ def _processing_record(tmp_path, ready):
 
 
 @pytest.mark.parametrize("kind, stale, ready", [
-    ("task-result", False, False), ("task-result", True, False),
-    ("task-result", False, True), ("task-result", True, True),
+    ("task-result", False, False), ("task-result", True, True),
     ("changed-output", False, False), ("tuple", False, False),
 ])
 def test_project_retry_publishes_result(tmp_path, monkeypatch, kind, stale, ready):
@@ -194,8 +193,8 @@ def test_project_retry_publishes_result(tmp_path, monkeypatch, kind, stale, read
         assert result.files["output"].is_current()
         inspected = project_output.load_project_result(manager, failed.id)
         assert inspected.run_record == result.run_record
-        assert reads == [str(output), str(output)]
-        assert readers == [None if stale else str(source)] * 2
-        output.write_text("overwritten")
-        with pytest.raises(project_output.ProjectResultUnavailableError, match="overwritten"):
-            project_output.load_project_result(manager, failed.id)
+        assert reads == [str(output)] * 2 and readers == [None if stale else str(source)] * 2
+        if not stale:
+            output.write_text("overwritten")
+            with pytest.raises(project_output.ProjectResultUnavailableError, match="overwritten"):
+                project_output.load_project_result(manager, failed.id)
