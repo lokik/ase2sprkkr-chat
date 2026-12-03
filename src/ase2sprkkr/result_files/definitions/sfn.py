@@ -39,8 +39,28 @@ class _SFNRealArray(NumpyArray):
         return re.sub(r"(?<=\d)([+-]\d{3})(?=\s|$)", r"E\1",
                       text.replace("D", "E").replace("d", "e"))
 
-    def legacy_string(self, value):
-        return super()._string(value, item_format="%20.12E").replace("E", "D")
+    @staticmethod
+    def _format_real(value, legacy):
+        """Format native D20.12 or scaled 1PE22.14 output."""
+        width = 20 if legacy else 22
+        if not math.isfinite(value):
+            return str(value).rjust(width)
+        mantissa, exponent = format(value, ".11E" if legacy else ".14E").split("E")
+        exponent = int(exponent)
+        letter = "D" if legacy else "E"
+        if legacy:
+            sign = "-" if mantissa.startswith("-") else ""
+            mantissa = sign + "0." + mantissa.lstrip("-").replace(".", "")
+            if value:
+                exponent += 1
+        if abs(exponent) >= 100:
+            letter = ""
+        return f"{mantissa}{letter}{exponent:+03d}".rjust(width)
+
+    def _string(self, value, *, legacy=False):
+        return super()._string(
+            value, item_format=lambda number: self._format_real(number, legacy)
+        )
 
 
 class _SFNRadialValue(_SFNValueDefinition):
@@ -49,7 +69,7 @@ class _SFNRadialValue(_SFNValueDefinition):
     def write_value(self, file, option, value, delimiter=""):
         if value is not None and option._get_root_container().IFMTSFN() == 0:
             file.write(str(delimiter))
-            file.write(self.grammar_type.legacy_string(value))
+            file.write(self.grammar_type._string(value, legacy=True))
             return True
         return super().write_value(file, option, value, delimiter)
 
@@ -1639,7 +1659,7 @@ def create_definition():
                     name_in_grammar=False,
                 ),
                 1: [],
-            }, condition=lambda header: int(header[1])),
+            }, condition=lambda header: int(header[1]) if header is not None else 1),
             radial_mesh,
             voronoi_mesh,
         ],
