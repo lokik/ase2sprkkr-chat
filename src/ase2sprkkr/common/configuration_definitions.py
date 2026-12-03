@@ -1049,7 +1049,7 @@ class Switch(ControlDefinition):
                     elif i.output_definition.has_grammar():
                         raise KeyError(f"In Switch, the item {i.name} for case {value} was not prepared")
 
-        return grammar.add_parse_action(lambda x: choose(x[0][1]) and x)
+        return grammar.add_parse_action(lambda x: choose(self.fn(x[0][1])) and x)
 
     def remove_from_container(self):
         if self.container:
