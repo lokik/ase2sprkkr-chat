@@ -349,7 +349,7 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert header["number_of_sites"][()] == 2
 
 
-@pytest.mark.parametrize("source_kind", ["parameters", "explicit", "companion"])
+@pytest.mark.parametrize("source_kind", ["parameters", "explicit", "companion", "owned"])
 def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_path, monkeypatch, source_kind):
     class Opt:
         def __init__(self, value): self.value = value
@@ -378,13 +378,25 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         spc._filename = str(tmp_path / "Run_ARPES_data.spc")
         Path(spc._filename).touch()
 
-        def read(cls, path):
-            assert Path(path) == source
+        def read(cls, stream):
+            assert Path(stream.name) == source
+            assert stream.read() == "TASK ARPES\n"
+            # A later replacement cannot change the exported snapshot.
+            source.write_text("TASK SCF\n", encoding="utf-8")
             return Parameters()
 
         monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
         kwargs = {"input_file": source, "input_parameters": object()} if source_kind == "explicit" else {}
-        write_arpes_nexus(spc, dest, **kwargs)
+        if source_kind == "owned":
+            from ase2sprkkr.outputs.task_result import TaskResult
+
+            result = TaskResult(None, None, str(tmp_path), input_file=source, task_name="ARPES")
+            option = result.files.add_file("SPC", spc._filename, "spc")
+            monkeypatch.setattr(type(option), "parsed_file", lambda self: spc)
+            spc.to_nexus = lambda filename, **kw: write_arpes_nexus(spc, filename, **kw)
+            option.export_nexus(dest)
+        else:
+            write_arpes_nexus(spc, dest, **kwargs)
         if source_kind == "companion":
             (tmp_path / "Run.in").touch()
             with pytest.warns(UserWarning, match="No SPR-KKR input"):
