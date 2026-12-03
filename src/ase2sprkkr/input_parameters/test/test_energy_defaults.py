@@ -28,6 +28,11 @@ def test_energy_reference_precedence(native, defaults):
     assert p.ENERGY.EMIN() is None
     if native:
         assert p.ENERGY.EMAX() is None
+        for name in ("EMIN", "EMAX"):
+            p.ENERGY[name].set(.2)
+            with pytest.raises(DataValidityError, match="must be supplied together"):
+                p.validate("save")
+            p.ENERGY[name].clear()
 
     absolute = {"EMIN": .2, "EMAX": .8}
     p.ENERGY.set(absolute)
@@ -52,15 +57,6 @@ def test_energy_reference_precedence(native, defaults):
             candidate.validate("save")
         energy.set({"EMIN": None, "EMAX": None, "EMINEV": None, "EMAXEV": None})
         assert (energy.EMINEV(), energy.EMAXEV()) == defaults
-
-
-@pytest.mark.parametrize("name", ["EMIN", "EMAX"])
-def test_mixed_reference_is_editable_but_not_saveable(name):
-    p = InputParameters.create("arpes")
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.ENERGY[name].set(.2)
-    with pytest.raises(DataValidityError, match="must be supplied together"):
-        p.validate("save")
 
 
 @pytest.mark.parametrize('task,theta,phi,spol', [('ARPES', 0., 0., 2), ('SPLEED', 45., 270., 1)])

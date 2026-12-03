@@ -50,71 +50,48 @@ def test_overlapping_grammar_contexts_restore_only_after_last_exit():
     assert parser_defaults() == original
 
 
-def test_grammar_pool_reuses_parsers_after_success_and_failure():
+def test_grammar_pool_reuses_and_resets_parsers(tmp_path):
+    from ..grammar import dependent_forward
+
+    original = parser_defaults()
     built = []
 
     def factory():
-        grammar = pp.Word(pp.nums)
+        assert parser_defaults()[0] == " \t\r"
+        forward = dependent_forward()
+        def set_value(tokens):
+            forward << pp.Literal(tokens[0])
+        grammar = pp.Optional((pp.Word(pp.nums) + ":").set_parse_action(set_value)) + forward
         built.append(grammar)
         return grammar
 
     pool = GrammarPool(factory)
-    assert pool.parse_string("123", parse_all=True)[0] == "123"
-    with pytest.raises(pp.ParseBaseException):
-        pool.parse_string("bad", parse_all=True)
-    assert pool.parse_string("456", parse_all=True)[0] == "456"
-    with pool.acquire() as first:
-        with pool.acquire() as second:
-            assert first is not second
-    assert len(built) == 2
+    def check(value):
+        assert pool.parse_string(f"{value}:{value}\n", parse_all=True).as_list() == [value, ":", value]
 
-    # Later short-lived threads borrow an existing parser.
+    check("1")
+    # Neither a successful nor a failed parse may supply a missing dependency.
+    for source in ("1", "2:3", "2"):
+        with pytest.raises(pp.ParseBaseException):
+            pool.parse_string(source, parse_all=True)
+    check("3")
+    assert len(built) == 1 and parser_defaults() == original
+    file = tmp_path / "input"
+    file.write_text("4:4\n")
+    with generate_grammar():
+        check("4")
+        assert pool.parse_file(file, parse_all=True).as_list() == ["4", ":", "4"]
+        assert pool.parse_string("4:4 y").as_list() == ["4", ":", "4"]
+        with pytest.raises(pp.ParseBaseException):
+            pool.parse_string("4:4 y", parse_all=True)
+    check("5")
+    assert parser_defaults() == original
+    with pool.acquire() as first, pool.acquire() as second:
+        assert first is not second
     for _ in range(3):
         with ThreadPoolExecutor(max_workers=1) as workers:
-            assert workers.submit(pool.parse_string, "789").result(timeout=5)[0] == "789"
+            workers.submit(check, "789").result(timeout=5)
     assert len(built) == 2
-
-
-def test_grammar_pool_resets_mutable_parse_state_on_every_return():
-    from ..grammar import dependent_forward
-
-    def factory():
-        forward = dependent_forward()
-        def set_value(tokens):
-            forward << pp.Literal(tokens[0])
-        count = (pp.Word(pp.nums) + ":").set_parse_action(set_value)
-        return pp.Optional(count) + forward
-
-    pool = GrammarPool(factory)
-    assert pool.parse_string("1:1", parse_all=True).as_list() == ["1", ":", "1"]
-    # A previous successful parse cannot supply a missing dependency.
-    with pytest.raises(pp.ParseBaseException):
-        pool.parse_string("1", parse_all=True)
-    # Neither can a previous unsuccessful parse.
-    with pytest.raises(pp.ParseBaseException):
-        pool.parse_string("2:3", parse_all=True)
-    with pytest.raises(pp.ParseBaseException):
-        pool.parse_string("2", parse_all=True)
-    assert pool.parse_string("3:3", parse_all=True).as_list() == ["3", ":", "3"]
-
-def test_pool_full_parse_accepts_trailing_whitespace_with_active_builder(tmp_path):
-    original = parser_defaults()
-    def factory():
-        assert parser_defaults()[0] == " \t\r"
-        return pp.Literal("x")
-    pool = GrammarPool(factory)
-    file = tmp_path / "input"
-    file.write_text("x\n")
-    assert pool.parse_string("x\n", parse_all=True).as_list() == ["x"]
-    assert parser_defaults() == original
-    with generate_grammar():
-        assert pool.parse_string("x\n", parse_all=True).as_list() == ["x"]
-        assert pool.parse_file(file, parse_all=True).as_list() == ["x"]
-        assert pool.parse_string("x y").as_list() == ["x"]
-        with pytest.raises(pp.ParseBaseException):
-            pool.parse_string("x y", parse_all=True)
-    assert pool.parse_string("x\n", parse_all=True).as_list() == ["x"]
-    assert parser_defaults() == original
 
 
 def test_pooled_parse_survives_restored_defaults_when_another_builder_exits():

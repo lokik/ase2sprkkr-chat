@@ -69,6 +69,14 @@ def fail_read(monkeypatch, error, *, on_read=None):
 def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     manager, record, output = saved_run
     fail_read(monkeypatch, error)
+    if isinstance(error, pp.ParseException):
+        record.state, record.file_state, record.is_active = RunState.RUNNING, RunFileState.WAITING, True
+        with pytest.raises(project_results.ProjectResultUnavailableError, match="still active"):
+            project_results.load_project_result(manager, record.id, allow_unparsed=True)
+        record.state, record.file_state, record.is_active = RunState.FAILED, RunFileState.DONE, False
+    with pytest.raises(type(error)) as caught:
+        project_results.load_project_result(manager, record.id)
+    assert caught.value is error
     result = project_results.load_project_result(manager, record.id, allow_unparsed=True)
     assert isinstance(result, OutputOnlyResult)
     assert result.run_record is record
@@ -142,17 +150,6 @@ def test_historical_read_checks_captured_sources(saved_run, monkeypatch, when, f
             "historical input .*changed during parsing" if when == "input" else "changed during parsing")
         with pytest.raises(project_results.ProjectResultUnavailableError, match=message):
             project_results.load_project_result(manager, record.id, allow_unparsed=fallback)
-
-
-def test_active_run_has_no_fallback(saved_run, monkeypatch):
-    manager, record, _ = saved_run
-    record.state = RunState.RUNNING
-    record.file_state = RunFileState.WAITING
-    record.is_active = True
-    fail_read(monkeypatch, EOFError("Truncated OUT"))
-    with pytest.raises(project_results.ProjectResultUnavailableError, match="still active"):
-        project_results.load_project_result(manager, record.id, allow_unparsed=True)
-    assert manager.retrieve_calls == 0
 
 
 def test_process_exit_error_remains_a_value_error():

@@ -131,51 +131,32 @@ def test_loader_indexes_only_out_and_identifies_overwritten_scf(tmp_path, monkey
     assert companion.output_file == newer.output_file
     assert companion.files["converged"].is_current()
     assert len(reads) == 4
+
+    # A recorded digest supersedes the timestamp-based ownership inference.
+    version = FileVersion.capture(potential, strict=True)
+    historical = _SCF(None, None, tmp_path, output_file=first, task_name="SCF")
+    historical.run_record = SimpleNamespace(files=FileManifest(outputs=OutputFiles(
+        declarations=None, members=(FileEntry(first, version=FileVersion.capture(first)),
+                                    FileEntry(potential, version=version)),
+        stdout_index=0, captured_at="historical",
+    )))
+    option = historical.files.add_file("converged", potential)
+    assert loader.associate_result(historical) is historical
+    assert option.attribution is FileAttribution.VERIFIED and option.recorded_version == version
+
     _output(dos_output)
     os.utime(dos_output, ns=(3_000_000_000, 3_000_000_000))
     assert newer.files["converged"].is_current()
     reimported = ResultLoader().load_file(second)
     assert reimported.files["converged"].attribution is FileAttribution.NOT_THIS_RESULT
     assert reimported.files["converged"].attributed_to == dos_output
-
-
-def test_historical_hash_is_stronger_than_mtime_heuristic(tmp_path, monkeypatch):
-    potential = tmp_path / "Fe.pot_new"
-    potential.write_text("original")
-    old = _output(tmp_path / "old.out")
-    new = _output(tmp_path / "new.out")
-    os.utime(old, ns=(1_000_000_000, 1_000_000_000))
-    os.utime(new, ns=(2_000_000_000, 2_000_000_000))
-    version = FileVersion.capture(potential, strict=True)
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _SCF(None, None, tmp_path, output_file=path, task_name="SCF")
-        if Path(path) == old:
-            result.run_record = SimpleNamespace(
-                files=FileManifest(outputs=OutputFiles(
-                    declarations=None,
-                members=(FileEntry(path, version=FileVersion.capture(path)),
-                         FileEntry(potential, version=version)),
-                stdout_index=0, captured_at="historical",
-                ))
-            )
-            result.files.add_file("converged", potential)
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    loader = ResultLoader()
-    old_result = loader.load_file(old)
-    option = old_result.files["converged"]
-    assert option.attribution is FileAttribution.VERIFIED
-    assert option.recorded_version == version
     potential.write_text("overwritten")
-    # Querying the existing result must not keep claiming VERIFIED bytes.
     assert option.attribution is FileAttribution.NOT_THIS_RESULT
     assert option.attribution_evidence == "recorded_version_changed"
     replacement = tmp_path / "replacement"
-    replacement.write_text("original")
+    replacement.write_text("current")
     replacement.replace(potential)
-    assert loader.associate_result(old_result) is old_result
+    assert loader.associate_result(historical) is historical
     assert option.attribution is FileAttribution.VERIFIED
 
 
