@@ -168,3 +168,27 @@ class TestPotential:
             for site in potential.atoms.sites
             for atomic_type in site.occupation.atomic_types()
         )
+
+
+@pytest.mark.parametrize("mode,field", [
+    ("BROOKS", "vector_potential"),
+    ("BREIT", "breit_potential"),
+    ("DMFT", None),
+])
+def test_periodic_orbital_blocks_round_trip_through_atomic_type(mode, field):
+    potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
+    potential.SCF_INFO.ORBPOL = "NONE" if mode == "BREIT" else mode
+    potential.SCF_INFO.BREITINT = mode == "BREIT"
+    typ = potential.atoms.sites[0].atomic_type(0)
+    typ.lopt = 2 if mode != "BREIT" else None
+    if field is not None:
+        shape = (2, len(typ.mesh)) if mode == "BROOKS" else (3, 2, len(typ.mesh))
+        values = np.arange(np.prod(shape), dtype=float).reshape(shape)
+        setattr(typ, field, values)
+    output = io.StringIO()
+    potential.save_to_file(output)
+    restored = Potential.from_string(output.getvalue()).atoms.sites[0].atomic_type(0)
+    assert restored.lopt == typ.lopt
+    if field is not None:
+        np.testing.assert_array_equal(getattr(restored, field).raw_value, values)
+        assert getattr(restored, field).mesh is restored.mesh
