@@ -13,11 +13,10 @@ from ase2sprkkr.outputs.readers.spec import (
 from ase2sprkkr.result_files import ResultFile
 
 
-def test_two_column_log_is_parsed_from_main_output(tmp_path):
+def test_two_column_log_is_parsed_from_main_output(tmp_path, monkeypatch):
     filename = tmp_path / "Fe_SPEC.out"
     result = SpecResult(None, None, tmp_path, output_file=filename, task_name="SPLEED")
     assert result.spleed_intensity is None
-    assert "SPLEED_INTENSITY" not in result.output_values
     filename.write_text("# ibar: 2\n i(e)-diagram\n 0.11000D+02   0.10000D+00\n")
     assert result.potential_barrier == {"ibar": 2}
     np.testing.assert_allclose(result.spleed_intensity.INTENSITY(), [.1])
@@ -36,9 +35,17 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path):
     assert "SPLEED_INTENSITY" not in result.output_values
     assert "spleed_intensity" not in ResultFile.definitions
     (tmp_path / "Fe_data.spc").write_text("header only")
-    filename.write_text(" i(e)-diagram\n 0.11000D+02   0.20000D+00\n")
     assert result.spc_filenames == ()
-    np.testing.assert_allclose(result.spleed_intensity.INTENSITY(), [.2])
+    parse = SpecOutputParser.parse_spleed_intensity
+
+    def rewrite(stream):
+        value = parse(stream)
+        filename.write_text("changed during parsing")
+        return value
+
+    monkeypatch.setattr(SpecOutputParser, "parse_spleed_intensity", staticmethod(rewrite))
+    with pytest.raises(OSError, match="changed during parsing"):
+        _ = result.spleed_intensity
 
 
 def test_seven_column_log_is_not_two_column_diagram(tmp_path):
