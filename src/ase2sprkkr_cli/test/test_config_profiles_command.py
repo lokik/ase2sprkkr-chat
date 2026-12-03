@@ -201,25 +201,56 @@ def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeyp
 
 
 
-def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
+def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch):
+    import os
     import configparser
+    from ase2sprkkr import ase_profile_storage as storage
     from ase2sprkkr.profiles import ProfilesConfigurationContainer
 
-    target = tmp_path / "config" / "ase.ini"
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
+    first, second, third = (tmp_path / "first.ini", tmp_path / "second.ini",
+                            tmp_path / "config" / "third.ini")
+    monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third))))
+    assert storage.ase_config_target() == third
     external = SimpleNamespace(parser=configparser.ConfigParser())
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer, "_ase_config",
-        staticmethod(lambda: external),
-    )
+    monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config", staticmethod(lambda: external))
     config = definition.create_object()
-    saved = _run_with_config(
-        monkeypatch, config, "--set", "profiles.default.executable_dir", "/installed"
-    )
-    assert saved == []
-    assert config.default_profile() is None
-    assert "command = /installed/kkrscf" in target.read_text()
-    assert config.profiles.resolve_name() == "ase"
+    assert _run_with_config(monkeypatch, config, "--set", "profiles.default.executable_dir", "/new") == []
+    assert config.default_profile() is None and config.profiles.resolve_name() == "ase"
+    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
+    assert not first.exists() and not second.exists()
+    third.unlink()
+    first.write_text("[abinit]\ncommand = abinit\n")
+    second.write_text("[espresso]\ncommand = pw.x\n")
+    assert storage.ase_config_target() == third
+    storage.write_ase_sprkkr({"command": "/new/kkrscf"})
+    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
+    assert first.read_text() == "[abinit]\ncommand = abinit\n"
+    assert second.read_text() == "[espresso]\ncommand = pw.x\n"
+    first.write_text("[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n")
+    third.write_text("[other]\nsetting = value\n")
+
+    # The highest-priority file exists but does not define [sprkkr].
+    assert storage.ase_config_target() == first
+    storage.write_ase_sprkkr({"command": "/updated/kkrscf"})
+    assert "command = /updated/kkrscf" in first.read_text()
+    assert second.read_text() == "[espresso]\ncommand = pw.x\n"
+    assert third.read_text() == "[other]\nsetting = value\n"
+
+    # Another [sprkkr] section at a higher priority wins, even when it
+    # supplies only one setting and inherits command from the first file.
+    second.write_text("[sprkkr]\nmpi = 4\n")
+    parser = configparser.ConfigParser()
+    parser.read([first, second, third])
+    assert parser["sprkkr"]["command"] == "/updated/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
+    assert storage.ase_config_target() == second
+    storage.write_ase_sprkkr({"command": "/second/kkrscf"})
+    assert "command = /second/kkrscf" in second.read_text()
+    assert "command = /updated/kkrscf" in first.read_text()
+    assert third.read_text() == "[other]\nsetting = value\n"
+    parser.read([first, second, third])
+    assert parser["sprkkr"]["command"] == "/second/kkrscf"
+    assert parser["sprkkr"]["mpi"] == "4"
 
 
 def test_cli_rejects_undocumented_system_wide_alias():

@@ -38,16 +38,25 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
     assert config.running.mpi_warning() is True
     assert "legacy" not in config.profiles
 
-    with pytest.warns(FutureWarning, match="config.executables.dir is deprecated"):
-        config.running.mpi.set(8)
-
-    assert "legacy" in config.profiles
-    assert config.profiles["legacy"].mpi() == 8
-    assert config.profiles["legacy"].mpi_warning() is True
+    source = ("config.running.mpi.set(8)\n"
+              "assert config.profiles['legacy'].mpi() == 8\n"
+              "assert config.profiles['legacy'].mpi_warning() is True\n"
+              "config.running.mpi_warning.set(False)\n"
+              "config.executables.dir.set('/opt/sprkkr')\n"
+              "config.executables.suffix.set('_v')\n")
+    config_file = tmp_path / "legacy_config.py"
+    config_file.write_text(source)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        exec(compile(source, str(config_file), "exec"), {"config": config})
+    assert len(caught) == 1
+    assert caught[0].filename == str(config_file) and caught[0].lineno == 1
+    for fragment in ("config.executables.dir is deprecated", "config.running.mpi_warning",
+                     "ase2sprkkr config --migrate", "[sprkkr]", "command = /opt/sprkkr/kkrscf_v8",
+                     "mpi = 8", "ase2sprkkr config --set profiles.local",
+                     "ase2sprkkr config --set default_profile local"):
+        assert fragment in str(caught[0].message)
     assert "legacy" in list(config.profiles)
-
-    config.running.mpi_warning.set(False)
-    config.executables.dir.set("/opt/sprkkr")
 
     assert config.profiles.legacy_value("mpi") == 8
     assert config.profiles.legacy_value("mpi_warning") is False
@@ -56,7 +65,7 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
         "mpi": 8,
         "mpi_warning": False,
         "executable_dir": "/opt/sprkkr",
-        "executable_suffix": None,
+        "executable_suffix": "_v",
     }
 
     legacy = config.profiles["legacy"]
@@ -75,7 +84,6 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
     config.profiles.remove("new")
     assert config.as_dict(only_changed="explicit")["profiles"]["legacy"]["mpi"] == 8
 
-    config.executables.suffix.set("_v")
     path = tmp_path / "config.yaml"
     save_configuration_yaml(config, path)
     data = load_yaml_document(path)
@@ -115,31 +123,6 @@ def test_suffix_environment_default_does_not_create_legacy(monkeypatch):
     with pytest.warns(FutureWarning):
         config.executables.suffix.set("_custom")
     assert config.profiles["legacy"].executable_suffix() == "_custom"
-
-
-def test_legacy_write_warning_points_to_external_caller(tmp_path):
-    config = fresh_config()
-    source = ("config.executables.dir.set('/opt/sprkkr')\n"
-              "config.running.mpi.set(8)\n"
-              "config.running.mpi_warning.set(False)\n"
-              "config.executables.suffix.set('_v8')\n")
-    config_file = tmp_path / "legacy_config.py"
-    config_file.write_text(source)
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", FutureWarning)
-        exec(compile(source, str(config_file), "exec"), {"config": config})
-
-    assert len(caught) == 1
-    assert caught[0].filename == str(config_file)
-    assert caught[0].lineno == 1
-    message = str(caught[0].message)
-    for fragment in ("config.executables.dir is deprecated", "config.running.mpi_warning",
-                     "ase2sprkkr config --migrate", "[sprkkr]",
-                     "command = /opt/sprkkr/kkrscf_v8", "mpi = 8",
-                     "ase2sprkkr config --set profiles.local",
-                     "ase2sprkkr config --set default_profile local"):
-        assert fragment in message
 
 
 def test_ase_profile_uses_common_profile_schema(monkeypatch):
