@@ -14,10 +14,11 @@ if TYPE_CHECKING:
     from .task_result import TaskResult
 
 
-def result_file_manifest(result: TaskResult) -> FileManifest | None:
-    """Return the recorded manifest for either a persistent or a live run."""
-    record = result.run_record
-    return record.files if record is not None else result.file_manifest
+def result_file_manifest(result: TaskResult | None) -> FileManifest | None:
+    """Return the owning result's recorded manifest, if any."""
+    if result is not None:
+        record = result.run_record
+        return record.files if record is not None else result.file_manifest
 
 
 def result_file_version(result: TaskResult, path, *, require_digest=False,

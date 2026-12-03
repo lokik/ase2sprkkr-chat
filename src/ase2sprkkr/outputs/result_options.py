@@ -18,6 +18,7 @@ from ..common.file_utils import FilePath
 from ..common.value_definitions import ValueDefinition
 from ..common.warnings import ValidationResult
 from ..result_files import ResultFile, read_plottable_file
+from .file_provenance import manifest_file_version, observe_regular_file, result_file_manifest
 
 
 def _open_system_path(path):
@@ -167,10 +168,8 @@ class OutputFileOption(OutputOption):
 
     def _assess_file(self):
         """Return attribution, evidence and the usable current fingerprint."""
-        from .file_provenance import result_file_manifest, observe_regular_file
-
         owner = self._container.result
-        manifest = result_file_manifest(owner) if owner is not None else None
+        manifest = result_file_manifest(owner)
         recorded = self._version_from_manifest(manifest)
         original, evidence, observed, _ = self._file_evidence
         rejected = self._rejected_attribution()
@@ -223,17 +222,11 @@ class OutputFileOption(OutputOption):
     @property
     def recorded_version(self):
         """Resolve the authoritative version without copying it from a manifest."""
-        from .file_provenance import result_file_manifest
-
-        owner = self._container.result
-        return self._version_from_manifest(result_file_manifest(owner)) if owner is not None else None
+        return self._version_from_manifest(result_file_manifest(self._container.result))
 
     def _version_from_manifest(self, manifest):
-        if manifest is not None:
-            from .file_provenance import manifest_file_version
-
-            return manifest_file_version(manifest, self.path(),
-                                         original_input=self.name.casefold() == "input")
+        return manifest_file_version(manifest, self.path(),
+                                     original_input=self.name.casefold() == "input")
 
     @property
     def observed_version(self):

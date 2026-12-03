@@ -7,6 +7,7 @@ from ..common.file_utils import filename_from_file
 from ..potentials.potentials import Potential
 from kkrunner.files import FileVersion
 from ..input_parameters import input_parameters as input_parameters
+from .file_provenance import manifest_file_version, observe_regular_file, result_file_manifest
 from .result_options import create_files_section
 
 
@@ -91,7 +92,6 @@ class TaskResult:
 
     def captured_sources_are_current(self):
         """Check only the recorded OUT and the input actually selected for parsing."""
-        from .file_provenance import result_file_manifest
         from .output_only_result import OutputOnlyResult
         from kkrunner.files.versions import current_input_file
 
@@ -269,8 +269,6 @@ class TaskResult:
 
     def _observe_file(self, path, *, original_input=False):
         """Return the usable current fingerprint, retaining each role's attribution."""
-        from .file_provenance import result_file_manifest, manifest_file_version, observe_regular_file
-
         manifest = result_file_manifest(self)
         recorded = manifest is not None or self.run_record is not None
         if not (original_input and recorded):
@@ -338,8 +336,6 @@ class TaskResult:
 
     def _ordered_output_files(self):
         """Put actual result files first; omit internal, untyped task caches."""
-        from .file_provenance import result_file_manifest
-
         manifest = result_file_manifest(self)
         cache_paths = {entry.local_path for entry in manifest.outputs.caches} if manifest else set()
         task_files, other_files = {}, {}
@@ -458,8 +454,6 @@ class KkrOutputReader:
         output_source = output if hasattr(output, "read") else result.path_to("output")
         output_version = None
         if standalone_loader is not None and result.output_file is not None:
-            from kkrunner.files import FileVersion
-
             output_version = FileVersion.capture(result.path_to("output"), digest=False)
 
         if on_files_parsed is not None:
