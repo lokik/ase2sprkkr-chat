@@ -140,15 +140,23 @@ def register_declared_result_files(result, declarations, manifest):
         Path(entry.local_path) for entry in manifest.outputs.entries
         if entry.kind == "file" and entry.local_path is not None
     ))
+    observed = tuple(dict.fromkeys(
+        Path(entry.local_path) for entry in manifest.outputs.entries
+        if entry.kind == "file" and entry.local_path is not None
+        and (entry.version is not None or entry.availability_state == "available")
+    ))
+    observed_paths = set(observed)
     registered = {}
     for option in result.files.items().values():
         path = Path(option.path())
         if path not in registered or (option.file_type and not registered[path].file_type):
             registered[path] = option
 
-    annotations = (annotate(result, captured, declarations) if annotate is not None
+    annotations = (annotate(result, observed, declarations) if annotate is not None
                    else match_result_declarations(directory, declarations, captured))
     for path, declaration in annotations:
+        if declaration.optional and path not in observed_paths and path not in registered:
+            continue
         file_type = declaration.type.lower() if declaration.type else None
         if file_type and file_type not in ResultFile.definitions:
             file_type = None
