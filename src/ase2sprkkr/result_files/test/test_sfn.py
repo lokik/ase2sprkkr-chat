@@ -72,6 +72,7 @@ def test_sfn_grammar_and_generated_mesh_view(parsed_sfn):
     output = parsed_sfn
 
     assert output.nm == 2
+    assert output.NL() == 3
     assert len(output.RADIAL_MESHES) == 2
     assert len(output.VORONOI_MESHES) == 2
 
@@ -157,6 +158,20 @@ def test_written_sfn_is_accepted_by_sprkkr(tmp_path):
     assert second.sfn_generated is False
     assert second.sfn_filename == str(rewritten)
     assert len(second.iterations) == 1
+
+
+def test_sfn_two_field_header(tmp_path):
+    """The native two-field header must not be padded to three integers."""
+    filename = tmp_path / "Fe.sfn"
+    filename.write_text(SFN.replace("    2    1    3", "    2    1", 1))
+    output = ResultFile.from_file(filename, unknown=False)
+    assert isinstance(output, SFNResultFile)
+    np.testing.assert_array_equal(output.HEADER(), [2, 1])
+    assert output.NL() is None
+    assert len(output.RADIAL_MESHES) == len(output.VORONOI_MESHES) == 2
+
+    output.save_to_file(filename, validate=True)
+    assert filename.read_text().splitlines()[0] == "    2    1"
 
 
 def test_sfn_dependent_array_lengths_are_validated():
