@@ -23,4 +23,5 @@ def test_captured_result_supersedes_input_version_but_not_original_input_role(tm
     assert result_file_version(result, path, original_input=True) == original
     assert result.files["DATA"].is_current()
     assert not result.files["input"].is_current()
+    assert not result.file_is_current(path, original_input=True)
     assert result.input_parameters_file is None
