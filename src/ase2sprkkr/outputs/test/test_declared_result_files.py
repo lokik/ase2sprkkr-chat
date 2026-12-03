@@ -344,11 +344,12 @@ def test_missing_declared_files_are_inspectable_without_opening(tmp_path):
 
     assert plot.name in result.output_values
     assert "open" in result.output_values[plot.name].actions()
-    for key, option in result.output_values.items():
-        if key not in {"output", "potential"} and not os.path.isfile(option.path()):
-            assert option.actions() == ("open_directory",)
-            assert not option.is_current()
-            assert "*" not in option.path()
+    missing = {Path(option.path()): option for key, option in result.output_values.items()
+               if key not in {"output", "potential"} and not os.path.isfile(option.path())}
+    assert set(missing) == {Path(item.pathname) for item in declared} - {plot}
+    for option in missing.values():
+        assert option.actions() == ("open_directory",)
+        assert not option.is_current()
 
 
 def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_path):
