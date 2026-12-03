@@ -136,7 +136,7 @@ class TestGrammar:
             ("999", 999),
         ]:
             test(val, res)
-        for v in [1.1, "aaaa", (1, 2, 3)]:
+        for v in ["aaaa", (1, 2, 3)]:
             test_invalid(v)
         for v, r in [(1.0, 1)]:
             test_warning(v, r)

@@ -26,15 +26,27 @@ from ...common.warnings import DataValidityError, DataValidityErrors
     ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
     ("CHI", {"MODE.PRINT": 2, "CHIPRINT": 3, "NOSYMCHI": True, "MODE.OP": "BROOKS"}),
+    ("TORQUE", {"THETAQ": [90., 45.], "PHIQ": [0., 90.]}),
+    ("XAS", {"IT": 2, "CL": "3D", "POLOBS": "C", "OUTPUT": "SIGMA",
+             "FRAMEGAM": 20., "ENERGY.EMAX": 2.}),
+    ("XES", {"IT": 2, "CL": "3D", "POLOBS": "C", "TAUCORE": [.4, .6],
+             "FRAMETET": 30., "WRREGIRR": True}),
+    ("XRS", {"NE3": 60, "EMAX3": 10., "TSELECT": 1, "TAUCORE": [.3, .5], "POLOBS": "C"}),
 ])
-def test_explicit_native_roundtrip(task, values):
+def test_explicit_native_roundtrip(tmp_path, task, values):
     p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
     p.set(values)
-    strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS")
-    text = p.to_string(validate=True) if strict else p.to_string()
-    parsed = p._definition.read_from_string(text)
+    if task in ("TORQUE", "XAS", "XES", "XRS"):
+        path = tmp_path / "options.in"
+        p.save_to_file(path, atoms=False)
+        parsed = InputParameters.from_file(path)
+        assert parsed.task_name == task
+    else:
+        strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS")
+        text = p.to_string(validate=True) if strict else p.to_string()
+        parsed = p._definition.read_from_string(text)
     if task in ("AES", "APS", "NRAES", "PLOT2DPR"):
         assert parsed.to_string() == text
     else:
@@ -60,25 +72,3 @@ def test_explicit_native_roundtrip(task, values):
     if task == "TDOBS":
         assert parsed.TASK.TASK() == parsed.CONTROL.ADSI() == "TDOBS"
         assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
-
-
-@pytest.mark.parametrize("task, values", [
-    ("TORQUE", {"THETAQ": [90., 45.], "PHIQ": [0., 90.]}),
-    ("XAS", {"IT": 2, "CL": "3D", "POLOBS": "C", "OUTPUT": "SIGMA",
-             "FRAMEGAM": 20., "ENERGY.EMAX": 2.}),
-    ("XES", {"IT": 2, "CL": "3D", "POLOBS": "C", "TAUCORE": [.4, .6],
-             "FRAMETET": 30., "WRREGIRR": True}),
-    ("XRS", {"NE3": 60, "EMAX3": 10., "TSELECT": 1, "TAUCORE": [.3, .5], "POLOBS": "C"}),
-])
-def test_explicit_native_file_roundtrip(tmp_path, task, values):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
-    values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
-    p.set(values)
-    path = tmp_path / "options.in"
-    p.save_to_file(path, atoms=False)
-    parsed = InputParameters.from_file(path)
-    assert parsed.task_name == task
-    for key, value in values.items():
-        section, name = key.split(".")
-        np.testing.assert_equal(parsed[section][name](), value)

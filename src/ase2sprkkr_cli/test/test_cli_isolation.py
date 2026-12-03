@@ -19,6 +19,7 @@ from ase2sprkkr_cli.commands import run as run_command
         ["info", "--help"],
         ["symmetry", "--help"],
         ["nexus", "--help"],
+        ["remote", "--help"],
         ["--version"],
     ],
 )
@@ -39,6 +40,12 @@ if sys.argv[1:] == ["--version"]:
     import importlib.metadata
     original_version = importlib.metadata.version
     importlib.metadata.version = lambda dist: "0.0.0" if dist == "ase2sprkkr" else original_version(dist)
+if sys.argv[1:] == ["remote", "--help"]:
+    import argparse
+    from ase2sprkkr_cli.commands import remote
+    parser = argparse.ArgumentParser()
+    remote.parser(parser)
+    parser.parse_args(["status", "opaque"])
 from ase2sprkkr_cli.main import run
 run(sys.argv[1:])
 """
@@ -50,6 +57,9 @@ run(sys.argv[1:])
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert proc.stdout.strip()
+    expected = {("--help",): ("--cprofile",), ("run", "--help"): ("--profile NAME", "--project-id UUID"),
+                ("remote", "--help"): ("remote",)}
+    assert all(fragment in proc.stdout for fragment in expected.get(tuple(argv), ()))
 
 
 def test_extra_help_only_evaluated_when_formatted():
@@ -104,6 +114,7 @@ def test_real_subparser_appends_dynamic_help(monkeypatch, capsys):
         ["plot", "missing.bsf", "--sites", "not-a-number"],
         ["plot", "missing.bsf", "--plot_size", "not-a-size"],
         ["plot", "missing.bsf", "--plot_size", "10 cmmmm,4 cm"],
+        ["remote", "follow", "run-123", "--stdout-path", "stdout.out"],
     ],
 )
 def test_invalid_arguments_report_cli_usage_error(argv, capsys):
@@ -113,15 +124,8 @@ def test_invalid_arguments_report_cli_usage_error(argv, capsys):
         run(argv)
     assert exc.value.code == -2
     captured = capsys.readouterr()
-    assert "Invalid" in captured.out or "Unknown task" in captured.out
+    if argv[0] == "remote":
+        assert "require --remote-id instead of run_id" in captured.out
+    else:
+        assert "Invalid" in captured.out or "Unknown task" in captured.out
     assert "Traceback" not in captured.err
-
-
-def test_remote_help_delegates_only_when_selected(capsys):
-    from ase2sprkkr_cli.main import run
-    import pytest
-
-    with pytest.raises(SystemExit) as exited:
-        run(["remote", "--help"])
-    assert exited.value.code == 0
-    assert "remote" in capsys.readouterr().out.lower()

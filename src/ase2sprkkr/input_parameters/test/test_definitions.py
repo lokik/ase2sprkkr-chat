@@ -9,7 +9,7 @@ import pytest
 from ..task_file import TaskFile
 
 from ...common.grammar_types import Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning, catch_warnings_of
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
 from ..task_definition import TaskDefinition
 
@@ -137,7 +137,7 @@ class TestDefinitions:
         ip.TASK.NK2 = 10
         ip.TASK.K2 = [0.0, 1.0, 0.0]
 
-    def test_set_option(self):
+    def test_scf_control_options(self):
         ip = InputParameters.create("SCF")
 
         ip.set_option("DATASET", "changed")
@@ -145,9 +145,6 @@ class TestDefinitions:
 
         with pytest.raises(KeyError, match="No option with name UNKNOWN_OPTION"):
             ip.set_option("UNKNOWN_OPTION", 1)
-
-    def test_adsi_is_customizable_string_with_task_default(self):
-        ip = InputParameters.create("SCF")
 
         assert ip.CONTROL.ADSI() == "SCF"
 
@@ -158,6 +155,19 @@ class TestDefinitions:
         with pytest.warns(DataValidityError, match="CONTROL.POTFIL"):
             parsed = InputParameters.definition("SCF").read_from_string(ip.to_string())
         assert parsed.CONTROL.ADSI() == "CUSTOM"
+
+        ip.CONTROL.DATASET = "calculation"
+        ip.CONTROL.POTFIL = "potential.pot"
+
+        assert ip.CONTROL.SFNFIL() == "calculation.sfn"
+        assert "SFNFIL" not in ip.CONTROL.to_string()
+
+        ip.CONTROL.DATASET = "renamed"
+        assert ip.CONTROL.SFNFIL() == "renamed.sfn"
+        assert "SFNFIL" not in ip.CONTROL.to_string()
+
+        ip.CONTROL.SFNFIL = "custom.sfn"
+        assert "SFNFIL=custom.sfn" in ip.CONTROL.to_string()
 
     def test_task_files_and_schema_overrides(self, tmp_path):
         parameters = InputParameters.create("BSFEK")
@@ -207,7 +217,13 @@ class TestDefinitions:
             assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
         else:
             assert "\n\tKA={2.0,2.0,0.0}" in text and "\n\tKA1=" not in text
-        parsed = definition.read_from_string(text)
+        from ..task_definition import TaskMismatchError
+        from io import StringIO
+
+        registry = InputParameters.input_parameters_registry
+        tasks = InputParameters.task_registry
+
+        parsed = registry.read_for_task(tasks[name], StringIO(text))
         assert parsed.name == ip.name == "bsf"
         assert parsed.task_name == name
         if ek:
@@ -219,12 +235,6 @@ class TestDefinitions:
             with pytest.raises(DataValidityError, match="nondegenerate plane"):
                 parsed.validate("setup")
 
-        from ..task_definition import TaskMismatchError
-        from io import StringIO
-
-        registry = InputParameters.input_parameters_registry
-        tasks = InputParameters.task_registry
-        assert registry.read_for_task(tasks[name], StringIO(text)).task_name == name
         with pytest.raises(TaskMismatchError):
             registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
 
@@ -407,26 +417,20 @@ class TestDefinitions:
                 assert ip2.TASK.CRYS_VECS() is True
                 assert ip2.task_name == name
 
+            if name == "ARPES":
+                ip.SPEC_EL.K1.set([1., 0.])
+                with pytest.raises((DataValidityError, DataValidityErrors), match="requires NK1"):
+                    ip.validate("save")
+                ip.SPEC_EL.K1.set([0., 0.])
+                ip.SPEC_EL.NK1.set(1)
+                q = definition.read_from_string(ip.to_string())
+                assert q.SPEC_EL.NK1() == 1
+
             if name == "SCF":
                 ip.MODE.MDIR[1] = 1.0, 1.0, 1.0
                 ip.MODE.MDIR[4] = 1.0, 1.0, 1.0
                 ip2 = definition.read_from_string(ip.to_string())
                 np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
-
-    def test_sfn_filename_default(self):
-        ip = InputParameters.create("SCF")
-        ip.CONTROL.DATASET = "calculation"
-        ip.CONTROL.POTFIL = "potential.pot"
-
-        assert ip.CONTROL.SFNFIL() == "calculation.sfn"
-        assert "SFNFIL" not in ip.CONTROL.to_string()
-
-        ip.CONTROL.DATASET = "renamed"
-        assert ip.CONTROL.SFNFIL() == "renamed.sfn"
-        assert "SFNFIL" not in ip.CONTROL.to_string()
-
-        ip.CONTROL.SFNFIL = "custom.sfn"
-        assert "SFNFIL=custom.sfn" in ip.CONTROL.to_string()
 
     @pytest.mark.slow
     def test_definitions(self):

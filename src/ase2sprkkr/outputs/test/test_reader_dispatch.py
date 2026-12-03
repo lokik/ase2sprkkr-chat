@@ -120,6 +120,7 @@ def test_only_explicitly_task_marked_matching_input_is_considered(tmp_path):
 
     output = tmp_path / "run.out"
     output.write_bytes(b"TASK = NONE\nFILES:\n\n DOS : x.dos\n\n")
+    assert reader_registry.detect(output) == "DOS"
     unrelated = tmp_path / "other.inp"
     unrelated.write_text(InputParameters.create("SPLEED").to_string(validate=False))
     assert reader_registry.detect(output) == "DOS"
@@ -137,10 +138,6 @@ def test_only_explicitly_task_marked_matching_input_is_considered(tmp_path):
 
 
 def test_builtin_legacy_output_fingerprints(tmp_path):
-    dos = tmp_path / "dos.out"
-    dos.write_bytes(b" TASK = NONE\nFILES:\n\n  DOS: dataset_DOS.dos\n")
-    assert reader_registry.detect(dos) == "DOS"
-
     # Native SPLEED also lists a DOS artifact in FILES, but its task-specific
     # section is decisive even when the generic TASK marker says NONE.
     spleed = tmp_path / "spleed.out"
