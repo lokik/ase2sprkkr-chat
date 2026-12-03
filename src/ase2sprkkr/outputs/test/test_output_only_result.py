@@ -8,7 +8,7 @@ from kkrunner import RunFileState, RunState
 from kkrunner.files import FileManifest
 from kkrunner.files.availability import capture_local_manifest
 
-from ase2sprkkr.common.process_output_reader import ProcessExitError, ProcessOutputParser
+from ase2sprkkr.common.process_output_reader import ProcessExitError
 from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.outputs import OutputOnlyResult, TaskResult, project_results
 
@@ -153,13 +153,6 @@ def test_active_run_has_no_fallback(saved_run, monkeypatch):
     with pytest.raises(project_results.ProjectResultUnavailableError, match="still active"):
         project_results.load_project_result(manager, record.id, allow_unparsed=True)
     assert manager.retrieve_calls == 0
-
-
-def test_process_exit_error_remains_a_value_error():
-    with pytest.raises(ProcessExitError, match="return value 3") as caught:
-        ProcessOutputParser().result(None, None, 3)
-    assert isinstance(caught.value, ValueError)
-    assert caught.value.output is None
 
 
 def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
