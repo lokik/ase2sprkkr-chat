@@ -22,6 +22,7 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
     inp = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [V("A", 1), *switch("A", {1: V("B", int), 2: V("C", int)})],
     })
+    inp.custom_class = inp["ENERGY"].custom_class = None
     inp["ENERGY"].force_order = True
     assert inp.read_from_string("ENERGY A=1 B=4").ENERGY.B() == 4
     bsf.definition.clear_grammar_cache()
