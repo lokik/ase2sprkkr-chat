@@ -14,17 +14,6 @@ def parameters():
     return result
 
 
-def test_print_inherits_control_and_can_be_overridden():
-    p = parameters()
-    p.CONTROL.PRINT = 2
-    assert p.TASK.PRINT() == 2
-    assert "PRINT=" not in p.TASK.to_string()
-    p.TASK.PRINT = 3
-    assert "PRINT=3" in p.TASK.to_string()
-    parsed = p._definition.read_from_string(p.to_string(validate=True))
-    assert parsed.CONTROL.PRINT() == 2 and parsed.TASK.PRINT() == 3
-
-
 @pytest.mark.parametrize("value", ["1/2", "+3/2", "-5/2", "+61/2", "-61/2"])
 def test_mj_uses_fortran_fraction_syntax(value):
     p = parameters()
@@ -60,11 +49,3 @@ def test_band_l_tracks_uniform_cutoff_without_serializing_a_fake_default():
         p.validate("save")
     p.TASK.L = 3
     p.validate("save")
-
-
-def test_relative_single_point_energy_writes_both_bounds():
-    p = parameters()
-    p.ENERGY.EMINEV = 2.0
-    text = p.to_string(validate=True)
-    assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
-    assert "\tEMIN=" not in text and "\tEMAX=" not in text

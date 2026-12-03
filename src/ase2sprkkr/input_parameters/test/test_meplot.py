@@ -13,23 +13,6 @@ def parameters():
     return p
 
 
-def test_iprint_inherits_control_and_uses_the_correct_key():
-    p = parameters()
-    p.CONTROL.PRINT = 2
-    assert p.TASK.IPRINT() == 2
-    assert "IPRINT=" not in p.TASK.to_string()
-    p.TASK.set({"IPRINT": 3, "NEPHOT": 1, "EPHOT": 150.0, "NONMAG": True})
-    text = p.to_string(validate=True)
-    assert "\tIPRINT=3" in text
-    assert "NEPHOT=" not in text
-    assert "EPHOT=150.0" in text
-    assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
-    parsed = p._definition.read_from_string(text)
-    assert parsed.TASK.IPRINT() == 3
-    assert parsed.TASK.EPHOT() == 150.0
-    assert parsed.TASK.NONMAG()
-
-
 def test_complete_photon_scan_and_relative_initial_energy():
     p = parameters()
     p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})

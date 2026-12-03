@@ -261,6 +261,12 @@ def test_native_input_domain(task, option, value, message):
     ("T1", "CONTROL", "RUNELOOP", False, "initialize TAUT"),
     ("T1", "SITES", "NL", 6, "10 kappa labels"),
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
+    ("EKREL", "TASK", "NKDIR", 1, "requires both"),
+    ("CLXPS", "TASK", "ANGRES", True, "complete geometry"),
+    ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
+    ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
+    *((task, "SITES", "NL", [2], message) for task, message in
+      (("STONER", "d channel"), ("JALF", "three channels"))),
     *((task, "TASK", "CL", "1P", "l < n") for task in ("AES", "APS", "NRAES")),
     *((task, "ENERGY", "NE", 1, "two DOS energies") for task in ("APS", "NRAES")),
     *(("JXC","ENERGY",key,value,"one GRID=5") for key,value in
@@ -328,6 +334,7 @@ def test_native_save_warning(task, section, option, value, message):
     ("SIGMA", {"CONTROL.NONMAG": True, "TASK.SIGSPROJ": [9]}),
     *((task, {"CONTROL.NONMAG": True}) for task in ("CHI", "CHILANDAU")),
     ("VBPES", {"TASK.GEOMETRY": 4, "TASK.QVECPH": [1.,0.,1.]}),
+    ("JALF", {"SITES.NL": [3]}),
 ])
 def test_native_accepted_options(task, values):
     p = _parameters(task)
@@ -350,6 +357,11 @@ def test_native_option_combination_warning(task, values, message):
 
 @pytest.mark.parametrize("task,values,message", [
     ("SCF", {"ENERGY.GRID": [3], "ENERGY.NE": [1]}, "NE>=2"),
+    ("EKREL", {"TASK.NKDIR": 1, "TASK.KA1": [0.,0.,0.], "TASK.KE1": [0.,0.,0.]}, "nonzero segment"),
+    ("EKREL", {"TASK.F-SURF": True, "TASK.ESLICE": 2.}, "ESLICE"),
+    ("CLXPS", {"TASK.CL": "4F", "ENERGY.NE": 6}, "4.l.2"),
+    ("CLXPS", {"TASK.CL": "1P", "ENERGY.NE": 18}, "l < n"),
+    ("VBPES", {"TASK.GEOMETRY": 3, "TASK.TETPH": 45.}, "requires PHIPH"),
     ("POSANI", {"TASK.MD2D": True, "TASK.SQQ_RESOLVED": True}, "not implemented"),
     *((task, {"TASK." + key: value for key,value in values.items()}, None)
       for task in ("COMPTON","POSANI") for values in [
