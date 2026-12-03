@@ -97,62 +97,43 @@ def test_temporary_override_and_restart_restore_existing_result():
 
 
 def test_fullpot_radial_blocks_survive_potential_save_and_copy():
-    import numpy as np
+    # Native KKRSCF output: bcc Fe, FULLPOT, NL=3, five SCF iterations.
+    path = os.path.join(os.path.dirname(__file__), "..", "examples", "Fe.fullpot.pot")
+    original = Potential.from_file(path)
+    typ = original.atoms.sites[0].atomic_type(0)
+    assert original.SCF_INFO.FULLPOT()
+    assert original.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    assert typ.nlmfpt == 25
+    assert (typ.mesh.fullpot.jrns, typ.mesh.fullpot.jrcri) == (561, 730)
+    assert typ.potential.fullpot.keys() == {7, 21, 25}
+    assert typ.charge.fullpot.keys() == {1, 7, 21, 25}
+    assert typ.potential.fullpot[7].shape == (2, 170)
+    assert typ.charge.fullpot[1].shape == (2, 730)
 
-    import pytest
-    original = _converged_potential()
-    original.atoms.sprkkr_scf["FULLPOT"] = True
-    with pytest.raises(ValueError, match="FULLPOT"):
-        original.save_to_file(io.StringIO())
-    # FULLPOT mesh metadata and radial coefficients are independent.
-    # Exercise both parts rather than merely retaining the raw file blocks.
-    unique_meshes = {
-        id(site.site_type.mesh): site.site_type.mesh
-        for site in original.atoms.sites
-    }
-    for mesh in unique_meshes.values():
-        mesh.set_fullpot((2, len(mesh), 1, [len(mesh)]))
-    for atom_type in {
-        atom_type
-        for site in original.atoms.sites
-        for atom_type in site.occupation.atomic_types()
-    }:
-        atom_type.nlmfpt = 4
-        atom_type.potential.fullpot = {3: np.full((2, len(atom_type.mesh) - 1), 0.45)}
-        atom_type.charge.fullpot = {1: np.full((2, len(atom_type.mesh)), 0.125),
-                                   3: np.full((2, len(atom_type.mesh)), 0.002)}
-
-    original.atoms.sprkkr_scf["FULLPOT"] = True
+    # Check that serialization uses the atoms, not the original file blocks.
+    typ.potential.fullpot[7][0, 0] += 0.125
     out = io.StringIO()
-    original.save_to_file(out, validate=False)
+    original.save_to_file(out)
     saved = Potential.from_string(out.getvalue())
     assert saved.SCF_INFO.FULLPOT()
-    assert len(saved.POTENTIAL) == len(original.POTENTIAL)
-    assert len(saved.CHARGE) == len(original.CHARGE)
-    assert saved.MESH_INFORMATION.FULLPOT() is not None
-
-    radial = saved.atoms.sites[0].site_type.occupation.atomic_type(0)
-    assert radial.nlmfpt == 4
-    np.testing.assert_array_equal(radial.potential.fullpot[3], np.full((2, len(radial.mesh) - 1), 0.45))
-    np.testing.assert_array_equal(radial.charge.fullpot[1], np.full((2, len(radial.mesh)), 0.125))
-    assert radial.mesh.fullpot is not None
-
-    # NFP includes the spherical LM=1 even when POTENTIAL has no
-    # non-spherical records; CHARGE still contains its LM=1 block.
-    for site in saved.atoms.sites:
-        for typ in site.occupation.atomic_types():
-            typ.potential.fullpot = {}
-            typ.charge.fullpot = {1: typ.charge.fullpot[1]}
-    empty = io.StringIO()
-    saved.save_to_file(empty, validate=False)
-    again = Potential.from_string(empty.getvalue())
-    assert again.POTENTIAL[0].FULLPOT.NFP() == 1
-    assert len(again.POTENTIAL[0].FULLPOT.COEFFICIENTS) == 0
-    assert again.atoms.sites[0].atomic_type(0).potential.fullpot == {}
-
-    copied = saved.atoms.copy()
-    copied_radial = copied.sites[0].site_type.occupation.atomic_type(0)
-    for source, target in ((radial.potential, copied_radial.potential), (radial.charge, copied_radial.charge)):
+    restored = saved.atoms.sites[0].atomic_type(0)
+    assert restored.mesh.signature == typ.mesh.signature
+    assert restored.nlmfpt == typ.nlmfpt
+    copied = saved.atoms.copy().sites[0].atomic_type(0)
+    for name in ("potential", "charge"):
+        source, target, clone = (getattr(t, name) for t in (typ, restored, copied))
+        np.testing.assert_allclose(target.raw_value, source.raw_value, rtol=1e-14)
+        assert target.fullpot.keys() == source.fullpot.keys() == clone.fullpot.keys()
         for lm, data in source.fullpot.items():
-            np.testing.assert_array_equal(target.fullpot[lm], data)
-            assert not np.shares_memory(target.fullpot[lm], data)
+            np.testing.assert_allclose(target.fullpot[lm], data, rtol=1e-14)
+            np.testing.assert_array_equal(clone.fullpot[lm], target.fullpot[lm])
+            assert not np.shares_memory(clone.fullpot[lm], target.fullpot[lm])
+
+    # NFP includes LM=1 even when POTENTIAL has no nonspherical coefficients.
+    restored.potential.fullpot = {}
+    restored.charge.fullpot = {1: restored.charge.fullpot[1]}
+    out = io.StringIO()
+    saved.save_to_file(out)
+    again = Potential.from_string(out.getvalue())
+    assert again.POTENTIAL[0].FULLPOT.NFP() == 1
+    assert again.atoms.sites[0].atomic_type(0).potential.fullpot == {}
