@@ -94,7 +94,8 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     spec = shared.create_execution("kkrscf", "/home/user/work/test.inp",
                                    "/home/user/work/out", "/home/user/work")
     assert spec.mapping.shared_filesystem
-    assert spec.files.input_sync == spec.files.output_sync == "never"
+    assert spec.files.input_sync == "missing"
+    assert spec.files.output_sync == "always"
     assert resolve_sprkkr_profile("single", configuration=configuration).mpi == ("srun",)
     configuration.default_profile.set("cluster")
     assert resolve_sprkkr_profile(configuration=configuration).with_overrides(mpi=2).name == "cluster"

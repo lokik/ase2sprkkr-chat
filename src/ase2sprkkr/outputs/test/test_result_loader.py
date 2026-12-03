@@ -245,6 +245,10 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
     parameters = InputParameters.create(task)
     parameters.CONTROL.POTFIL = "Fe.pot"
     parameters.CONTROL.DATASET = "original"
+    if task == "BSFEK":
+        parameters.TASK.KPATH = 1
+    elif task == "BSFKK":
+        parameters.TASK.set({"NK1": 10, "NK2": 10, "K1": [1., 0., 0.], "K2": [0., 1., 0.]})
     inp.write_text(parameters.to_string(validate=False))
     read = InputParameters.from_file
     calls = []
