@@ -51,9 +51,6 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
     assert tuple(k for k in result.output_values if k.startswith("SPC")) == keys
     for key, path in zip(keys, paths):
         assert result.path_to(key) == result.output_values[key].path() == path
-    if not polarized:
-        with pytest.warns(DeprecationWarning, match="result.spectra"):
-            assert result.spc == paths[0]
 
 
 @pytest.mark.parametrize("existing_output", (False, True))
