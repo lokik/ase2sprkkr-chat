@@ -98,8 +98,17 @@ def test_captured_reader_never_infers_a_replacement_primary_input(tmp_path, monk
     output.write_text("FILES:\n\ninput : run.inp\noutput : unrelated.out\n\n")
     files = capture_local_manifest(FileManifest.from_declarations(
         directory=tmp_path, input_file=original, output_file=output))
-    # A captured result may legitimately be inspected without the original
-    # input, even if a different same-stem input is present beside OUT.
+    explicit.file_manifest = files
+    read = InputParameters.from_file
+    with monkeypatch.context() as patch:
+        def rewrite(filename, **kwargs):
+            value = read(filename, **kwargs)
+            original.write_text("changed during parsing")
+            return value
+        patch.setattr(InputParameters, "from_file", rewrite)
+        with pytest.raises(OSError, match="changed during parsing"):
+            _ = explicit.input_parameters
+    assert explicit.known_input_parameters is None
     original.unlink()
     associated = TaskResult(None, None, tmp_path, output_file=output, task_name="DOS")
     associated.file_manifest = files

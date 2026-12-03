@@ -255,9 +255,9 @@ class OutputFileOption(OutputOption):
         """Can this file's *current bytes* be used by its owning result?"""
         return self._assess_file()[2] is not None
 
-    def _require_current_fingerprint(self):
+    def _require_current_fingerprint(self, *, required=True):
         fingerprint = self._assess_file()[2]
-        if fingerprint is None:
+        if required and fingerprint is None:
             raise OSError(
                 f"Result file is missing, overwritten, or not attributed: {self.path()}"
             )
@@ -343,11 +343,11 @@ class OutputFileOption(OutputOption):
         return getattr(self.parsed_file(), action)(*args, **kwargs)
 
     @contextmanager
-    def _verified_path(self):
+    def _verified_path(self, *, required=True):
         path = self.path()
-        fingerprint = self._require_current_fingerprint()
-        yield path
-        if not FileVersion(fingerprint).is_current(path):
+        fingerprint = self._require_current_fingerprint(required=required)
+        yield path if fingerprint is not None else None
+        if fingerprint is not None and not FileVersion(fingerprint).is_current(path):
             raise OSError(f"Result file changed during parsing: {path}")
 
     def parsed_file(self, potential=None):

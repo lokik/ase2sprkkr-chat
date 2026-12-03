@@ -149,12 +149,10 @@ class TaskResult:
 
     @cached_property
     def input_parameters(self):
-        source = self.input_parameters_file
-        if source is None:
-            return None
-        # Parsing a registered input is independent of import caches.
-        # Explicit input errors stay observable to the caller.
-        return input_parameters.InputParameters.from_file(source)
+        if "input" in self.files:
+            with self.files["input"]._verified_path(required=False) as source:
+                if source is not None:
+                    return input_parameters.InputParameters.from_file(source)
 
     @property
     def known_input_parameters(self):
