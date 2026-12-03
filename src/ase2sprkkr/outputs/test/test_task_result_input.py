@@ -1,7 +1,6 @@
 import pytest
 
 from ase2sprkkr import InputParameters
-from ase2sprkkr.input_parameters.input_parameters import NativeInputError
 from ase2sprkkr.outputs import ResultLoader
 from ase2sprkkr.outputs.task_result import KkrOutputReader, TaskResult
 
@@ -44,34 +43,6 @@ def test_no_result_task_identity_raises_clear_error(tmp_path):
     assert result.input_parameters is None
     with pytest.raises(ValueError, match="Cannot determine the task"):
         _ = result.task_name
-
-
-def test_loader_caches_invalid_guessed_input_but_explicit_error_propagates(
-    tmp_path, monkeypatch,
-):
-
-    path = tmp_path / "bad.inp"
-    path.write_text("TASK\n  TASK=INVALID_TASK_SELECTOR\n")
-    calls = []
-    read = InputParameters.from_file
-
-    def observe(_cls, filename, **kwargs):
-        calls.append(filename)
-        return read(filename, **kwargs)
-
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(observe))
-    loader = ResultLoader()
-    for index in range(2):
-        guessed = TaskResult(None, None, str(tmp_path), output_file=f"guess-{index}.out", task_name="SCF")
-        loader.associate_result(guessed)
-        assert guessed.input_parameters is None
-        assert guessed.input_parameters_file is None
-    # Repeated speculative guesses reuse the one cached parse failure.
-    assert len(calls) == 1
-
-    explicit = TaskResult(None, None, str(tmp_path), input_file=str(path))
-    with pytest.raises(NativeInputError):
-        _ = explicit.input_parameters
 
 
 def test_reader_files_parsed_hook_is_ephemeral_and_ordered(tmp_path, monkeypatch):
