@@ -4,11 +4,13 @@ import re
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
 from ...potential_sections import AtomicTypePotentialSection
 from ....common.configuration_definitions import SeparatorDefinition, BaseDefinition
+from ....common.grammar import line_end
 from ....common.grammar_types import Integer, NumpyArray
 
 
 class RadialBlockDefinition(PotSectionDefinition):
     custom_class = None
+    write_last_delimiter = False
 
 
 def radial_array(end):
@@ -47,6 +49,8 @@ class RadialSections(AtomicTypePotentialSection):
         mesh = typ.mesh
         fullpot = self._container.SCF_INFO.FULLPOT()
         cluster = self._definition.cluster
+        if fullpot and mesh.fullpot is None:
+            raise ValueError("FULLPOT radial data require FULLPOT mesh information")
         top = mesh.fullpot.jrcri if fullpot else len(mesh)
         spherical = len(mesh) if cluster and self._charge else top
         if radial.raw_value.shape != (2, spherical):
@@ -79,8 +83,14 @@ class RadialSections(AtomicTypePotentialSection):
             row.DATA = data
 
 
+class PotentialsSection(RadialSections):
+    property_name = "potential"
+    property_label = "radial potential"
+
+
 class PotentialSectionDefinition(RadialBlockDefinition):
-    repeated_class = RadialSections
+    repeated_class = PotentialsSection
+    write_last_delimiter = True
 
     def __init__(self, name="POTENTIAL", *, cluster=False, **kwargs):
         self.cluster = cluster
@@ -97,6 +107,7 @@ class PotentialSectionDefinition(RadialBlockDefinition):
                      V("DATA", radial_array(r"\n?(?:LM[ \t]+|={79})"), name_in_grammar=False)],
                     name_in_grammar=False, is_optional=True,
                     is_repeated=BaseDefinition.Repeated.LIST_SECTION,
+                    repeated_delimiter=line_end,
                 ),
             ],
             name_in_grammar=False, is_optional=True,
@@ -110,10 +121,4 @@ class PotentialSectionDefinition(RadialBlockDefinition):
             is_repeated=BaseDefinition.Repeated.LIST_SECTION, **kwargs)
 
 
-class PotentialsSection(RadialSections):
-    property_name = "potential"
-    property_label = "radial potential"
-
-
-PotentialSectionDefinition.repeated_class = PotentialsSection
 section = PotentialSectionDefinition

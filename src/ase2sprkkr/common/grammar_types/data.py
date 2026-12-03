@@ -466,16 +466,16 @@ class NumpyArray(RawData):
                             if shape_state is not None else self.shape
                         )
                         if shape and all(i >= 0 for i in shape):
-                            remaining = math.prod(shape)
-                            lines = []
-                            for line in v.splitlines():
-                                count = min(self.items_per_line, remaining)
-                                # Pyparsing may skip padding before the first
-                                # fixed-width field of a value. Restore it
-                                # from the known record width before parsing.
-                                lines.append(line.rjust(count * self.delimiter))
-                                remaining -= count
-                            v = "".join(lines)
+                            width = shape[-1] if self.separate_rows else math.prod(shape)
+                            repeats = math.prod(shape[:-1]) if self.separate_rows else 1
+                            counts = [min(self.items_per_line, width - i)
+                                      for i in range(0, width, self.items_per_line)] * repeats
+                            lines = v.splitlines()
+                            if len(lines) != len(counts):
+                                raise ValueError("Incorrect number of numeric records")
+                            # Restore padding that pyparsing can skip on the first line.
+                            v = "".join(line.rjust(count * self.delimiter)
+                                        for line, count in zip(lines, counts))
                         else:
                             v = v.replace("\n", "")
                     else:

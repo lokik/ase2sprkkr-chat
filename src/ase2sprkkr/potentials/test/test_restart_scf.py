@@ -137,6 +137,19 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     np.testing.assert_array_equal(radial.charge.fullpot[1], np.full((2, len(radial.mesh)), 0.125))
     assert radial.mesh.fullpot is not None
 
+    # NFP includes the spherical LM=1 even when POTENTIAL has no
+    # non-spherical records; CHARGE still contains its LM=1 block.
+    for site in saved.atoms.sites:
+        for typ in site.occupation.atomic_types():
+            typ.potential.fullpot = {}
+            typ.charge.fullpot = {1: typ.charge.fullpot[1]}
+    empty = io.StringIO()
+    saved.save_to_file(empty, validate=False)
+    again = Potential.from_string(empty.getvalue())
+    assert again.POTENTIAL[0].FULLPOT.NFP() == 1
+    assert len(again.POTENTIAL[0].FULLPOT.COEFFICIENTS) == 0
+    assert again.atoms.sites[0].atomic_type(0).potential.fullpot == {}
+
     copied = saved.atoms.copy()
     copied_radial = copied.sites[0].site_type.occupation.atomic_type(0)
     for source, target in ((radial.potential, copied_radial.potential), (radial.charge, copied_radial.charge)):

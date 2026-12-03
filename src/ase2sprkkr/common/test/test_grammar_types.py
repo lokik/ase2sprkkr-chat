@@ -506,3 +506,17 @@ def test_standalone_type_full_parse_is_independent_of_active_builder():
         assert value_type.parse("12 other", whole_string=False) == 12
         with pytest.raises(pyparsing.ParseBaseException):
             value_type.parse("12 other")
+
+
+def test_numpy_array_separate_records():
+    import numpy as np
+    from ..grammar_types import NumpyArray
+    from ..grammar import generate_grammar
+
+    values = np.arange(14, dtype=float).reshape(2, 7)
+    with generate_grammar():
+        array = NumpyArray(dtype=float, shape=(2, 7), items_per_line=5,
+                           separate_rows=True, trivial_parsing=True)
+        text = array.string(values)
+        assert [len(line.split()) for line in text.splitlines()] == [5, 2, 5, 2]
+        np.testing.assert_array_equal(array.parse(text), values)
