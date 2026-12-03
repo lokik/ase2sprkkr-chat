@@ -117,14 +117,11 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, at
     assert not result.file_is_current(path)
     parsed = object()
     monkeypatch.setattr(result_options, "read_plottable_file", lambda *_args, **_kwargs: parsed)
-    assert result.parse_result_file(valid) is parsed
+    assert valid.parsed_file() is parsed
     with pytest.raises(OSError, match="Result file"):
-        result.parse_result_file(rejected)
+        rejected.parsed_file()
     with pytest.raises(OSError, match="Result file"):
         result.require_current_file(path)
-    other = TaskResult(None, None, tmp_path, task_name="DOS")
-    with pytest.raises(ValueError, match="belong to this TaskResult"):
-        other.parse_result_file(valid)
 
 
 def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
