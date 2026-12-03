@@ -38,14 +38,3 @@ def test_core_selection_and_source_mj_clamping():
     p.TASK.CL = "1F"
     with pytest.raises(DataValidityError, match="l < n"):
         p.validate("save")
-
-
-def test_band_l_tracks_uniform_cutoff_without_serializing_a_fake_default():
-    p = parameters()
-    p.SITES.NL = 4
-    assert p.TASK.L() is None
-    p.TASK.L = 4
-    with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
-        p.validate("save")
-    p.TASK.L = 3
-    p.validate("save")

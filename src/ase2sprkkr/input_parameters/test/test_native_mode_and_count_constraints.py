@@ -265,6 +265,12 @@ def test_native_input_domain(task, option, value, message):
     ("CLXPS", "TASK", "ANGRES", True, "complete geometry"),
     ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
     ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
+    *((task, "TASK", "SHFT", True, "odd") for task in ("COMPTON", "POSANI")),
+    *((task, "ENERGY", "GRID", grid, "GRID=5")
+      for task, grid in (("COMPTON", [3,5]), ("POSANI", [3]))),
+    *((task, "TAU", "BZINT", "CLUSTER", "POINTS") for task in ("COMPTON", "POSANI")),
+    *((task, "SITES", "NL", nl, message) for task, nl, message in
+      (("FSCAT", 1, "CALC_CHPLM"), ("SOCPAR", 1, "SOCPAR"), ("SOCPAR", 52, "SOCPAR"))),
     *((task, "SITES", "NL", [2], message) for task, message in
       (("STONER", "d channel"), ("JALF", "three channels"))),
     *((task, "TASK", "CL", "1P", "l < n") for task in ("AES", "APS", "NRAES")),
@@ -314,6 +320,13 @@ def test_native_save_diagnostic(task, section, option, value, message):
     ("DOS","ENERGY","ImE",0.,"real axis"),
     ("WFPLOT","MODE","MODE","NREL","forces fully relativistic"),
     ("WFPLOT","ENERGY","NE",3,"only the first energy point"),
+    *((task, "MODE", "MODE", mode, message)
+      for task, message in (("FSCAT", "kappa/spin"), ("SOCPAR", "relativistic wave-function"))
+      for mode in ("NREL", "SREL", "SP-SREL")),
+    ("PSHIFT", "MODE", "SOC", .5, "without SOCTL"),
+    ("SOCPAR", "MODE", "SOC", .5, "SOCTL=1e-3"),
+    ("FSCAT", "SITES", "NL", [2,3], "global maximum"),
+    ("PSHIFT", "SITES", "NL", 6, "invalid legends"),
     *(pytest.param("MECHECK","TASK",key,value,message,
                    marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning"))
       for key,value,message in [("ERYDI",[0.,0.],"magnitude"), ("ERYDF",[0.,0.],"magnitude"),
@@ -335,6 +348,7 @@ def test_native_save_warning(task, section, option, value, message):
     *((task, {"CONTROL.NONMAG": True}) for task in ("CHI", "CHILANDAU")),
     ("VBPES", {"TASK.GEOMETRY": 4, "TASK.QVECPH": [1.,0.,1.]}),
     ("JALF", {"SITES.NL": [3]}),
+    *(("SOCPAR", {"SITES.NL": nl}) for nl in (2,3,4)),
 ])
 def test_native_accepted_options(task, values):
     p = _parameters(task)
@@ -346,6 +360,7 @@ def test_native_accepted_options(task, values):
     ("XAS", {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
     ("T1", {"ENERGY.GRID": 1, "ENERGY.NE": 20}, "overwritten"),
     ("VBPES", {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
+    ("PSHIFT", {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
 ])
 def test_native_option_combination_warning(task, values, message):
     p = _parameters(task)

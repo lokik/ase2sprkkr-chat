@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
 
 
 @pytest.mark.parametrize("task, values", [
@@ -31,7 +31,11 @@ from ...common.warnings import DataValidityError, DataValidityErrors
     pytest.param("MECHECK", {"PRINT": 3, "ERYDI": [-.1, .02], "ERYDF": [.9, .03],
                               "ITSEL": 2, "NONMAG": True},
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
-    ("WFPLOT", {"PRINT": 3, "ENERGY.EMINEV": 2.}),
+    ("WFPLOT", {"PRINT": 3, "ENERGY.EMINEV": 2., "SITES.NL": [4]}),
+    *((task, {"PNVEC": [0., 0., 1.], "PPVEC1": [1., 0., 0.],
+              "TAU.TAUDIR": "Fe.tau.dir", "TAU.TAUPATH": "cache",
+              "MEMODE": 2, "CONTROL.NONMAG": True,
+              "SHFT": True, "NPN": 51, "NPP": 51}) for task in ("COMPTON", "POSANI")),
     *(("PLOTPRS", {"MODE.MODE": mode, "CONTROL.SFNFIL": "custom.sfn"})
       for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
     *(("DOS", {"MODE.MODE": mode, "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.})
@@ -60,8 +64,27 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         p.CONTROL.PRINT = 2
         assert p.TASK[print_key]() == 2
         assert f"{print_key}=" not in p.TASK.to_string()
+    momentum = task in ("COMPTON", "POSANI")
+    if momentum:
+        p.TASK.PNMAX = 3.
+        defaults = p.to_string()
+        split = task == "COMPTON"
+        assert defaults.count("\tSPLITSS\n") == (2 if split else 0)
+        assert ("GRID={5,5}" if split else "GRID={5}") in defaults
+        assert ("NE={30,50}" if split else "NE={30}") in defaults
+        if not split:
+            assert "\tRDTAU\n" in defaults
+        assert "EMAX=" not in defaults and "ImE=0.01" in defaults
     p.set(values)
-    if task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
+    if momentum:
+        text = p.to_string()
+        path = tmp_path / "momentum.in"
+        path.write_text(text)
+        parsed = InputParameters.from_file(path)
+        assert parsed.task_name == task and parsed.TASK.TASK() == task
+        assert parsed.task_definition.mpi and parsed.TASK.NPMAX() == 250
+        assert pickle.loads(pickle.dumps(parsed)).to_string() == text
+    elif task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
         path = tmp_path / "options.in"
         if task == "PLOT2DPR":
             text = p.to_string(validate=True)
@@ -90,6 +113,33 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
         assert parsed.to_string() == text
+        if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
+            parsed.ENERGY.set({"GRID": [5, 3], "NE": [20, 30], "SPLITSS": True, "ImE": .01})
+            with pytest.warns(DataValidityWarning) as records:
+                parsed.validate("save")
+            messages = " ".join(str(w.message) for w in records)
+            for expected in ("resets ENERGY.ImE", "disables ENERGY.SPLITSS", "only the first ENERGY path"):
+                assert expected in messages
+            if task == "PSHIFT":
+                assert "unwraps phases" in messages
+            elif task == "SOCPAR":
+                assert "projected onto the real axis" in messages
+    if momentum:
+        parsed.TASK.PNVEC.clear()
+        parsed.TASK.PPVEC2 = [0., 1., 0.]
+        parsed.validate("save")
+        parsed.TASK.SHFT_PP = True
+        with pytest.raises((DataValidityError, DataValidityErrors), match="at most one"):
+            parsed.validate("save")
+        parsed.TASK.SHFT_PP.clear()
+        parsed.TASK.EMD2D = True
+        with pytest.raises((DataValidityError, DataValidityErrors), match="scaling twice"):
+            parsed.validate("save")
+        parsed.TASK.PNMAX.clear()
+        parsed.validate("save")
+        parsed.TASK.EMD2D.clear()
+        with pytest.warns(DataValidityWarning, match="one point"):
+            parsed.validate("save")
     if task == "SCF":
         assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
         if values["SCF.ALG"] == "TCHEBY":
@@ -129,6 +179,12 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         else:
             assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
             assert "\tEMIN=" not in text and "\tEMAX=" not in text
+            assert parsed.TASK.L() is None
+            parsed.TASK.L = 4
+            with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
+                parsed.validate("save")
+            parsed.TASK.L = 3
+            parsed.validate("save")
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
     if task == "CHILANDAU":
