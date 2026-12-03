@@ -118,7 +118,11 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     from ...potentials.cluster_potentials import ClusterPotential
     from ...sprkkr.executables import executables
 
+    from ...sprkkr.calculator import SPRKKR
+
     result = embedded_scf_result
+    original = SPRKKR(input_parameters=result.input_parameters, directory=tmp_path)
+    result._calculator = original
     _, error, return_code = ScfOutputParser().read_from_file(
         CLUSTER_OUTPUT, None, [result], return_code=0
     )
@@ -141,6 +145,10 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.atoms.sites[0].embedding.cell_index == (-1, 0, 0)
     assert result.calculator.potential is not result.potential
     assert result.calculator.potential.host is not result.potential.host
+    assert result.calculator.input_parameters.task_name == "SCF"
+    assert result.calculator.input_parameters is not original.input_parameters
+    result.calculator.input_parameters.CONTROL.POTFIL = "independent.pot"
+    assert original.input_parameters.CONTROL.POTFIL() == "host.pot"
 
     output_paths = {
         item.pathname for item in result.input_parameters.output_files(str(tmp_path))
