@@ -79,7 +79,7 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
     calls = []
     monkeypatch.setattr(preparation, "add_empty_spheres", lambda value, **kw: calls.append((value, kw)))
     preparation.resolve_empty_spheres(input_parameters=None, atoms=resolved.atoms,
-                                      empty_spheres=True, default_empty_spheres=False)
+                                      empty_spheres=True)
     assert calls == [(atoms, {})]
     monkeypatch.setattr(preparation, "filename_from_symbols", lambda symbols: "empty")
     assert preparation.symbols_for_filenames(
