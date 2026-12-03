@@ -127,18 +127,15 @@ class TestPotential:
             np.testing.assert_allclose(atoms.regions[side].cell, restored.regions[side].cell)
 
     def test_examples(self):
-        potential_files = list(EXAMPLES.glob("*.pot"))
-        assert len(potential_files) >= 2
-        host = Potential.from_file(EXAMPLES / "Fe3CoFe3.host.pot")
-
-        for path in potential_files:
-            potential = (
-                Potential.from_file(path, host=host)
-                if Potential.is_cluster_file(path)
-                else Potential.from_file(path)
-            )
-            assert isinstance(potential, Potential)
-            assert potential.atoms.positions.shape[0] > 0
+        # Dedicated tests already parse and reconstruct atoms from these native
+        # files. Keep this sweep for the remaining examples and new fixtures.
+        covered = {"Au_single_type.pot", "GeTe.pot", "fp_new.pot", "FePt.new.pot",
+                   "Fe3CoFe3.host.pot", "Fe3CoFe3.clu.iterating.pot", "Fe3CoFe3.clu.pot"}
+        for path in EXAMPLES.glob("*.pot"):
+            if path.name not in covered:
+                potential = Potential.from_file(path)
+                assert isinstance(potential, Potential)
+                assert potential.atoms.positions.shape[0] > 0
 
     def test_sequence(self):
         potential = Potential()

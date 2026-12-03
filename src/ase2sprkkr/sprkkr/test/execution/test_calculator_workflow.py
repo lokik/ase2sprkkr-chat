@@ -1,6 +1,5 @@
 from pathlib import Path
 from shutil import copyfile
-from types import SimpleNamespace
 
 import pytest
 from ase import Atoms
@@ -63,9 +62,14 @@ def test_calculate_without_completed_scf_iteration_has_no_energy(tmp_path, monke
     calculator = SPRKKR(atoms=bulk("Al"), mpi=False, empty_spheres=False)
     result_class = ScfResult if task == "SCF" else TaskResult
     result = result_class(None, None, tmp_path, task_name=task)
-    monkeypatch.setattr(calculator, "create_run", lambda **kwargs: _Runner(result))
-    assert calculator.calculate(atoms=bulk("Al")) is result
-    assert "energy" not in calculator.results
+    runner = _Runner(result)
+    monkeypatch.setattr(calculator, "create_run", lambda **kwargs: runner)
+    with pytest.raises(PropertyNotImplementedError, match="energy"):
+        calculator.get_property("energy")
+    assert runner.ran and "energy" not in calculator.results
+    if task == "DOS":
+        with pytest.raises(PropertyNotImplementedError, match="forces"):
+            calculator.get_property("forces")
 
 
 def test_calculate_reports_failed_process_without_updating_state(tmp_path):
@@ -87,13 +91,3 @@ def test_calculate_reports_failed_process_without_updating_state(tmp_path):
     assert calculator._potential is potential
     assert callbacks == []
     assert 'deliberate failure' in next(tmp_path.glob('*.err')).read_text()
-
-
-@pytest.mark.parametrize('name', ['forces', 'energy'])
-def test_missing_property_raises_ase_error(monkeypatch, name):
-    calculator = SPRKKR()
-    monkeypatch.setattr(
-        calculator, 'calculate', lambda **kwargs: SimpleNamespace(task_name='DOS'),
-    )
-    with pytest.raises(PropertyNotImplementedError, match=name):
-        calculator.get_property(name)

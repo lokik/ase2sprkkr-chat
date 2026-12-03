@@ -68,37 +68,24 @@ class TestSPRKKRAtoms:
         assert atoms.sites[2].site_type is not added_type
         assert atoms.sites[2] is not added.sites[0]
 
-    def test_extend_spacegroup_kinds(self):
-        atoms = SPRKKRAtoms("NaCl")
-        atoms.arrays["spacegroup_kinds"] = np.array([0, 1])
-        atoms.info["occupancy"] = {
-            "0": {"Na": 1.0},
-            "1": {"Cl": 1.0},
+    @pytest.mark.parametrize("occupied", (False, True))
+    def test_extend_spacegroup_kinds(self, occupied):
+        atoms = SPRKKRAtoms("NaCl" if occupied else "Na")
+        added = SPRKKRAtoms("NaCl" if occupied else "Cl")
+        kinds = np.arange(len(atoms))
+        for obj in (atoms, added):
+            obj.arrays["spacegroup_kinds"] = kinds.copy()
+        expected = {
+            "0": {"Na": 1.0}, "1": {"Cl": 1.0},
+            "2": {"Na": 0.5, "K": 0.5}, "3": {"Cl": 0.5, "I": 0.5},
         }
-
-        added = SPRKKRAtoms("NaCl")
-        added.arrays["spacegroup_kinds"] = np.array([0, 1])
-        added.info["occupancy"] = {
-            "0": {"Na": 0.5, "K": 0.5},
-            "1": {"Cl": 0.5, "I": 0.5},
-        }
-
+        if occupied:
+            atoms.info["occupancy"] = {key: expected[key] for key in ("0", "1")}
+            added.info["occupancy"] = {"0": expected["2"], "1": expected["3"]}
         atoms.extend(added)
-
-        np.testing.assert_array_equal(atoms.arrays["spacegroup_kinds"], [0, 1, 2, 3])
-        assert atoms.info["occupancy"]["0"] == {"Na": 1.0}
-        assert atoms.info["occupancy"]["1"] == {"Cl": 1.0}
-        assert atoms.info["occupancy"]["2"] == {"Na": 0.5, "K": 0.5}
-        assert atoms.info["occupancy"]["3"] == {"Cl": 0.5, "I": 0.5}
-
-        atoms = SPRKKRAtoms("Na")
-        atoms.arrays["spacegroup_kinds"] = np.array([0])
-        added = SPRKKRAtoms("Cl")
-        added.arrays["spacegroup_kinds"] = np.array([0])
-
-        atoms.extend(added)
-
-        np.testing.assert_array_equal(atoms.arrays["spacegroup_kinds"], [0, 1])
+        np.testing.assert_array_equal(atoms.arrays["spacegroup_kinds"], np.arange(len(atoms)))
+        if occupied:
+            assert atoms.info["occupancy"] == expected
 
     def test_atoms(self):
         atoms = Atoms("NaCl")

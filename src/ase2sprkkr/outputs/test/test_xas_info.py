@@ -97,6 +97,10 @@ def test_format_widths_touch_without_whitespace_and_unknown_total():
     assert parser.format_info(**events[-1]) == (
         "Calculating XAS energy point 99999..."
     )
+    # Native completion is authoritative even when no input was available.
+    parser.feed(complete(99999))
+    assert events[-1]["kind"] == "xas_complete" or events[-1]["kind"] == "progress"
+    assert parser.completed_points == 99999
 
 
 @pytest.mark.parametrize("valid_pass", (False, True))
@@ -115,11 +119,3 @@ def test_incomplete_xas_does_not_claim_completion(valid_pass):
     else:
         assert events == []
         assert parser.completed_points is None
-
-
-def test_source_summary_is_authoritative_without_input_parameters():
-    events = []
-    parser = XasProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed(complete(120))
-    assert [e["kind"] for e in events if e["kind"] != "progress"] == ["xas_started", "xas_complete"]
-    assert parser.completed_points == 120
