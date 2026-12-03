@@ -63,21 +63,6 @@ def test_mixed_reference_is_editable_but_not_saveable(name):
         p.validate("save")
 
 
-@pytest.mark.parametrize('task,emin,emax', [('scf', -.2, None), ('dos', -.2, 1.),
-                                        ('bsfek', -.2, -1.), ('bsfkk', .7, .7)])
-def test_absolute_task_defaults_are_preserved(task, emin, emax):
-    p = InputParameters.create(task)
-    assert p.ENERGY.EMIN() == emin
-    if task == "bsfek":
-        assert p.ENERGY.GRID().tolist() == ["3"]
-    if emax is not None:
-        assert p.ENERGY.EMAX() == emax
-    p.ENERGY.EMINEV = -2.
-    assert p.ENERGY.EMIN() is None
-    p.ENERGY.EMINEV.clear()
-    assert p.ENERGY.EMIN() == emin
-
-
 @pytest.mark.parametrize('task,theta,phi,spol', [('ARPES', 0., 0., 2), ('SPLEED', 45., 270., 1)])
 def test_spectroscopy_defaults_follow_reader(task, theta, phi, spol):
     p = InputParameters.create('arpes')

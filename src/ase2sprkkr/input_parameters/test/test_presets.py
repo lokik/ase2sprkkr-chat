@@ -91,8 +91,13 @@ def test_explicit_false_clears_flag_when_merging_or_replacing(tmp_path, task, fl
 
 
 @pytest.mark.parametrize("clear_first", [False, True])
-def test_null_assignments_are_omitted_when_applying_or_importing(tmp_path, clear_first):
-    store = PresetStore(tmp_path)
+def test_null_assignments_are_omitted_when_applying_or_importing(tmp_path, monkeypatch, capsys, clear_first):
+    from ase2sprkkr.input_parameters import presets as preset_module
+    from ase2sprkkr_cli.commands import presets as command
+    from argparse import ArgumentParser
+
+    monkeypatch.setattr(preset_module, "user_preferences_directory", lambda: str(tmp_path))
+    store = PresetStore()
     path = InputParameters.for_task("DOS").save_preset("direct", store=store)
     path.write_text(
         "version: 1\nparameters:\n"
@@ -100,7 +105,16 @@ def test_null_assignments_are_omitted_when_applying_or_importing(tmp_path, clear
         "  MODE: {SOC: {2: null}}\n"
         "  TAU: null\n"
     )
-    imported = store.import_yaml("dos.imported", path)
+    if clear_first:
+        parser = ArgumentParser()
+        command.parser(parser)
+        command.run(parser.parse_args(["create", "dos.imported", str(path)]), None)
+        imported = store.resolve("dos.imported")
+        capsys.readouterr()
+        command.run(parser.parse_args(["show", "imported"]), None)
+        assert "NONMAG: false" in capsys.readouterr().out
+    else:
+        imported = store.import_yaml("dos.imported", path)
     assert YAML(typ="safe").load(imported)["parameters"] == {
         "CONTROL": {"NONMAG": False, "PRINT": 0, "ADSI": ""},
     }
