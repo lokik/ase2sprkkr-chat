@@ -17,24 +17,18 @@ from ..warnings import (
 
 
 class TestCommon:
-    def test_validation_result(self):
-        warning = DataValidityWarning("warning")
-        error = DataValidityError("error")
-        assert isinstance(warning, ValidationResult)
-        assert isinstance(error, ValidationResult)
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            ValidationResult.emit([warning, error])
-        assert [warning, error] == [item.message for item in caught]
-
-        with pytest.raises(TypeError):
-            ValidationResult.emit(UserWarning("not a validation result"))
-
     @pytest.mark.parametrize("collect", (False, True))
     def test_validation_collection_does_not_capture_other_warnings(self, collect):
         validation = DataValidityWarning("validation")
         error = DataValidityError("error")
+        assert isinstance(validation, ValidationResult) and isinstance(error, ValidationResult)
+        if not collect:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                ValidationResult.emit([validation, error])
+            assert [validation, error] == [item.message for item in caught]
+            with pytest.raises(TypeError):
+                ValidationResult.emit(UserWarning("not a validation result"))
 
         def emit():
             ValidationResult.emit(validation)

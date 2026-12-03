@@ -3,14 +3,14 @@ import pytest
 from ase2sprkkr.outputs.progress import ProgressInfo
 
 
-def test_unknown_total_is_valid_but_has_no_percentage():
-    assert ProgressInfo(12, None).total is None
-
-
-@pytest.mark.parametrize("current,total", [(-1, None), (1, 0), (3, 2)])
-def test_progress_rejects_invalid_counts(current, total):
-    with pytest.raises(ValueError):
-        ProgressInfo(current, total)
+@pytest.mark.parametrize("current,total,valid", [(12, None, True), (-1, None, False),
+                                                  (1, 0, False), (3, 2, False)])
+def test_progress_counts(current, total, valid):
+    if valid:
+        assert ProgressInfo(current, total).total is None
+    else:
+        with pytest.raises(ValueError):
+            ProgressInfo(current, total)
 
 
 @pytest.mark.parametrize("reader", ["dos", "xas"])
