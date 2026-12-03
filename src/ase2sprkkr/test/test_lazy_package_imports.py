@@ -16,7 +16,14 @@ assert "SPRKKR" in dir(ase2sprkkr)
 assert "TaskResult" in dir(ase2sprkkr)
 import pytest
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
-from ase2sprkkr.outputs.task_result import TaskResult
+from ase2sprkkr.outputs import (
+    FileAttribution, OutputOnlyResult, ProjectResultUnavailableError,
+    TaskResult, UnrecoverableProjectResultError,
+)
+assert ase2sprkkr.FileAttribution is FileAttribution
+assert issubclass(OutputOnlyResult, TaskResult)
+assert issubclass(UnrecoverableProjectResultError, ProjectResultUnavailableError)
+assert set(FileAttribution.__members__) == {"UNKNOWN", "NOT_THIS_RESULT", "LIKELY", "VERIFIED"}
 from ase2sprkkr.potentials.potential_base import Potential
 from ase2sprkkr.potentials.potentials import PeriodicPotential
 from ase2sprkkr.potentials.cluster_potentials import EmbeddedPotential, ClusterPotential

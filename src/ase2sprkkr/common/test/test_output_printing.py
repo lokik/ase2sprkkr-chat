@@ -61,6 +61,9 @@ def test_normalized_filter_modes(raw, mode, regex_count, all_output, info, capsy
     assert len(normalized.regexes) == regex_count
     assert normalized.all_output is all_output
     assert normalized.info is info
+    for word in ("ERROR", "WARNING", "info", "unmatched"):
+        expected = all_output or any(pattern.search(word) for pattern in normalized.regexes)
+        assert normalized.matcher(f"prefix {word} suffix") is expected
     listeners, print_info = output_listeners(raw)
     assert print_info is info
     if all_output:
@@ -73,20 +76,6 @@ def test_normalized_filter_modes(raw, mode, regex_count, all_output, info, capsy
         assert len(listeners[0].patterns) == regex_count
     else:
         assert listeners == ()
-
-
-def test_matcher_uses_search_not_match_and_returns_boolean():
-    single = normalize_output_filter("ERROR")
-    assert single.matcher("prefix ERROR suffix") is True
-    assert single.matcher("ok") is False
-    assert type(single.matcher("ERROR")) is bool
-
-    combined = normalize_output_filter(("ERROR", "WARNING"))
-    assert combined.matcher("prefix WARNING suffix") is True
-    assert combined.matcher("prefix ERROR suffix") is True
-    assert combined.matcher("not relevant") is False
-    assert normalize_output_filter(None).matcher("anything") is False
-    assert normalize_output_filter(True).matcher("anything") is True
 
 
 @pytest.mark.parametrize("sources", [
