@@ -287,7 +287,7 @@ class EmbeddedPotential(Potential):
                 "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
                 "BREITINT": _host_value(host, "BREITINT", False),
                 "NONMAG": _host_value(host, "NONMAG", False),
-                "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
+                "ORBPOL": _host_value(atoms.potential if atoms.has_potential() else host, "ORBPOL", "NONE"),
                 "EXTFIELD": _host_value(host, "EXTFIELD", False),
                 "BLCOUPL": _host_value(host, "BLCOUPL", False),
                 "BEXT": _host_value(host, "BEXT", 0.0),
@@ -333,13 +333,13 @@ class EmbeddedPotential(Potential):
             occ_rows.append((mesh, len(components), tuple(components)))
 
         self.SITES.DATA = site_rows
+        self.FORCES.DATA = atoms.arrays.get("sprkkr_forces")
         self.SHIFTS.SHIFT = shifted
         self.SHIFTS.DATA = shift_rows
         self.OCCUPATION.DATA = occ_rows
         self.MAGNETISATION_DIRECTION.DATA = mag_rows
         self.TYPES.DATA = [
-            (at.symbol, at.atomic_number, at.n_core, at.n_valence, at.n_semicore)
-            for at in types
+            at.to_tuple() for at in types
         ]
 
         if with_radial:
@@ -384,6 +384,18 @@ class EmbeddedPotential(Potential):
                         if not fullpot_data.lstrip().startswith("NFP"):
                             raise ValueError("Non-spherical radial data must contain an NFP header")
                         block.FULLPOT = fullpot_data
+
+            orbital = self.SCF_INFO.ORBPOL()
+            if orbital.startswith(("BROOKS", "DMFT")):
+                section = self["VECTOR-POTENTIAL" if orbital.startswith("BROOKS") else "SELF-ENERGY"]
+                for i, atom_type in enumerate(types, 1):
+                    block = section.add()
+                    block.TYPE = host_type_count + i
+                    block.LOPT = atom_type.lopt if atom_type.lopt is not None else 0
+                    if orbital.startswith("BROOKS") and block.LOPT() > 0:
+                        if atom_type.vector_potential is None:
+                            raise ValueError("Missing Brooks vector potential")
+                        block.DATA = atom_type.vector_potential.raw_value
 
         self._atoms = atoms
 
@@ -461,8 +473,10 @@ class EmbeddedPotential(Potential):
             ("POTENTIAL", "potential"),
             ("CHARGE", "charge"),
             ("MOMENTS", "moments"),
+            ("VECTOR-POTENTIAL", "vector_potential"),
+            ("SELF-ENERGY", "lopt"),
         ):
-            for _, block in getattr(self, section_name).items():
+            for _, block in self[section_name].items():
                 radial_blocks.append((section_name, property_name, block))
         if radial_blocks:
             host_types = host.TYPES.DATA()
@@ -482,6 +496,13 @@ class EmbeddedPotential(Potential):
                     raise ValueError(f"Duplicate {section_name} TYPE {global_index}")
                 present.add(key)
                 atom_type = types[local_index - 1]
+                if section_name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
+                    atom_type.lopt = block.LOPT()
+                    if section_name == "VECTOR-POTENTIAL":
+                        atom_type.vector_potential = block.DATA()
+                        if atom_type.lopt > 0 and atom_type.vector_potential is None:
+                            raise ValueError("Missing Brooks vector potential")
+                    continue
                 setattr(atom_type, property_name, block.DATA())
                 if property_name in ("potential", "charge"):
                     getattr(atom_type, property_name).fullpot_data = block.FULLPOT()
@@ -557,6 +578,12 @@ class EmbeddedPotential(Potential):
                 raise ValueError(f"Missing magnetisation direction for site {number}")
             row = directions[number]
             site.magnetisation = np.array((row["QMTET"], row["QMPHI"]))
+
+        forces = self.FORCES.DATA()
+        if forces is not None:
+            if len(forces) != len(atoms):
+                raise ValueError("FORCES must contain one row per cluster site")
+            atoms.set_array("sprkkr_forces", np.column_stack([forces[name] for name in ("FQX", "FQY", "FQZ")]))
 
         atoms._potential = self
         self._atoms = atoms
