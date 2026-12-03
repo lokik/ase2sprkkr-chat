@@ -435,7 +435,7 @@ def test_numpy_array_trivial_parsing_requires_supported_configuration():
     with pytest.raises(ValueError, match="exactly one numeric dtype"):
         gt.NumpyArray(dtypes=[float, int], trivial_parsing=True)
 
-def test_grouped_table_can_be_parsed_concurrently():
+def test_grouped_table_can_be_parsed_concurrently(without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
 

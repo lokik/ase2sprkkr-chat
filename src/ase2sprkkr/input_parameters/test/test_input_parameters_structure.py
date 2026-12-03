@@ -739,7 +739,7 @@ def test_switch():
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))
-def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomplete):
+def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomplete, without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
 

@@ -130,7 +130,7 @@ class TestRepeatedCountParsing:
         assert parsed.PARENT.CHILD.ITEM.get_member("0.VAL") is parsed.PARENT.CHILD.ITEM[0]["VAL"]
         assert [instance["VAL"]() for instance in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
 
-def test_parallel_repeated_counts_are_independent():
+def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
 
