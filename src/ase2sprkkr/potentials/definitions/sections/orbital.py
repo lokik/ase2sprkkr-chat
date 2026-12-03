@@ -95,4 +95,4 @@ class OrbitalPotentialSectionDefinition(PotSectionDefinition):
         members.append(SeparatorDefinition("=", length=79))
         super().__init__(name, members, has_hidden_members=True,
                          is_repeated=BaseDefinition.Repeated.LIST_SECTION,
-                         is_optional=True, **kwargs)
+                         is_optional=True, mandatory=False, **kwargs)
