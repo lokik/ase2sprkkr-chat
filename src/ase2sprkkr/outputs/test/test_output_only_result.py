@@ -64,10 +64,15 @@ def fail_read(monkeypatch, error, *, on_read=None):
     UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid byte"),
     pp.ParseException("Malformed native output"),
     DataValidityError("Invalid native data"),
-    ProcessExitError("The process ended with return value 139"),
+    ProcessExitError,
 ])
 def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     manager, record, output = saved_run
+    if error is ProcessExitError:
+        with pytest.raises(ProcessExitError, match="return value 139") as caught:
+            ProcessOutputParser().result(None, None, 139)
+        error = caught.value
+        assert isinstance(error, ValueError) and error.output is None
     fail_read(monkeypatch, error)
     if isinstance(error, pp.ParseException):
         record.state, record.file_state, record.is_active = RunState.RUNNING, RunFileState.WAITING, True
@@ -150,13 +155,6 @@ def test_historical_read_checks_captured_sources(saved_run, monkeypatch, when, f
             "historical input .*changed during parsing" if when == "input" else "changed during parsing")
         with pytest.raises(project_results.ProjectResultUnavailableError, match=message):
             project_results.load_project_result(manager, record.id, allow_unparsed=fallback)
-
-
-def test_process_exit_error_remains_a_value_error():
-    with pytest.raises(ProcessExitError, match="return value 3") as caught:
-        ProcessOutputParser().result(None, None, 3)
-    assert isinstance(caught.value, ValueError)
-    assert caught.value.output is None
 
 
 def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
