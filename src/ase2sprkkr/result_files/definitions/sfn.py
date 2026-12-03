@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 import math
+import re
 
 import numpy as np
 
@@ -11,7 +12,7 @@ from ..result_files_definitions import (
     ResultFileSectionDefinition,
     ResultFileValueDefinition,
 )
-from ...common.configuration_definitions import gather
+from ...common.configuration_definitions import gather, switch
 from ...common.dependencies import DependentValue
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
 from ...common.grammar import line_end
@@ -22,6 +23,35 @@ class _SFNValueDefinition(ResultFileValueDefinition):
 
     """An output value without the leading blank used by standard outputs."""
     prefix = ""
+
+
+class _SFNRealArray(NumpyArray):
+    """Radial Fortran D20.12 / E22.14 records share the same numeric data."""
+
+    def __init__(self, shape, items_per_line=4):
+        super().__init__(
+            shape=shape, items_per_line=items_per_line, dtype=float,
+            trivial_parsing=True, item_format="%22.14E", written_delimiter="",
+        )
+
+    def _normalize_numeric_text(self, text):
+        # Fortran omits the exponent letter for three-digit exponents.
+        return re.sub(r"(?<=\d)([+-]\d{3})(?=\s|$)", r"E\1",
+                      text.replace("D", "E").replace("d", "e"))
+
+    def legacy_string(self, value):
+        return super()._string(value, item_format="%20.12E").replace("E", "D")
+
+
+class _SFNRadialValue(_SFNValueDefinition):
+    """Choose the native output format from the file's IFMTSFN field."""
+
+    def write_value(self, file, option, value, delimiter=""):
+        if value is not None and option._get_root_container().IFMTSFN() == 0:
+            file.write(str(delimiter))
+            file.write(self.grammar_type.legacy_string(value))
+            return True
+        return super().write_value(file, option, value, delimiter)
 
 
 class _SFNSectionDefinition(ResultFileSectionDefinition):
@@ -76,11 +106,12 @@ class ShapeFunctionMesh:
 
     @property
     def voronoi(self):
-        return self._output.VORONOI_MESHES[self._index]
+        meshes = self._output.VORONOI_MESHES
+        return meshes[self._index] if len(meshes) else None
 
     @property
     def idx(self):
-        return self.voronoi.IM()
+        return self.voronoi.IM() if self.voronoi is not None else self._index + 1
 
     @property
     def npan(self):
@@ -130,23 +161,23 @@ class ShapeFunctionMesh:
 
     @property
     def rmt(self):
-        return self.voronoi.RMTRED0() * self._output.alat
+        return self.voronoi.RMTRED0() * self._output.alat if self.voronoi is not None else None
 
     @property
     def rmtfill(self):
-        return self.voronoi.RMTFILL()
+        return self.voronoi.RMTFILL() if self.voronoi is not None else None
 
     @property
     def vol(self):
-        return self.voronoi.VOL()
+        return self.voronoi.VOL() if self.voronoi is not None else None
 
     @property
     def nface(self):
-        return self.voronoi.NFACE()
+        return self.voronoi.NFACE() if self.voronoi is not None else 0
 
     @property
     def faces(self):
-        return tuple(self.voronoi.FACES.values())
+        return tuple(self.voronoi.FACES.values()) if self.voronoi is not None else ()
 
     @property
     def face_vertices(self):
@@ -329,6 +360,9 @@ class ShapeFunctionMesh:
         figsize=(6, 5),
     ):
         """Plot the Voronoi polyhedron and optional radial boundaries."""
+
+        if not self.faces:
+            raise ValueError("This SFN mesh has no Voronoi geometry")
 
         from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
@@ -638,6 +672,10 @@ class SFNResultFile(ResultFile):
         if not selected:
             raise ValueError("No shape-function mesh selected")
         return selected
+
+    def _require_voronoi(self):
+        if not len(self.VORONOI_MESHES):
+            raise ValueError("This SFN file has no Voronoi geometry")
 
     def _cell_context(self, selected, conventional):
         """Return atomic, mesh-index and cell data used by cell plots."""
@@ -1004,7 +1042,7 @@ class SFNResultFile(ResultFile):
             axis.add_collection3d(
                 Poly3DCollection(polygons, **collection_options)
             )
-        if shape and show_mesh:
+        if shape and show_mesh and mesh.voronoi is not None:
             self._draw_polygon_edges(axis, mesh.face_vertices, edgecolor, 0.8)
 
         origin = -0.5 * cell.sum(axis=0)
@@ -1056,8 +1094,11 @@ class SFNResultFile(ResultFile):
             f"SFN {subject} IM={mesh.idx}{level_text}; centered {kind} cell"
         )
 
-    def plot(self, what="mesh", **kwargs):
-        """Dispatch to one of the explicit SFN visualization methods."""
+    def plot(self, what=None, **kwargs):
+        """Dispatch to a plot; radial-only files default to radial coefficients."""
+
+        if what is None:
+            what = "mesh" if len(self.VORONOI_MESHES) else "radial"
 
         methods = {
             "mesh": self.plot_mesh,
@@ -1094,6 +1135,7 @@ class SFNResultFile(ResultFile):
     ):
         """Plot one or more Voronoi meshes."""
 
+        self._require_voronoi()
         selected = self._selected_meshes(mesh)
         if figsize is None:
             figsize = lambda size: (6 * size[1], 5 * size[0])
@@ -1143,6 +1185,7 @@ class SFNResultFile(ResultFile):
     ):
         """Plot each unique mesh in a centered crystallographic cell."""
 
+        self._require_voronoi()
         selected = self._selected_meshes(mesh)
         _, _, _, cell, _ = self._cell_context(selected, conventional)
         if figsize is None:
@@ -1205,6 +1248,7 @@ class SFNResultFile(ResultFile):
     ):
         """Plot the periodically tiled meshes clipped to one cell."""
 
+        self._require_voronoi()
         selected = self._selected_meshes(mesh)
         from ...gui.plot import Multiplot
 
@@ -1432,7 +1476,8 @@ def create_definition():
             trivial_parsing=True,
             condition=lambda value: (
                 len(value) in (2, 3) and int(value[0]) > 0
-            ) or "SFN header requires NM > 0 and two or three integers",
+                and value[1] in (0, 1)
+            ) or "SFN header requires NM > 0, IFMTSFN 0 or 1, and optional NL",
         ),
         name_in_grammar=False,
     )
@@ -1466,16 +1511,9 @@ def create_definition():
                 ),
                 name_in_grammar=False,
             ),
-            V(
+            _SFNRadialValue(
                 "RMESH",
-                NumpyArray(
-                    delimiter=22,
-                    shape=_ArrayShape.as_dependent_value("MESH_COUNTS", 1, 2),
-                    items_per_line=4,
-                    item_format="%22.14E",
-                    written_delimiter="",
-                    dtype=float,
-                ),
+                _SFNRealArray(_ArrayShape.as_dependent_value("MESH_COUNTS", 1, 2)),
                 name_in_grammar=False,
             ),
             V("NSFN", Integer(format="5d"), name_in_grammar=False),
@@ -1483,16 +1521,9 @@ def create_definition():
                 "SHAPE_FUNCTIONS",
                 [
                     V("LM", Integer(format="5d"), name_in_grammar=False),
-                    V(
+                    _SFNRadialValue(
                         "VALUES",
-                        NumpyArray(
-                            delimiter=22,
-                            shape=_ArrayShape.as_dependent_value("..MESH_COUNTS", 1),
-                            items_per_line=4,
-                            item_format="%22.14E",
-                            written_delimiter="",
-                            dtype=float,
-                        ),
+                        _SFNRealArray(_ArrayShape.as_dependent_value("..MESH_COUNTS", 1)),
                         name_in_grammar=False,
                     ),
                 ],
@@ -1584,6 +1615,7 @@ def create_definition():
             face,
         ],
         name_in_grammar=False,
+        is_optional=True,
         is_repeated=True,
         repeated_count=_ArrayItem.as_dependent_value("HEADER", 0),
         repeated_with_name=False,
@@ -1597,8 +1629,17 @@ def create_definition():
             GV("NM", lambda section: int(section.HEADER()[0])),
             GV("IFMTSFN", lambda section: int(section.HEADER()[1])),
             GV("NL", lambda section: (
-                int(section.HEADER()[2]) if len(section.HEADER()) == 3 else None
+                int(section.HEADER()[2]) if len(section.HEADER()) == 3 else 0
             )),
+            *switch("HEADER", {
+                0: _SFNRadialValue(
+                    "LEGACY_MESH_VALUES",
+                    _SFNRealArray(_ArrayShape.as_dependent_value("HEADER", 0),
+                                  items_per_line=1),
+                    name_in_grammar=False,
+                ),
+                1: [],
+            }, condition=lambda header: int(header[1])),
             radial_mesh,
             voronoi_mesh,
         ],
