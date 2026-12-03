@@ -41,6 +41,11 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
     }
     late = "Fe_data.spc" if polarized else "Fe_data_pol2.spc"
     (tmp_path / late).write_text("unrelated late spectrum")
+    if not specialized and polarized:
+        monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file",
+                            lambda *a, **kw: pytest.fail("Ambiguous spectra must not be parsed"))
+        with pytest.raises(ValueError, match="Multiple spectral files"):
+            _ = result.spectral_data
     monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file", lambda path, **kw: path)
     assert result.spectra == paths
     assert result.spectra is result.spectra
@@ -116,10 +121,7 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
         result.basis_vectors["reciprocal"],
         [[1.35711, 0.78353], [0.0, 1.56706]],
     )
-    np.testing.assert_allclose(result.spectral_data, [
-        [1.8937, -9.6825e-02, 6.1567e-08, -3.9380e-04, 3.0771e-08, 3.0795e-08],
-        [1.9000, -9.6825e-02, 5.7837e-08, -4.2368e-04, 2.8906e-08, 2.8931e-08],
-    ])
+    assert result.spectral_data.size == 0  # Diagnostics after Stokes are not spectra.
 
 
 def test_spec_parser_does_not_infer_input_from_filesystem(tmp_path):
