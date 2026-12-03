@@ -48,12 +48,12 @@ def test_calculate_runs_and_updates_state(monkeypatch, scf_result, physical):
     monkeypatch.setattr(calculator, "create_run", lambda **kwargs: runner)
     kwargs = {"atoms": Atoms()} if physical == "atoms" else {"potential": False} if physical == "potential" else {}
     returned = calculator.calculate(
-        callback=lambda out: callback_state.append((out, calculator.results["energy"], calculator._potential)),
+        callback=lambda out: callback_state.append((out, calculator.results["energy"], calculator.potential)),
         **kwargs,
     )
     assert returned is scf_result and runner.ran
     assert calculator.results["energy"] == scf_result.energy
-    assert calculator._potential is expected_potential
+    assert calculator.potential is expected_potential
     assert callback_state == [(scf_result, scf_result.energy, expected_potential)]
 
 
@@ -83,7 +83,7 @@ def test_calculate_reports_failed_process_without_updating_state(tmp_path):
         calculator.calculate(callback=callbacks.append)
 
     assert calculator.results['energy'] == 1.25
-    assert calculator._potential is potential
+    assert calculator.potential is potential
     assert callbacks == []
     assert 'deliberate failure' in next(tmp_path.glob('*.err')).read_text()
 
