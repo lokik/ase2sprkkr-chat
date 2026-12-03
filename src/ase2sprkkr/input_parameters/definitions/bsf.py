@@ -5,6 +5,7 @@ from functools import cache
 from typing import Any, List, Optional
 
 from ..task_file import TaskFile
+from ...common.configuration_definitions import NotAllowed
 from ...common.generated_configuration_definitions import Length
 from ...common.grammar_types import Keyword, SetOf, Integer
 from ...common.warnings import DataValidityError, DataValidityWarning
@@ -19,7 +20,6 @@ from ._energy import energy_relative_default, energy_absolute_default
 EK = "EK"
 KK = "KK"
 
-EK_TASK_ITEMS = ("NK", "KPATH", "NKDIR", "KE")
 KK_TASK_ITEMS = ("NK1", "NK2", "K1", "K2")
 
 
@@ -78,16 +78,17 @@ class _BSFEnergyPoints(InputValue):
             self._after_change(transaction, previous)
         return changed
 
-def _ek_item(_definition, container):
-    return bsf_mode(_root(container)) != KK
+def _ek_valid(option):
+    return bsf_mode(_root(option)) == EK or NotAllowed("Requires BSF-EK mode.")
+
+
+def _kk_valid(option):
+    return bsf_mode(_root(option)) == KK or NotAllowed("Requires BSF-KK mode.")
 
 
 def _ek_vectors_item(_definition, container):
-    return _ek_item(_definition, container) and container["KPATH"]() is None
-
-
-def _kk_item(_definition, container):
-    return bsf_mode(_root(container)) != EK
+    return bsf_mode(_root(container)) == EK and (
+        container["KPATH"]() is None or container["KA"].is_set() or container["KE"].is_set())
 
 
 def _ek_vectors_optional(option):
@@ -97,11 +98,11 @@ def _ek_vectors_optional(option):
 
 def _kk_optional(option):
     """The K-K grid is needed only in the single-energy mode."""
-    return bsf_mode(_root(option)) != KK
+    return not _kk_valid(option)
 
 
 def _ka_item(definition, container):
-    return _kk_item(definition, container) or _ek_vectors_item(definition, container)
+    return bsf_mode(_root(container)) == KK or _ek_vectors_item(definition, container)
 
 
 def _ka_numbered(option):
@@ -134,33 +135,29 @@ def _emax_default(option):
 
 def _validate_bsf(
     parameters: Any, _values: Any, why: str
-) -> Optional[List[DataValidityError]]:
+) -> Optional[List[DataValidityWarning]]:
     issues = []
     # The effective mode follows NE. The option setter reports a *transition*
     # away from the requested mode; validation must not repeat that warning.
     mode = bsf_mode(parameters)
 
     task = parameters["TASK"]
-    incompatible = KK_TASK_ITEMS if mode == EK else EK_TASK_ITEMS
-    incompatible = [name for name in incompatible if task[name].is_set()]
-    if incompatible:
-        issues.append(
-            DataValidityError(
-                f"TASK.{', TASK.'.join(incompatible)} cannot be used in BSF-{mode} mode. "
-                 "The mode is chosen by setting number of energies in ENERGY.NE."
-            )
-        )
+    if mode == KK and task["KE"].is_set():
+        issues.append(DataValidityError("TASK.KE cannot be used in BSF-KK mode.", path=("TASK", "KE")))
+    elif mode == EK and task.KPATH() is not None:
+        if task["NKDIR"]():
+            issues.append(DataValidityWarning("Explicit NKDIR segments take precedence over KPATH.", path=("TASK", "KPATH")))
 
-    if mode == EK:
+
+    if _ek_vectors_item(None, task):
         nkdir = task["NKDIR"]()
         if nkdir is not None and nkdir > 9:
             issues.append(DataValidityError("TASK.NKDIR cannot be greater than 9", path=("TASK", "NKDIR")))
     if why == "set":
         return issues or None
 
-    names = ("KA", "KE") if mode == EK else KK_TASK_ITEMS
-    missing = [name for name in names
-               if not task[name]._definition.is_optional_for(task[name]) and task[name]() is None]
+    names = KK_TASK_ITEMS if mode == KK else ("KA", "KE") if _ek_vectors_item(None, task) else ()
+    missing = [name for name in names if task[name]() is None]
     for name in missing:
         message = ("Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
                    if mode == EK else f"TASK.{name} is required in BSFKK mode")
@@ -320,11 +317,12 @@ def _task_definition():
     out = TASK(
         "BSF",
         add=[
-            V("NK", Integer(min=2), 300, condition=_ek_item, info="total number of k-points"),
+            V("NK", Integer(min=2), 300, valid_if=_ek_valid, write_condition=_ek_valid, info="total number of k-points"),
             V(
                 "KPATH",
                 Keyword(kpaths),
-                condition=_ek_item,
+                valid_if=_ek_valid,
+                write_condition=_ek_valid,
                 info="Predefined path in k-space",
                 description=kpaths_cli_help(),
                 is_optional=True,
@@ -368,7 +366,8 @@ def _task_definition():
             V(
                 "NK1",
                 Integer(min=2),
-                condition=_kk_item,
+                valid_if=_kk_valid,
+                write_condition=_kk_valid,
                 info="number of k-points along k1",
                 is_optional=_kk_optional,
                 is_required=False,
@@ -376,7 +375,8 @@ def _task_definition():
             V(
                 "NK2",
                 Integer(min=2),
-                condition=_kk_item,
+                valid_if=_kk_valid,
+                write_condition=_kk_valid,
                 info="number of k-points along k2",
                 is_optional=_kk_optional,
                 is_required=False,
@@ -384,7 +384,8 @@ def _task_definition():
             V(
                 "K1",
                 SetOf(float, length=3),
-                condition=_kk_item,
+                valid_if=_kk_valid,
+                write_condition=_kk_valid,
                 is_optional=_kk_optional,
                 is_required=False,
                 info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
@@ -392,7 +393,8 @@ def _task_definition():
             V(
                 "K2",
                 SetOf(float, length=3),
-                condition=_kk_item,
+                valid_if=_kk_valid,
+                write_condition=_kk_valid,
                 is_optional=_kk_optional,
                 is_required=False,
                 info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
@@ -424,8 +426,7 @@ class BSFTaskSection(InputSection):
 
         out = k_path_gui(atoms, parent=parent)
         if out:
-            self.KPATH.clear()
-            self.set(out)
+            self.set({"KPATH": None, **out})
 
 
 class BSFInputParametersDefinition(InputParametersDefinition):

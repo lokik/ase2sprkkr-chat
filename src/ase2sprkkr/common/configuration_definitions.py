@@ -370,6 +370,8 @@ class RealItemDefinition(BaseDefinition):
     the format of the values, the way how it/they is/are read etc...
     """
 
+    valid_if = None
+
     result_class = None
     """ Parsing of the data results in an instance of this class. To be redefined in descendants. """
 

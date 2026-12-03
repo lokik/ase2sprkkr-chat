@@ -639,6 +639,17 @@ class Option(BaseOption):
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
 
+    def is_applicable(self):
+        """Return True or a false-valued NotAllowed explaining inapplicability."""
+        definition = self._definition
+        result = definition.allowed(self._container)
+        if result and definition.valid_if is not None:
+            result = definition.valid_if(self)
+        if result:
+            return True
+        from .configuration_definitions import NotAllowed
+        return result if isinstance(result, NotAllowed) else NotAllowed("Not applicable in the current configuration.")
+
     def _written_value(self, always=False):
         """
         Parameters

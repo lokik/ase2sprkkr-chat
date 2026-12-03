@@ -141,6 +141,12 @@ class DataValidityWarning(ValidationResult):
     would prevent parsing the data.
     """
 
+    path = None
+
+    def __init__(self, *args, path=None):
+        super().__init__(*args)
+        self.path = path
+
     @classmethod
     def warn(cls, out: Any) -> None:
         """Emit a warning whose message is built from ``out``."""
@@ -149,12 +155,6 @@ class DataValidityWarning(ValidationResult):
 
 class DataValidityError(DataValidityWarning):
     """Validation error, optionally identifying the affected configuration path."""
-
-    path = None
-
-    def __init__(self, *args, path=None):
-        super().__init__(*args)
-        self.path = path
 
 
 class DataValidityErrors(DataValidityError, ExceptionGroup):

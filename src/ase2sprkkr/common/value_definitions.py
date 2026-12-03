@@ -2,7 +2,7 @@ from .configuration_definitions import RealItemDefinition, Validator
 from .options import Option, _OptionState
 from .dangerous_values import DangerousValue
 from .grammar_types import GrammarType, BaseMixed, type_from_type, type_from_value, Array, QString
-from .warnings import warnings, DataValidityError, ValidationResult
+from .warnings import warnings, DataValidityError, DataValidityWarning, ValidationResult
 from .repetition import Repeated
 from .decorators import cached_property
 from .grammar import as_delimiter
@@ -13,6 +13,12 @@ from typing import Iterable, List, Optional, Sequence, Tuple, Union, Dict, Any
 import numpy as np
 import pyparsing as pp
 
+
+
+def _validate_applicability(option, container, why):
+    if option._definition.valid_if is not None and option.is_set() and not (result := option.is_applicable()):
+        path = option._get_path()
+        return DataValidityWarning(f"{path}: {result}", path=tuple(path.split(".")))
 
 
 def _validate_required(
@@ -136,6 +142,7 @@ class ValueDefinition(RealItemDefinition):
     intrinsic_validators = RealItemDefinition.intrinsic_validators + (
         _validate_required,
         _validate_numbering,
+        _validate_applicability,
     )
 
     name_in_grammar = None
@@ -178,6 +185,7 @@ class ValueDefinition(RealItemDefinition):
         write_condition=None,
         condition=None,
         warning_condition=None,
+        valid_if=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
         result_class=None,
         delimiter=None,
@@ -313,9 +321,14 @@ class ValueDefinition(RealItemDefinition):
         delimiter
            If not None, use the specified name_value_delimiter instead of common one
 
+        valid_if
+           Optional predicate of the runtime option. False (or NotAllowed with a reason)
+           warns for explicit assignments without restricting access or serialization.
+
         value_mapping
            The set value is transformed by given callback before validation and/or writing
         """
+        self.valid_if = valid_if
         if value_mapping:
             self.value_mapping = value_mapping
         if callable(default_value_from_container):
