@@ -5,11 +5,6 @@ import pytest
 from ..input_parameters import InputParameters
 
 
-def _roundtrip(parameters):
-    stream = io.StringIO(parameters.to_string(validate=True))
-    return InputParameters.from_file(stream)
-
-
 def test_from_file_without_task_section_uses_scf_schema():
     text = """CONTROL DATASET=Fe
         ADSI=CUSTOM
@@ -53,7 +48,8 @@ def test_native_jxc_dmi_flags_roundtrip(
     assert params.requested_task_name == requested
     assert params.task_name == expected_task
     assert params.TASK.DMI() and params.TASK.JXC() == (expected_task == "JXC")
-    restored = _roundtrip(params)
+    text = params.to_string(validate=True)
+    restored = InputParameters.from_file(io.StringIO(text))
 
     assert restored.definition_name == "JXC"
     assert restored.TASK.DMI()
@@ -64,7 +60,6 @@ def test_native_jxc_dmi_flags_roundtrip(
 
     from ..task_definition import TaskMismatchError
     registry = InputParameters.input_parameters_registry
-    text = params.to_string(validate=True)
     parsed = registry.read_for_task(InputParameters.task_registry[expected_task], io.StringIO(text))
     assert parsed.task_name == parsed.requested_task_name == expected_task
     assert parsed.task_definition is InputParameters.task_registry[expected_task]
