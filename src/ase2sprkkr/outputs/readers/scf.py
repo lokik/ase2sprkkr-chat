@@ -84,7 +84,7 @@ class ScfResult(TaskResult):
             not self.is_embedded
             or self.return_code != 0
             or not self.converged
-            or str(potential.SCF_INFO.SCFSTATUS()).strip().upper() != "ITERATING"
+            or potential.atoms.sprkkr_scf.get("SCFSTATUS") != "ITERATING"
         ):
             return potential
         atoms = potential.atoms
@@ -96,7 +96,7 @@ class ScfResult(TaskResult):
         if shared:
             atoms = atoms.copy(shallow=True)
             potential = atoms.potential
-        potential.SCF_INFO.SCFSTATUS = "CONVERGED"
+        atoms.sprkkr_scf["SCFSTATUS"] = "CONVERGED"
         return potential
 
     @cached_property
