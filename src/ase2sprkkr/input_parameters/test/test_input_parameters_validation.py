@@ -232,6 +232,10 @@ def test_validators():
     ) as caught:
         parameters.CONTROL.VALUE = 5
     assert len(caught) == 1
+    root.validators = (_root_validator_reject_all,)
+    with pytest.raises(DataValidityError, match="root validator rejects"):
+        parameters.CONTROL.VALUE = 2
+    assert parameters.CONTROL.VALUE() == 5
 
     warning_definition = V(
         "VALUE",
@@ -272,16 +276,3 @@ def test_cross_section_validator_for_proposed_values():
     parameters.set(SECTION_A={"VALUE": 4}, SECTION_B={"MODE": 4})
     assert parameters.SECTION_A.VALUE() == 4
     assert parameters.SECTION_B.MODE() == 4
-
-
-def test_set_runs_unconditional_root_validator():
-    root = cd.InputParametersDefinition(
-        [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])],
-        validators=_root_validator_reject_all,
-    )
-    parameters = root.create_object()
-
-    with pytest.raises(DataValidityError, match="root validator rejects"):
-        parameters.CONTROL.VALUE = 2
-
-    assert parameters.CONTROL.VALUE() == 1

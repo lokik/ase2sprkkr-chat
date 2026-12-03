@@ -31,30 +31,16 @@ def test_julich_representation_round_trip():
 
     reconstructed = RadialPotential.from_julich(potential.julich, mesh, z)
     np.testing.assert_allclose(reconstructed.munchen, munchen)
+    integer_julich = np.asarray([[11, 12, 13, 14], [4, 5, 6, 7]])
+    converted = RadialPotential.from_julich(integer_julich, mesh, z)
+    np.testing.assert_allclose(converted.munchen, [
+        (integer_julich[0] + integer_julich[1]) / 2 - 2 * zr,
+        [3.5] * 4,
+    ])
+    assert np.issubdtype(converted.munchen.dtype, np.floating)
+    np.testing.assert_allclose(converted.julich, integer_julich)
     potential.z = 4.
     np.testing.assert_allclose(potential.zr, 4. / mesh.coors)
-
-
-def test_from_julich_keeps_fractional_values_for_integer_input():
-    mesh = SimpleNamespace(coors=np.asarray([1.0, 2.0, 4.0]))
-    julich = np.asarray(
-        [
-            [11, 12, 13],
-            [4, 5, 6],
-        ]
-    )
-
-    potential = RadialPotential.from_julich(julich, mesh, 1.0)
-
-    np.testing.assert_allclose(
-        potential.munchen,
-        [
-            [5.5, 7.5, 9.0],
-            [3.5, 3.5, 3.5],
-        ],
-    )
-    assert np.issubdtype(potential.munchen.dtype, np.floating)
-    np.testing.assert_allclose(potential.julich, julich)
 
 
 @pytest.mark.parametrize("shallow", [False, True])

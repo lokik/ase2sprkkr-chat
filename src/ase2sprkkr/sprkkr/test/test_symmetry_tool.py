@@ -46,6 +46,10 @@ def test_primitive_bcc_preserves_uninitialized_source(symmetry):
     assert primitive.info["label"] == {"sample": ["alpha"]}
     primitive.info["label"]["sample"].append("beta")
     assert original.info["label"] == {"sample": ["alpha"]}
+    if symmetry is None:
+        original.positions[0, 0] += 0.1
+        with pytest.raises(SymmetryError, match="Geometry changed"):
+            analysis.find_primitive(original)
 
 
 def test_occupation_copy_independence():
@@ -160,7 +164,10 @@ def test_ase_equality_only_within_translation_classes():
 
 def test_ase_array_policy_can_choose_initial_magmoms():
     atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
+    unmagnetized = analyze_symmetry(atoms)
     atoms.set_initial_magnetic_moments([2.0, -2.0])
+    with pytest.raises(SymmetryError, match="Site classification changed"):
+        unmagnetized.find_primitive(atoms)
     from ..site_equivalence import site_equivalence_tags
     strict_tags = site_equivalence_tags(atoms)
     relaxed_tags = site_equivalence_tags(atoms, equivalence="occupation")
@@ -264,18 +271,6 @@ def test_analysis_with_partial_sites_never_repairs_source_in_place():
     assert analysis.dataset is not None
     assert atoms.arrays["sprkkr_sites_data"][0] == 0
     assert atoms.arrays["sprkkr_sites_data"][1] is original[1]
-
-
-@pytest.mark.parametrize("geometry", [True, False])
-def test_analysis_rejects_atoms_changed_after_dataset_was_computed(geometry):
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
-    analysis = analyze_symmetry(atoms)
-    if geometry:
-        atoms.positions[0, 0] += 0.1
-    else:
-        atoms.set_initial_magnetic_moments([1.0, -1.0])
-    with pytest.raises(SymmetryError, match="Geometry changed" if geometry else "Site classification changed"):
-        analysis.find_primitive(atoms)
 
 
 def test_declared_cif_symmetry_handles_legacy_and_modern_tags():

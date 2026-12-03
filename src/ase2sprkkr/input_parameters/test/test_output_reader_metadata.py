@@ -91,6 +91,10 @@ def test_task_output_reader_accepts_matching_detached_or_missing_parameters(
         assert task.output_reader(parameters, calculator=SimpleNamespace(directory=tmp_path), directory="").directory == ""
         with pytest.raises(TypeError, match="directory must be a path-like object or None"):
             task.output_reader(parameters, directory=False)
+        parameters.change_task("DOS")
+        with pytest.raises(ValueError, match="represent task 'DOS'.*'SCF'"):
+            task.output_reader(parameters)
+        parameters.change_task("SCF")
     elif parameters_kind == "detached":
         schema = InputParametersDefinition.definition_from_dict({"TEST": []})
         parameters = schema.create_object()
@@ -107,11 +111,3 @@ def test_task_output_reader_accepts_matching_detached_or_missing_parameters(
     assert type(reader) is reader_registry["SCF"]
     assert reader.input_parameters is parameters
     assert reader.task_name == "SCF"
-
-
-def test_task_output_reader_rejects_parameters_for_another_task():
-    scf = InputParameters.task_registry["SCF"]
-    parameters = InputParameters.create("DOS")
-
-    with pytest.raises(ValueError, match="represent task 'DOS'.*'SCF'"):
-        scf.output_reader(parameters)

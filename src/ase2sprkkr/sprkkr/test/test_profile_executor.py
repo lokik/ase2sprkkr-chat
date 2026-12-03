@@ -53,6 +53,12 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     )
     assert profile.backend_config.name == "psij"
     assert dict(profile.backend_config.options) == {"executor_name": "slurm", "url": "ssh://scheduler"}
+    # Runtime shell-string inputs must resolve identically to YAML lists.
+    runtime = resolve_sprkkr_profile(replace(profile,
+        mpi="mpirun -np 4 --bind-to 'core list'",
+        ssh_options="-o 'ProxyCommand=ssh jump nc %h %p' -p 2222"))
+    assert runtime.mpi == ("mpirun", "-np", "4", "--bind-to", "core list")
+    assert runtime.ssh_options == ("-o", "ProxyCommand=ssh jump nc %h %p", "-p", "2222")
     assert profile.launch_parameters == LaunchParameters(
         executable_dir="/opt/sprkkr", executable_suffix="_v8", mpi=("srun", "-n", "8"),
         local_root="/home/user/work", remote_root="/scratch/user/work",
