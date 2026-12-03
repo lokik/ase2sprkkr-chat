@@ -41,8 +41,14 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     if files is None or files.outputs.captured_at is None:
         return None
     path = normalized_local_path(path)
-    return next((entry.version for entry in files.versioned_entries(original_input=original_input)
-                 if entry.local_path == path), None)
+    version = next((entry.version for entry in files.versioned_entries(original_input=original_input)
+                    if entry.local_path == path), None)
+    if version is not None or original_input:
+        return version
+    # An explicitly registered cache file (e.g. the SCF shape functions)
+    # may be read using its captured local identity, but is not original input.
+    return next((entry.version for entry in files.outputs.caches
+                 if entry.local_path == path and entry.availability_state == "available"), None)
 
 
 def observe_regular_file(path, expected):
