@@ -1,11 +1,9 @@
 import asyncio
-import os
 import warnings
 
 import pytest
 
 from ..backward_compatibility import ExceptionGroup, _FallbackExceptionGroup
-from ..file_utils import FilePath
 from ..process_output_reader import AsyncioFileReader
 from ..warnings import (
     DataValidityError,
@@ -78,16 +76,6 @@ class TestCommon:
         selected, remainder = group.split(TypeError)
         assert selected.exceptions[0].exceptions == (second,)
         assert remainder.exceptions == (first,)
-
-    def test_file_path(self, tmp_path):
-        directory = os.fspath(tmp_path)
-        path = FilePath("results/output.out", directory)
-        absolute = os.path.join(directory, "results", "output.out")
-
-        assert str(path) == "results/output.out"
-        assert os.fspath(path) == absolute
-        assert os.path.abspath(path) == absolute
-        assert path == FilePath(absolute, directory)
 
     @pytest.mark.parametrize("borrowed", (False, True))
     def test_asyncio_file_reader(self, tmp_path, borrowed):

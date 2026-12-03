@@ -285,6 +285,26 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
         with pytest.raises(ValueError, match="does not refer to a cluster type"):
             invalid.to_atoms(host)
 
+        from types import SimpleNamespace
+        original_atoms = saved.atoms
+        assert saved.host is host
+        assert original_atoms.info["sprkkr_embedding_host"] is host
+        assert saved.to_atoms().info["sprkkr_embedding_host"] is host
+        imitation = SimpleNamespace(
+            atoms=host.atoms, LATTICE=host.LATTICE, OCCUPATION=host.OCCUPATION,
+        )
+        for invalid_host in (imitation, saved, host.atoms):
+            with pytest.raises(TypeError, match="periodic host Potential"):
+                saved.host = invalid_host
+            assert saved.host is host
+            assert saved.atoms is original_atoms
+        with pytest.raises(TypeError, match="periodic host Potential"):
+            ClusterPotential.from_string(native, host=imitation)
+        other = _radial_host()
+        saved.host = other
+        assert saved.host is other
+        assert saved.atoms.info["sprkkr_embedding_host"] is other
+
 
 def test_shared_cluster_type_remains_shared_across_start_round_trip():
     import numpy as np
@@ -307,29 +327,3 @@ def test_shared_cluster_type_remains_shared_across_start_round_trip():
     assert first_type is second_type
     written = ClusterPotential.from_atoms(restored)
     assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
-
-
-
-def test_cluster_potential_rejects_nonperiodic_host_without_replacing_valid_host():
-    from types import SimpleNamespace
-
-    host = _radial_host()
-    cluster = ClusterPotential.from_string(_sample(mesh=True), host=host)
-    original_atoms = cluster.atoms
-    assert cluster.host is host
-    assert original_atoms.info["sprkkr_embedding_host"] is host
-    assert cluster.to_atoms().info["sprkkr_embedding_host"] is host
-    imitation = SimpleNamespace(
-        atoms=host.atoms, LATTICE=host.LATTICE, OCCUPATION=host.OCCUPATION,
-    )
-    for invalid_host in (imitation, cluster, host.atoms):
-        with pytest.raises(TypeError, match="periodic host Potential"):
-            cluster.host = invalid_host
-        assert cluster.host is host
-        assert cluster.atoms is original_atoms
-    with pytest.raises(TypeError, match="periodic host Potential"):
-        ClusterPotential.from_string(_sample(mesh=True), host=imitation)
-    other = _radial_host()
-    cluster.host = other
-    assert cluster.host is other
-    assert cluster.atoms.info["sprkkr_embedding_host"] is other

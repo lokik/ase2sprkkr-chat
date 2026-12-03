@@ -2,14 +2,27 @@
 from ase2sprkkr.result_files import ResultFile
 from ase2sprkkr.result_files.definition_registry import result_file_definition_registry
 
-def test_native_spc_definitions_are_distinct():
+def test_native_spc_definitions_are_distinct(monkeypatch):
+    registry = result_file_definition_registry
+    by_extension = registry.by_extension()
+    lookups = []
+    original = type(registry).__getitem__
+
+    def getitem(self, name):
+        if self is registry:
+            lookups.append(name)
+        return original(self, name)
+
+    monkeypatch.setattr(type(registry), "__getitem__", getitem)
     names = ResultFile.definitions
+    assert lookups == list(registry.names(include_aliases=False))
     assert names["band_spc"].extension == "spc"
     assert names["spleed_spc"].extension == "spc"
     assert names["spc"].extension == "spc"
     assert "spleed_intensity" not in names
-    assert "out" not in result_file_definition_registry.by_extension()
-    grouped = result_file_definition_registry.by_extension()["spc"]
+    assert "out" not in by_extension
+    grouped = by_extension["spc"]
+    assert by_extension["dos"] == (names["dos"],)
     assert len(grouped) == 3
     assert all(any(item is names[key] for item in grouped) for key in ("spc", "band_spc", "spleed_spc"))
     assert names["dat"] is names["jxc"]
@@ -56,11 +69,3 @@ def test_band_plot_uses_one_scatter_plot_and_correct_k_axis(tmp_path):
             np.testing.assert_array_equal(axes.collections[0].get_sizes(), [3])
         finally:
             plt.close(axes.figure)
-
-
-def test_spc_one_row_retains_two_dimensions():
-    import numpy as np
-    d = ResultFile.definitions["spleed_spc"]
-    f = d.read_from_dict({"RAW_DATA": np.array([[11., 45., .2, .1, .1, .2, .3]])})
-    assert f.RAW_DATA().shape == (1, 7)
-    assert f.ENERGY()[0] == 11.

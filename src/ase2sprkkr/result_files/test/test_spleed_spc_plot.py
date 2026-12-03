@@ -56,6 +56,9 @@ def test_spleed_parsed_by_keyword_with_shared_spc_extension(tmp_path, hint):
     # Hints affect reader selection, not the already validated plotting data.
     if hint is not None:
         return
+    single = ResultFile.definitions["spleed_spc"].read_from_dict({"RAW_DATA": result.RAW_DATA()[:1]})
+    assert single.RAW_DATA().shape == (1, 7)
+    assert single.ENERGY()[0] == 11.
     target = tmp_path / "spleed.png"
     figure = result.plot(filename=str(target), show=False, dpi=72)
     try:
