@@ -223,28 +223,6 @@ def test_direct_cluster_reads_share_only_the_same_host_version(embedded_scf_resu
     assert result.start_potential is start
 
 
-def test_periodic_result_preserves_status_and_identity_with_or_without_loader(tmp_path):
-    """Convergence reconciliation is specific to embedded potentials."""
-    from ..result_loader import ResultLoader
-
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.POTFIL = "GeTeX5.pot"
-    result = ScfResult(parameters, None, tmp_path)
-    result.iterations = [{"converged": lambda: True}]
-    copyfile(POTENTIAL_EXAMPLES / "GeTeX5.pot", result.potential_filename)
-    assert result.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
-    loader = ResultLoader()
-    assert result.calculator.potential is result.potential
-    assert result.calculator.atoms is result.atoms is result.get_atoms(loader=loader)
-
-    other = ScfResult(None, None, tmp_path)
-    other.files.add_file("converged", result.potential_filename)
-    cached = other.get_atoms(loader=loader)
-    assert str(cached.symbols) == str(result.atoms.symbols)
-    assert other.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
-    assert other.atoms is other.get_atoms(loader=loader) is cached
-
-
 @pytest.mark.parametrize(
     ("converged", "return_code", "expected"),
     [

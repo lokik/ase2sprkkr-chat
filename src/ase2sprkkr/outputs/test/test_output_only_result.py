@@ -85,14 +85,6 @@ def test_opt_in_exposes_original_output(saved_run, monkeypatch, error):
     result = project_results.load_project_result(manager, record.id, allow_unparsed=True)
     assert isinstance(result, OutputOnlyResult)
     assert result.run_record is record
-    assert result.return_code == 139
-    assert result.task_name == "scf"
-    assert not result.produces_potential
-    assert result.input_parameters is None
-    assert tuple(result.output_values) == ("output",)
-    assert result.output_values["output"].path() == str(output)
-    assert "open" in result.output_values["output"].actions()
-    assert "plot" not in result.output_values["output"].actions()
     assert type(error).__name__ in result.parse_error
     assert manager.retrieve_calls == 0
 
@@ -182,8 +174,13 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
     )
     assert isinstance(result, OutputOnlyResult)
     assert result.run_record.id == record.id and result.return_code == 139
-    assert result.parse_error.startswith("EOFError:")
+    assert result.task_name == "scf" and not result.produces_potential
+    assert result.input_parameters is None
+    assert tuple(result.output_values) == ("output",)
+    assert result.output_values["output"].path() == str(output)
     assert "open" in result.output_values["output"].actions()
+    assert "plot" not in result.output_values["output"].actions()
+    assert result.parse_error.startswith("EOFError:")
     output.write_text("different bytes")
     assert result.output_values["output"].actions() == ("open_unverified", "open_directory")
 

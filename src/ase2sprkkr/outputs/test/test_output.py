@@ -124,7 +124,8 @@ class TestOutput:
         result = ScfResult(None, None, tmp_path)
         old_potential = tmp_path / "Fe.pot"
         new_potential = tmp_path / "Fe.pot_new"
-        copyfile(EXAMPLES.parents[1] / "potentials" / "examples" / "FePt.new.pot", old_potential)
+        copyfile(EXAMPLES.parents[1] / "potentials" / "examples" / "GeTeX5.pot", old_potential)
+        result.iterations = [{"converged": lambda: True}]
         result.files.add_file("potential", old_potential.name)
         start_potential = result.any_potential
         assert start_potential.original_filename == str(old_potential)
@@ -132,6 +133,7 @@ class TestOutput:
         potential = result.any_potential
         assert potential.original_filename == str(new_potential)
         assert result.any_potential is potential
+        assert potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
 
         from ...result_files.test.test_dos_header_only import native_header
         source = tmp_path / "Fe.dos"
@@ -151,6 +153,7 @@ class TestOutput:
         other.files.add_file("converged", new_potential)
         cached = other.get_atoms(loader=loader)
         assert str(cached.symbols) == str(standalone.symbols)
+        assert other.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
         assert other.atoms is cached and other.get_atoms(loader=loader) is cached
 
 
