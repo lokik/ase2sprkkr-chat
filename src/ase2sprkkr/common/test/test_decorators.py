@@ -134,38 +134,24 @@ def test_order():
     def parent(a, b):
         pass
 
-    @add_to_signature(parent)
-    def child(a, c, b, *, d=1):
-        return a,b,c,d
+    for prepend in (False, True):
+        @add_to_signature(parent, prepend=prepend)
+        def child(a, c, b, *, d=1):
+            return a, b, c, d
 
-    assert (1,2,3,4) == child(1,2,3,d=4)
-
-    @add_to_signature(parent, prepend=True)
-    def child(a, c, b, *, d=1):
-        return a,b,c,d
-
-    assert (1,3,2,4) == child(1,2,3,d=4)
-
+        assert child(1, 2, 3, d=4) == ((1, 3, 2, 4) if prepend else (1, 2, 3, 4))
 
     def parent(a, b, *, e=3):
         pass
 
-    for defaults in (False, True):
-        @add_to_signature(parent, apply_defaults=defaults)
-        def child(a, c, b, *, d=1, **kwargs):
-            return a,b,c,d, kwargs
+    for prepend in (False, True):
+        for defaults in (False, True):
+            @add_to_signature(parent, prepend=prepend, apply_defaults=defaults)
+            def child(a, c, b, *, d=1, **kwargs):
+                return a, b, c, d, kwargs
 
-        assert child(1,2,3,d=4) == (1,2,3,4, {"e": 3} if defaults else {})
-
-
-    def parent(a, b, *, e=3):
-        pass
-
-    @add_to_signature(parent, prepend=True)
-    def child(a, c, b, *, d=1):
-        return a,b,c,d
-
-    assert (1,2,3,4) == child(1,3,2,d=4)
+            args = (1, 2, 3) if prepend else (1, 3, 2)
+            assert child(*args, d=4) == (1, 2, 3, 4, {"e": 3} if defaults else {})
 
     def parent(a, /, b=2, *, e=3):
         pass

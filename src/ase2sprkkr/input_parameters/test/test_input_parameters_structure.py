@@ -606,108 +606,64 @@ def test_conditional_length(cross_section):
 
 
 def test_switch():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                *switch(
-                    "A",
-                    {
-                        1: [V("B", 2, is_optional=True)],
-                        2: V("C", 3, is_optional=True),
-                    },
-                ),
-            ]
-        }
-    )
-    definition.custom_class = None
-    definition["ENERGY"].custom_class = None
-    definition["ENERGY"].force_order = True
-    grammar = definition.grammar()
-
-    for mode, name in ((2, "C"), (1, "B")):
-        out = definition.read_from_string(f"ENERGY A={mode} {name}=4")
-        assert out["ENERGY"].to_dict() == {"A": mode, name: 4}
-        assert out["ENERGY"].to_string() == f"ENERGY\n\tA={mode}\n\t{name}=4\n"
-
-    for text in (
-        "ENERGY A=2 B=2",
-        "ENERGY A=1 C=1",
-        "ENERGY A=1 B=2 C=1",
-        "ENERGY A=2 B=2 C=1",
-        "ENERGY A=3 C=3",
-    ):
-        assert_not_valid(text, grammar)
-    assert_parse("ENERGY A=2", {"ENERGY": {"A": 2}}, grammar)
-
-    # Reuse the same grammar after success and failure, switching between
-    # both branches and crossing a line/section delimiter.
-    for _ in range(2):
-        assert_parse("ENERGY A=1\n\tB=4", {"ENERGY": {"A": 1, "B": 4}}, grammar)
-        assert_not_valid("ENERGY A=1 C=4", grammar)
-        assert_parse("ENERGY A=2\n\tC=5", {"ENERGY": {"A": 2, "C": 5}}, grammar)
-
-    definition["ENERGY"]["C"].is_optional = False
-    definition["ENERGY"]["C"].clear_grammar_cache()
-    assert_not_valid("ENERGY A=2", definition.grammar())
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                *switch(
-                    "A",
-                    {
-                        1: [
-                            V("B", 2, is_optional=True),
-                            V("D", 3, is_optional=True),
-                            V("C", 1, is_optional=True),
-                        ],
-                        2: [
-                            V("C", 3, is_optional=True),
-                            V("E", 1, is_optional=True),
-                            V("B", 2, is_optional=True),
-                        ],
-                    },
-                ),
-            ]
-        }
-    )
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("A", 1),
+            *switch("A", {
+                1: [V("B", 2, is_optional=True), V("D", 3, is_optional=True),
+                    V("C", 1, is_optional=True)],
+                2: [V("C", 3, is_optional=True), V("E", 1, is_optional=True),
+                    V("B", 2, is_optional=True)],
+                3: V("F", 4, is_optional=True),
+            }),
+        ],
+    })
     definition["ENERGY"].force_order = True
     grammar = definition.grammar()
 
     cases = (
-        ("ENERGY A=2 C=4 E=2 B=6", {"A": 2, "C": 4, "E": 2, "B": 6}),
-        ("ENERGY A=1 B=5 D=3 C=5", {"A": 1, "B": 5, "D": 3, "C": 5}),
-        ("ENERGY A=2 B=7", {"A": 2, "B": 7}),
-        ("ENERGY A=1 B=7", {"A": 1, "B": 7}),
-        ("ENERGY A=1 B=7 D=6", {"A": 1, "B": 7, "D": 6}),
+        ("A=2 C=4 E=2 B=6", {"A": 2, "C": 4, "E": 2, "B": 6}),
+        ("A=1 B=5 D=3 C=5", {"A": 1, "B": 5, "D": 3, "C": 5}),
+        ("A=2 B=7", {"A": 2, "B": 7}),
+        ("A=1 B=7", {"A": 1, "B": 7}),
+        ("A=1 B=7 D=6", {"A": 1, "B": 7, "D": 6}),
+        ("A=3 F=4", {"A": 3, "F": 4}),
+        ("A=3", {"A": 3}),
+        ("A=2", {"A": 2}),
     )
-    for text, expected in cases:
-        assert_parse(text, {"ENERGY": expected}, grammar)
+    for source, expected in cases:
+        assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
 
-    for text in (
-        "ENERGY A=1 D=2 B=3",
-        "ENERGY A=1 B=5 D=3 C=5 B=6",
-        "ENERGY A=1 B=5 D=3 C=5 E=6",
-        "ENERGY A=2 B=5 C=4 E=3",
+    for source in (
+        "A=1 D=2 B=3", "A=1 B=5 D=3 C=5 B=6", "A=1 B=5 D=3 C=5 E=6",
+        "A=2 B=5 C=4 E=3", "A=2 D=2", "A=1 F=1", "A=3 B=2 F=1",
+        "A=3 C=1", "A=4 F=3",
     ):
-        assert_not_valid(text, grammar)
+        assert_not_valid("ENERGY " + source, grammar)
+
+    # Reuse the compiled grammar across successful and failing branch changes.
+    for _ in range(2):
+        assert_parse("ENERGY A=1\n\tD=4", {"ENERGY": {"A": 1, "D": 4}}, grammar)
+        assert_not_valid("ENERGY A=1 E=4", grammar)
+        assert_parse("ENERGY A=2\n\tE=5", {"ENERGY": {"A": 2, "E": 5}}, grammar)
+        assert_parse("ENERGY A=3\n\tF=4", {"ENERGY": {"A": 3, "F": 4}}, grammar)
+
+    definition["ENERGY"]["F"].is_optional = False
+    definition["ENERGY"]["F"].clear_grammar_cache()
+    assert_not_valid("ENERGY A=3", definition.grammar())
 
     for name in ("B", "C", "D", "E"):
         definition["ENERGY"][name].is_optional = False
     definition.clear_grammar_cache()
     grammar = definition.grammar()
-    for text in (
-        "ENERGY A=2 B=2",
-        "ENERGY A=1 B=2",
-        "ENERGY A=1 B=2 D=3",
-    ):
-        assert_not_valid(text, grammar)
+    for source in ("A=2 B=2", "A=1 B=2", "A=1 B=2 D=3"):
+        assert_not_valid("ENERGY " + source, grammar)
 
-    out = definition.read_from_string("ENERGY A=2 C=4 E=2 B=6")
-    assert out["ENERGY"].to_dict() == {"A": 2, "C": 4, "E": 2, "B": 6}
-    assert out["ENERGY"].to_string() == "ENERGY\n\tA=2\n\tC=4\n\tE=2\n\tB=6\n"
+    for source, expected in (cases[0], cases[1], cases[5]):
+        section = definition.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section.to_dict() == expected
+        assert section.to_string() == "ENERGY\n" + "".join(
+            f"\t{name}={value}\n" for name, value in expected.items())
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))

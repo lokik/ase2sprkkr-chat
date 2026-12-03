@@ -252,42 +252,8 @@ def test_nonseparable_k_grid_preserves_native_coordinates(tmp_path, small_offset
             assert all(not list(group["data"].dims[i]) for i in range(2))
 
 
-def test_three_dimensional_physical_coordinates_are_default(tmp_path):
-    spc = SPC("energy", 3)
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "angle3d.nxs")
-    with h5py.File(tmp_path / "angle3d.nxs") as f:
-        data = f["entry/data"]
-        assert list(data.attrs["axes"]) == ["energy", "azimuth_index", "theta"]
-        assert data.attrs["energy_indices"] == 0
-        assert data.attrs["theta_indices"] == 2
-        assert data["energy"].shape == (spc.ne,)
-        assert data["theta"].shape == (spc.nt,)
-        assert data["energy"].attrs["units"] == "eV"
-        assert data["k_parallel"].attrs["units"] == "1/angstrom"
-        assert "native_units" not in data["k_parallel"].attrs
-        np.testing.assert_array_equal(data["data"], spc.TOTAL())
-        assert list(data.attrs["default_slice"]) == [".", "0", "."]
-        assert "interpretation" not in data["data"].attrs
-        assert data["azimuth_index"].attrs["units"] == "1"
-        assert "Zero-based" in data["azimuth_index"].attrs["long_name"]
-        assert [data["data"].dims[i].label for i in range(3)] == ["energy", "azimuth_index", "theta"]
-        assert [list(data["data"].dims[i]) for i in range(3)] == [["energy"], ["azimuth_index"], ["theta"]]
-        np.testing.assert_array_equal(f["entry/sprkkr_spc/raw_data"], spc.RAW_DATA())
-
-    # A coupled coordinate must retain all its physical values instead
-    # of being silently replaced by a coordinate index.
-    spc.raw[:, 0] += np.repeat(np.arange(spc.ne), spc.np_ * spc.nt)
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        write_arpes_nexus(spc, tmp_path / "coupled3d.nxs")
-    with h5py.File(tmp_path / "coupled3d.nxs") as f:
-        data = f["entry/data"]
-        assert data["theta"].shape == (spc.ne, spc.np_, spc.nt)
-        assert list(data.attrs["theta_indices"]) == [0, 1, 2]
-        np.testing.assert_array_equal(data["theta"], spc.THETA())
-
-
-def test_export_metadata_provenance_and_native_header(tmp_path):
+@pytest.mark.parametrize("np_", [1, 3])
+def test_export_metadata_provenance_and_native_header(tmp_path, np_):
     """Labels, version provenance and native header must be recoverable."""
     from datetime import datetime
 
@@ -301,7 +267,7 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         def EFERMI(self): return .47291
         def INFO(self): return "FP-SPR-KKR"
 
-    spc = HeaderSPC("energy")
+    spc = HeaderSPC("energy", np_)
     spc._filename = str(tmp_path / "original.spc")
     target = tmp_path / "enriched.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
@@ -319,7 +285,13 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert f["entry/calculation/program"].asstr()[()] == "SPR-KKR"
         data = f["entry/data"]
         assert data["title"].asstr()[()].startswith("SPR-KKR ARPES")
-        assert data["data"].attrs["interpretation"] == "image"
+        if np_ == 1:
+            assert data["data"].attrs["interpretation"] == "image"
+        else:
+            assert "interpretation" not in data["data"].attrs
+            assert list(data.attrs["default_slice"]) == [".", "0", "."]
+            assert data["azimuth_index"].attrs["units"] == "1"
+            assert "Zero-based" in data["azimuth_index"].attrs["long_name"]
         assert data["data"].attrs["units"] == "arbitrary"
         assert "intensity" in data["data"].attrs["long_name"].lower()
         assert data["spin_up"].attrs["units"] == "arbitrary"
@@ -330,25 +302,27 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert data["energy"].attrs["units"] == "eV"
         assert data["k_parallel"].attrs["units"] == "1/angstrom"
         assert "native_units" not in data["k_parallel"].attrs
-        np.testing.assert_array_equal(data["energy"], spc.ENERGY()[:, 0])
-        np.testing.assert_array_equal(data["theta"], spc.THETA()[0, :])
+        energy = spc.ENERGY().reshape(spc.ne, -1)[:, 0]
+        theta = spc.THETA().reshape(-1, spc.nt)[0]
+        np.testing.assert_array_equal(data["energy"], energy)
+        np.testing.assert_array_equal(data["theta"], theta)
         assert data["energy"].attrs["long_name"] == "Initial-state energy E - E_F"
         assert data["theta"].attrs["long_name"] == "Photoelectron polar angle"
         assert data["k_parallel"].attrs["long_name"] == "Parallel photoelectron momentum"
-        assert list(data.attrs["axes"]) == ["energy", "theta"]
+        axes = ["energy", "theta"] if np_ == 1 else ["energy", "azimuth_index", "theta"]
+        assert list(data.attrs["axes"]) == axes
         assert data.attrs["energy_indices"] == 0
-        assert data.attrs["theta_indices"] == 1
-        assert data["data"].dims[0].label == "energy"
-        assert data["data"].dims[1].label == "theta"
-        assert list(data["data"].dims[0]) == ["energy"]
-        assert list(data["data"].dims[1]) == ["theta"]
+        assert data.attrs["theta_indices"] == len(axes) - 1
+        for i, axis in enumerate(axes):
+            assert data["data"].dims[i].label == axis
+            assert list(data["data"].dims[i]) == [axis]
         np.testing.assert_array_equal(data["data"], spc.TOTAL())
 
         native = f["entry/sprkkr_spc"]
         assert native["source_filename"].asstr()[()] == "original.spc"
         assert native["mode"].asstr()[()] == "energy"
         np.testing.assert_array_equal(native["raw_data"], spc.RAW_DATA())
-        assert list(native["raw_data"].attrs["record_shape"]) == [2, 3]
+        assert list(native["raw_data"].attrs["record_shape"]) == list(spc.TOTAL().shape)
         assert "NT fastest" in native["raw_data"].attrs["record_order"]
         assert len(native["raw_data"].attrs["columns"]) == len(native["raw_data"].attrs["column_units"]) == 8
         header = native["header"]
@@ -359,6 +333,19 @@ def test_export_metadata_provenance_and_native_header(tmp_path):
         assert "unit" in header["fermi_energy_native"].attrs["long_name"]
         assert header["number_of_energies"][()] == 2
         assert header["number_of_sites"][()] == 2
+
+
+    if np_ > 1:
+        # A coupled coordinate must retain all its physical values instead
+        # of being silently replaced by a coordinate index.
+        spc.raw[:, 0] += np.repeat(np.arange(spc.ne), spc.np_ * spc.nt)
+        with pytest.warns(UserWarning, match="No SPR-KKR input"):
+            write_arpes_nexus(spc, tmp_path / "coupled3d.nxs")
+        with h5py.File(tmp_path / "coupled3d.nxs") as f:
+            data = f["entry/data"]
+            assert data["theta"].shape == (spc.ne, spc.np_, spc.nt)
+            assert list(data.attrs["theta_indices"]) == [0, 1, 2]
+            np.testing.assert_array_equal(data["theta"], spc.THETA())
 
 
 @pytest.mark.parametrize("source_kind", ["parameters", "explicit", "companion", "owned"])
