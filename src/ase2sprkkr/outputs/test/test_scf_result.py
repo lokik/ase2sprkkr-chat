@@ -76,19 +76,12 @@ def test_scf_import_resolves_native_input_before_parsing(tmp_path, source_kind):
         assert result.files["converged"].path() == str(tmp_path / "native-input.pot_new")
 
 
-def test_scf_result_calculator_without_original_calculator(monkeypatch, tmp_path):
+def test_scf_result_calculator_without_original_calculator(tmp_path):
     result = ScfResult(None, None, tmp_path)
     result.files.add_file("potential", "Fe.pot")
-    expected_potential = os.path.join(os.fspath(tmp_path), "Fe.pot_new")
-    marker = object()
-
-    def make_calculator(*, potential):
-        assert potential == expected_potential
-        return marker
-
-    monkeypatch.setattr(scf_reader, "SPRKKR", make_calculator)
-
-    assert result.calculator is marker
+    copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", tmp_path / "Fe.pot_new")
+    calculator = result.calculator
+    assert calculator.potential is result.potential
 
 
 @pytest.mark.parametrize("has_original_calculator", (False, True))
@@ -104,10 +97,22 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "Fe.pot"
     result = TaskResult(parameters, original, tmp_path, task_name="SCF")
-    result.files.add_file("potential", "Fe.pot")
+    from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
+
+    potential = tmp_path / "Fe.pot"
+    copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", potential)
+    result.files.add_file("potential", potential)
+    result.file_manifest = FileManifest(
+        input_declarations=None, input_members=(FileEntry(potential, version=FileVersion.capture(potential)),),
+        outputs=OutputFiles(declarations=None, captured_at="recorded"),
+    )
     result.last_iteration = SimpleNamespace(energy=SimpleNamespace(EMIN=lambda: -0.35))
     calculator = result.new_task("JXC")
-    assert calculator._potential == str(tmp_path / "Fe.pot")
+    potential.write_text("overwritten")
+    assert calculator.potential is result.potential
+    result.__dict__.pop("potential")
+    with pytest.raises(OSError, match="Result file"):
+        result.new_task("JXC")
     assert calculator.input_parameters.task_definition.name == "JXC"
     assert calculator.input_parameters.ENERGY.EMIN() == -0.35
 
