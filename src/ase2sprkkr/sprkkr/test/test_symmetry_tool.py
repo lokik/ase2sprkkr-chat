@@ -169,6 +169,11 @@ def test_ase_array_policy_can_choose_initial_magmoms():
     strict = analyze_symmetry(atoms).find_primitive(atoms)
     assert len(strict) == 2
     np.testing.assert_allclose(np.sort(strict.get_initial_magnetic_moments()), [-2., 2.])
+    promoted = SPRKKRAtoms(atoms)
+    assert promoted.sites[0].site_type is not promoted.sites[1].site_type
+    assert len(np.unique(promoted.spacegroup_info.dataset.equivalent_atoms)) == 2
+    promoted.spacegroup_info.recompute(atomic_kinds=np.array([8, 8]))
+    assert promoted.sites[0].site_type is promoted.sites[1].site_type
     analysis = analyze_symmetry(atoms, equivalence="occupation")
     with pytest.raises(SymmetryError, match="initial_magmoms"):
         analysis.find_primitive(atoms)

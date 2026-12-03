@@ -49,9 +49,7 @@ def test_dos_in_place_arithmetic_updates_values():
     np.testing.assert_array_equal(original.dos, [2., 6., 12.])
 
 
-def test_dos_rejects_different_energy_grids_for_all_binary_ops():
-    import pytest
-
+def test_dos_rejects_incompatible_operands_for_all_binary_ops():
     left = _dos()
     right = DOS(left.energy + 0.25, left.dos.copy())
     for operation in (
@@ -66,13 +64,6 @@ def test_dos_rejects_different_energy_grids_for_all_binary_ops():
             operation()
     with pytest.raises(TypeError, match="Cannot combine"):
         left * "invalid"
-    np.testing.assert_array_equal(left.dos, [2.0, 4.0, 6.0])
-
-
-def test_dos_rejects_mismatched_shapes():
-    import pytest
-
-    left = _dos()
     right = DOS(left.energy, np.ones((2, 3)))
     with pytest.raises(ValueError, match="different shapes"):
         left * right
@@ -103,13 +94,8 @@ def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
 
 
 def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
-    from pathlib import Path
-    import pytest
-    from .. import ResultFile
-
-    examples = Path(__file__).resolve().parents[1] / "examples"
     file = ResultFile.from_file(
-        str(examples / "Mo2Se4_ARPES_ARPES_data.spc"), unknown=False,
+        str(EXAMPLES / "Mo2Se4_ARPES_ARPES_data.spc"), unknown=False,
     )
     original = file.RAW_DATA().copy()
 

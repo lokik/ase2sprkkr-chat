@@ -34,16 +34,6 @@ def test_input_parameters_definition():
 
     # Real sections exercise ordinary values, fixed values, reversed order,
     # optional blank lines, custom numeric/flag members, and multiline sections.
-    check_parse(
-        "ENERGY Ime=0.5\n    NE={300}\n\n    GRID={3} NXXX NZZZ=4\n"
-        "    # comment\nSITES NL=2\nXSITES NR=3 FLAG\n    FLOAT=3.5",
-        {
-            "ENERGY": {"Ime": 0.5, "GRID": as_array(3), "NE": as_array(300),
-                       "NXXX": True, "NZZZ": 4},
-            "SITES": {"NL": 2},
-            "XSITES": {"NR": 3, "FLAG": True, "FLOAT": 3.5},
-        },
-    )
     # Indentation changes a native section header into custom values.
     check_parse(
         "ENERGY GRID={3} NE={300}\n\n    SITES NL=2",
@@ -55,20 +45,15 @@ def test_input_parameters_definition():
     ):
         check_invalid(invalid)
 
-    parameters = definition.read_from_file(
-        io.StringIO(
-            """ENERGY GRID={3}
-                     NE={300,200}
-                     NXXX
-
-
-SITES NL=2
-
-XSITES NR=3 FLAG
-                     FLOAT=3.5
-              """
-        )
-    )
+    parameters = definition.read_from_file(io.StringIO(
+        "ENERGY Ime=0.5\n    NE={300,200}\n\n    GRID={3} NXXX NZZZ=4\n"
+        "    # comment\nSITES NL=2\n\nXSITES NR=3 FLAG\n    FLOAT=3.5"
+    ))
+    assert parameters.ENERGY.Ime() == 0.5
+    assert_equal(parameters.ENERGY.GRID(), as_array(3))
+    assert parameters.ENERGY.NXXX() is True and parameters.ENERGY.NZZZ() == 4
+    assert parameters.XSITES.NR() == 3 and parameters.XSITES.FLAG() is True
+    assert parameters.XSITES.FLOAT() == 3.5
     assert isinstance(parameters, input_parameters.InputParameters)
     assert isinstance(parameters["ENERGY"], Section)
     assert isinstance(parameters["ENERGY"]["NE"], Option)
