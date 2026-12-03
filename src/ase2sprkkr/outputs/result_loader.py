@@ -437,15 +437,14 @@ def _read_potential(filename, host, fingerprints, cache, *, shared=True):
 
     path = Path(filename).expanduser()
     host_path = Path(host).expanduser() if host is not None else None
-    key = (path.resolve(), host_path.resolve() if host_path is not None else None)
+    key = (path.resolve(), host_path.resolve() if host_path is not None else None) if shared else None
     entry = cache.get(key) if shared else None
     if entry is not None and entry[0] == fingerprints:
-        potential = entry[1]
-    else:
-        host_pot = (_read_potential(host_path, None, (fingerprints[1], None), cache)
-                    if host_path is not None else None)
-        cls = ClusterPotential if host_path is not None else Potential
-        potential = cls.from_file(path, atoms=False, host=host_pot)
+        return entry[1]  # No native read or reconstruction to verify.
+    host_pot = (_read_potential(host_path, None, (fingerprints[1], None), cache)
+                if host_path is not None else None)
+    cls = ClusterPotential if host_path is not None else Potential
+    potential = cls.from_file(path, atoms=False, host=host_pot)
     potential.atoms  # Verify after reconstruction, not just after parsing.
     for source, version in zip((path, host_path), fingerprints):
         if version is not None:
