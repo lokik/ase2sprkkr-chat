@@ -173,6 +173,10 @@ class RepeatedItemGrammar:
         """ Returns a grammar for repeated item """
         raise NotImplementedError()
 
+    def parsed_upper_bound(self):
+        """Return a parser-local accessor for a bounded repetition, if any."""
+        return None
+
     def copy(self):
         return self
 
@@ -261,6 +265,9 @@ class ConstRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
     def grammar(self, grammar, delimiter):
         return self._delimited_list(grammar, delimiter or '', self.count[0], self.count[1])
 
+    def parsed_upper_bound(self):
+        return lambda: self.count[1]
+
 
 class VariableRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
     """ Grammar constructor for an item with variable number of items """
@@ -284,6 +291,7 @@ class VariableRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
 
     def _set_count(self, value, state):
         lower, upper = self._limits(value)
+        state["upper"] = upper
         with generate_grammar():
             state["forward"] << self._delimited_list(
                 state["item_grammar"], state["delimiter"], lower, upper
@@ -300,6 +308,10 @@ class VariableRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
         state["item_grammar"] = grammar
         state["delimiter"] = delimiter or ''
         return state["forward"]
+
+    def parsed_upper_bound(self):
+        state = self.dependency.grammar_state()
+        return lambda: state["upper"]
 
     def copy(self):
         return VariableRepeatedItemGrammar(self.dependency)
