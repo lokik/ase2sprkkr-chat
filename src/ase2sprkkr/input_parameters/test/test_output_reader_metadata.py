@@ -27,14 +27,12 @@ def test_builtin_task_metadata_and_reader_coverage():
     }
     assert reader_registry["DEFAULT"] is DefaultOutputReader
     claimed_readers = set()
-    stable = set()
+    stable, experimental = set(), set()
     # Enumerating this lazy registry loads every task definition. Check both
     # sides of the reader mapping in the same traversal.
     for task in InputParameters.task_registry.values():
         assert task.executable in executables
-        if not task.experimental:
-            stable.add(task.name)
-        assert task.experimental is (task.name not in LEGACY_TASKS)
+        (experimental if task.experimental else stable).add(task.name)
         assert isinstance(task.supports, frozenset)
         assert ("embedded" in task.supports) == (task.name in {"SCF", "DOS", "JXC", "DMI"})
         if task.name in broken:
@@ -60,7 +58,7 @@ def test_builtin_task_metadata_and_reader_coverage():
     }
     assert specialized_readers <= claimed_readers
     assert stable == LEGACY_TASKS
-    assert {"DMI", "AES", "PLOTSFN"} <= {task.name for task in InputParameters.task_registry.values() if task.experimental}
+    assert {"DMI", "AES", "PLOTSFN"} <= experimental
 
 
 def test_custom_executable_reader_requires_valid_explicit_mapping():
