@@ -249,6 +249,9 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     atoms.sprkkr_scf["SCFSTATUS"] = "CONVERGED"
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
         written = ClusterPotential.from_atoms(atoms)
+    written.set_from_atoms()
+    assert len(written.POTENTIAL) == len(written.CHARGE) == len(written.MOMENTS) == 1
+    assert len(written["VECTOR-POTENTIAL"]) == 1
     output = StringIO()
     written.save_to_file(output, validate=False)
     saved = ClusterPotential.from_string(output.getvalue(), host=host)

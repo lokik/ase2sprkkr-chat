@@ -185,12 +185,18 @@ class EmbeddedPotential(Potential):
         if any(not len(site.occupation) for site in atoms.sites):
             raise ValueError("Each embedded site needs at least one atomic type")
 
+        explicit_start = scf_status == "START"
         if scf_status is None:
             scf_status = atoms.sprkkr_scf.get("SCFSTATUS")
         if scf_status is not None:
             scf_status = str(scf_status).upper()
             if scf_status not in ("START", "ITERATING", "CONVERGED"):
                 raise ValueError(f"Unsupported cluster SCFSTATUS {scf_status!r}")
+        if scf_status == "START" and not explicit_start and any(
+            t.potential is not None or t.charge is not None or t.moments is not None
+            for t in types
+        ):
+            raise ValueError("START CLUPOT cannot implicitly discard radial data; request restart_scf")
         if scf_status != "START":
             complete = all(t.has_converged_data() for t in types)
             if scf_status is None:
@@ -240,8 +246,9 @@ class EmbeddedPotential(Potential):
                 mesh_ids[mesh] = number
         # CLUSYMMETRY assigns displaced meshes when reading START.
         nm = len(cluster_meshes) if with_radial else (n if shifted else 0)
-        has_fullpot = with_radial and any(
-            t.potential.fullpot_data or t.charge.fullpot_data for t in types
+        has_fullpot = with_radial and (
+            atoms.sprkkr_scf.get("FULLPOT", _host_value(host, "FULLPOT", False))
+            or any(t.potential.fullpot_data or t.charge.fullpot_data for t in types)
         )
         if has_fullpot:
             if any(not t.potential.fullpot_data or not t.charge.fullpot_data for t in types):
