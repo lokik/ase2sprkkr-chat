@@ -26,7 +26,6 @@ def test_defaults_and_discovery(p, tmp_path):
     assert "EMAX=" not in text and "ImE=0.01" in text
     p.TASK.PNVEC.set([0., 0., 1.])
     p.TASK.PPVEC1.set([1., 0., 0.])
-    p.TASK.PPVEC2.set([0., 1., 0.])
     p.TAU.TAUDIR.set("Fe.tau.dir")
     p.TAU.TAUPATH.set("cache")
     p.TASK.MEMODE.set(2)
@@ -41,9 +40,12 @@ def test_defaults_and_discovery(p, tmp_path):
     assert pickle.loads(pickle.dumps(q)).to_string() == text
     assert q.task_definition.mpi is True
     assert q.TASK.PNVEC().tolist() == [0., 0., 1.]
-    assert q.TASK.PPVEC2().tolist() == [0., 1., 0.]
     assert q.TAU.TAUPATH() == "cache"
     assert q.CONTROL.NONMAG()
+    # The alternative native basis is a transverse pair with no PNVEC.
+    q.TASK.PNVEC.clear()
+    q.TASK.PPVEC2.set([0., 1., 0.])
+    q.validate("save")
 
 
 def test_default_zero_warning(p):
