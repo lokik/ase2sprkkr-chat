@@ -136,16 +136,13 @@ def register_declared_result_files(result, declarations, manifest):
     directory = Path(result.directory)
     # Missing manifest members remain inspectable, but declarations alone
     # cannot introduce a new member of an already selected result.
-    captured = tuple(dict.fromkeys(
-        Path(entry.local_path) for entry in manifest.outputs.entries
-        if entry.kind == "file" and entry.local_path is not None
-    ))
-    observed = tuple(dict.fromkeys(
-        Path(entry.local_path) for entry in manifest.outputs.entries
-        if entry.kind == "file" and entry.local_path is not None
-        and (entry.version is not None or entry.availability_state == "available")
-    ))
-    observed_paths = set(observed)
+    captured = {}
+    for entry in manifest.outputs.entries:
+        if entry.kind == "file" and entry.local_path is not None:
+            path = Path(entry.local_path)
+            captured[path] = (captured.get(path, False) or entry.version is not None
+                              or entry.availability_state == "available")
+    observed = tuple(path for path, present in captured.items() if present)
     registered = {}
     for option in result.files.items().values():
         path = Path(option.path())
@@ -155,7 +152,7 @@ def register_declared_result_files(result, declarations, manifest):
     annotations = (annotate(result, observed, declarations) if annotate is not None
                    else match_result_declarations(directory, declarations, captured))
     for path, declaration in annotations:
-        if declaration.optional and path not in observed_paths and path not in registered:
+        if declaration.optional and not captured.get(path) and path not in registered:
             continue
         file_type = declaration.type.lower() if declaration.type else None
         if file_type and file_type not in ResultFile.definitions:
