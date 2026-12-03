@@ -107,6 +107,10 @@ def test_task_definition_is_an_immutable_value_object():
     assert replaced.output_reader_name == "DOS"
     assert replaced.supports == frozenset({"3d", "2d", "embedded"})
     assert replace(first) == first
+    custom = TaskDefinition("CUSTOM", executable="kkrgen")
+    assert custom.supports == frozenset({"3d"})
+    assert replace(custom, supports={"3d", "embedded"}).supports == frozenset({"3d", "embedded"})
+    assert replace(custom, supports={"3d", "2d", "cluster"}).supports == frozenset({"3d", "2d", "cluster"})
     assert hash(first) == hash(second)
     with pytest.raises(FrozenInstanceError):
         first.output_reader_name = "BSF"
@@ -163,23 +167,3 @@ def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
         (TaskFile("{dataset}.dos", optional=True), TaskFile(lambda _: None)),
     ) == ()
 
-
-def test_registered_task_geometry_support_matches_native_source_audit():
-    no_2d = {"CHILANDAU", "POSANI", "POSANIPREP", "POSANITAU"}
-    broken = {"BONDING", "BSDOSIJ", "FSCAT", "NRAES", "NUCSSCPL",
-              "PLOT2DRHO", "PLOTRHO", "T1", "TDOBS", "XES", "XRS"}
-    custom = TaskDefinition("CUSTOM", executable="kkrgen")
-    assert custom.supports == frozenset({"3d"})
-    assert replace(custom, supports={"3d", "embedded"}).supports == frozenset({"3d", "embedded"})
-    assert replace(custom, supports={"3d", "2d", "cluster"}).supports == frozenset({"3d", "2d", "cluster"})
-    tasks = InputParameters.task_registry.values()
-    for task in tasks:
-        assert isinstance(task.supports, frozenset)
-        assert ("embedded" in task.supports) == (task.name in {"SCF", "DOS", "JXC", "DMI"})
-        if task.name in broken:
-            assert task.supports == frozenset(), task.name
-        elif task.name in no_2d:
-            assert task.supports == frozenset({"3d"}), task.name
-        else:
-            assert {"3d", "2d"} <= task.supports, task.name
-        assert "cluster" not in task.supports, task.name

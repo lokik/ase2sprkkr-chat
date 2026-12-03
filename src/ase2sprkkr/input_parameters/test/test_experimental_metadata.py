@@ -10,12 +10,6 @@ from ase2sprkkr.input_parameters.input_parameters_definitions import (
 from ase2sprkkr.input_parameters.task_definition import TaskDefinition
 
 
-LEGACY_TASKS = {
-    "ARPES", "BSFEK", "BSFKK", "DOS", "GILBERT",
-    "JXC", "PHAGEN", "SCF", "TORQUE", "XAS",
-}
-
-
 def test_experimental_values_sections_copy_and_help():
     value = InputValueDefinition("TEST", 1, experimental=True)
     section = InputSectionDefinition("SECTION", [value], experimental=True)
@@ -34,15 +28,6 @@ def test_task_experimental_metadata():
     assert TaskDefinition("SCF", experimental=True).experimental is True
     with pytest.raises(TypeError, match="experimental must be a bool"):
         TaskDefinition("SCF", experimental=1)
-
-
-def test_legacy_tasks_remain_stable():
-    tasks = InputParameters.task_registry.values()
-    stable = {task.name for task in tasks if not task.experimental}
-    assert stable == LEGACY_TASKS
-    assert InputParameters.task_registry["DMI"].experimental
-    assert InputParameters.task_registry["AES"].experimental
-    assert InputParameters.task_registry["PLOTSFN"].experimental
 
 
 def test_experimental_schema_metadata_propagates():

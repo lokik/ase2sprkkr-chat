@@ -23,6 +23,7 @@ def _run_with_modules(tmp_path, modules, script):
 
     env = os.environ.copy()
     env["XDG_CONFIG_HOME"] = str(config_root)
+    env.pop("ASE2SPRKKR_NO_USER_PROFILE", None)
     result = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)],
         env=env, capture_output=True, text=True, timeout=90,
@@ -123,10 +124,24 @@ def test_two_user_ipds_claiming_same_selector_are_error(tmp_path):
 
 
 @pytest.mark.smoke
-def test_user_preset_does_not_override_native_ipd(tmp_path):
+def test_user_presets_reuse_canonical_tasks_without_autodetection_ambiguity(tmp_path):
     _run_with_modules(
         tmp_path,
-        {"my_preset.py": _dos_override("MyDOSPreset", "MY_PRESET", preset=True)},
+        {
+            "my_preset.py": _dos_override("MyDOSPreset", "MY_PRESET", preset=True),
+            "myarpes.py": '''
+                from ase2sprkkr import InputParameters
+                def input_parameters_definition():
+                    definition = InputParameters.definition("ARPES").copy()
+                    definition["TAU"]["NKTAB"].default_value = 555
+                    return definition
+            ''',
+            "myscf.py": '''
+                from ase2sprkkr import InputParameters
+                def input_parameters_definition():
+                    return InputParameters.definition("SCF").copy()
+            ''',
+        },
         f'''
         from ase2sprkkr.input_parameters.input_parameters import InputParameters
         from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
@@ -135,6 +150,19 @@ def test_user_preset_does_not_override_native_ipd(tmp_path):
         assert parsed.definition_name == "DOS"
         registry = InputParameters.input_parameters_registry
         assert registry["MY_PRESET"].is_derived_definition()
+
+        IP = InputParameters
+        arpes = IP.for_definition("MYARPES")
+        assert IP.create("MYARPES").TAU.NKTAB() == 555
+        assert arpes._definition is IP.definition("MYARPES")
+        assert arpes.task_name == "ARPES" and arpes.TAU.NKTAB() == 555
+        assert arpes.task_definition_required() is IP.task_registry["ARPES"]
+        assert IP.for_definition("MYSCF").task_definition_required() is IP.task_registry["SCF"]
+        assert not {{"MYARPES", "MYSCF"}} & set(IP.task_registry.names())
+        file = {str(EXAMPLES / "arpes.in")!r}
+        assert IP.from_file(file)._definition is IP.definition("ARPES")
+        parsed = registry.read_for_task(IP.task_registry["ARPES"], file, input_definition="MYARPES")
+        assert parsed._definition is IP.definition("MYARPES") and parsed.task_name == "ARPES"
         ''',
     )
 

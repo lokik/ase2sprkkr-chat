@@ -411,11 +411,22 @@ class TestDefinitions:
     @pytest.mark.filterwarnings("ignore:^Choose EMIN for the bottom of the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose integration bounds for the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
     def test_defaults(self, tmp_path):
-        for name in InputParameters.task_registry.names():
+        registry = InputParameters.input_parameters_registry
+        spec_names = {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}
+        names = InputParameters.task_registry.names()
+        canonical = {schema.name.upper() for schema in registry.iter_canonical_values()}
+        assert spec_names <= set(names) & canonical & set(registry.names())
+        for name in names:
             ip = InputParameters.for_task(name)
             ip.CONTROL.POTFIL = "Fe.pot"
             definition = ip._definition
             task = InputParameters.task_registry[name]
+            if name in spec_names:
+                assert ip.task_name == ip.requested_task_name == definition.display_name == name
+                assert definition is registry[name]
+                assert definition._task_definition is (None if name == "ARPES" else task)
+                assert task.input_parameters_definition_name == name
+                assert ip.TASK.TASK() == name and not ip.TASK.TASK.is_set()
             restored = pickle.loads(pickle.dumps(task))
             assert restored == task
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
