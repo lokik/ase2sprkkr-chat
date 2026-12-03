@@ -10,7 +10,7 @@ from kkrunner.files.availability import capture_local_manifest
 
 from ase2sprkkr.common.process_output_reader import ProcessExitError, ProcessOutputParser
 from ase2sprkkr.common.warnings import DataValidityError
-from ase2sprkkr.outputs import OutputOnlyResult, project_results
+from ase2sprkkr.outputs import OutputOnlyResult, TaskResult, project_results
 
 
 @pytest.fixture
@@ -159,3 +159,41 @@ def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
     assert "open" in result.output_values["output"].actions()
     output.write_text("different bytes")
     assert result.output_values["output"].actions() == ("open_unverified", "open_directory")
+
+def test_history_loading_restoration_policy(saved_run, monkeypatch):
+    manager, record, output = saved_run
+    content = output.read_bytes()
+    record.return_code = None
+
+    class Reader:
+        def read_from_file(self, filename, **kwargs):
+            result = TaskResult(None, None, output.parent, output_file=filename, task_name="SCF")
+            result.return_code = kwargs["return_code"]
+            return result
+
+    monkeypatch.setattr(project_results, "_reader_for_record", lambda *a, **kw: Reader())
+    result = project_results.load_project_result(manager, record.id)
+    assert result.return_code is None and result.run_record.state == RunState.FAILED
+    output.unlink()
+    with pytest.raises(project_results.ProjectResultUnavailableError, match="unavailable"):
+        project_results.load_project_result(manager, record.id)
+    assert manager.retrieve_calls == 0 and not output.exists()
+
+    def restore(value):
+        assert value is record
+        manager.retrieve_calls += 1
+        output.write_bytes(content)
+        return value
+
+    monkeypatch.setattr(manager, "retrieve_result_files", restore)
+    result = TaskResult.from_run(record.id, manager)
+    assert manager.retrieve_calls == 1
+    assert result.run_record is record and result.return_code is None
+    assert output.read_bytes() == content
+
+    record.files = FileManifest.from_declarations(directory=output.parent, output_file=output)
+    for present in (True, False):
+        if not present:
+            output.unlink()
+        with pytest.raises(project_results.ProjectResultUnavailableError, match="unavailable"):
+            project_results.load_project_result(manager, record.id)
