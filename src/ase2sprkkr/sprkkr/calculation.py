@@ -525,17 +525,16 @@ class CalculationPlan:
                 self.input_parameters.task_definition_required(),
                 self.resolved_input, self.resolved_potential,
             )
-            if not isinstance(self.resolved_potential.potential, ClusterPotential):
-                preparation.resolve_empty_spheres(
-                    input_parameters=self.input_parameters,
-                    atoms=self.resolved_potential.atoms,
-                    empty_spheres=self.empty_spheres,
-                    default_empty_spheres=False,
+            if (not isinstance(self.resolved_potential.potential, ClusterPotential)
+                    and preparation.resolve_empty_spheres(
+                        input_parameters=self.input_parameters,
+                        atoms=self.resolved_potential.atoms,
+                        empty_spheres=self.empty_spheres,
+                        default_empty_spheres=False,
+                    ) and self.resolved_input.write):
+                self.input_parameters.set_from_atoms(
+                    self.resolved_potential.atoms if self.resolved_potential.potential is not None else None
                 )
-                if self.resolved_input.write and self.empty_spheres:
-                    self.input_parameters.set_from_atoms(
-                        self.resolved_potential.atoms if self.resolved_potential.potential is not None else None
-                    )
             opened_input = self.files.open(self.input_plan)
             if self.cluster_plan is not None:
                 preparation.write_cluster_potentials(
