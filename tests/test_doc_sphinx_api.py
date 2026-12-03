@@ -26,26 +26,19 @@ def _skip_member():
     return namespace["skip_member"]
 
 
-def test_skip_non_callable_cached_descriptor():
+def test_skip_non_callable_descriptors_and_external_methods():
     from types import SimpleNamespace
 
     skip = _skip_member()
-    descriptor = SimpleNamespace(__module__="ase2sprkkr.common.decorators")
-    assert skip(None, "method", "_validate_grammar", descriptor, False, {}) is True
-    assert skip(None, "attribute", "BaseString._validate_grammar", descriptor, False, {}) is True
-    assert skip(None, "attribute", "CubicSpline", descriptor, False, {}) is True
-
-
-def test_skip_external_inherited_library_methods():
-    from types import SimpleNamespace
-
-    skip = _skip_member()
-    matplotlib_set = SimpleNamespace(__module__="matplotlib.artist")
-    scipy_method = SimpleNamespace(__module__="scipy.interpolate")
-    own_method = SimpleNamespace(__module__="ase2sprkkr.gui.k_path")
-    assert skip(None, "method", "set", matplotlib_set, False, {}) is True
-    assert skip(None, "method", "spline", scipy_method, False, {}) is True
-    assert skip(None, "method", "draw", own_method, False, {}) is False
+    for kind, name, module, expected in (
+        ("method", "_validate_grammar", "ase2sprkkr.common.decorators", True),
+        ("attribute", "BaseString._validate_grammar", "ase2sprkkr.common.decorators", True),
+        ("attribute", "CubicSpline", "ase2sprkkr.common.decorators", True),
+        ("method", "set", "matplotlib.artist", True),
+        ("method", "spline", "scipy.interpolate", True),
+        ("method", "draw", "ase2sprkkr.gui.k_path", False),
+    ):
+        assert skip(None, kind, name, SimpleNamespace(__module__=module), False, {}) is expected
 
 
 @pytest.mark.parametrize("class_name", ("Arrow3D", "BaseString"))

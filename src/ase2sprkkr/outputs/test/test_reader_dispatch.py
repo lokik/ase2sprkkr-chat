@@ -55,10 +55,15 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
 
     output = tmp_path / "Fe2_SPLEED.out"
     inp = tmp_path / "Fe2_SPLEED.inp"
-    output.write_bytes(
-        b"TASK = NONE\nFILES:\n\n potential : Fe2.pot\n"
-        b" DOS : Fe2_SPLEED_SPLEED.dos\n\n"
-    )
+    native = (b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n"
+              b"FILES:\n potential : Fe2.pot\n DOS : Fe2_SPLEED_SPLEED.dos\n\n")
+    output.write_bytes(native + b"********************\nSpin polarised LEED\n********************\n")
+    assert reader_registry.detect(output) == "SPLEED"
+    from ..readers.spleed import SpleedOutputReader, SpleedOutputParser
+    assert reader_registry.class_for_task_name("SPLEED") is SpleedOutputReader
+    assert SpleedOutputReader.parser_class is SpleedOutputParser
+    assert not SpleedOutputReader.matches_output(native.split(b"FILES:")[0])
+    output.write_bytes(native)
 
     from ..task_result import OutputMatch
     from ..readers.dos import DosOutputReader
@@ -94,27 +99,8 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
         b"TASK = DOS\nFILES:\n\n DOS : x.dos\n\n"
     )
     assert reader_registry.detect(output) == "DOS"
-
-
-def test_builtin_legacy_output_fingerprints(tmp_path):
-    # Native SPLEED also lists a DOS artifact in FILES, but its task-specific
-    # section is decisive even when the generic TASK marker says NONE.
-    spleed = tmp_path / "spleed.out"
-    spleed.write_bytes(
-        b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n"
-        b"FILES:\n potential : Fe2.pot\n DOS : Fe2_SPLEED_SPLEED.dos\n\n"
-        b"********************\nSpin polarised LEED\n********************\n"
-    )
-    assert reader_registry.detect(spleed) == "SPLEED"
-    from ..readers.spleed import SpleedOutputReader
-    from ..readers.spleed import SpleedOutputParser
-    assert reader_registry.class_for_task_name("SPLEED") is SpleedOutputReader
-    assert SpleedOutputReader.parser_class is SpleedOutputParser
-    assert not SpleedOutputReader.matches_output(b" * KKRSPEC VERSION 9.7 *\nTASK = NONE\n")
-
-    unrelated = tmp_path / "unrelated.out"
-    unrelated.write_bytes(b"DOS: not part of a FILES section\n")
-    assert reader_registry.detect(unrelated) is None
+    output.write_bytes(b"DOS: not part of a FILES section\n")
+    assert reader_registry.detect(output, input_candidates=()) is None
     assert reader_registry.class_for_task_name("definitely_missing_reader") is DefaultOutputReader
 
 

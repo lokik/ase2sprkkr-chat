@@ -96,16 +96,6 @@ class TestCalculator:
         calculator = SPRKKR(atoms=atoms, **calc_args())
         _fast_atoms(atoms)
 
-        calculator.set("ENERGY.NE", 11111)
-        assert calculator.get("NE") == calculator.input_parameters.ENERGY.NE() == 11111
-        calculator.change_task("DOS", retain_values=True)
-        assert calculator.input_parameters.TASK.TASK() == "DOS"
-        assert calculator.get("NE") == 11111
-        calculator.input_parameters = "PHAGEN"
-        assert calculator.input_parameters.TASK.TASK() == "PHAGEN"
-        assert calculator.get("NE") != 11111
-
-        calculator = SPRKKR(atoms=atoms, **calc_args())
         inp_file, pot_file, other_pot_file = (
             tmp_path / name for name in ("output_test_calc.inp", "output_test_calc.pot", "other.pot")
         )

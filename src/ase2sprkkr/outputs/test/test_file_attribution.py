@@ -75,6 +75,38 @@ def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
         assert option.attribution is (FileAttribution.VERIFIED if digest else FileAttribution.LIKELY)
         if digest:
             assert option.attribution_evidence == "run_manifest_digest"
+    if digest is True and registered:
+        from ase2sprkkr.common.configuration_transaction import ConfigurationTransaction
+        new = tmp_path / "new.dat"
+        new.write_text("unrelated")
+        observed = FileVersion.capture(path, digest=False)
+        option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
+        assert option.is_current()
+        assert result.files.add_file(option.name, str(path)) is option
+        option.set(path.name)
+        assert option.observed_version is observed
+
+        def change():
+            # A section mutation calls stage(), not OutputFileOption.set().
+            result.files.set({"saved": str(new)})
+            assert option.path() == str(new)
+            assert option.recorded_version is None
+            assert option.observed_version is None
+            assert not option.is_current()
+            with pytest.raises(OSError, match="Result file"):
+                option.require_current()
+
+        with pytest.raises(RuntimeError, match="rollback"):
+            with ConfigurationTransaction(result.files):
+                change()
+                raise RuntimeError("rollback")
+        assert option.path() == str(path)
+        assert option.recorded_version is version
+        assert option.observed_version is observed
+        assert option.is_current()
+        change()
+        option.set(path.name)
+        assert option.recorded_version is version
     path.write_text("overwritten")
     assert not result.file_is_current(path)
     with pytest.raises(OSError, match="Result file"):
@@ -195,44 +227,3 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
         monkeypatch.setattr(result_options, "read_plottable_file", lambda *a, **kw: SimpleNamespace())
         with pytest.raises(ValueError, match="NeXus export is unavailable"):
             option.export_nexus(destination)
-
-
-def test_historical_evidence_follows_transactional_path_changes(tmp_path):
-    from ase2sprkkr.common.configuration_transaction import ConfigurationTransaction
-
-    old, new = tmp_path / "old.dat", tmp_path / "new.dat"
-    old.write_text("original")
-    new.write_text("unrelated")
-    version = FileVersion.capture(old, strict=True)
-    observed = FileVersion.capture(old, digest=False)
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    result.run_record = SimpleNamespace(files=FileManifest(
-        outputs=OutputFiles(declarations=None, members=(FileEntry(old, version=version),),
-                            captured_at="2026-11-22T00:00:00+00:00"),
-    ))
-    option = result.files.add_file("curve", old)
-    option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
-    assert option.is_current()
-    assert result.files.add_file(option.name, str(old)) is option
-    option.set(old.name)
-    assert option.observed_version is observed
-
-    def change():
-        # A section mutation calls stage(), not OutputFileOption.set().
-        result.files.set({"curve": str(new)})
-        assert option.path() == str(new)
-        assert option.recorded_version is None
-        assert option.observed_version is None
-        assert not option.is_current()
-        with pytest.raises(OSError, match="Result file"):
-            option.require_current()
-
-    with pytest.raises(RuntimeError, match="rollback"):
-        with ConfigurationTransaction(result.files):
-            change()
-            raise RuntimeError("rollback")
-    assert option.path() == str(old)
-    assert option.recorded_version is version
-    assert option.observed_version is observed
-    assert option.is_current()
-    change()
