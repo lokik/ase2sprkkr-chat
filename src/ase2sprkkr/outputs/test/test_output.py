@@ -5,7 +5,6 @@ from pathlib import Path
 from shutil import copyfile
 
 import pytest
-from ase.build import bulk
 
 from ...common.file_utils import FilePath, filename_from_file
 from ...common.process_output_reader import AsyncioFileReader
@@ -13,7 +12,6 @@ from ...common.options import Option
 from ...input_parameters.input_parameters import InputParameters
 from ...result_files.definitions.sfn import SFNResultFile
 from ...result_files import ResultFile
-from ...potentials.potentials import Potential
 from ..readers.bsf import BsfResult
 from ..readers.dos import DosResult
 from ..readers.jxc import (
@@ -111,63 +109,12 @@ class TestOutput:
         assert values["Data"].data() is result
         assert values["potential"] is result.files["potential"]
 
-    def test_scf_sfn(self, tmp_path, monkeypatch):
-        fullpot = ScfResult(None, None, tmp_path)
-        expected_filename = os.path.join(tmp_path, "shape.sfn")
-        # File actions are exposed only for existing files. Parsing itself is
-        # mocked below; the fixture still needs a real path to be actionable.
-        with open(expected_filename, "wb") as fixture:
-            fixture.write(b"SFN fixture")
-        fullpot.files.add_file("SFN", "shape.sfn")
-
-        from types import SimpleNamespace
-        calls = []
-        actions = ("cell", "periodic", "shape", "slice", "radial")
-        parsed = SimpleNamespace(**{
-            f"plot_{action}": lambda action=action: calls.append(action)
-            for action in actions
-        })
-
-        def parse_sfn(filename, **kwargs):
-            assert filename == expected_filename
-            assert kwargs == {"try_only": "sfn", "potential": None, "potential_source": fullpot}
-            return parsed
-
-        monkeypatch.setattr(ResultFile, "from_file", parse_sfn)
-
-        assert fullpot.sfn_filename == expected_filename
-        assert fullpot.sfn is parsed
-        assert fullpot.output_values["SFN"] is fullpot.files["SFN"]
-        assert fullpot.files["SFN"].file_type == "sfn"
-        assert fullpot.files["SFN"].display_name == "Shape functions (SFN)"
-        assert fullpot.files["SFN"].actions() == (
-            "open",
-            "open_directory",
-            "copy_to",
-            "plot",
-            "plot_cell",
-            "plot_periodic",
-            "plot_shape",
-            "plot_slice",
-            "plot_radial",
-        )
-        for action in actions:
-            getattr(fullpot.files["SFN"], f"plot_{action}")()
-        assert calls == list(actions)
-
-        asa = ScfResult(None, None, tmp_path)
-        assert asa.sfn_filename is None
-        assert asa.sfn is None
-        assert "SFN" not in asa.output_values
-
     def test_output_files_prefer_existing_result_potential(self, tmp_path):
         result = ScfResult(None, None, tmp_path)
         old_potential = tmp_path / "Fe.pot"
         new_potential = tmp_path / "Fe.pot_new"
-        old_potential.write_text("old")
+        copyfile(EXAMPLES.parents[1] / "potentials" / "examples" / "FePt.new.pot", old_potential)
         result.files.add_file("potential", old_potential.name)
-        atoms = bulk("Cu")
-        Potential.from_atoms(atoms).save_to_file(old_potential)
         start_potential = result.any_potential
         assert start_potential.original_filename == str(old_potential)
         copyfile(old_potential, new_potential)
@@ -183,9 +130,21 @@ class TestOutput:
         assert parsed.potential is potential
         assert parsed.potential_filename == str(new_potential)
 
+        from ..result_loader import ResultLoader
+        standalone = result.atoms
+        assert result.calculator.potential is potential
+        assert result.calculator.atoms is standalone
+        loader = ResultLoader()
+        assert result.get_atoms(loader=loader) is standalone
+        other = ScfResult(None, None, tmp_path)
+        other.files.add_file("converged", new_potential)
+        cached = other.get_atoms(loader=loader)
+        assert str(cached.symbols) == str(standalone.symbols)
+        assert other.atoms is cached and other.get_atoms(loader=loader) is cached
+
 
     @pytest.mark.parametrize("generated", [True, False])
-    def test_scf_parser_registers_reported_sfn(self, tmp_path, generated):
+    def test_scf_parser_registers_reported_sfn(self, tmp_path, generated, monkeypatch):
         output = EXAMPLES / "Fe2Al_SCF.out"
         if not generated:
             content = output.read_bytes()
@@ -206,8 +165,34 @@ class TestOutput:
         assert result.files["SFN"].file_type == "sfn"
         assert result.sfn_generated is generated
         if generated:
+            read = ResultFile.from_file
+            parsed = None
+            def parse_sfn(filename, **kwargs):
+                nonlocal parsed
+                assert filename == result.sfn_filename
+                assert kwargs == {"try_only": "sfn", "potential": None, "potential_source": result}
+                if parsed is None:
+                    parsed = read(filename, **kwargs)
+                return parsed
+            monkeypatch.setattr(ResultFile, "from_file", parse_sfn)
             assert isinstance(result.sfn, SFNResultFile)
-            assert result.sfn.nm == 2
+            assert result.sfn.nm == 2 and result.sfn is parsed
+            option = result.files["SFN"]
+            assert result.output_values["SFN"] is option
+            assert option.display_name == "Shape functions (SFN)"
+            actions = ("cell", "periodic", "shape", "slice", "radial")
+            assert option.actions() == ("open", "open_directory", "copy_to", "plot",
+                                        *(f"plot_{action}" for action in actions))
+            calls = []
+            for action in actions:
+                monkeypatch.setattr(SFNResultFile, f"plot_{action}",
+                                    lambda self, action=action: calls.append(action))
+                getattr(option, f"plot_{action}")()
+            assert calls == list(actions)
+
+            asa = ScfResult(None, None, tmp_path)
+            assert asa.sfn_filename is None and asa.sfn is None
+            assert "SFN" not in asa.output_values
 
     @pytest.mark.parametrize("result_class, name, suffix, accessor, display, info", [
         (DosResult, "DOS", "dos", "dos", "Density of states (DOS)",

@@ -70,6 +70,7 @@ def test_task_definition_requires_schema_name(schema, error, message):
         ({"executable": "   "}, ValueError, "executable must not be empty"),
         ({"mpi": "banana"}, TypeError, "mpi must be a bool"),
         ({"mpi": 1}, TypeError, "mpi must be a bool"),
+        ({"experimental": 1}, TypeError, "experimental must be a bool"),
         ({"supports": "3d"}, TypeError, "supports must be an iterable"),
         ({"supports": 1}, TypeError, "supports must be an iterable"),
         ({"supports": {"0d"}}, ValueError, "Unknown system kind"),
@@ -103,6 +104,7 @@ def test_task_definition_is_an_immutable_value_object():
     assert first.input_parameters_definition_name == first.name == first.output_reader_name == "SCF"
     assert first.executable == " KkrScf "
     assert first == second
+    assert first.experimental is False and replace(first, experimental=True).experimental is True
     replaced = replace(first, output_reader_name="DOS")
     assert replaced.output_reader_name == "DOS"
     assert replaced.supports == frozenset({"3d", "2d", "embedded"})

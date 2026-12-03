@@ -149,6 +149,18 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
 
     monkeypatch.setattr(ClusterPotential, "from_file", classmethod(remember))
     assert isinstance(result.start_potential, ClusterPotential)
+    potential = result.start_potential
+    assert potential.atoms.embedding_host is potential.host
+    parameters = InputParameters.for_task("SCF")
+    parameters.CONTROL.POTFIL = "host.pot"
+    parameters.CONTROL.POTFIL_CLU = "cluster.pot"
+    parameters.CONTROL.CLUTYPE.clear()
+    path = tmp_path / "embedded.inp"
+    parameters.save_to_file(path, atoms=potential.atoms)
+    reread = InputParameters.from_file(path)
+    assert reread.CONTROL.CLUTYPE() == "embedded"
+    assert reread.TAU.NKTAB.is_set()
+    assert parameters.CONTROL.POTFIL() == "host.pot"
     assert result.get_atoms(loader=ResultLoader()) is result.atoms
     assert result.potential is parsed[-1]
     assert result.potential.host is result.start_potential.host
@@ -219,25 +231,6 @@ def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path):
     (tmp_path / "cluster.pot").touch()
     with pytest.raises(OSError, match="host.pot"):
         _ = result.start_potential
-
-
-def test_saving_existing_embedded_result_derives_native_settings(tmp_path, embedded_scf_result):
-    # The SCF result now resolves the cluster and host itself; preparation no
-    # longer exposes a separate load_existing_potential_input helper.
-    potential = embedded_scf_result.start_potential
-    assert potential.atoms.embedding_host is potential.host
-
-    parameters = InputParameters.for_task("SCF")
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.POTFIL_CLU = "cluster.pot"
-    parameters.CONTROL.CLUTYPE.clear()
-    path = tmp_path / "embedded.inp"
-    parameters.save_to_file(path, atoms=potential.atoms)
-
-    reread = InputParameters.from_file(path)
-    assert reread.CONTROL.CLUTYPE() == "embedded"
-    assert reread.TAU.NKTAB.is_set()
-    assert parameters.CONTROL.POTFIL() == "host.pot"
 
 
 def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embedded_scf_result):
@@ -336,27 +329,6 @@ def test_registered_scf_output_never_replaces_start_potential(
     assert result.start_potential_filename == start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
     result.input_parameters = None
     assert result.potential_filename == str(output)
-
-
-def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
-    """The loader changes only parse reuse, not the reconstructed structure."""
-    from ..result_loader import ResultLoader
-
-    potential = tmp_path / "FePt.pot"
-    copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", potential)
-    result = ScfResult(None, None, tmp_path)
-    result.files.add_file("converged", potential)
-
-    standalone = result.atoms
-    assert result.calculator.potential is result.potential
-    assert result.calculator.atoms is standalone
-    loader = ResultLoader()
-    assert result.get_atoms(loader=loader) is standalone
-    other = ScfResult(None, None, tmp_path)
-    other.files.add_file("converged", potential)
-    cached = other.get_atoms(loader=loader)
-    assert str(cached.symbols) == str(standalone.symbols)
-    assert other.atoms is cached and other.get_atoms(loader=loader) is cached
 
 
 @pytest.mark.parametrize("changed", ("potential", "host", "host_before", "direct"))
