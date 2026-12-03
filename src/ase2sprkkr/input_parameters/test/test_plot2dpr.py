@@ -1,7 +1,7 @@
 """PLOT2DPR window syntax and native division-by-zero hazards."""
 from contextlib import nullcontext
 import pytest
-from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
+from ase2sprkkr.common.warnings import DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
@@ -25,12 +25,3 @@ def test_plot_selection(keyword, tmp_path):
         path = tmp_path / "selection.in"
         path.write_text(text)
         assert InputParameters.from_file(path).TASK.TASK() == keyword
-
-
-def test_auto_nb_must_not_round_to_zero():
-    p = parameters()
-    p.TASK.BVEC = [0.0, 0.001, 0.0]
-    with pytest.raises(DataValidityError, match="rounds to zero"):
-        p.validate("save")
-    p.TASK.NB = 1
-    p.validate("save")

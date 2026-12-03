@@ -19,8 +19,19 @@ from ...common.warnings import DataValidityError, DataValidityErrors
     ("AIPES", {"ENERGY.EWORK_EV": 5., "SPEC_PH.EPHOT": 1253.6}),
     ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
     ("T1", {"ENERGY.ImE": .01}),
-    ("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., 1., 0.],
-                  "DVEC": [-1., 0., 0.], "NA": 60, "NB": 20}),
+    ("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
+                  "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1}),
+    ("CLXPS", {"ANGRES": True, "ANGQ0": [0., 0.], "ANGE0": [90., 0.],
+               "ANGK0": [45., 0.], "CL": "4F", "ENERGY.NE": 18}),
+    ("EKREL", {"NKDIR": 1, "KA1": [0., 0., 0.], "KE1": [1., 0., 0.]}),
+    ("EKREL", {"F-SURF": True, "ESLICE": .5}),
+    ("VBPES", {"GEOMETRY": 3, "TETPH": 45., "PHIPH": 90., "ImEFIN": .02}),
+    ("STONER", {"ENERGY.EMINEV": 0., "ENERGY.EMAXEV": 0., "SITES.NL": [3]}),
+    ("MEPLOT", {"IPRINT": 3, "NEPHOT": 1, "EPHOT": 150., "NONMAG": True}),
+    pytest.param("MECHECK", {"PRINT": 3, "ERYDI": [-.1, .02], "ERYDF": [.9, .03],
+                              "ITSEL": 2, "NONMAG": True},
+                 marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
+    ("WFPLOT", {"PRINT": 3, "ENERGY.EMINEV": 2.}),
     *(("PLOTPRS", {"MODE.MODE": mode, "CONTROL.SFNFIL": "custom.sfn"})
       for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
     *(("DOS", {"MODE.MODE": mode, "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.})
@@ -44,6 +55,11 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
+    if task in ("MEPLOT", "MECHECK", "WFPLOT"):
+        print_key = "IPRINT" if task == "MEPLOT" else "PRINT"
+        p.CONTROL.PRINT = 2
+        assert p.TASK[print_key]() == 2
+        assert f"{print_key}=" not in p.TASK.to_string()
     p.set(values)
     if task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
         path = tmp_path / "options.in"
@@ -56,7 +72,8 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert parsed.task_name == task
     else:
         strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
-                          "FSCAT", "PSHIFT", "SOCPAR")
+                          "FSCAT", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
+                          "STONER", "MEPLOT", "MECHECK", "WFPLOT")
         text = p.to_string(validate=True) if strict else p.to_string()
         parsed = p._definition.read_from_string(text)
     if task in ("AES", "APS", "NRAES", "PLOT2DPR"):
@@ -93,7 +110,25 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.ENERGY.GRID = [0]
             parsed.validate("save")
     if task == "PLOT2DPR":
-        assert "NB=20" in text
+        assert "NB=1" in text
+    if task in ("CLXPS", "EKREL", "VBPES", "MECHECK"):
+        assert parsed.to_string() == text
+    if task == "CLXPS":
+        assert "ANGQ0=" in text and "ANGK0=" in text
+    if task == "EKREL":
+        assert (("KA1=" in text and "KE1=" in text) if "TASK.NKDIR" in values
+                else ("F-SURF" in text and "ESLICE=0.5" in text))
+    if task in ("MEPLOT", "MECHECK", "WFPLOT"):
+        assert parsed.CONTROL.PRINT() == 2 and f"\t{print_key}=3" in p.TASK.to_string()
+        if task != "WFPLOT":
+            assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
+        if task == "MEPLOT":
+            assert "NEPHOT=" not in text and "EPHOT=150.0" in text
+        elif task == "MECHECK":
+            assert "IPRINT" not in text
+        else:
+            assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
+            assert "\tEMIN=" not in text and "\tEMAX=" not in text
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
     if task == "CHILANDAU":
