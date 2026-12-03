@@ -1,6 +1,7 @@
 """Common GrammarTypes as numbers, strings etc."""
 
 import datetime
+from copy import deepcopy
 import numbers
 import pyparsing as pp
 from typing import Optional
@@ -263,7 +264,7 @@ class BaseRealWithUnits(Real):
     def _grammar(self, param_name):
         # The unit syntax is shared, but each caller owns its validation
         # and definition-specific parse actions.
-        return Forward(self._grammar_units(self.units))
+        return Forward(deepcopy(self._grammar_units(self.units)))
 
     def convert(self, value):
         if isinstance(value, unyt_quantity):
@@ -443,11 +444,11 @@ class Keyword(GrammarType):
     def _build_grammar(self):
         with generate_grammar():
             self._grammar = (
-                optional_quote
+                deepcopy(optional_quote)
                 + pp.MatchFirst(
                     (pp.CaselessKeyword(str(i)) for i in itertools.chain(self.keywords, self.aliases.keys()))
                 ).set_parse_action(self._parse_keyword_token)
-                + optional_quote
+                + deepcopy(optional_quote)
             )
 
     def _parse_keyword_token(self, tokens):
