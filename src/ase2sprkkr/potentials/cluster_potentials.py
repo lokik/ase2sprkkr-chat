@@ -157,16 +157,11 @@ class EmbeddedPotential(Potential):
         cluster._populate_from_atoms(atoms, title=title, scf_status=scf_status)
         return cluster
 
-    def synchronize_start(self):
-        """Refresh START geometry and occupations without replacing the potential."""
-        if self.atoms.sprkkr_scf.get("SCFSTATUS", "START") != "START":
-            raise ValueError("Only START CLUPOT supports in-place structural synchronization")
-        if (self.MESH_INFORMATION.DATA() is not None
-                or self["CORE STATES"].DATA() is not None
-                or any(len(self[name]) for name in ("POTENTIAL", "CHARGE", "MOMENTS",
-                                                    "VECTOR-POTENTIAL", "SELF-ENERGY"))):
-            raise ValueError("Cannot rebuild START CLUPOT with additional native data")
-        self._populate_from_atoms(self.atoms, scf_status="START")
+    def set_from_atoms(self, atoms=None):
+        """Regenerate the native serialization state from the authoritative atoms."""
+        if self["CORE STATES"].DATA():
+            raise ValueError("Cannot regenerate CLUPOT with uninterpreted CORE STATES")
+        self._populate_from_atoms(self.atoms if atoms is None else atoms)
 
     def _populate_from_atoms(self, atoms, *, title=None, scf_status=None):
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
@@ -295,7 +290,8 @@ class EmbeddedPotential(Potential):
             defaults=scf_values,
         )
         self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
-        self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
+        if title is not None:
+            self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
         site_rows = []
         shift_rows = []
@@ -332,6 +328,10 @@ class EmbeddedPotential(Potential):
             for at in types
         ]
 
+        self.MESH_INFORMATION.DATA = None
+        self.MESH_INFORMATION.FULLPOT = None
+        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"):
+            self[name].clear()
         if with_radial:
             if cluster_meshes:
                 self.MESH_INFORMATION.DATA = [
