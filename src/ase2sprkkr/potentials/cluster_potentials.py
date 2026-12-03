@@ -9,7 +9,7 @@ from ase.units import Bohr
 
 from .potential_base import Potential
 from .potentials import PeriodicPotential
-from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms
+from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms, translation_basis
 from ..sprkkr.io_data import ReadIoData, WriteIoData
 
 
@@ -18,8 +18,6 @@ def _host_potential(atoms):
     if not isinstance(host, PeriodicPotential):
         raise ValueError("Creating a CLUPOT requires sprkkr_embedding_host to be a host Potential")
     return host
-
-
 
 
 class EmbeddedPotential(Potential):
@@ -177,7 +175,19 @@ class EmbeddedPotential(Potential):
                 raise ValueError("Writing an iterating/converged CLUPOT requires complete radial data")
         with_radial = scf_status != "START"
 
-        shifted = any(np.linalg.norm(site.embedding.displacement) > 1e-10 for site in atoms.sites)
+        host_io = WriteIoData(reference)
+        originals = rows[:, 0]
+        if np.any((originals < 0) | (originals >= len(reference))):
+            raise ValueError("Invalid host-site index")
+        native_indices = host_io.site_numbers[originals] - 1
+        if host.LATTICE.SYSDIM() == "2D":
+            if np.any((native_indices < host.LATTICE.NQ_L()) |
+                      (native_indices >= len(reference) - host.LATTICE.NQ_R())):
+                raise ValueError("CLUPOT cannot embed a site in the semi-infinite bulk")
+        host_mesh_ids = host.OCCUPATION.DATA()["IMQ"][native_indices]
+        shifts = atoms.positions - reference.positions[originals] - rows[:, 1:] @ translation_basis(host)
+        shifted = np.any(np.linalg.norm(shifts, axis=1) > 1e-10)
+
         mesh_ids = {}
         cluster_meshes = []
         host_type_count = 0
@@ -187,17 +197,23 @@ class EmbeddedPotential(Potential):
             if host_types is None or host_mesh_data is None:
                 raise ValueError("Writing radial cluster data requires host TYPES and MESH INFORMATION")
             host_type_count = len(host_types)
-            mesh_lookup = {
-                mesh.signature: number
-                for number, mesh in host.MESH_INFORMATION.read_meshes().items()
-            }
-            for mesh in write_io_data.meshes.iter_unique():
+            host_meshes = host.MESH_INFORMATION.read_meshes()
+            site_mesh_ids = {}
+            for site, number in zip(atoms.sites, host_mesh_ids):
+                site_mesh_ids.setdefault(site.mesh, set()).add(int(number))
+            mesh_lookup = {}
+            for mesh, candidates in site_mesh_ids.items():
                 signature = mesh.signature
-                number = mesh_lookup.get(signature)
-                if number is None:
-                    number = len(host_mesh_data) + len(cluster_meshes) + 1
-                    cluster_meshes.append((number, mesh))
-                    mesh_lookup[signature] = number
+                # With NMCLU=0 CLUPOTRD uses the mesh of each original host
+                # site, irrespective of the explicit IMQCLU column.
+                if all(host_meshes[number].signature == signature for number in candidates):
+                    number = min(candidates)
+                else:
+                    number = mesh_lookup.get(signature)
+                    if number is None:
+                        number = len(host_mesh_data) + len(cluster_meshes) + 1
+                        cluster_meshes.append((number, mesh))
+                        mesh_lookup[signature] = number
                 mesh_ids[mesh] = number
         # CLUSYMMETRY assigns displaced meshes when reading START.
         nm = len(cluster_meshes) if with_radial else (n if shifted else 0)
@@ -224,38 +240,20 @@ class EmbeddedPotential(Potential):
         if self.LATTICE.SYSTYPE() is None:
             self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
-        site_rows = []
-        shift_rows = []
-        mag_rows = []
-        occ_rows = []
-        host_occupations = host.OCCUPATION.DATA()
-        host_io = WriteIoData(reference)
-        for i, (site, row) in enumerate(zip(atoms.sites, rows), 1):
-            original = int(row[0])
-            if not 0 <= original < len(reference):
-                raise ValueError(f"Host-site index {original} is invalid")
-            native_index = host_io.site_index_to_number(original) - 1
-            if host.LATTICE.SYSDIM() == "2D":
-                n_left = int(host.LATTICE.NQ_L())
-                n_right = int(host.LATTICE.NQ_R())
-                if native_index < n_left or native_index >= len(reference) - n_right:
-                    raise ValueError("CLUPOT cannot embed a site in the semi-infinite bulk")
-            x, y, z = atoms.positions[i - 1] / alat
-            site_rows.append((*map(int, row[1:6]), native_index + 1, x, y, z))
-            shift_rows.append(tuple(site.embedding.displacement / alat))
-            theta, phi = site.magnetisation
-            mag_rows.append((len(reference) + i, float(theta), float(phi)))
-            mesh = mesh_ids[site.mesh] if with_radial else int(host_occupations[native_index]["IMQ"])
-            components = tuple((types[t], float(fraction)) for t, fraction in site.occupation.items())
-            occ_rows.append((mesh, len(components), components))
-
-        self.SITES.DATA = site_rows
+        self.SITES.DATA = [(*map(int, row[1:]), int(number) + 1, *position)
+                           for row, number, position in zip(rows, native_indices, atoms.positions / alat)]
         forces = atoms.arrays.get("sprkkr_forces")
         self.FORCES.DATA = None if forces is None else list(map(tuple, forces))
-        self.SHIFTS.SHIFT = shifted
-        self.SHIFTS.DATA = shift_rows
+        self.SHIFTS.SHIFT = bool(shifted)
+        self.SHIFTS.DATA = list(map(tuple, shifts / alat))
+        self.MAGNETISATION_DIRECTION.DATA = [(len(reference) + i, *site.magnetisation)
+                                             for i, site in enumerate(atoms.sites, 1)]
+        occ_rows = []
+        for site, host_mesh in zip(atoms.sites, host_mesh_ids):
+            components = tuple((types[t], float(fraction)) for t, fraction in site.occupation.items())
+            occ_rows.append((mesh_ids[site.mesh] if with_radial else int(host_mesh),
+                             len(components), components))
         self.OCCUPATION.DATA = occ_rows
-        self.MAGNETISATION_DIRECTION.DATA = mag_rows
         self._atoms = atoms
         return super().set_from_atoms(atoms, write_io_data)
 

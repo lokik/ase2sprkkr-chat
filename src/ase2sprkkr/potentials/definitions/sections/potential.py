@@ -26,61 +26,67 @@ class RadialSections(AtomicTypePotentialSection):
     def _charge(self):
         return self.property_name == "charge"
 
+    def _depends_on(self):
+        return ["TYPES", "OCCUPATION"]
+
     def read_data(self, typ, block):
         super().read_data(typ, block)
         fp = block.FULLPOT
-        if fp.NFP() is None:
-            return
-        limit = fp.NLMFPT()
-        coefficients = {row.LM(): row.DATA() for row in fp.COEFFICIENTS.values()}
-        offset = 0 if self._charge else 1
-        if (len(coefficients) != len(fp.COEFFICIENTS)
-                or len(coefficients) + offset != fp.NFP()
-                or any(not 1 + offset <= lm <= limit for lm in coefficients)
-                or (self._charge and 1 not in coefficients)):
-            raise ValueError("Invalid FULLPOT NFP/LM records")
-        if typ.nlmfpt is not None and typ.nlmfpt != limit:
-            raise ValueError("POTENTIAL and CHARGE disagree on NLMFPT")
-        typ.nlmfpt = limit
-        getattr(typ, self.property_name).fullpot = coefficients
-
-    def write_data(self, typ, block, number):
         radial = getattr(typ, self.property_name)
+        if fp.NFP() is not None:
+            limit = fp.NLMFPT()
+            coefficients = {row.LM(): row.DATA() for row in fp.COEFFICIENTS.values()}
+            if len(coefficients) != len(fp.COEFFICIENTS) or len(coefficients) + (not self._charge) != fp.NFP():
+                raise ValueError("Invalid FULLPOT NFP/LM records")
+            if typ.nlmfpt is not None and typ.nlmfpt != limit:
+                raise ValueError("POTENTIAL and CHARGE disagree on NLMFPT")
+            typ.nlmfpt = limit
+            radial.fullpot = coefficients
+        self._validate_radial(typ, radial, writing=False)
+
+    def _validate_radial(self, typ, radial, *, writing):
         mesh = typ.mesh
         fullpot = self._container.SCF_INFO.FULLPOT()
-        cluster = self._definition.cluster
         if fullpot and mesh.fullpot is None:
             raise ValueError("FULLPOT radial data require FULLPOT mesh information")
         top = mesh.fullpot.jrcri if fullpot else len(mesh)
-        spherical = len(mesh) if cluster and self._charge else top
+        spherical = len(mesh) if self._definition.cluster and self._charge else top
         if radial.raw_value.shape != (2, spherical):
             raise ValueError(f"Invalid {self.property_name} radial array shape")
-        block.TYPE = number
-        block.DATA = radial.raw_value
+        coefficients = radial.fullpot
         if not fullpot:
-            if radial.fullpot is not None:
+            if coefficients is not None:
                 raise ValueError("FULLPOT radial data with FULLPOT disabled")
             return
-
-        coefficients = radial.fullpot
-        if coefficients is None or typ.nlmfpt is None:
+        if coefficients is None:
+            # The native reader also accepts old charge files without RHO2NS.
+            if self._charge and not writing:
+                return
             raise ValueError("Missing FULLPOT radial data")
         offset = 0 if self._charge else 1
         length = top if self._charge else top - mesh.fullpot.jrns + 1
-        if (any(not 1 + offset <= lm <= typ.nlmfpt or data.shape != (2, length)
-                for lm, data in coefficients.items())
+        if (typ.nlmfpt is None or any(not 1 + offset <= lm <= typ.nlmfpt or data.shape != (2, length)
+                                     for lm, data in coefficients.items())
                 or (self._charge and 1 not in coefficients)):
             raise ValueError("Invalid FULLPOT harmonic data")
-        if (typ.potential.fullpot is not None and typ.charge.fullpot is not None
+        if (typ.potential is not None and typ.charge is not None
+                and typ.potential.fullpot is not None and typ.charge.fullpot is not None
                 and typ.charge.fullpot.keys() != typ.potential.fullpot.keys() | {1}):
             raise ValueError("POTENTIAL and CHARGE disagree on active FULLPOT harmonics")
-        fp = block.FULLPOT
-        fp.NFP = len(coefficients) + offset
-        fp.NLMFPT = typ.nlmfpt
-        for lm, data in sorted(coefficients.items()):
-            row = fp.COEFFICIENTS.add()
-            row.LM = lm
-            row.DATA = data
+
+    def write_data(self, typ, block, number):
+        radial = getattr(typ, self.property_name)
+        self._validate_radial(typ, radial, writing=True)
+        block.TYPE = number
+        block.DATA = radial.raw_value
+        if radial.fullpot is not None:
+            fp = block.FULLPOT
+            fp.NFP = len(radial.fullpot) + (not self._charge)
+            fp.NLMFPT = typ.nlmfpt
+            for lm, data in sorted(radial.fullpot.items()):
+                row = fp.COEFFICIENTS.add()
+                row.LM = lm
+                row.DATA = data
 
 
 class PotentialsSection(RadialSections):

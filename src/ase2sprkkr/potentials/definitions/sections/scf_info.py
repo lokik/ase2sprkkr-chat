@@ -61,13 +61,13 @@ def scf_info_members(*, cluster=False):
     fields.extend([
         V("XC-POT", str, "VWN" if cluster else None, is_optional=not cluster),
         V("SCF-ALG", str, "BROYDEN" if cluster else None, is_optional=not cluster),
-        V("SCF-ITER", 0),
-        V("SCF-MIX", 0.2),
-        V("SCF-TOL", 1e-5),
-        V("RMSAVV", 999999.0),
-        V("RMSAVB", 999999.0),
-        V("EF", 0.0 if cluster else 999999.0),
-        V("VMTZ", 0.7),
+        V("SCF-ITER", 0, is_optional=not cluster),
+        V("SCF-MIX", 0.2, is_optional=not cluster),
+        V("SCF-TOL", 1e-5, is_optional=not cluster),
+        V("RMSAVV", 999999.0, is_optional=not cluster),
+        V("RMSAVB", 999999.0, is_optional=not cluster),
+        V("EF", 0.0 if cluster else 999999.0, is_optional=not cluster),
+        V("VMTZ", 0.7, is_optional=not cluster),
     ])
     if not cluster:
         fields.append(V("EWORK", float, is_optional=True))

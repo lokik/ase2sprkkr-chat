@@ -215,6 +215,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     import numpy as np
 
     host = _radial_host()
+    # Matching an unrelated host mesh is not enough to omit a cluster mesh.
+    host_meshes = host.MESH_INFORMATION.DATA().copy()
+    host_meshes[1] = (1e-6, 0.02, 2, 2.5, 3, 3.0)
+    host.MESH_INFORMATION.DATA = host_meshes
     native = _sample(mesh=True).replace("ORBPOL    NONE", "ORBPOL    BROOKS")
     native = native.replace(_section("CORE STATES"), _block("CORE STATES", 9,
                             "NCORE 2", "L ECORE", "0 -5.0D+02", "1 -3.1E+00",
@@ -273,7 +277,7 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     assert saved.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert saved.TYPES.DATA()[0]["TXT"] == "Fe"
     assert saved.GLOBAL_SYSTEM_PARAMETER.NMCLU() == (0 if fullpot else 1)
-    assert saved.OCCUPATION.DATA()[0]["IMQCLU"] == (6 if fullpot else 7)
+    assert saved.OCCUPATION.DATA()[0]["IMQCLU"] == (1 if fullpot else 7)
     if fullpot:
         assert saved.MESH_INFORMATION.DATA() is None
     else:

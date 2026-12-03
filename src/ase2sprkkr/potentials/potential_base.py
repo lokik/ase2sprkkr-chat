@@ -159,12 +159,7 @@ class Potential(PotentialScfState, ConfigurationFile):
         values = definition.parse_return(parsed[selected])
         potential = definition.result_class(definition=definition)
 
-        # Mirror RootConfigurationContainer.read_from_file(), without
-        # re-parsing the stream (and retaining parse-phase diagnostics).
-        with potential._mutation("parse") as (transaction, policy):
-            policy.add_semantic(parse_issues)
-            potential.stage_clear(transaction, check_required=False)
-            potential.stage(transaction, values, unknown="add")
+        potential._apply_parsed_values(values, parse_issues)
 
         potential._filename = filename_from_file(filename, None)
         if selected == "periodic":

@@ -14,13 +14,22 @@ class RadialValue:
         self._mesh = mesh
         self.fullpot = fullpot  # native LM -> two radial components, or None
 
+    def _coordinates(self):
+        if self._mesh.fullpot is None:
+            return self._mesh.coors
+        length = self._value.shape[-1]
+        if length > self._mesh.jrmt:
+            raise ValueError("FULLPOT outer panel coordinates are not stored in POTFIL")
+        return self._mesh.r1 * np.exp(self._mesh.dx * np.arange(length))
+
     @cached_property
     def interpolator(self):
         shape = self._value.shape[:-1]
+        coors = self._coordinates()
         if not shape:
-            return self._mesh.interpolator(self._value)
+            return self._mesh.interpolator_for_coors(coors, self._value)
 
-        inters = [self._mesh.interpolator(row)
+        inters = [self._mesh.interpolator_for_coors(coors, row)
                   for row in self._value.reshape(-1, self._value.shape[-1])]
 
         def multiinter(x):
@@ -39,16 +48,11 @@ class RadialValue:
         if not self._mesh:
             self._mesh = mesh
             return
-        if self.fullpot is not None and _equivalent_meshes(self._mesh, mesh):
-            # Equivalent meshes must not interpolate away numerical precision,
-            # especially when copying a native non-spherical potential.
-            self._mesh = mesh
-            return
-        if self.fullpot is not None:
-            raise ValueError(
-                "Non-spherical FULLPOT data cannot be remeshed: "
-                "the native coefficients must remain on their original mesh"
-            )
+        if self.fullpot is not None or self._mesh.fullpot is not None:
+            if _equivalent_meshes(self._mesh, mesh):
+                self._mesh = mesh
+                return
+            raise ValueError("FULLPOT data cannot be remeshed without native panel coordinates")
         value = self.interpolate(mesh.coors)
         self._mesh = mesh
         self._value = value
@@ -171,4 +175,4 @@ class RadialPotential(RadialValue):
 
     @property
     def zr(self):
-        return self.z / self._mesh.coors
+        return self.z / self._coordinates()
