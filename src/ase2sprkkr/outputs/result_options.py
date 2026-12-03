@@ -282,6 +282,10 @@ class OutputFileOption(OutputOption):
             return self._definition.file_type
         return extension if extension in ResultFile.definitions else None
 
+    @file_type.setter
+    def file_type(self, value):
+        self._definition.file_type = value
+
     def definition(self):
         return ResultFile.definitions[self.file_type]
 
@@ -450,7 +454,7 @@ class OutputFilesSection(Section):
             option = self[name]
             option.set(filename)
             if file_type is not None:
-                option._definition.file_type = file_type
+                option.file_type = file_type
             return option
         definition = ResultFileDefinition(name, file_type)
         definition.added_to_container(self._definition)
@@ -458,12 +462,6 @@ class OutputFilesSection(Section):
         option = definition.create_object(self)
         option.set(filename)
         self._add(option)
-        return option
-
-    def set_file_type(self, name, file_type):
-        """Set the parser type for an already registered output file."""
-        option = self[name]
-        option._definition.file_type = file_type
         return option
 
 
