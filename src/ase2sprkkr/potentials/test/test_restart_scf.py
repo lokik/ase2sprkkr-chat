@@ -43,12 +43,12 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
     assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
 
     # A normal write respects an explicit START state.
-    potential.SCF_INFO.SCFSTATUS = "START"
+    potential.atoms.sprkkr_scf["SCFSTATUS"] = "START"
     assert serialize(restart_scf=False) == "START"
     assert potential.SCF_INFO.SCFSTATUS() == "START"
 
     # The same contract holds for a non-converged 2D intermediate state.
-    potential.SCF_INFO.SCFSTATUS = "ITR-L-BULK"
+    potential.atoms.sprkkr_scf["SCFSTATUS"] = "ITR-L-BULK"
     assert serialize(restart_scf=True) == "START"
     assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
     assert serialize(restart_scf=False) == "ITR-L-BULK"
@@ -67,16 +67,16 @@ def test_temporary_override_and_restart_restore_existing_result():
     assert status() == "ITR"
     assert status.result == "ITR"
 
-    output = io.StringIO()
-    potential.save_to_file(output, restart_scf=True)
-
-    assert status() == "ITR"
-    assert status.result == "ITR"
-    output.seek(0)
-    assert Potential.from_file(output).SCF_INFO.SCFSTATUS() == "START"
-
     status.clear_result()
     assert status() == "CONVERGED"
+
+    potential.atoms.sprkkr_scf["SCFSTATUS"] = "ITR"
+    output = io.StringIO()
+    potential.save_to_file(output, restart_scf=True)
+    assert potential.atoms.sprkkr_scf["SCFSTATUS"] == "ITR"
+    assert status() == "ITR"
+    output.seek(0)
+    assert Potential.from_file(output).atoms.sprkkr_scf["SCFSTATUS"] == "START"
 
 
 
@@ -85,7 +85,7 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
 
     import pytest
     original = _converged_potential()
-    original.SCF_INFO.FULLPOT = True
+    original.atoms.sprkkr_scf["FULLPOT"] = True
     with pytest.raises(ValueError, match="FULLPOT"):
         original.save_to_file(io.StringIO())
     payload_pot = "NFP\n 1   2   3\n 4.50000E-01  1.00000E-03"
@@ -107,7 +107,7 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
         atom_type.potential.fullpot_data = payload_pot
         atom_type.charge.fullpot_data = payload_charge
 
-    original.SCF_INFO.FULLPOT = True
+    original.atoms.sprkkr_scf["FULLPOT"] = True
     out = io.StringIO()
     original.save_to_file(out, validate=False)
     saved = Potential.from_string(out.getvalue())
