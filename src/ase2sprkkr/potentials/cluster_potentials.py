@@ -333,7 +333,8 @@ class EmbeddedPotential(Potential):
             occ_rows.append((mesh, len(components), tuple(components)))
 
         self.SITES.DATA = site_rows
-        self.FORCES.DATA = atoms.arrays.get("sprkkr_forces")
+        forces = atoms.arrays.get("sprkkr_forces")
+        self.FORCES.DATA = None if forces is None else list(map(tuple, forces))
         self.SHIFTS.SHIFT = shifted
         self.SHIFTS.DATA = shift_rows
         self.OCCUPATION.DATA = occ_rows
