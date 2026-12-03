@@ -14,7 +14,8 @@ def test_manifest_captures_native_files_and_preserves_original_version(tmp_path,
     inputs = {"run.inp", "start.pot"}
     outputs = {"start.pot_new", "run_DOS.dos"}
     result = TaskResult(None, None, tmp_path, output_file=out, task_name="SCF")
-    for role, name in (("input", "run.inp"), ("potential", "start.pot"),
+    for role, name in (("input_alias", "run.inp"), ("potential_alias", "start.pot"),
+                       ("input", "run.inp"), ("potential", "start.pot"),
                        ("converged", "start.pot_new"), ("DOS", "run_DOS.dos"),
                        ("spectrum", "spectrum[1].dos")):
         result.files.add_file(role, name)

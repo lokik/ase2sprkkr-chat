@@ -217,7 +217,11 @@ def import_declarations(result, parameters, declarations):
                 add_reference(absolute(filename), "output", optional=True)
 
     primary = None if result.input_file is None else os.fspath(result.input_file)
-    for name, option in result.files.items().items():
+    input_roles = {"input", "potential", "start_potential", "cluster_potential"}
+    native_roles = input_roles | {"sfn", "taudir", "tau_dir"}
+    # Recognize native roles before generic aliases, regardless of parser order.
+    for name, option in sorted(result.files.items().items(),
+                               key=lambda pair: str(pair[0]).casefold() not in native_roles):
         name = str(name).casefold()
         path = option.path()
         if name == "output":
@@ -227,7 +231,7 @@ def import_declarations(result, parameters, declarations):
                 primary = path
             if path == primary:
                 continue  # The named primary is already a declaration.
-        if name in {"input", "potential", "start_potential", "cluster_potential"}:
+        if name in input_roles:
             add_reference(path, "input", explicit=True)
         elif name == "sfn" and result.sfn_generated is not None:
             # Native evidence refines the task's provisional SFN cache role.
