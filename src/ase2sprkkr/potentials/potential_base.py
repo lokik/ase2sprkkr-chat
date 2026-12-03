@@ -232,7 +232,7 @@ class Potential(PotentialScfState, ConfigurationFile):
 
     @classmethod
     def from_atoms(cls, atoms):
-        """Select a native potential for the periodicity of an ASE structure."""
+        """Return or create the native potential attached to the structure."""
         from .potentials import PeriodicPotential
         from .cluster_potentials import EmbeddedPotential
 
@@ -252,9 +252,7 @@ class Potential(PotentialScfState, ConfigurationFile):
                         "EmbeddedPotential referencing its current host"
                     )
                 return cluster
-            cluster = EmbeddedPotential.from_atoms(atoms)
-            atoms._potential = cluster
-            return cluster
-        if atoms.has_potential():
-            return atoms.potential
-        return PeriodicPotential(atoms=atoms)
+            atoms._potential = EmbeddedPotential.from_atoms(atoms)
+        elif not atoms.has_potential():
+            atoms._potential = PeriodicPotential(atoms=atoms)
+        return atoms.potential
