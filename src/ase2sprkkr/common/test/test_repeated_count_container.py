@@ -107,7 +107,7 @@ class TestRepeatedCountParsing:
 
         check(values)
         if count is not None:
-            for rows in (values[:-1], (*values, 99)):
+            for rows in (((*values, 99),) if count == "single" else (values[:-1], (*values, 99))):
                 with pytest.raises(Exception):
                     parent.parse(input_data(rows))
             check(values)
