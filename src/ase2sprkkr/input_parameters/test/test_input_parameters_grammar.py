@@ -35,10 +35,16 @@ def test_input_parameters_definition():
     # Real sections exercise ordinary values, fixed values, reversed order,
     # optional blank lines, custom numeric/flag members, and multiline sections.
     # Indentation changes a native section header into custom values.
-    check_parse(
-        "ENERGY GRID={3} NE={300}\n\n    SITES NL=2",
-        {"ENERGY": {"GRID": as_array(3), "NE": as_array(300), "SITES": True, "NL": 2}},
-    )
+    for separator in ("\n\n", "\n    # comment\n", " # comment\n"):
+        energy = {"GRID": as_array(3), "NE": as_array(300)}
+        check_parse(
+            "ENERGY GRID={3} NE={300}" + separator + "    SITES NL=2",
+            {"ENERGY": {**energy, "SITES": True, "NL": 2}},
+        )
+        check_parse(
+            "ENERGY GRID={3} NE={300}" + separator + "SITES NL=2",
+            {"ENERGY": energy, "SITES": {"NL": 2}},
+        )
     for invalid in (
         "ENERGY GRID={1}", " ENERGY GRID={3}", "ENERGY Ime=0.5\n\nNE={5}",
         "ENERGY GRID={3} NE={300}\nSITES NL=2\nSITES NL=3",

@@ -111,6 +111,9 @@ class TestRepeatedCountParsing:
             for rows in (((*values, 99),) if count == "single" else (values[:-1], (*values, 99))):
                 with pytest.raises(Exception):
                     parent.parse(input_data(rows))
+            if count != "single" and len(values) > 1:
+                with pytest.raises(Exception):
+                    parent.parse(input_data(values * 2))
             check(values)
 
     def test_repeated_count_dependency_from_parent_section(self):
