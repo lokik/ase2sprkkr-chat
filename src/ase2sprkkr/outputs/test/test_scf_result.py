@@ -120,6 +120,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     from ...potentials.cluster_potentials import ClusterPotential
     from ...sprkkr.calculator import SPRKKR
     from ...sprkkr.executables import executables
+    from ..result_loader import ResultLoader
 
     result = embedded_scf_result
     _, error, return_code = ScfOutputParser().read_from_file(
@@ -148,6 +149,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
 
     monkeypatch.setattr(ClusterPotential, "from_file", classmethod(remember))
     assert isinstance(result.start_potential, ClusterPotential)
+    assert result.get_atoms(loader=ResultLoader()) is result.atoms
     assert result.potential is parsed[-1]
     assert result.potential.host is result.start_potential.host
     assert result.start_potential.SCF_INFO.SCFSTATUS() == "START"
@@ -302,6 +304,7 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.potential is selected.potential
     assert result.atoms is selected and result.get_atoms(loader=loader) is selected
+    assert result.start_potential.host is selected.embedding_host
     if expected == "CONVERGED":
         assert selected is not cached_atoms
         assert selected.potential is not raw
