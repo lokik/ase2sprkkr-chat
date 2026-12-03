@@ -304,7 +304,7 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
 
     selected = result.get_atoms(loader=loader)
     assert selected.potential.SCF_INFO.SCFSTATUS() == expected
-    assert selected.info["sprkkr_embedding_scf_status"] == expected
+    assert "sprkkr_embedding_scf_status" not in selected.info
     assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
