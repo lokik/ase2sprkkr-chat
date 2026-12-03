@@ -26,8 +26,8 @@ def prepared(tmp_path, monkeypatch, request):
         parameters.change_task("SPLEED")
     parameters.CONTROL.DATASET = "sample"
     parameters.CONTROL.POTFIL = "sample.pot"
-    for name in ("input_files", "output_files", "cache_files"):
-        monkeypatch.setattr(InputParameters, name, lambda self, directory: ())
+    monkeypatch.setattr(InputParameters, "file_declarations",
+                        lambda self, directory, *kinds: dict.fromkeys(kinds, ()))
     def read_result(output, error, **options):
         result = TaskResult(parameters, None, tmp_path, output_file=output,
                             input_file=options.get("input_file"))
@@ -134,8 +134,7 @@ def test_completion_releases_resources_and_attaches_provenance(tmp_path, prepare
             assert record.project_id == project.id
             task = prepared.input_parameters.task_name
             assert record.metadata["ase2sprkkr"] == {
-                **record.metadata["ase2sprkkr"], "task": task,
-                "input_definition": prepared.input_parameters.definition_name.upper(),
+                "task": task, "input_definition": prepared.input_parameters.definition_name,
                 "dataset": "sample", "profile": profile.name,
             }
             assert record.metadata["guy4ase"] == {"profile_name": "cluster"}
