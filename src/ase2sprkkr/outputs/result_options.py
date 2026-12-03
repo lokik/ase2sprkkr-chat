@@ -399,9 +399,9 @@ class OutputFileOption(OutputOption):
         source = self.path()
         if os.path.isdir(destination):
             destination = os.path.join(destination, os.path.basename(source))
-        if os.path.exists(destination) and os.path.samefile(source, destination):
-            raise shutil.SameFileError(f"{source!r} and {destination!r} are the same file")
         with atomic_writer(os.path.realpath(destination)) as target, self._verified_path() as source:
+            if os.path.exists(destination) and os.path.samefile(source, destination):
+                raise shutil.SameFileError(f"{source!r} and {destination!r} are the same file")
             with open(source, "rb") as stream:
                 shutil.copyfileobj(stream, target)
             target.flush()
