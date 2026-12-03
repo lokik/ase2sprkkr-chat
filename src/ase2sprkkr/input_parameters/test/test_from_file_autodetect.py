@@ -178,16 +178,8 @@ def test_autodetection_candidate_outcomes(monkeypatch):
     assert unrelated.calls == []
 
 
-@pytest.mark.parametrize("stream_type", (io.StringIO, io.BytesIO))
-def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type):
+def test_autodetection_preserves_source_and_reads_once(monkeypatch):
     from .. import input_parameters_definitions as mod
-
-    class CountedStream(stream_type):
-        calls = 0
-
-        def read(self, *args):
-            self.calls += 1
-            return super().read(*args)
 
     source = _EXAMPLES / "scf.in"
     text = source.read_text()
@@ -199,23 +191,30 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type)
         return original(value, mapping)
 
     monkeypatch.setattr(mod, "_scan_task_selectors", scan)
-    if stream_type is io.StringIO:
-        for parser, expected_scans in ((InputParametersDefinition, [text]),
-                                       (InputParameters.definition("SCF"), [])):
-            calls.clear()
-            parsed = parser.from_file(source)
-            assert parsed.original_filename == str(source)
-            assert parsed.definition_name == "SCF"
-            assert calls == expected_scans
+    for parser, expected_scans in ((InputParametersDefinition, [text]),
+                                   (InputParameters.definition("SCF"), [])):
+        calls.clear()
+        parsed = parser.from_file(source)
+        assert parsed.original_filename == str(source)
+        assert parsed.definition_name == "SCF"
+        assert calls == expected_scans
 
-    calls.clear()
-    stream = CountedStream(text if stream_type is io.StringIO else text.encode("utf-8"))
-    stream.name = "origin-from-stream.inp"
-    parsed = InputParameters.from_file(stream, allow_dangerous=True)
-    assert parsed.original_filename == stream.name
-    assert parsed.definition_name == "SCF"
-    assert stream.calls == 1
-    assert calls == [text]
+    for stream_type in (io.StringIO, io.BytesIO):
+        class CountedStream(stream_type):
+            calls = 0
+    
+            def read(self, *args):
+                self.calls += 1
+                return super().read(*args)
+
+        calls.clear()
+        stream = CountedStream(text if stream_type is io.StringIO else text.encode("utf-8"))
+        stream.name = "origin-from-stream.inp"
+        parsed = InputParameters.from_file(stream, allow_dangerous=True)
+        assert parsed.original_filename == stream.name
+        assert parsed.definition_name == "SCF"
+        assert stream.calls == 1
+        assert calls == [text]
 
     # An explicitly selected schema must not redispatch even on a different selector.
     from unittest.mock import Mock
