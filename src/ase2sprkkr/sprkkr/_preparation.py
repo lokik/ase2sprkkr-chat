@@ -629,6 +629,8 @@ def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_na
         cluster_to_write = cluster
         if cluster.atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START":
             cluster.synchronize_start()
+        else:
+            cluster.SCF_INFO._set_from_atoms(cluster.atoms, None)
     handle = files.open(cluster_plan)
     cluster_to_write.save_to_file(handle)
     if isinstance(handle, TemporaryNamedFile):
