@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ase2sprkkr.configuration import definition
+from ase2sprkkr.configuration_yaml import load_configuration_yaml, load_yaml_document, save_configuration_yaml
 from ase2sprkkr.profiles import ProfilesConfigurationContainer
 from ase2sprkkr.sprkkr.profile import (
     LaunchParameters, SPRKKRProfile, resolve_sprkkr_profile,
@@ -22,7 +23,7 @@ def fresh_config(monkeypatch):
     return definition.create_object()
 
 
-def test_named_ssh_profile_resolves_client_and_staging(monkeypatch):
+def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     configuration = fresh_config(monkeypatch)
     configuration.profiles.set({
         "cluster": {
@@ -31,20 +32,29 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch):
             "executable_dir": "/opt/sprkkr", "executable_suffix": "_v8",
             "local_root": "/home/user/work",
             "remote_root": "/scratch/user/work",
-            "ssh_options": ["-p", "2222"], "ssh_zstd": True,
-            "remote_python": ["python3"],
-            "input_sync": "missing", "output_sync": "always", "mpi": 16,
+            "ssh_options": ["-p", "2222", "-i", "/tmp/key file"], "ssh_zstd": True,
+            "remote_python": ["python3"], "detached": True,
+            "input_sync": "missing", "output_sync": "always", "mpi": ["srun", "-n", "8"],
         },
     })
-    profile = resolve_sprkkr_profile("cluster", configuration=configuration)
+    configuration.profiles.add("single").mpi.set(["srun"])
+    path = tmp_path / "config.yaml"
+    save_configuration_yaml(configuration, path)
+    data = load_yaml_document(path)["profiles"]["cluster"]
+    assert data["mpi"] == "srun -n 8"
+    assert data["ssh_options"] == "-p 2222 -i '/tmp/key file'"
+    loaded = fresh_config(monkeypatch)
+    load_configuration_yaml(loaded, path)
+    profile = resolve_sprkkr_profile("cluster", configuration=loaded)
+    assert profile.name == "cluster" and profile.detached and not SPRKKRProfile().detached
     assert profile.target == SshTarget(
-        "user@cluster", options=("-p", "2222"), compression="zstd",
+        "user@cluster", options=("-p", "2222", "-i", "/tmp/key file"), compression="zstd",
         python_command=("python3",),
     )
     assert profile.backend_config.name == "psij"
     assert dict(profile.backend_config.options) == {"executor_name": "slurm", "url": "ssh://scheduler"}
     assert profile.launch_parameters == LaunchParameters(
-        executable_dir="/opt/sprkkr", executable_suffix="_v8", mpi=16,
+        executable_dir="/opt/sprkkr", executable_suffix="_v8", mpi=("srun", "-n", "8"),
         local_root="/home/user/work", remote_root="/scratch/user/work",
         input_sync="missing", output_sync="always",
     )
@@ -63,6 +73,23 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch):
                     input_sync="always", mpi=64)
     assert other.target == profile.target
     assert other.backend_config == profile.backend_config
+
+    configured = loaded.profiles["cluster"]
+    configured.backend.set("direct")
+    configured.shared_filesystem.set(True)
+    save_configuration_yaml(loaded, path)
+    load_configuration_yaml(configuration, path)
+    shared = resolve_sprkkr_profile("cluster", configuration=configuration)
+    assert not SPRKKRProfile().shared_filesystem
+    assert shared.shared_filesystem and shared.launch_parameters.shared_filesystem
+    assert shared.backend_config == direct.backend_config
+    spec = shared.create_execution("kkrscf", "/home/user/work/test.inp",
+                                   "/home/user/work/out", "/home/user/work")
+    assert spec.mapping.shared_filesystem
+    assert spec.files.input_sync == spec.files.output_sync == "never"
+    assert resolve_sprkkr_profile("single", configuration=configuration).mpi == ("srun",)
+    configuration.default_profile.set("cluster")
+    assert resolve_sprkkr_profile(configuration=configuration).with_overrides(mpi=2).name == "cluster"
 
 
 def test_ssh_profile_requires_host():
@@ -88,6 +115,7 @@ def test_unknown_runtime_executor_is_rejected():
 
 @pytest.mark.smoke
 @pytest.mark.parametrize("mpi,supported,expected", [
+    (None, True, MpiSpec.from_value("auto")),
     ("auto", True, MpiSpec.from_value("auto")),
     (8, True, MpiSpec.from_value(8)),
     (8, False, MpiSpec()),
@@ -97,7 +125,12 @@ def test_unknown_runtime_executor_is_rejected():
 def test_execution_declares_serial_and_mpi_commands(tmp_path, mpi, supported, expected):
     input_file = SimpleNamespace(name=str(tmp_path / "Fe.inp"))
     output_file = SimpleNamespace(name=str(tmp_path / "Fe.out"))
-    profile = SPRKKRProfile(executable_dir="/opt/sprkkr", executable_suffix="_v97", mpi=mpi)
+    profile = resolve_sprkkr_profile(SPRKKRProfile(
+        executable_dir="/opt/sprkkr", executable_suffix="_v97", **({} if mpi is None else {"mpi": mpi})
+    ))
+    if mpi in (None, "auto"):
+        assert profile.mpi == profile.launch_parameters.mpi == "auto"
+        assert profile.mpi_warning and profile.launch_parameters.mpi_warning
     spec = profile.create_execution(
         "kkrscf", input_file, output_file, tmp_path,
         input_files=(input_file, str(tmp_path / "Fe.pot")),
