@@ -17,6 +17,10 @@ class TestSpacegroupInfo:
         assert sgi.spacegroup_number() == 225
         assert sgi.dataset.number == 225
 
+        atoms = SPRKKRAtoms(atoms, symmetry=True)
+        atoms.spacegroup_info.recompute(atomic_kinds=np.array([2, 2]), symmetry=True)
+        assert atoms.sites[0].site_type is atoms.sites[1].site_type
+
         atoms = SPRKKRAtoms("ION")
         atoms.set_positions(np.arange(9).reshape((3, 3)))
         sgi = SpacegroupInfo(atoms)
@@ -124,17 +128,6 @@ class TestSpacegroupInfo:
         np.testing.assert_allclose(restored[0].magnetisation, [0.42, -0.19])
         np.testing.assert_allclose(restored[1].magnetisation, [0.42, -0.19])
         assert restored[1] is not old[1]
-
-    def test_explicit_kinds_can_merge_distinct_compositions(self):
-        atoms = SPRKKRAtoms(
-            bulk("NaCl", "rocksalt", a=5.64), symmetry=True,
-        )
-        atoms.spacegroup_info.recompute(
-            atomic_kinds=np.array([2, 2]), symmetry=True,
-        )
-        assert atoms.sites[0].site_type is atoms.sites[1].site_type
-
-
 
     def test_regions_separate_memberships_but_preserve_internal_equivalence(self):
         atoms = SPRKKRAtoms(

@@ -299,15 +299,9 @@ def test_sfn_cell_isosurface_and_periodic_plots(tmp_path, monkeypatch):
         ),
     )
     figure = output.plot_periodic(mesh=0, show=False)
-    plt.close(figure)
-
-
-
-def test_sfn_mesh_overlay_accepts_faces_with_different_vertex_counts():
-    import matplotlib.pyplot as plt
-
-    figure = plt.figure()
-    axis = figure.add_subplot(111, projection="3d")
+    axis = figure.axes[0]
+    axis.clear()
+    # The same 3D axes must also accept mixed polygon vertex counts.
     triangle = np.asarray(((0, 0, 0), (1, 0, 0), (0, 1, 0)))
     quadrilateral = np.asarray(
         ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))

@@ -226,6 +226,7 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
 
     kk = InputParameters.for_task("BSFKK")
     kk.ENERGY.NE.set([1])
+    kk.TASK.NK1.set(211)
     kk.save_preset("mesh", store=store)
     assert (tmp_path / "task" / "bsfkk" / "mesh.yaml").is_file()
 
@@ -257,37 +258,35 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     with pytest.raises(ValueError, match="Cannot save"):
         ip.save_preset("task:bsfkk.invalid", store=store)
 
+    # A rejected merge must leave the neutral object available for replacement.
+    ip = InputParameters.for_definition("BSF")
+    ip.ENERGY.NE.set([3])
+    ip.CONTROL.POTFIL.set("keep.pot")
+    with pytest.raises(ValueError, match="Merging"):
+        ip.load_preset("task:bsfkk.mesh", clear_first=False, store=store)
+    assert ip.task_name == "BSFEK" and ip.requested_task_name is None
+    assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
+    assert ip.CONTROL.POTFIL() == "keep.pot"
+    ip.load_preset("task:bsfkk.mesh", store=store)
+    assert ip.task_name == ip.requested_task_name == "BSFKK"
+    assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 1
+    assert ip.TASK.NK1() == 211
+    assert ip.CONTROL.POTFIL() == "keep.pot"
+
+    ek.ENERGY.NE.set([3])
+    ek.CONTROL.POTFIL.set("keep.pot")
+    before = ek.requested_task_name
+    with pytest.raises(ValueError, match="explicitly requested"):
+        ek.load_preset("task:bsfkk.mesh", required_task="BSFEK", store=store)
+    assert ek.task_name == "BSFEK" and ek.requested_task_name == before
+    assert int(np.asarray(ek.ENERGY.NE()).flat[0]) == 3
+    assert ek.CONTROL.POTFIL() == "keep.pot"
+
     common = store.resolve("input_parameters:bsf.common")
     common.write_text("version: 1\nparameters: {ENERGY: {NE: [300]}}\n")
     with pytest.raises(ValueError, match="not neutral"):
         kk.load_preset("input_parameters:bsf.common", store=store)
     assert kk.task_name == "BSFKK"
-
-
-@pytest.mark.parametrize("mode", ("replace", "merge", "required"))
-def test_task_preset_switches_effective_task_only_on_allowed_replace(tmp_path, mode):
-    store = PresetStore(tmp_path)
-    kk = InputParameters.for_task("BSFKK")
-    kk.ENERGY.NE.set([1])
-    kk.TASK.NK1.set(211)
-    kk.save_preset("task:bsfkk.fermi", store=store)
-    ip = InputParameters.for_task("BSFEK") if mode == "required" else InputParameters.for_definition("BSF")
-    ip.ENERGY.NE.set([3])
-    ip.CONTROL.POTFIL.set("keep.pot")
-    before = ip.requested_task_name
-    if mode == "replace":
-        ip.load_preset("task:bsfkk.fermi", store=store)
-        assert ip.task_name == ip.requested_task_name == "BSFKK"
-        assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 1
-        assert ip.TASK.NK1() == 211
-    else:
-        kwargs = dict(clear_first=False) if mode == "merge" else dict(required_task="BSFEK")
-        with pytest.raises(ValueError, match="Merging" if mode == "merge" else "explicitly requested"):
-            ip.load_preset("task:bsfkk.fermi", store=store, **kwargs)
-        assert ip.task_name == "BSFEK"
-        assert ip.requested_task_name == before
-        assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
-    assert ip.CONTROL.POTFIL() == "keep.pot"
 
 
 def test_jxc_dmi_colliding_name_requires_explicit_scope(tmp_path):
