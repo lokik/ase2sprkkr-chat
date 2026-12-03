@@ -1,3 +1,4 @@
+import asyncio
 import os
 from io import BytesIO
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 from ase.build import bulk
 
 from ...common.file_utils import FilePath, filename_from_file
+from ...common.process_output_reader import AsyncioFileReader
 from ...common.options import Option
 from ...input_parameters.input_parameters import InputParameters
 from ...result_files.definitions.sfn import SFNResultFile
@@ -20,6 +22,7 @@ from ..readers.jxc import (
 )
 from ..readers.scf import ScfProgressParser, ScfResult
 from ..task_result import TaskResult
+from ..sprkkr_output_reader import SprKkrOutputParser
 
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -220,7 +223,9 @@ class TestOutput:
             getattr(result, accessor)
         filename = "result.dat"
         (tmp_path / filename).write_bytes(b"result")
-        option = result.files.add_file(name, filename)
+        stream = AsyncioFileReader(BytesIO(f"FILES:\n\n{name}: {filename}\n\n".encode()))
+        asyncio.run(SprKkrOutputParser().parse_files(stream, result))
+        option = result.files[name]
         assert option.file_type == suffix and option.value_label() == filename
         assert getattr(result, accessor + "_filename") == str(tmp_path / filename)
         assert result.output_values[name] is option

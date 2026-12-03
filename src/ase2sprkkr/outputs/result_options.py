@@ -412,13 +412,8 @@ class ResultFileDefinition(ValueDefinition):
     result_class = OutputFileOption
     name_in_grammar = False
 
-    _NATIVE_FILE_TYPES = {
-        "dos": "dos", "bloch-sf": "bsf", "sfn": "sfn",
-        "jxc": "jxc", "dij": "jxc", "dmi": "jxc",
-    }
-
     def __init__(self, name, file_type=None):
-        self.file_type = file_type or self._NATIVE_FILE_TYPES.get(name.casefold())
+        self.file_type = file_type
         super().__init__(name, str, is_optional=True)
 
     def convert_value(self, option: Option, value: Any, item: bool = False) -> FilePath:
