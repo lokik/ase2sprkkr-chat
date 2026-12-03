@@ -67,22 +67,14 @@ class SpecResult(ArpesResult):
     def spleed_intensity(self):
         """Current two-column SPLEED diagram from the main text output, if any.
 
-        Parsed streams are immutable; direct disk reads may still be growing.
+        Parsed streams are immutable; direct reads observe the current file anew.
         """
         if self.task_name != "spleed":
             return None
-        # A parsed SPEC stream is authoritative even when its output file is
-        # unavailable or has different contents.
         if self._file_content is not None:
             return self._captured_spleed_intensity
-        if self.output_file is None:
-            return None
-        filename = self.path_to("output")
-        if not os.path.isfile(filename):
-            return None
-        self.require_current_file(filename)
-        with open(filename, encoding="utf-8", errors="replace") as stream:
-            return SpecOutputParser.parse_spleed_intensity(stream)
+        if (output := self.files.items().get("output")) is not None and os.path.isfile(output.path()):
+            return output.read_text(SpecOutputParser.parse_spleed_intensity)
 
     @cached_property
     def _captured_spleed_intensity(self):
@@ -157,12 +149,7 @@ class SpecResult(ArpesResult):
         """Reuse captured SPEC text; fall back to disk for unparsed results."""
         if self._file_content is not None:
             return self._file_content
-        if self.output_file is None:
-            return ""
-        filename = self.path_to("output")
-        self.require_current_file(filename)
-        with open(filename, encoding="utf-8", errors="replace") as stream:
-            return stream.read()
+        return self.files["output"].read_text() if "output" in self.files else ""
 
 
 class SpecOutputParser(DefaultOutputParser):

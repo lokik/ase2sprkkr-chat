@@ -5,6 +5,7 @@ import platform
 import shutil
 import subprocess
 import functools
+from contextlib import contextmanager
 from enum import Enum, auto
 from typing import Any, Tuple
 
@@ -341,17 +342,26 @@ class OutputFileOption(OutputOption):
     def _run_file_action(self, action, *args, **kwargs):
         return getattr(self.parsed_file(), action)(*args, **kwargs)
 
-    def parsed_file(self, potential=None):
-        """Parse the file, using its task result as context when available."""
+    @contextmanager
+    def _verified_path(self):
         path = self.path()
         fingerprint = self._require_current_fingerprint()
-        parsed = read_plottable_file(
-            path, try_only=self.file_type, potential=potential,
-            potential_source=self._container.result if potential is None else None,
-        )
+        yield path
         if not FileVersion(fingerprint).is_current(path):
             raise OSError(f"Result file changed during parsing: {path}")
-        return parsed
+
+    def parsed_file(self, potential=None):
+        """Parse the file, using its task result as context when available."""
+        with self._verified_path() as path:
+            return read_plottable_file(
+                path, try_only=self.file_type, potential=potential,
+                potential_source=self._container.result if potential is None else None,
+            )
+
+    def read_text(self, read=None):
+        """Read text or parse it incrementally under the same identity check."""
+        with self._verified_path() as path, open(path, encoding="utf-8", errors="replace") as stream:
+            return stream.read() if read is None else read(stream)
 
     def export_nexus(self, destination, **kwargs):
         """Export an ARPES spectrum to a caller-selected NeXus file.
