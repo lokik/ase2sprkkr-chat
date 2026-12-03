@@ -29,7 +29,7 @@ def scf_result(tmp_path):
     package = Path(__file__).resolve().parents[3]
     output = tmp_path / "scf.out"
     copyfile(package / "outputs/examples/scf.out", output)
-    potential = tmp_path / "FePt.pot_new"
+    potential = tmp_path / "CoPt_mag001-bas.pot_new"
     copyfile(package / "potentials/examples/FePt.pot", potential)
     result = TaskResult.from_file(output)
     assert result.potential_filename == str(potential)
