@@ -63,7 +63,7 @@ class CoreStatesSectionDefinition(PotSectionDefinition):
                 V("TYPE", Integer(min=1)),
                 V("NCORE", Integer(min=0)),
                 V("DATA", Table({"L": Integer(min=0), "ECORE": float},
-                                format={int: ">5", float: ">22.14E"}, named_result=True),
+                                format=(">5", ">22.14E"), named_result=True),
                   is_optional=True, name_in_grammar=False),
                 SeparatorDefinition("=", length=79),
             ],

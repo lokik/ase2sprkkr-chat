@@ -187,10 +187,9 @@ class RepeatedItemGrammar:
         if min == max == 1:
             #pyparsing has a bug for DelimitedList(min=1, max=1)
             return TokenConverter(grammar).add_parse_action(lambda x: x.as_list())
-        out = DelimitedList(grammar, delimiter, min=min or 1, max=max)
         if min == 0:
-            out = Optional(out)
-        return out.set_parse_action(lambda x: x.as_list())
+            return Optional(RepeatedItemGrammar._delimited_list(grammar, delimiter, 1, max))
+        return DelimitedList(grammar, delimiter, min=min, max=max).set_parse_action(lambda x: x.as_list())
 
 class NotRepeatedItemGrammar(RepeatedItemGrammar):
     """ Crammar constructor for ordinaryu not-repeated item"""
