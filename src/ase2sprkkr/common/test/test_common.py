@@ -32,32 +32,25 @@ class TestCommon:
         with pytest.raises(TypeError):
             ValidationResult.emit(UserWarning("not a validation result"))
 
-    def test_validation_collection_does_not_capture_other_warnings(self):
+    @pytest.mark.parametrize("collect", (False, True))
+    def test_validation_collection_does_not_capture_other_warnings(self, collect):
         validation = DataValidityWarning("validation")
         error = DataValidityError("error")
 
         def emit():
             ValidationResult.emit(validation)
             warnings.warn("ordinary", UserWarning)
-            raise error
+            if collect:
+                raise error
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            results = ValidationResult.collect(emit)
-
-        assert [validation, error] == results
-        assert ["ordinary"] == [str(item.message) for item in caught]
-
-    def test_catch_warnings_of_catches_only_requested_category(self):
-        validation = DataValidityWarning("validation")
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            with catch_warnings_of(ValidationResult) as selected:
-                warnings.warn(validation)
-                warnings.warn("ordinary", UserWarning)
-
-        assert [validation] == selected
+            if collect:
+                selected = ValidationResult.collect(emit)
+            else:
+                with catch_warnings_of(ValidationResult) as selected:
+                    emit()
+        assert selected == ([validation, error] if collect else [validation])
         assert ["ordinary"] == [str(item.message) for item in caught]
 
     def test_validation_reporting_warns_before_raising_errors(self):

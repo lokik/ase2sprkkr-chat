@@ -209,9 +209,8 @@ def test_sparse_numbered():
         "ENERGY GRID={3} NE={1} Ime=0.5 Ime1=0.7 Ime5=0.8 Ime9=0.9"
     )
 
-    parameters.ENERGY.Ime[[1, 4, 9]] = 0.2
-    assert_equal(parameters.ENERGY.Ime[1, 5, 9], [0.2, 0.8, 0.2])
     parameters.ENERGY.Ime[[1, 4, 9]] = 0.3
+    assert_equal(parameters.ENERGY.Ime[1, 5, 9], [0.3, 0.8, 0.3])
     assert_equal(parameters.ENERGY.Ime[[1, 5, 9]], [0.3, 0.8, 0.3])
     parameters.ENERGY.Ime[5:9] = 0.2
     assert_equal(parameters.ENERGY.Ime[5:10], [0.2, 0.2, 0.2, 0.2, 0.3])
