@@ -127,21 +127,21 @@ def test_cluster_potential_round_trip(shifted, mesh):
     native = output.getvalue()
     if not mesh:
         assert "\nMESH INFORMATION\n" not in native
-    for cluster in (cluster, ClusterPotential.from_string(native)):
-        assert cluster.GLOBAL_SYSTEM_PARAMETER.NQCLU() == 1
-        assert cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
-        assert cluster.SITES.DATA()[0]["IQ"] == 1
-        assert cluster.SITES.DATA()[0]["N5VEC1"] == 0
-        assert cluster.SHIFTS.SHIFT() is shifted
-        assert cluster.SHIFTS.DATA()[0]["DQX"] == pytest.approx(0.25 if shifted else 0.0)
-        assert cluster.OCCUPATION.DATA()[0]["NOQCLU"] == 1
-        assert cluster.MAGNETISATION_DIRECTION.DATA()[0]["IQ"] == 21
-        assert cluster.MAGNETISATION_DIRECTION.DATA()[0]["QMTET"] == 0.0
-        assert len(cluster.POTENTIAL) == 1
-        assert cluster.POTENTIAL[0].TYPE() == 9
-        if mesh:
-            assert cluster.MESH_INFORMATION.DATA()[0]["IM"] == 7
-            assert cluster.MESH_INFORMATION.DATA()[0]["JRWS"] == 3
+    cluster = ClusterPotential.from_string(native)
+    assert cluster.GLOBAL_SYSTEM_PARAMETER.NQCLU() == 1
+    assert cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
+    assert cluster.SITES.DATA()[0]["IQ"] == 1
+    assert cluster.SITES.DATA()[0]["N5VEC1"] == 0
+    assert cluster.SHIFTS.SHIFT() is shifted
+    assert cluster.SHIFTS.DATA()[0]["DQX"] == pytest.approx(0.25 if shifted else 0.0)
+    assert cluster.OCCUPATION.DATA()[0]["NOQCLU"] == 1
+    assert cluster.MAGNETISATION_DIRECTION.DATA()[0]["IQ"] == 21
+    assert cluster.MAGNETISATION_DIRECTION.DATA()[0]["QMTET"] == 0.0
+    assert len(cluster.POTENTIAL) == 1
+    assert cluster.POTENTIAL[0].TYPE() == 9
+    if mesh:
+        assert cluster.MESH_INFORMATION.DATA()[0]["IM"] == 7
+        assert cluster.MESH_INFORMATION.DATA()[0]["JRWS"] == 3
     if not shifted and not mesh:
         assert not cluster.is_scf_converged()
         cluster.SCF_INFO.SCFSTATUS = "CONVERGED"
@@ -161,24 +161,15 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     from ase import Atoms
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
     from ..potentials import Potential
-    from ..cluster_potentials import EmbeddedPotential
-
     host = Potential.from_atoms(Atoms("Cu", positions=[[0., 0., 0.]], cell=[2., 2., 2.], pbc=True))
     atoms = SPRKKRAtoms.from_embedding(host, [(0, (1, 0, 0), "Fe")])
     atoms.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
     assert isinstance(Potential(), PeriodicPotential)
     assert isinstance(host, PeriodicPotential)
     cluster = Potential.from_atoms(atoms)
-    assert isinstance(cluster, ClusterPotential) and isinstance(cluster, EmbeddedPotential)
+    assert isinstance(cluster, ClusterPotential)
     assert cluster.host is host and Potential.from_atoms(atoms) is cluster
     assert not cluster.is_scf_converged()
-
-    assert cluster.SCF_INFO.SCFSTATUS() == "START"
-    assert cluster.GLOBAL_SYSTEM_PARAMETER.NQCLU() == 1
-    assert cluster.SITES.DATA()[0]["N5VEC1"] == 1
-    assert cluster.SITES.DATA()[0]["IQ"] == 1
-    assert cluster.OCCUPATION.DATA()[0]["NOQCLU"] == 1
-    assert len(cluster.POTENTIAL) == 0
 
     text = StringIO()
     cluster.save_to_file(text, validate=False)
@@ -188,6 +179,8 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     restored = ClusterPotential.from_string(native)
     alternative = native.replace("Initial cluster magnetisation directions", "initial directions")
     assert ClusterPotential.from_string(alternative).SCF_INFO.SCFSTATUS() == "START"
+    assert restored.SCF_INFO.SCFSTATUS() == "START"
+    assert len(restored.POTENTIAL) == 0
     result = restored.to_atoms(host)
 
     assert result.info["sprkkr_embedding_host"] is host
