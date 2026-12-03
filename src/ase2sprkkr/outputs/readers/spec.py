@@ -80,15 +80,6 @@ class SpecResult(ArpesResult):
     def _captured_spleed_intensity(self):
         return SpecOutputParser.parse_spleed_intensity(io.StringIO(self._file_content))
 
-    @property
-    def spectral_data(self) -> np.ndarray:
-        """Array from native SPLOUT or a unique registered spectral file."""
-        if (spectrum := self.spleed_intensity) is not None:
-            return spectrum.RAW_DATA()
-        if len(self._spectral_files()) > 1:
-            raise ValueError("Multiple spectral files; select one from result.spectra")
-        return self.spectra[0].RAW_DATA() if self.spectra else np.array([])
-
     @cached_property
     def potential_barrier(self) -> Dict[str, float]:
         """Parse the potential barrier section of the output."""

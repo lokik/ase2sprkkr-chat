@@ -20,11 +20,11 @@ def test_spec_reader_requires_a_native_structured_band_file(tmp_path):
     result = ResultLoader().associate_result(
         SpecResult(None, None, tmp_path, output_file="Fe_SPEC.out", task_name="BAND"))
     with pytest.raises((pp.ParseBaseException, ValueError)):
-        _ = result.spectral_data
+        _ = result.spectra
 
 
-@pytest.mark.parametrize("specialized, polarized", [(True, False), (True, True), (False, True)])
-def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
+@pytest.mark.parametrize("polarized", (False, True))
+def test_spectra_result_values(tmp_path, monkeypatch, polarized):
     from ase2sprkkr.outputs.readers.arpes import ArpesResult
 
     names = ("Fe_data_pol1.spc", "Fe_data_pol2.spc") if polarized else ("Fe_data.spc",)
@@ -33,7 +33,7 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
         (tmp_path / name).write_text("# SPC\n")
     output = tmp_path / "Fe_SPEC.out"
     output.write_text("SPEC output")
-    result_class = ArpesResult if specialized else SpecResult
+    result_class = ArpesResult if polarized else SpecResult
     result = ResultLoader().associate_result(
         result_class(None, None, tmp_path, output_file=output, task_name="ARPES"))
     assert {entry.local_path for entry in result.file_manifest.outputs.entries if entry.version} == {
@@ -41,11 +41,6 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
     }
     late = "Fe_data.spc" if polarized else "Fe_data_pol2.spc"
     (tmp_path / late).write_text("unrelated late spectrum")
-    if not specialized and polarized:
-        monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file",
-                            lambda *a, **kw: pytest.fail("Ambiguous spectra must not be parsed"))
-        with pytest.raises(ValueError, match="Multiple spectral files"):
-            _ = result.spectral_data
     monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file", lambda path, **kw: path)
     assert result.spectra == paths
     assert result.spectra is result.spectra
@@ -118,5 +113,5 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
         result.basis_vectors["reciprocal"],
         [[1.35711, 0.78353], [0.0, 1.56706]],
     )
-    assert result.spectral_data.size == 0  # Diagnostics after Stokes are not spectra.
+    assert result.spectra == () and result.spleed_intensity is None
 

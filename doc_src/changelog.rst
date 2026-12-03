@@ -4,6 +4,9 @@ Changelog
 Unreleased (develop)
 --------------------
 
+* Removed ``SpecResult.spectral_data``. Use ``spectra`` for registered
+  SPC files and ``spleed_intensity`` for the native inline I(E) diagram.
+
 * Removed deprecated single-spectrum accessors ``ArpesResult.spc`` and
   ``arpes``. Select a spectrum explicitly using ``result.spectra``.
 
