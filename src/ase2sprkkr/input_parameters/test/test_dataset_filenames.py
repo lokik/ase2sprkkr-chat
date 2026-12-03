@@ -105,20 +105,3 @@ def test_empty_adsi_roundtrip_and_pickle(task):
     parameters.read_from_file(io.StringIO(text))
     assert parameters.CONTROL.ADSI() == ""
 
-
-@pytest.mark.parametrize("npol", [0, 3])
-@pytest.mark.parametrize("adsi, prefix", [("", "Fe"), ("CUSTOM", "Fe_CUSTOM")])
-def test_spec_polarized_output_names(tmp_path, npol, adsi, prefix):
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.ADSI = adsi
-    parameters.SPEC_PH.NPOL = npol
-    declared = parameters.output_files(tmp_path)
-    assert tuple(map(str, declared)) == (
-        str(tmp_path / f"{prefix}_SPEC.out"),
-        str(tmp_path / f"{prefix}_data_pol1.spc"),
-        str(tmp_path / f"{prefix}_data_pol2.spc"),
-        str(tmp_path / f"{prefix}.dos"),
-    )
-    # The native DOS side effect reserves its name, but is not collected.
-    assert tuple(file.collect for file in declared) == (True, True, True, False)

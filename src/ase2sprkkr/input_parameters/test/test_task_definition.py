@@ -1,7 +1,6 @@
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from ..input_parameters import InputParameters
@@ -12,22 +11,6 @@ from ...outputs.readers.default import DefaultOutputReader
 
 def _schema_for(task):
     return InputParameters.input_parameters_registry.definition_for_task(task)
-
-
-@pytest.mark.parametrize("copy_values", [False, True])
-def test_copy_preserves_task_binding(copy_values):
-    parameters = InputParameters.create("BSFEK")
-
-    copied = parameters.copy(copy_values=copy_values)
-
-    assert copied.task_definition is parameters.task_definition
-    assert copied.task_name == "BSFEK"
-    assert copied.requested_task_name == "BSFEK"
-    assert copied.definition_name == "BSF"
-    assert copied.TASK.TASK() == "BSF"
-    assert copied._definition is _schema_for(copied.task_definition)
-    np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
-    assert not copied.ENERGY.NE.is_set()
 
 
 @pytest.mark.parametrize("initial, target, explicit", [

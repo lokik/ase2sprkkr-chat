@@ -33,11 +33,16 @@ def test_jxc_output_files_change_with_relativistic_mode(tmp_path, adsi, prefix):
     )
 
 
-@pytest.mark.parametrize("task", ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED"))
-def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
+@pytest.mark.parametrize("task,adsi", [
+    *((task, None) for task in ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED")),
+    ("ARPES", ""), ("ARPES", "CUSTOM"),
+])
+def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
-    prefix = f"Fe_{task}"
+    if adsi is not None:
+        p.CONTROL.ADSI = adsi
+    prefix = "Fe" + (f"_{adsi or task}" if adsi != "" else "")
     directory = str(tmp_path)
     assert p.input_files(directory) == ()
     p.TASK.INPVER = 0
@@ -65,6 +70,9 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
         }
         if task == "SPLEED":
             assert all(not file.optional for file in outputs)
+        if task == "ARPES" and len(spectra) == 2:
+            assert tuple(map(str, outputs)) == (*expected, str(tmp_path / (prefix + ".dos")))
+            assert tuple(file.collect for file in outputs) == (True, True, True, False)
 
     check(("_data.spc",))
     if task in ("ARPES", "AIPES", "CLPES"):

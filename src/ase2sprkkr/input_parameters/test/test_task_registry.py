@@ -75,6 +75,14 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
 
     assert InputParameters.is_task_name("BSF") is False
     assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema
+    for copy_values in (False, True):
+        copied = ek.copy(copy_values=copy_values)
+        assert copied.task_definition is ek.task_definition
+        assert copied._definition is schema
+        assert copied.task_name == copied.requested_task_name == "BSFEK"
+        assert copied.definition_name == copied.TASK.TASK() == "BSF"
+        np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
+        assert not copied.ENERGY.NE.is_set()
     for view in (schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
         assert view._definition is schema and view.task_name == "BSFKK" and view.name == "bsf"
     view.ENERGY.NE = [200]
@@ -135,8 +143,12 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert parameters.ENERGY.EMIN.default_value == -0.35
     assert not parameters.ENERGY.EMIN.is_set()
 
-    for restored in (parameters.copy(), parameters.copy(copy_values=True),
-                     pickle.loads(pickle.dumps(parameters))):
+    parameters.ENERGY.GRID.set_default([1, 2])
+    shallow, deep = parameters.copy(copy_values=False), parameters.copy(copy_values=True)
+    assert shallow.ENERGY.GRID.default_value is parameters.ENERGY.GRID.default_value
+    assert deep.ENERGY.GRID.default_value is not parameters.ENERGY.GRID.default_value
+    for restored in (shallow, deep, pickle.loads(pickle.dumps(parameters))):
+        np.testing.assert_equal(restored.ENERGY.GRID(), parameters.ENERGY.GRID())
         assert restored.requested_task_name == name
         assert restored.task_name == name
         assert restored.TASK.DMI() == (name == "DMI")
@@ -144,6 +156,7 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
         assert restored.ENERGY.EMIN() == restored.ENERGY.EMIN.default_value == -0.35
         assert not restored.ENERGY.EMIN.is_set()
 
+    parameters.ENERGY.GRID.clear_default()
     parameters.ENERGY.EMIN.clear_default()
     assert parameters.ENERGY.EMIN() == -0.2
     assert not parameters.ENERGY.EMIN.is_set()
@@ -156,19 +169,6 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     parameters.ENERGY.EMIN = -0.5
     assert parameters.ENERGY.EMIN() == -0.5
     assert parameters.ENERGY.EMIN.is_set()
-
-
-def test_instance_default_copy_respects_copy_values():
-    parameters = InputParameters.create("JXC")
-    parameters.ENERGY.GRID.set_default([1, 2])
-
-    shallow = parameters.copy(copy_values=False)
-    deep = parameters.copy(copy_values=True)
-
-    assert shallow.ENERGY.GRID.default_value is parameters.ENERGY.GRID.default_value
-    assert deep.ENERGY.GRID.default_value is not parameters.ENERGY.GRID.default_value
-    np.testing.assert_equal(shallow.ENERGY.GRID(), parameters.ENERGY.GRID())
-    np.testing.assert_equal(deep.ENERGY.GRID(), parameters.ENERGY.GRID())
 
 
 def test_explicit_task_can_reuse_schema_with_noncanonical_name():

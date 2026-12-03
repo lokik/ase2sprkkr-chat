@@ -71,15 +71,10 @@ def test_ipd_origin_defaults_registration_and_copy(tmp_path):
 
 def test_class_vs_instance_from_file():
     path = _EXAMPLES / "jxc.in"
-    selected = InputParametersDefinition.from_file(path)
-    explicit = InputParameters.definition("JXC").from_file(path)
-    conventional = InputParameters.from_file(path)
-    assert selected.definition_name == "JXC"
-    assert conventional.definition_name == "JXC"
-    assert explicit.definition_name == "JXC"
-    assert selected.TASK.DMI()
-    assert conventional.TASK.DMI()
-    assert conventional.task_name == "JXC"
+    for parser in (InputParametersDefinition, InputParameters.definition("JXC"), InputParameters):
+        parsed = parser.from_file(path)
+        assert parsed.definition_name == parsed.task_name == "JXC"
+        assert parsed.TASK.DMI()
 
 
 @pytest.fixture
@@ -230,13 +225,14 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch, stream_type)
         return original(value, mapping)
 
     monkeypatch.setattr(mod, "_scan_task_selectors", scan)
-    for parser, expected_scans in ((InputParametersDefinition, [text]),
-                                   (InputParameters.definition("SCF"), [])):
-        calls.clear()
-        parsed = parser.from_file(source)
-        assert parsed.original_filename == str(source)
-        assert parsed.definition_name == "SCF"
-        assert calls == expected_scans
+    if stream_type is io.StringIO:
+        for parser, expected_scans in ((InputParametersDefinition, [text]),
+                                       (InputParameters.definition("SCF"), [])):
+            calls.clear()
+            parsed = parser.from_file(source)
+            assert parsed.original_filename == str(source)
+            assert parsed.definition_name == "SCF"
+            assert calls == expected_scans
 
     calls.clear()
     stream = CountedStream(text if stream_type is io.StringIO else text.encode("utf-8"))

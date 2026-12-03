@@ -177,6 +177,9 @@ def test_ase_profile_uses_common_profile_schema(monkeypatch):
     assert profile.read_only is False
 
     assert "ase" not in (config.as_dict().get("profiles") or {})
+    external.parser["sprkkr"]["executor"] = "not-an-executor"
+    with pytest.raises(ValueError):
+        profile.executor()
 
 
 @pytest.mark.parametrize(
@@ -199,19 +202,6 @@ def test_ase_profile_rejects_noncanonical_command(monkeypatch, command):
 
     with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
         config.profiles["ase"].configuration_profile()
-
-
-def test_ase_profile_reuses_common_validation(monkeypatch):
-    external = ase_config("/opt/sprkkr/kkrscf", executor="not-an-executor")
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = fresh_config()
-
-    with pytest.raises(ValueError):
-        config.profiles["ase"].executor()
 
 
 def test_incomplete_ase_section_is_not_an_available_profile(monkeypatch):

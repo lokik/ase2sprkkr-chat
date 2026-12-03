@@ -27,12 +27,14 @@ def test_task_name_is_schema_derived_without_task_registry_lookup(monkeypatch):
     assert bsf.task_name == "BSFEK"
 
 
-def test_read_for_task_uses_definition_reader_without_expected_task_context(monkeypatch):
+@pytest.mark.parametrize("name,unregistered", [("BSFEK", False), ("SCF", True)])
+def test_read_for_task_uses_explicit_definition_without_expected_task_context(monkeypatch, name, unregistered):
     registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["BSFEK"]
-    definition = registry["BSF"]
-    parameters = InputParameters.create("BSFEK")
-    parameters.ENERGY.NE = [200]
+    task = InputParameters.task_registry[name]
+    definition = InputParametersDefinition("experimental", []) if unregistered else registry["BSF"]
+    parameters = InputParameters.create(name)
+    if name == "BSFEK":
+        parameters.ENERGY.NE = [200]
     parameters._requested_task_name = None
     calls = []
 
@@ -57,29 +59,7 @@ def test_read_for_task_uses_definition_reader_without_expected_task_context(monk
             {"allow_incomplete": False},
         )
     ]
-    assert out.requested_task_name == "BSFEK"
-
-
-def test_read_for_task_accepts_explicit_unregistered_schema(monkeypatch):
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["SCF"]
-    definition = InputParametersDefinition("experimental", [])
-    parameters = InputParameters.create("SCF")
-
-    monkeypatch.setattr(
-        definition,
-        "read_from_file",
-        lambda _file, **_kwargs: parameters,
-    )
-
-    assert (
-        registry.read_for_task(
-            task,
-            "experimental.inp",
-            input_definition=definition,
-        )
-        is parameters
-    )
+    assert out.requested_task_name == name
 
 
 @pytest.mark.parametrize("requested, filename, actual", [
