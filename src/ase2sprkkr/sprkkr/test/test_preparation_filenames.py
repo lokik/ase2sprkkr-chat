@@ -287,9 +287,10 @@ def test_embedded_preparation_writes_both_potentials_and_selects_cluster_executa
         assert saved.CONTROL.POTFIL() == "host.pot"
         assert saved.CONTROL.POTFIL_CLU() == "host.clu.pot"
         assert saved.CONTROL.CLUTYPE() == "embedded"
-        assert str(tmp_path / "host.clu.pot") in tuple(
-            map(str, saved.input_files(str(tmp_path)))
-        )
+        assert str(tmp_path / "host.clu.pot") in tuple(map(str, saved.input_files(str(tmp_path))))
+        saved.CONTROL.POTFIL_CLU.clear()
+        with pytest.raises(ValueError, match="CONTROL.POTFIL_CLU"):
+            saved.input_files(str(tmp_path))
 
         reloaded = ClusterPotential.from_file(
             prepared.cluster_potential_file, host=host
@@ -298,14 +299,3 @@ def test_embedded_preparation_writes_both_potentials_and_selects_cluster_executa
         assert len(reloaded.atoms) == 1
     finally:
         prepared.close()
-
-
-def test_embedded_input_without_cluster_file_is_rejected(tmp_path):
-    from ..executables import executables
-
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.CLUTYPE = "embedded"
-    assert executables["kkrscf"].resolve(parameters) == "embscf"
-    with pytest.raises(ValueError, match="CONTROL.POTFIL_CLU"):
-        parameters.input_files(str(tmp_path))

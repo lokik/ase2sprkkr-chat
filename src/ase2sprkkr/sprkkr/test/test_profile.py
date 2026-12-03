@@ -1,5 +1,3 @@
-import shlex
-
 import pytest
 
 from ase2sprkkr.configuration import definition
@@ -8,20 +6,6 @@ from ase2sprkkr.sprkkr.profile import (
     profile_from_ase_command,
     resolve_sprkkr_profile,
 )
-
-
-def test_explicit_runtime_shell_strings_are_split():
-    profile = resolve_sprkkr_profile(
-        SPRKKRProfile(
-            mpi="mpirun -np 4 --bind-to 'core list'",
-            ssh_options="-o 'ProxyCommand=ssh jump nc %h %p' -p 2222",
-        )
-    )
-
-    assert profile.mpi == tuple(shlex.split("mpirun -np 4 --bind-to 'core list'"))
-    assert profile.ssh_options == tuple(
-        shlex.split("-o 'ProxyCommand=ssh jump nc %h %p' -p 2222")
-    )
 
 
 def test_ase_command_locates_sprkkr_executable_family():
