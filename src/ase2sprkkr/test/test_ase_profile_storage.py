@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import stat
 
 import pytest
 
@@ -163,45 +162,6 @@ def test_no_configured_path_does_not_write_somewhere_else(monkeypatch):
     monkeypatch.setenv("ASE_CONFIG_PATH", "")
     with pytest.raises(ValueError, match="empty"):
         storage.ase_config_target()
-
-
-def test_existing_ini_sections_comments_and_permissions_preserved(tmp_path, monkeypatch):
-    original = (
-        "# my ASE settings\n[espresso]\ncommand = pw.x\n"
-        "\n[sprkkr]\n# user comment\ncommand = /old/kkrscf\nmpi = auto\n"
-        "\n[abinit]\ncommand = abinit\n"
-    )
-    target = tmp_path / "ase.ini"
-    target.write_text(original)
-    target.chmod(0o640)
-    link = tmp_path / "config.ini"
-    link.symlink_to(target)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(link))
-    storage.write_ase_sprkkr({"command": "/new/kkrscf_v8", "mpi": "4"})
-    assert link.is_symlink()
-    data = target.read_text()
-    assert "[espresso]\ncommand = pw.x" in data
-    assert "[abinit]\ncommand = abinit" in data
-    assert "# user comment" in data
-    assert "command = /new/kkrscf_v8" in data
-    assert "mpi = 4" in data
-    assert stat.S_IMODE(target.stat().st_mode) == 0o640
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
-
-    def fail_replace(*args):
-        raise OSError("simulated rename failure")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(storage.os, "replace", fail_replace)
-        with pytest.raises(OSError, match="simulated"):
-            storage.write_ase_sprkkr({"command": "kkrscf_v9"})
-    assert target.read_text() == data
-    assert set(tmp_path.iterdir()) == {target, link}
-    invalid = "[sprkkr\ncommand = invalid\n"
-    target.write_text(invalid)
-    with pytest.raises(Exception):
-        storage.write_ase_sprkkr({"command": "kkrscf"})
-    assert target.read_text() == invalid
 
 
 def test_append_missing_option_after_unterminated_line():

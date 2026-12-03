@@ -51,7 +51,10 @@ def rat_result():
     from ase2sprkkr.result_files.definitions.rat import RATResultFile
 
     # Do not hide a broken RAT parser behind the unknown-format fallback.
-    return RATResultFile.from_file(RAT_FILE, try_only="RAT", unknown=False)
+    result = RATResultFile.from_file(RAT_FILE, try_only="RAT", unknown=False)
+    assert result.GROUPS[0].DATA[0].DATA().shape == (6, 3)
+    assert result.GROUPS[0].DATA[0].DATA()["ADD"][0].tolist() == ["(+)", "(-)", "(z)"]
+    return result
 
 
 @pytest.fixture(scope="module")

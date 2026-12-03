@@ -17,7 +17,12 @@ from ase2sprkkr.outputs import OutputOnlyResult, TaskResult, project_results
 def saved_run(tmp_path):
     output = tmp_path / "crashed.out"
     output.write_text("VERSION SPR-KKR\nSCF iteration 1\n")
-    files = capture_local_manifest(FileManifest.from_declarations(directory=tmp_path, output_file=output))
+    input_file = tmp_path / "run.inp"
+    input_file.write_text("original input")
+    auxiliary = tmp_path / "curve.agr"
+    auxiliary.write_text("original curve")
+    files = capture_local_manifest(FileManifest.from_declarations(
+        directory=tmp_path, input_file=input_file, output_file=output, output_files=(auxiliary,)))
     record = SimpleNamespace(
         id="run", state=RunState.FAILED, file_state=RunFileState.DONE, is_active=False, files=files,
         metadata={"ase2sprkkr": {"task": "SCF"}},
@@ -27,9 +32,14 @@ def saved_run(tmp_path):
 
     class Manager:
         def __init__(self):
-            self.store = SimpleNamespace(get=lambda _id: record)
             self.retrieve_calls = 0
+            self.reads = []
+            self.store = SimpleNamespace(get=self.get)
 
+        def get(self, run_id):
+            self.reads.append(run_id)
+            assert run_id == record.id
+            return record
         def retrieve_result_files(self, value):
             self.retrieve_calls += 1
             return value
@@ -94,22 +104,44 @@ def test_unrecognized_failures_still_raise(saved_run, monkeypatch, error, constr
     assert caught.value is error
 
 
-@pytest.mark.parametrize("when", ["before", "overwrite", "disappear"])
-def test_unverified_output_is_rejected(saved_run, monkeypatch, when):
+@pytest.mark.parametrize("when, fallback", [
+    ("before", True), ("overwrite", True), ("disappear", True),
+    ("input", False), ("overwrite", False), ("auxiliary", False),
+])
+def test_historical_read_checks_captured_sources(saved_run, monkeypatch, when, fallback):
     manager, record, output = saved_run
+    input_file = output.with_name("run.inp")
+    auxiliary = output.with_name("curve.agr")
 
     def change():
         if when == "disappear":
             output.unlink()
         else:
-            output.write_text("replacement output")
+            {"input": input_file, "auxiliary": auxiliary}.get(when, output).write_text("replacement bytes")
 
-    if when == "before":
-        change()
-    fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=change if when != "before" else None)
-    with pytest.raises(project_results.ProjectResultUnavailableError,
-                       match=None if when == "before" else "changed during parsing"):
-        project_results.load_project_result(manager, record.id, allow_unparsed=True)
+    if fallback:
+        if when == "before":
+            change()
+        fail_read(monkeypatch, EOFError("Truncated OUT"), on_read=change if when != "before" else None)
+    else:
+        def read(filename, **kwargs):
+            assert kwargs["input_file"] == str(input_file)
+            change()
+            return TaskResult(None, None, output.parent, output_file=filename,
+                              input_file=kwargs["input_file"], task_name="SCF")
+
+        monkeypatch.setattr(project_results, "_reader_for_record",
+                            lambda *a, **kw: SimpleNamespace(read_from_file=read))
+
+    if when == "auxiliary":
+        result = project_results.load_project_result(manager, record.id)
+        assert result.run_record is record and result.captured_sources_are_current()
+        assert manager.reads == [record.id]
+    else:
+        message = None if when == "before" else (
+            "historical input .*changed during parsing" if when == "input" else "changed during parsing")
+        with pytest.raises(project_results.ProjectResultUnavailableError, match=message):
+            project_results.load_project_result(manager, record.id, allow_unparsed=fallback)
 
 
 def test_active_run_has_no_fallback(saved_run, monkeypatch):
@@ -167,13 +199,15 @@ def test_history_loading_restoration_policy(saved_run, monkeypatch):
 
     class Reader:
         def read_from_file(self, filename, **kwargs):
-            result = TaskResult(None, None, output.parent, output_file=filename, task_name="SCF")
+            result = TaskResult(None, None, output.parent, output_file=filename,
+                                input_file=kwargs["input_file"], task_name="SCF")
             result.return_code = kwargs["return_code"]
             return result
 
     monkeypatch.setattr(project_results, "_reader_for_record", lambda *a, **kw: Reader())
     result = project_results.load_project_result(manager, record.id)
     assert result.return_code is None and result.run_record.state == RunState.FAILED
+    assert result.captured_sources_are_current() and manager.reads == [record.id]
     output.unlink()
     with pytest.raises(project_results.ProjectResultUnavailableError, match="unavailable"):
         project_results.load_project_result(manager, record.id)
