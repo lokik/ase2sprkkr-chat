@@ -40,6 +40,12 @@ if sys.argv[1:] == ["--version"]:
     import importlib.metadata
     original_version = importlib.metadata.version
     importlib.metadata.version = lambda dist: "0.0.0" if dist == "ase2sprkkr" else original_version(dist)
+if sys.argv[1:] == ["remote", "--help"]:
+    import argparse
+    from ase2sprkkr_cli.commands import remote
+    parser = argparse.ArgumentParser()
+    remote.parser(parser)
+    parser.parse_args(["status", "opaque"])
 from ase2sprkkr_cli.main import run
 run(sys.argv[1:])
 """
