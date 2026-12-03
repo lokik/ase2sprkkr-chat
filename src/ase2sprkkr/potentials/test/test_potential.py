@@ -9,24 +9,11 @@ from ase import Atoms
 from ase.constraints import FixAtoms
 from ase.spacegroup import crystal
 
-from ...sprkkr.calculator import SPRKKR
 from ..potential_sections import PotentialSection
 from ..potentials import Potential
 
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
-
-
-def _calculation_args(tmp_path, *, options):
-    # A lightweight input-preparation check; callers' options override defaults.
-    return {
-        "directory": tmp_path,
-        "input_file": "output_test_calc.inp",
-        "output_file": "output_test_calc.out",
-        "potential_file": "output_test_calc.pot",
-        "options": {"NKTAB": 5, "NE": 20, **options},
-        "empty_spheres": False,
-    }
 
 
 class TestPotential:
@@ -105,20 +92,11 @@ class TestPotential:
         atoms = potential.atoms
         assert str(atoms.symbols) == "GeXTeX" * 8 + "GeXTeX13"
         assert len(atoms.regions["left"]) == len(atoms.regions["right"]) == 4
-        # Exercise input preparation for this real 2D potential without running
-        # an expensive GeTe SCF. A small 2D native execution is already covered
-        # by sprkkr/test/test_calculator.py::TestCalculator::test_2d.
-        SPRKKR().save_input(
-            potential=potential,
-            **_calculation_args(
-                tmp_path,
-                options={"NITER": 1, "NKTAB": 5, "NE": 5, "TOL": 1e-2},
-            ),
-        )
-        input_text = (tmp_path / "output_test_calc.inp").read_text()
-        assert "NKTAB3D=5" in input_text
-        assert (tmp_path / "output_test_calc.pot").is_file()
-        restored = Potential.from_file(tmp_path / "output_test_calc.pot").atoms
+        # Real 2D structure round trip; calculator preparation and TAU
+        # integration are exercised in the calculator's 2D scenario.
+        path = tmp_path / "roundtrip.pot"
+        potential.save_to_file(path)
+        restored = Potential.from_file(path).atoms
         np.testing.assert_allclose(atoms.cell, restored.cell)
         np.testing.assert_allclose(atoms.positions, restored.positions)
         assert str(atoms.symbols) == str(restored.symbols)
