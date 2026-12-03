@@ -6,8 +6,9 @@ from pathlib import Path
 from dataclasses import replace
 from typing import TYPE_CHECKING
 import os
+import stat
 
-from kkrunner.files import FileManifest, FileSpec, FileVersion
+from kkrunner.files import FileManifest, FileSpec, FileVersion, FileVersionCaptureError
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -40,6 +41,23 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     path = os.path.abspath(os.fspath(path))
     return next((entry.version for entry in files.versioned_entries(original_input=original_input)
                  if entry.local_path == path), None)
+
+
+def observe_regular_file(path, expected):
+    """Observe the selected identity once, returning a regular-file fingerprint or failure reason."""
+    if expected is not None and expected.fingerprint is not None and not stat.S_ISREG(expected.fingerprint.mode):
+        return None, "not_regular_file"
+    try:
+        fingerprint = FileVersion.capture(
+            path, expected=expected, digest=expected is not None and expected.digest is not None,
+        ).fingerprint
+    except FileNotFoundError:
+        return None, "recorded_file_missing"
+    except FileVersionCaptureError:
+        return None, "recorded_version_changed"
+    except OSError:
+        return None, "recorded_file_unavailable"
+    return (fingerprint, None) if fingerprint is not None and stat.S_ISREG(fingerprint.mode) else (None, "missing")
 
 
 def task_file_declarations(result, *, kinds=("input", "cache", "output")):

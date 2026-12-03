@@ -1,7 +1,6 @@
 """Option and section types used to expose task results."""
 
 import os
-import stat
 import platform
 import shutil
 import subprocess
@@ -9,7 +8,7 @@ import functools
 from enum import Enum, auto
 from typing import Any, Tuple
 
-from kkrunner.files import FileVersion, FileVersionCaptureError
+from kkrunner.files import FileVersion
 
 from ..common.container_definitions import SectionDefinition
 from ..common.generated_configuration_definitions import GeneratedValueDefinition
@@ -168,7 +167,7 @@ class OutputFileOption(OutputOption):
 
     def _assess_file(self):
         """Return attribution, evidence and the usable current fingerprint."""
-        from .file_provenance import result_file_manifest
+        from .file_provenance import result_file_manifest, observe_regular_file
 
         owner = self._container.result
         manifest = result_file_manifest(owner) if owner is not None else None
@@ -182,34 +181,20 @@ class OutputFileOption(OutputOption):
                 return FileAttribution.UNKNOWN, "not_in_manifest", None
 
         expected = recorded if recorded is not None else observed
-        if expected is not None and expected.fingerprint is not None and not stat.S_ISREG(expected.fingerprint.mode):
-            return FileAttribution.UNKNOWN, "not_regular_file", None
-        try:
-            fingerprint = FileVersion.capture(
-                self.path(), expected=expected,
-                digest=expected is not None and expected.digest is not None,
-            ).fingerprint
-        except FileNotFoundError:
-            reason = "recorded_file_missing"
-        except FileVersionCaptureError:
-            reason = "recorded_version_changed"
-        except OSError:
-            reason = "recorded_file_unavailable"
-        else:
-            if fingerprint is not None and stat.S_ISREG(fingerprint.mode):
-                if recorded is not None:
-                    if recorded.available:
-                        return ((FileAttribution.LIKELY, "import_manifest", fingerprint)
-                                if owner._imported_manifest else
-                                (FileAttribution.VERIFIED, "run_manifest_digest", fingerprint))
-                    if rejected:
-                        return (*rejected, None)
-                    return FileAttribution.LIKELY, evidence or (
-                        "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), fingerprint
+        fingerprint, reason = observe_regular_file(self.path(), expected)
+        if fingerprint is not None:
+            if recorded is None:
                 return (FileAttribution.LIKELY if original is FileAttribution.VERIFIED else original,
                         evidence, fingerprint)
-            reason = "missing"
-        if recorded is None:
+            if recorded.available:
+                return ((FileAttribution.LIKELY, "import_manifest", fingerprint)
+                        if owner._imported_manifest else
+                        (FileAttribution.VERIFIED, "run_manifest_digest", fingerprint))
+            if rejected:
+                return (*rejected, None)
+            return FileAttribution.LIKELY, evidence or (
+                "import_manifest" if owner._imported_manifest else "run_manifest_metadata_only"), fingerprint
+        if recorded is None and reason != "not_regular_file":
             reason = "observed_version_changed" if expected is not None else "missing"
         attribution = (FileAttribution.NOT_THIS_RESULT
                        if recorded is not None and recorded.available and reason == "recorded_version_changed"

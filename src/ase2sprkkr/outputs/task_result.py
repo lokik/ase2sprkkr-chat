@@ -1,7 +1,6 @@
 """This module contains classes used by parsers of SPR-KKR output files."""
 
 import os
-import stat
 from enum import Enum
 from ..common.decorators import cached_property, maybeclassmethod
 from ..common.file_utils import filename_from_file
@@ -278,7 +277,7 @@ class TaskResult:
 
     def _observe_file(self, path, *, original_input=False):
         """Return the usable current fingerprint, retaining each role's attribution."""
-        from .file_provenance import result_file_manifest, manifest_file_version
+        from .file_provenance import result_file_manifest, manifest_file_version, observe_regular_file
 
         manifest = result_file_manifest(self)
         recorded = manifest is not None or self.run_record is not None
@@ -290,12 +289,7 @@ class TaskResult:
         version = manifest_file_version(manifest, path, original_input=original_input)
         if recorded and version is None:
             return None
-        try:
-            observed = FileVersion.capture(path, expected=version, digest=version is not None and version.digest is not None)
-        except OSError:
-            return None
-        fingerprint = observed.fingerprint
-        return fingerprint if fingerprint is not None and stat.S_ISREG(fingerprint.mode) else None
+        return observe_regular_file(path, version)[0]
 
     def file_is_current(self, path, *, original_input=False):
         """Whether the current contents can be used by this result."""
