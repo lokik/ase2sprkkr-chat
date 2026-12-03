@@ -286,26 +286,27 @@ def test_invalid_global_radial_type_is_rejected():
 
 
 def test_shared_cluster_type_remains_shared_across_start_round_trip():
-    import numpy as np
     from ase import Atoms
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 
     host = PeriodicPotential(Atoms("Cu2", positions=[[0, 0, 0], [1, 0, 0]],
                     cell=[2, 2, 2], pbc=True))
     atoms = SPRKKRAtoms.from_embedding(
-        host, [(0, (0, 0, 0), "Fe"), (1, (0, 0, 0), "Fe")]
+        host, [(0, (0, 0, 0), "Fe"), (1, (0, 0, 0), "Fe"), (0, (1, 0, 0), "Fe")]
     )
     atoms.sites[1].site_type = atoms.sites[0].site_type
     cluster = ClusterPotential.from_atoms(atoms)
-    assert cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
+    assert cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 2
+    assert [row["ITCLU CONC"][0][0] for row in cluster.OCCUPATION.DATA()] == [1, 1, 2]
 
     restored = cluster.to_atoms(host)
     assert restored.sites[0].site_type is not restored.sites[1].site_type
     first_type = next(iter(restored.sites[0].occupation.items()))[0]
     second_type = next(iter(restored.sites[1].occupation.items()))[0]
     assert first_type is second_type
+    assert first_type is not next(iter(restored.sites[2].occupation.items()))[0]
     written = ClusterPotential.from_atoms(restored)
-    assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 1
+    assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 2
 
 
 
