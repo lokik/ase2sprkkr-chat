@@ -142,10 +142,26 @@ def test_reader_registry_invalid_exports_and_dependencies(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("task", ("PLOT2DPOT", "PLOT2DRHO", "PLOTSFN", "SCF", "scf"))
-def test_explicit_output_detection_accepts_native_selectors(tmp_path, task):
+def test_explicit_output_detection_accepts_native_selectors(tmp_path, task, monkeypatch):
+    import importlib
+    module = importlib.import_module("ase2sprkkr.outputs.reader_registry")
     output = tmp_path / "native.out"
     output.write_bytes(f" header\n TASK = {task}\n".encode("ascii"))
+    if task == "SCF":
+        sizes = []
+        class Stream:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+            def read(self, size=-1):
+                sizes.append(size)
+                assert size > 0, "Modern task detection must not read the full OUT"
+                return output.read_bytes() + b" " * 1024
+        monkeypatch.setattr(module, "open", lambda *a, **kw: Stream(), raising=False)
     assert reader_registry.detect(output) == task.upper()
+    if task == "SCF":
+        assert sizes == [module._TASK_HEADER_BYTES]
 
 
 @pytest.mark.parametrize("offset, expected", [(256 * 1024 + 1, "DOS"),
