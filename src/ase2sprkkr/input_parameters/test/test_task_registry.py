@@ -26,7 +26,12 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
     assert InputParameters.task_registry.task_for_parameters(spleed) is spleed.task_definition
     arpes = InputParameters.create("ARPES")
     assert arpes.task_name == arpes.requested_task_name == "ARPES"
-    arpes.TASK.TASK = "SPLEED"
+    for task, theta, phi, spol in (("ARPES", 0., 0., 2), ("SPLEED", 45., 270., 1)):
+        arpes.TASK.TASK = task
+        assert tuple(arpes.SPEC_EL.THETA()) == (theta, theta)
+        assert tuple(arpes.SPEC_EL.PHI()) == (phi, phi)
+        assert arpes.SPEC_EL.NT() == arpes.SPEC_EL.NP() == 1
+        assert arpes.SPEC_EL.SPOL() == spol
     assert InputParameters.task_registry.task_for_parameters(arpes) is arpes.task_definition is InputParameters.task_registry["SPLEED"]
     assert arpes.task_name == "SPLEED" and arpes.requested_task_name == "ARPES"
     with pytest.raises(RuntimeError, match="change_task"):

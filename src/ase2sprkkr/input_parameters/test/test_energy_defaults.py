@@ -59,16 +59,6 @@ def test_energy_reference_precedence(native, defaults):
         assert (energy.EMINEV(), energy.EMAXEV()) == defaults
 
 
-@pytest.mark.parametrize('task,theta,phi,spol', [('ARPES', 0., 0., 2), ('SPLEED', 45., 270., 1)])
-def test_spectroscopy_defaults_follow_reader(task, theta, phi, spol):
-    p = InputParameters.create('arpes')
-    p.TASK.TASK = task
-    assert tuple(p.SPEC_EL.THETA()) == (theta, theta)
-    assert tuple(p.SPEC_EL.PHI()) == (phi, phi)
-    assert p.SPEC_EL.NT() == p.SPEC_EL.NP() == 1
-    assert p.SPEC_EL.SPOL() == spol
-
-
 @pytest.mark.parametrize("task", ("DOS", "XAS", "WFPLOT"))
 def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
     p = InputParameters.create(task)
@@ -91,20 +81,17 @@ def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
         assert restored.ENERGY.EMAX() == restored.ENERGY.EMIN()
     else:
         assert restored.to_string() == original
-
-
-def test_optional_absolute_bounds_do_not_disable_relative_pair_validation():
-    p = InputParameters.create("DOS")
-    p.ENERGY.EMINEV = -3.0
-    with pytest.raises(DataValidityError, match="must be supplied together") as error:
+    if task == "DOS":
+        p.ENERGY.EMINEV = -3.0
+        with pytest.raises(DataValidityError, match="must be supplied together") as error:
+            p.validate("setup")
+        assert error.value.path == ("ENERGY", "EMIN")
+        p.ENERGY.EMINEV.clear()
+        p.ENERGY.SPLITSS = True
+        assert {error.path for error in p.validate("setup", report_invalid="ignore")
+                if isinstance(error, DataValidityError)} == {("ENERGY", "GRID", 1), ("ENERGY", "NE", 1)}
+        p.ENERGY.NE.set([32, 32])
+        p.ENERGY.GRID.set(DangerousValue(3, validate=False))
+        p.ENERGY.validate("setup")
+        p.ENERGY.GRID.set([3, 3])
         p.validate("setup")
-    assert error.value.path == ("ENERGY", "EMIN")
-    p.ENERGY.EMINEV.clear()
-    p.ENERGY.SPLITSS = True
-    assert {error.path for error in p.validate("setup", report_invalid="ignore")
-            if isinstance(error, DataValidityError)} == {("ENERGY", "GRID", 1), ("ENERGY", "NE", 1)}
-    p.ENERGY.NE.set([32, 32])
-    p.ENERGY.GRID.set(DangerousValue(3, validate=False))
-    p.ENERGY.validate("setup")
-    p.ENERGY.GRID.set([3, 3])
-    p.validate("setup")
