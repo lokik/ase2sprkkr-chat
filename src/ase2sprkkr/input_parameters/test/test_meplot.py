@@ -1,6 +1,7 @@
 """ME_PLOT input syntax, omitted defaults and photon-loop pitfalls."""
 
 
+import numpy as np
 import pytest
 
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
@@ -33,20 +34,31 @@ def test_complete_photon_scan_and_relative_initial_energy():
     assert any("EPHOT is ignored" in str(w.message) for w in warnings)
 
 
-def test_core_uses_final_energy_grid_and_shell_without_photon_input():
-    p = parameters()
-    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1F"})
+@pytest.mark.parametrize("task", ("MEPLOT", "MECHECK"))
+def test_core_uses_final_energy_grid_and_shell(task):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = "Fe.pot"
+    meplot = task == "MEPLOT"
+    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1F" if meplot else "1P"})
     with pytest.raises(DataValidityError, match="l < n"):
         p.validate("save")
     p.TASK.set({"CL": "1S", "ITSEL": 2})
-    p.ENERGY.set({"EMINEV": 0.0, "EMAXEV": 100.0})
+    p.ENERGY.set({"EMINEV": 0., "EMAXEV": 100., **({} if meplot else {"NE": 20})})
     text = p.to_string(validate=True)
-    assert "INITIALSTATE=CORE" in text and "CL=1S" in text and "ITSEL=2" in text
-    assert p._definition.read_from_string(text).to_dict() == p.to_dict()
-    p.TASK.EPHOT = 200.0
-    with pytest.warns(DataValidityWarning, match="ignores TASK.EPHOT"):
+    parsed = p._definition.read_from_string(text)
+    assert parsed.to_string() == text
+    if meplot:
+        assert "INITIALSTATE=CORE" in text and "CL=1S" in text and "ITSEL=2" in text
+        assert parsed.to_dict() == p.to_dict()
+    else:
+        for key in ("ERYDI", "ERYDF"):
+            np.testing.assert_array_equal(parsed.TASK[key](), p.TASK[key]())
+    key, value, message = ("EPHOT", 200., "ignores TASK.EPHOT") if meplot else (
+        "ERYDF", [.9, .02], "ERYDF is ignored")
+    p.TASK[key].set(value)
+    with pytest.warns(DataValidityWarning, match=message):
         p.validate("save")
-    p.TASK.EPHOT.clear()
+    p.TASK[key].clear()
     p.TASK.CL = "4F"
     p.SITES.NL = 3
     with pytest.raises(DataValidityError, match="SITES.NL > l"):
