@@ -124,7 +124,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     truncated = tmp_path / "truncated.out"
     truncated.write_text(CLUSTER_OUTPUT.read_text().split("   1 ERR", 1)[0])
     ScfOutputParser().read_from_file(truncated, None, [result])
-    assert not result.iterations
+    assert len(result.iterations) == 0
     assert result.converged is False
     with pytest.raises(AttributeError, match="No iteration has been finished"):
         _ = result.last_iteration
