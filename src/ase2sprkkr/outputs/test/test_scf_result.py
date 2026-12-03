@@ -253,14 +253,26 @@ def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embe
     assert os.fspath(result.files["converged"]()) == str(tmp_path / "cluster.pot_new")
 
 
-def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
-    """Convergence reconciliation is specific to embedded result potentials."""
+def test_periodic_result_preserves_status_and_identity_with_or_without_loader(tmp_path):
+    """Convergence reconciliation is specific to embedded potentials."""
+    from ..result_loader import ResultLoader
+
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "GeTeX5.pot"
     result = ScfResult(parameters, None, tmp_path)
     result.iterations = [{"converged": lambda: True}]
     copyfile(POTENTIAL_EXAMPLES / "GeTeX5.pot", result.potential_filename)
     assert result.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    loader = ResultLoader()
+    assert result.calculator.potential is result.potential
+    assert result.calculator.atoms is result.atoms is result.get_atoms(loader=loader)
+
+    other = ScfResult(None, None, tmp_path)
+    other.files.add_file("converged", result.potential_filename)
+    cached = other.get_atoms(loader=loader)
+    assert str(cached.symbols) == str(result.atoms.symbols)
+    assert other.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    assert other.atoms is other.get_atoms(loader=loader) is cached
 
 
 @pytest.mark.parametrize(
@@ -330,27 +342,6 @@ def test_registered_scf_output_never_replaces_start_potential(
     assert result.start_potential_filename == start == str(tmp_path / ("cluster.pot" if embedded else "Fe.pot"))
     result.input_parameters = None
     assert result.potential_filename == str(output)
-
-
-def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
-    """The loader changes only parse reuse, not the reconstructed structure."""
-    from ..result_loader import ResultLoader
-
-    potential = tmp_path / "FePt.pot"
-    copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", potential)
-    result = ScfResult(None, None, tmp_path)
-    result.files.add_file("converged", potential)
-
-    standalone = result.atoms
-    assert result.calculator.potential is result.potential
-    assert result.calculator.atoms is standalone
-    loader = ResultLoader()
-    assert result.get_atoms(loader=loader) is standalone
-    other = ScfResult(None, None, tmp_path)
-    other.files.add_file("converged", potential)
-    cached = other.get_atoms(loader=loader)
-    assert str(cached.symbols) == str(standalone.symbols)
-    assert other.atoms is cached and other.get_atoms(loader=loader) is cached
 
 
 @pytest.mark.parametrize("changed", ("potential", "host", "host_before", "direct"))
