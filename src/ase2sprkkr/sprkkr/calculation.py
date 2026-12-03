@@ -356,16 +356,10 @@ class CalculationPlan:
             preparation.validate_task_system(task, resolved_input, resolved_potential)
             task_name = task.name
             preparation.validate_restart(resolved_potential.potential, task_name, restart_scf)
-            if isinstance(resolved_potential.potential, ClusterPotential):
-                requested_spheres = (
-                    default_empty_spheres if empty_spheres is None else empty_spheres
-                )
-                if requested_spheres not in (None, False, "auto"):
-                    raise ValueError(
-                        "Empty-sphere generation is not supported for an embedded cluster"
-                    )
-            else:
-                requested_spheres = default_empty_spheres if empty_spheres is None else empty_spheres
+            requested_spheres = default_empty_spheres if empty_spheres is None else empty_spheres
+            if (isinstance(resolved_potential.potential, ClusterPotential)
+                    and requested_spheres not in (None, False, "auto")):
+                raise ValueError("Empty-sphere generation is not supported for an embedded cluster")
 
             templator = preparation.FilenameTemplator(
                 label,
@@ -530,7 +524,6 @@ class CalculationPlan:
                         input_parameters=self.input_parameters,
                         atoms=self.resolved_potential.atoms,
                         empty_spheres=self.empty_spheres,
-                        default_empty_spheres=False,
                     ) and self.resolved_input.write):
                 self.input_parameters.set_from_atoms(
                     self.resolved_potential.atoms if self.resolved_potential.potential is not None else None
