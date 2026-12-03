@@ -630,7 +630,6 @@ def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_na
     """Write the two already planned native POTFILs."""
     write_potential(cluster.host, host_plan, files,
                     task_name=task_name, restart_scf=False)
-    handle = files.open(cluster_plan)
     # Restart is a serialization intent; do not mutate the canonical
     # converged cluster potential retained by the calling Atoms.
     if restart_scf:
@@ -641,6 +640,7 @@ def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_na
         cluster_to_write = cluster
         if cluster.SCF_INFO.SCFSTATUS() == "START":
             cluster.synchronize_start()
+    handle = files.open(cluster_plan)
     cluster_to_write.save_to_file(handle)
     if isinstance(handle, TemporaryNamedFile):
         handle.close_file()
