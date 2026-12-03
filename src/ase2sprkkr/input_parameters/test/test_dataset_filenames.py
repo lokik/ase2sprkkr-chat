@@ -75,18 +75,18 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
         parameters.CONTROL.ADSI = adsi
     effective_adsi = adsi_default if adsi is None else adsi
     prefix = "Fe" + ("_" + effective_adsi if effective_adsi else "")
-    files = tuple(map(str, getattr(parameters, f"{kind}_files")(tmp_path)))
+    specs = getattr(parameters, f"{kind}_files")(tmp_path)
+    files = tuple(map(str, specs))
     assert str(tmp_path / (prefix + suffix)) in files
     if task in ("BSFEK", "BSFKK"):
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (".bsf", "_spol.bsf"))
     elif task == "DOS":
         assert files == (str(tmp_path / (prefix + ".dos")),)
-        assert parameters.output_files(tmp_path)[0].type == "DOS"
+        assert specs[0].type == "DOS"
     if kind == "output" and task in {"DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT"}:
         results = parameters.result_files(tmp_path)
-        outputs = parameters.output_files(tmp_path)
         assert results and set(map(str, results)) <= set(files)
-        assert {file.pathname for file in outputs if file.scientific} == {
+        assert {file.pathname for file in specs if file.scientific} == {
             file.pathname for file in results if file.collect
         }
 

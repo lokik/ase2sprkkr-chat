@@ -19,7 +19,8 @@ def parameters(task="YLM"):
 @pytest.mark.parametrize("task", list(TUTORIAL_TASKS))
 def test_roundtrip(task):
     p = parameters(task)
-    q = p._definition.read_from_file(io.StringIO(p.to_string(validate=True)))
+    text = p.to_string(validate=True)
+    q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK["TUT-TASK"]() == task
     assert q.task_definition.executable == "kkrgen"
     assert not q.task_definition.mpi
@@ -36,7 +37,7 @@ def test_roundtrip(task):
         assert p.MODE.MODE() == "SREL"
         assert p.ENERGY.NE().tolist() == [10]
         assert p.ENERGY.EMIN() == 1e-7
-        assert pickle.loads(pickle.dumps(p)).to_string(validate=True) == q.to_string(validate=True)
+        assert pickle.loads(pickle.dumps(p)).to_string(validate=True) == text
 
 
 @pytest.mark.parametrize("task,option,value", [
