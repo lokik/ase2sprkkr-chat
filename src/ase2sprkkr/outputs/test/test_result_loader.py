@@ -401,23 +401,39 @@ def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, m
     assert loader.find_outputs(tmp_path) == (first, second, third)
 
 
-def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
-    from ase2sprkkr.outputs import result_loader as module
+@pytest.mark.parametrize("before_parse", (False, True))
+def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch, before_parse):
+    from ase2sprkkr import InputParameters
 
     native_input = tmp_path / "calculation.inp"
     native_input.write_text("old")
     loader = ResultLoader()
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.DATASET = "Fe"
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    parse = loader._parse_input
 
-    def mutate(_cls, path):
+    def change():
         if native_input.read_text() == "old":
             native_input.write_text("changed during read")
-        return module.input_parameters.InputParameters.create("SCF")
 
-    monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(mutate))
-    identity = FileVersion.capture(native_input, digest=False).fingerprint
+    def read(path, identity):
+        if before_parse:
+            change()
+        return parse(path, identity)
+
+    def mutate(_cls, path):
+        if not before_parse:
+            change()
+        return parameters
+
+    monkeypatch.setattr(loader, "_parse_input", read)
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(mutate))
+    result = TaskResult(None, None, tmp_path, input_file=native_input, task_name="DOS")
     with pytest.raises(RuntimeError, match="Native input changed during parsing"):
-        loader._parse_input(native_input, identity)
-    assert loader._parse_input(native_input, FileVersion.capture(native_input).fingerprint).task_name == "SCF"
+        loader.associate_result(result)
+    assert result.file_manifest is None and result.known_input_parameters is None
+    assert loader.associate_result(result).input_parameters.task_name == "DOS"
 
 
 def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
