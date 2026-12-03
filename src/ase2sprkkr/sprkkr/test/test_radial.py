@@ -64,14 +64,15 @@ def test_fullpot_payload_survives_equivalent_mesh_copy_and_refuses_remesh(shallo
 
     mesh = ExponentialMesh(1e-6, 0.02, 2, 1.0, 3, 1.5)
     mesh.set_fullpot((1, 2, 1, [3]))
-    payload = "NFP\n  1  2  3\n  4.0  5.0"
+    payload = {3: np.ones((2, 3))}
     radial_potential = RadialPotential(np.ones((2, 3)), mesh, 26, fullpot=payload)
     radial_charge = RadialCharge(np.ones((2, 3)), mesh, fullpot=payload)
     for radial in (radial_potential, radial_charge):
         clone = mesh.copy()
         clone.set_fullpot((1, 2, 1, [3]))
         copied = radial.copy(clone, shallow=shallow)
-        assert copied.fullpot_data == payload
+        np.testing.assert_array_equal(copied.fullpot[3], payload[3])
+        assert np.shares_memory(copied.fullpot[3], payload[3]) == shallow
         assert copied.mesh is clone
         np.testing.assert_array_equal(copied.raw_value, radial.raw_value)
         assert np.shares_memory(copied.raw_value, radial.raw_value) == shallow
@@ -81,7 +82,7 @@ def test_fullpot_payload_survives_equivalent_mesh_copy_and_refuses_remesh(shallo
         with pytest.raises(ValueError, match="cannot be remeshed"):
             radial.copy(different, shallow=shallow)
         assert radial.mesh is mesh
-        assert radial.fullpot_data == payload
+        assert radial.fullpot is payload
 
 
 @pytest.mark.parametrize("shallow", [False, True])

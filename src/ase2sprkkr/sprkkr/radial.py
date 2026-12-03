@@ -5,27 +5,14 @@ from ..common.decorators import cached_property
 
 
 def _equivalent_meshes(left, right):
-    """Compare spherical and full-potential mesh parameters, not identity."""
-    if not all(hasattr(mesh, "to_tuple") and hasattr(mesh, "fullpot_tuple")
-               for mesh in (left, right)):
-        return False
-    if left.to_tuple() != right.to_tuple():
-        return False
-    full_left = left.fullpot_tuple()
-    full_right = right.fullpot_tuple()
-    if full_left is None or full_right is None:
-        return full_left is full_right
-    return (
-        full_left[:3] == full_right[:3]
-        and np.array_equal(full_left[3], full_right[3])
-    )
+    return left is not None and right is not None and left.signature == right.signature
 
 
 class RadialValue:
     def __init__(self, value, mesh, fullpot=None):
         self._value = np.asarray(value)
         self._mesh = mesh
-        self.fullpot = fullpot
+        self.fullpot = fullpot  # native LM -> two radial components, or None
 
     @cached_property
     def interpolator(self):
@@ -52,12 +39,12 @@ class RadialValue:
         if not self._mesh:
             self._mesh = mesh
             return
-        if self.fullpot and _equivalent_meshes(self._mesh, mesh):
+        if self.fullpot is not None and _equivalent_meshes(self._mesh, mesh):
             # Equivalent meshes must not interpolate away numerical precision,
             # especially when copying a native non-spherical potential.
             self._mesh = mesh
             return
-        if self.fullpot:
+        if self.fullpot is not None:
             raise ValueError(
                 "Non-spherical FULLPOT data cannot be remeshed: "
                 "the native coefficients must remain on their original mesh"
@@ -77,6 +64,9 @@ class RadialValue:
         # Default copies own their values even on an equivalent mesh. Sharing
         # is reserved for callers explicitly requesting a shallow copy.
         out._value = self._value if shallow else np.copy(self._value)
+        if self.fullpot is not None:
+            out.fullpot = {lm: data if shallow else data.copy()
+                           for lm, data in self.fullpot.items()}
         out.__dict__.pop("interpolator", None)
         if mesh is not None and self._mesh is not mesh:
             if _equivalent_meshes(self._mesh, mesh):
@@ -100,30 +90,6 @@ class RadialValue:
     def raw_value(self):
         return self._value
 
-    @property
-    def fullpot_data(self):
-        """Native non-spherical FULLPOT block, preserved without reinterpretation.
-
-        Unlike the spherical 2-row array, the non-spherical coefficients are
-        stored as an opaque native payload. This permits lossless file
-        round-trips without assuming an undocumented coefficient layout.
-        """
-        return self._fullpot_data
-
-    @fullpot_data.setter
-    def fullpot_data(self, value):
-        if value is not None and not isinstance(value, str):
-            raise TypeError("FULLPOT radial data must be a native text block or None")
-        self._fullpot_data = value or None
-
-    @property
-    def fullpot(self):
-        """Alias for the native non-spherical radial contribution."""
-        return self.fullpot_data
-
-    @fullpot.setter
-    def fullpot(self, value):
-        self.fullpot_data = value
 
 
 class RadialCharge(RadialValue):

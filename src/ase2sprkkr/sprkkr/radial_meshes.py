@@ -161,3 +161,10 @@ class ExponentialMesh(Mesh):
         if self.fullpot:
             return self.fullpot.to_tuple()
         return None
+
+    @property
+    def signature(self):
+        extra = self.fullpot_tuple()
+        if extra is not None:
+            extra = (*extra[:3], tuple(extra[3]))
+        return (*self.to_tuple(), extra)

@@ -202,8 +202,8 @@ def _definition():
     # TYPES are locally numbered ITCLU = 1..NTCLU, while TYPE entries in
     # radial sections carry the global identifier NTHOST + ITCLU.
     section("TYPES", cls=TypesSectionDefinition)
-    section("POTENTIAL", cls=PotentialSectionDefinition)
-    section("CHARGE", cls=ChargeSectionDefinition)
+    section("POTENTIAL", cls=PotentialSectionDefinition, cluster=True)
+    section("CHARGE", cls=ChargeSectionDefinition, cluster=True)
     section("MOMENTS", cls=MomentsSectionDefinition, cluster=True)
 
     # CLUPOTWR emits optional Brooks orbital-polarization and DMFT blocks.

@@ -24,11 +24,6 @@ def _host_value(host, name, default):
     return host.atoms.info.get("sprkkr_scf", {}).get(name, default)
 
 
-def _mesh_signature(mesh):
-    extra = mesh.fullpot_tuple()
-    if extra is not None:
-        extra = (*extra[:3], tuple(extra[3]))
-    return (*mesh.to_tuple(), extra)
 
 
 class EmbeddedPotential(Potential):
@@ -197,11 +192,11 @@ class EmbeddedPotential(Potential):
                 raise ValueError("Writing radial cluster data requires host TYPES and MESH INFORMATION")
             host_type_count = len(host_types)
             mesh_lookup = {
-                _mesh_signature(mesh): number
+                mesh.signature: number
                 for number, mesh in host.MESH_INFORMATION.read_meshes().items()
             }
             for mesh in write_io_data.meshes.iter_unique():
-                signature = _mesh_signature(mesh)
+                signature = mesh.signature
                 number = mesh_lookup.get(signature)
                 if number is None:
                     number = len(host_mesh_data) + len(cluster_meshes) + 1
@@ -212,13 +207,11 @@ class EmbeddedPotential(Potential):
         nm = len(cluster_meshes) if with_radial else (n if shifted else 0)
         has_fullpot = with_radial and (
             atoms.sprkkr_scf.get("FULLPOT", _host_value(host, "FULLPOT", False))
-            or any(t.potential.fullpot_data or t.charge.fullpot_data for t in types)
+            or any(t.potential.fullpot is not None or t.charge.fullpot is not None for t in types)
         )
         if has_fullpot:
-            if any(not t.potential.fullpot_data or not t.charge.fullpot_data for t in types):
-                raise ValueError("Every cluster type needs both FULLPOT potential and charge data")
-            if any(site.mesh.fullpot is None for site in atoms.sites):
-                raise ValueError("FULLPOT radial data require matching FULLPOT mesh information")
+            if not all(t.has_converged_data(fullpot=True) for t in types):
+                raise ValueError("Every cluster type needs FULLPOT radial data and mesh information")
         # Fill the same section definitions used by the CLUPOT parser.
         # Do not render native text and parse it back into a second object:
         # that would duplicate the grammar and hide formatting differences.

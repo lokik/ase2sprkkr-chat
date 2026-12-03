@@ -104,9 +104,6 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     original.atoms.sprkkr_scf["FULLPOT"] = True
     with pytest.raises(ValueError, match="FULLPOT"):
         original.save_to_file(io.StringIO())
-    payload_pot = "NFP\n 1   2   3\n 4.50000E-01  1.00000E-03"
-    payload_charge = "NFP\n 5   6   7\n 1.25000E-01  2.00000E-03"
-
     # FULLPOT mesh metadata and radial coefficients are independent.
     # Exercise both parts rather than merely retaining the raw file blocks.
     unique_meshes = {
@@ -114,14 +111,16 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
         for site in original.atoms.sites
     }
     for mesh in unique_meshes.values():
-        mesh.set_fullpot((2, 3, 1, [4]))
+        mesh.set_fullpot((2, len(mesh), 1, [len(mesh)]))
     for atom_type in {
         atom_type
         for site in original.atoms.sites
         for atom_type in site.occupation.atomic_types()
     }:
-        atom_type.potential.fullpot_data = payload_pot
-        atom_type.charge.fullpot_data = payload_charge
+        atom_type.nlmfpt = 4
+        atom_type.potential.fullpot = {3: np.full((2, len(atom_type.mesh) - 1), 0.45)}
+        atom_type.charge.fullpot = {1: np.full((2, len(atom_type.mesh)), 0.125),
+                                   3: np.full((2, len(atom_type.mesh)), 0.002)}
 
     original.atoms.sprkkr_scf["FULLPOT"] = True
     out = io.StringIO()
@@ -133,11 +132,14 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     assert saved.MESH_INFORMATION.FULLPOT() is not None
 
     radial = saved.atoms.sites[0].site_type.occupation.atomic_type(0)
-    assert radial.potential.fullpot_data.strip() == payload_pot
-    assert radial.charge.fullpot_data.strip() == payload_charge
+    assert radial.nlmfpt == 4
+    np.testing.assert_array_equal(radial.potential.fullpot[3], np.full((2, len(radial.mesh) - 1), 0.45))
+    np.testing.assert_array_equal(radial.charge.fullpot[1], np.full((2, len(radial.mesh)), 0.125))
     assert radial.mesh.fullpot is not None
 
     copied = saved.atoms.copy()
     copied_radial = copied.sites[0].site_type.occupation.atomic_type(0)
-    assert copied_radial.potential.fullpot_data.strip() == payload_pot
-    assert copied_radial.charge.fullpot_data.strip() == payload_charge
+    for source, target in ((radial.potential, copied_radial.potential), (radial.charge, copied_radial.charge)):
+        for lm, data in source.fullpot.items():
+            np.testing.assert_array_equal(target.fullpot[lm], data)
+            assert not np.shares_memory(target.fullpot[lm], data)

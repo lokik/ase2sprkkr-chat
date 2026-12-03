@@ -99,23 +99,6 @@ class AtomicTypePotentialSection(RepeatedPotentialSection):
 
     def read_data(self, typ, section):
         setattr(typ, self.property_name, section.DATA())
-        if "FULLPOT" in section:
-            # The native non-spherical coefficients belong to the radial
-            # value, not to the mesh definition. Keep their original layout.
-            radial = getattr(typ, self.property_name)
-            radial.fullpot_data = section.FULLPOT()
-
-    def write_data(self, typ, section, index):
-        radial = getattr(typ, self.property_name)
-        section.TYPE = index
-        values = radial.raw_value
-        if values.shape != (2, len(typ.mesh)):
-            raise ValueError(f"Invalid {self.property_name} radial array shape {values.shape}")
-        section.DATA = values
-        if "FULLPOT" in section and radial.fullpot_data:
-            if not radial.fullpot_data.lstrip().startswith("NFP"):
-                raise ValueError("Non-spherical radial data must contain an NFP header")
-            section.FULLPOT = radial.fullpot_data
 
     def _set_from_atoms(self, atoms, write_io_data):
         # A file marked FULLPOT must not silently lose its non-spherical data
@@ -124,7 +107,7 @@ class AtomicTypePotentialSection(RepeatedPotentialSection):
         if self.property_name in ("potential", "charge") and self._container.SCF_INFO.FULLPOT():
             for typ, _ in write_io_data.types.unique_items():
                 radial = getattr(typ, self.property_name)
-                if radial is not None and not radial.fullpot_data:
+                if radial is not None and radial.fullpot is None:
                     raise ValueError(
                         f"FULLPOT {self.property_name} data missing for "
                         f"atomic type {typ!r}; refusing lossy save"

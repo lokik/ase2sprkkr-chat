@@ -392,7 +392,10 @@ n_semicore: {n_semicore}""")
             setattr(self, name, None)
         self._moments = None
         self.lopt = None
+        self.nlmfpt = None
         self.core_states = None
 
-    def has_converged_data(self):
-        return self.potential and self.charge and self.moments
+    def has_converged_data(self, fullpot=False):
+        return (self.potential is not None and self.charge is not None and self.moments is not None
+                and (not fullpot or (self.nlmfpt is not None and self.mesh.fullpot is not None
+                                    and self.potential.fullpot is not None and self.charge.fullpot is not None)))

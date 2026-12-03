@@ -35,6 +35,9 @@ class CoreStatesSection(RepeatedPotentialSection):
 
     def _check_spin_counts(self, types):
         counts = {len(typ.core_states[0][1]) for typ in types if typ.core_states}
+        globals_ = self._container.GLOBAL_SYSTEM_PARAMETER
+        if "NSPIN" in globals_ and globals_.NSPIN() is not None:
+            counts.add(globals_.NSPIN())
         if len(counts) > 1:
             raise ValueError("Inconsistent CORE STATES spin channel count")
 

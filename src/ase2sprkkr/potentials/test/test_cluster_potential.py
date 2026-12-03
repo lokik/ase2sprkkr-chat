@@ -222,16 +222,16 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     if fullpot:
         # A FULLPOT host mesh with matching data is reused by CLUPOT.
         host.MESH_INFORMATION.DATA = [(1e-6, 0.02, 2, 2.5, 3, 3.0)] * 6
-        host.MESH_INFORMATION.FULLPOT = [(1, 2, 1, [3])] * 6
+        host.MESH_INFORMATION.FULLPOT = [(2, 3, 1, [3])] * 6
         native = native.replace("FULLPOT   F", "FULLPOT   T")
         native = native.replace(
             "  7   0.000001   0.02       2       2.5      3      3.0",
             "  7   0.000001   0.02       2       2.5      3      3.0\n"
             " IM JRNS1 JRCRI NPAN JRCUT\n"
-            "  7   1       2      1   3",
+            "  7   2       3      1   3",
         )
-        potential_payload = "NFP\n 1 2\n 3.250E-02 4.000E-01"
-        charge_payload = "NFP\n 3 4\n 1.125E-03 2.250E-03"
+        potential_payload = "NFP 2\nNLMFPT 4\nLM 3\n 0.0325 0.4\n 0.1 0.2"
+        charge_payload = "-" * 79 + "\nNFP 2\nNLMFPT 4\nLM 1\n 1 2 3\n 4 5 6\nLM 3\n 7 8 9\n 10 11 12"
         for name, payload in (("POTENTIAL", potential_payload), ("CHARGE", charge_payload)):
             radial = (" 1.0E+00  2.0E+00  3.0E+00", " 0.0E+00  0.0E+00  0.0E+00")
             native = native.replace(_block(name, 9, *radial), _block(name, 9, *radial, payload))
@@ -249,8 +249,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     np.testing.assert_array_equal(atom_type.vector_potential.raw_value, [[1, 2, 3], [4, 5, 6]])
     np.testing.assert_allclose(atoms.arrays["sprkkr_forces"], [[0.2, 0., 0.]])
     if fullpot:
-        assert atom_type.potential.fullpot_data.strip() == potential_payload
-        assert atom_type.charge.fullpot_data.strip() == charge_payload
+        assert atom_type.nlmfpt == 4
+        np.testing.assert_array_equal(atom_type.potential.fullpot[3], [[0.0325, 0.4], [0.1, 0.2]])
+        np.testing.assert_array_equal(atom_type.charge.fullpot[1], [[1, 2, 3], [4, 5, 6]])
+        np.testing.assert_array_equal(atom_type.charge.fullpot[3], [[7, 8, 9], [10, 11, 12]])
         assert tuple(atom_type.mesh.fullpot.jrcut) == (3,)
 
     from unittest.mock import patch
@@ -287,12 +289,16 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     np.testing.assert_array_equal(restored.arrays["sprkkr_forces"], atoms.arrays["sprkkr_forces"])
     if fullpot:
         assert saved.SCF_INFO.FULLPOT()
-        assert saved.POTENTIAL[0].FULLPOT().strip() == potential_payload
-        assert saved.CHARGE[0].FULLPOT().strip() == charge_payload
+        assert saved.POTENTIAL[0].FULLPOT.NFP() == saved.CHARGE[0].FULLPOT.NFP() == 2
+        assert saved.POTENTIAL[0].FULLPOT.NLMFPT() == 4
         assert saved.MESH_INFORMATION.FULLPOT() is None
         assert tuple(restored_type.mesh.fullpot.jrcut) == (3,)
-        assert restored_type.potential.fullpot_data.strip() == potential_payload
-        assert restored_type.charge.fullpot_data.strip() == charge_payload
+        assert restored_type.nlmfpt == 4
+        for original_radial, restored_radial in ((atom_type.potential, restored_type.potential),
+                                                  (atom_type.charge, restored_type.charge)):
+            assert original_radial.fullpot.keys() == restored_radial.fullpot.keys()
+            for lm, data in original_radial.fullpot.items():
+                np.testing.assert_array_equal(restored_radial.fullpot[lm], data)
 
 
 def test_core_states_counts_and_explicit_empty_block():
