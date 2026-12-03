@@ -221,7 +221,7 @@ def test_sfn_shape_reconstruction_and_plot_dispatch(tmp_path, parsed_sfn):
     assert (tmp_path / "shape_IM2.png").is_file()
 
 
-def test_sfn_potential_cell_and_periodic_plots(tmp_path, monkeypatch):
+def test_sfn_cell_isosurface_and_periodic_plots(tmp_path, monkeypatch):
     import matplotlib.pyplot as plt
 
     path = tmp_path / "Fe_SCF.sfn"
@@ -252,28 +252,6 @@ def test_sfn_potential_cell_and_periodic_plots(tmp_path, monkeypatch):
     assert [text.get_text() for text in axis.get_legend().texts] == ["IMQ 1: Fe"]
     plt.close(figure)
 
-    atoms, _, meshes, cell, inverse_cell = output._cell_context(
-        (output.meshes[0],), True
-    )
-    assert len(atoms) > 1
-    mesh_indices = np.resize(np.asarray((1, 2)), len(atoms))
-    monkeypatch.setattr(
-        output,
-        "_cell_context",
-        lambda selected, conventional: (
-            atoms,
-            mesh_indices,
-            meshes,
-            cell,
-            inverse_cell,
-        ),
-    )
-    figure = output.plot_periodic(mesh=0, show=False)
-    plt.close(figure)
-
-def test_sfn_isosurface_in_the_cell(monkeypatch):
-    import matplotlib.pyplot as plt
-
     measure = ModuleType("skimage.measure")
     requested_levels = []
 
@@ -297,14 +275,32 @@ def test_sfn_isosurface_in_the_cell(monkeypatch):
     monkeypatch.setitem(sys.modules, "skimage", skimage)
     monkeypatch.setitem(sys.modules, "skimage.measure", measure)
 
-    potential = Potential.from_atoms(bulk("Fe"))
-    output = definition.read_from_string(SFN, potential=potential)
     figure = output.plot_shape(mesh=0, n=9, show=False)
     axis = figure.axes[0]
     assert len(axis.lines) == 12
     assert requested_levels == [pytest.approx(0.5)]
     assert len(axis.collections) >= 3  # isosurface, mesh edges, and atoms
     plt.close(figure)
+
+    atoms, _, meshes, cell, inverse_cell = output._cell_context(
+        (output.meshes[0],), True
+    )
+    assert len(atoms) > 1
+    mesh_indices = np.resize(np.asarray((1, 2)), len(atoms))
+    monkeypatch.setattr(
+        output,
+        "_cell_context",
+        lambda selected, conventional: (
+            atoms,
+            mesh_indices,
+            meshes,
+            cell,
+            inverse_cell,
+        ),
+    )
+    figure = output.plot_periodic(mesh=0, show=False)
+    plt.close(figure)
+
 
 
 def test_sfn_mesh_overlay_accepts_faces_with_different_vertex_counts():
