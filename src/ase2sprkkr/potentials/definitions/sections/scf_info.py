@@ -16,21 +16,14 @@ class ScfInfoSection(PotentialSection):
         return ["SITES"]
 
     def _update_atoms(self, atoms, read_io_data):
-        atoms.info["fermi_energy"] = self.EF()
-        atoms.info["sprkkr_rmsavv"] = self.RMSAVV()
-        atoms.info["sprkkr_rmsavb"] = self.RMSAVB()
-        atoms.info["sprkkr_vmtz"] = self.VMTZ()
+        state = atoms.sprkkr_scf
+        for name in self.items():
+            state.pop(name, None)
+        state.update(self.as_dict(only_changed=False, copy=True))
 
     def _set_from_atoms(self, atoms, write_io_data):
-        info = atoms.info
-        if "fermi_energy" in info:
-            self.EF = atoms.info["fermi_energy"]
-        if "sprkkr_rmsavv" in info:
-            self.RMSAVV = atoms.info["sprkkr_rmsavv"]
-        if "sprkkr_rmsavb" in info:
-            self.RMSAVB = atoms.info["sprkkr_rmsavb"]
-        if "sprkkr_vmtz" in info:
-            self.VMTZ = atoms.info["sprkkr_vmtz"]
+        state = atoms.sprkkr_scf
+        self.set({name: state[name] for name in self.items() if name in state})
 
 
 def scf_info_members(*, cluster=False):
