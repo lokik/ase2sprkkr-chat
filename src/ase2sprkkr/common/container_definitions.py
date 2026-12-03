@@ -351,6 +351,7 @@ class ContainerDefinition(RealItemDefinition):
         else:
             custom_value = None
         delimiter = delimiter or self.delimiter
+        repeated_limits = {}
 
         def repeated_grammars():
             """If the item can be repeated, do it here - we don't know, whether there is a fixed order in any way
@@ -364,6 +365,10 @@ class ContainerDefinition(RealItemDefinition):
                     continue
                 if i.is_repeated and i.repeated_with_name:
                     g = i.repeated_count.grammar(g, i.repeated_delimiter if i.repeated_delimiter is not None else delimiter)
+                    if not self.force_order:
+                        upper_bound = i.repeated_count.parsed_upper_bound()
+                        if upper_bound is not None:
+                            repeated_limits[i.name] = upper_bound
                 yield i, g
 
         def grammars():
@@ -439,6 +444,13 @@ class ContainerDefinition(RealItemDefinition):
 
         def parse_values(tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
+            # The unordered grammar can match multiple individually valid groups.
+            # Enforce the upper bound on their combined result as well.
+            for name, upper_bound in repeated_limits.items():
+                if name in parsed:
+                    upper = upper_bound()
+                    if upper is not None and len(parsed[name]) > upper:
+                        raise pp.ParseException(f"Item {self[name].get_path()} can occur at most {upper} times")
             # Ordered grammars enforce presence themselves in strict mode.
             # In incomplete mode they, too, must report omitted members.
             if not self.force_order or allow_incomplete:
@@ -777,7 +789,8 @@ class ConfigurationRootDefinition(ContainerDefinition):
 
     def add_ignored(self, grammar):
         grammar = pp.Suppress(pp.Regex(r"(\s*\n)*").leave_whitespace()) + grammar
-        grammar = grammar.ignore("#" + pp.restOfLine + pp.LineEnd())
+        # Skip preceding blank lines, not the newline separating the next item.
+        grammar = grammar.ignore(pp.Regex(r"(?:\n[ \t\r]*)*#[^\n]*"))
         return grammar
 
     def _generic_info(self):
