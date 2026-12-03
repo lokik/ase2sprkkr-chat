@@ -1,7 +1,6 @@
 """Explicit native inputs: one serialization contract for task-specific values."""
 
 import pickle
-from warnings import catch_warnings, filterwarnings
 
 import numpy as np
 import pytest
@@ -20,8 +19,9 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
     ("AIPES", {"ENERGY.EWORK_EV": 5., "SPEC_PH.EPHOT": 1253.6}),
     ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
     ("T1", {"ENERGY.ImE": .01}),
-    ("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
-                  "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1}),
+    pytest.param("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
+                             "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1},
+                 marks=pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")),
     ("CLXPS", {"ANGRES": True, "ANGQ0": [0., 0.], "ANGE0": [90., 0.],
                "ANGK0": [45., 0.], "CL": "4F", "ENERGY.NE": 18}),
     ("EKREL", {"NKDIR": 1, "KA1": [0., 0., 0.], "KE1": [1., 0., 0.]}),
@@ -76,31 +76,27 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         if not split:
             assert "\tRDTAU\n" in defaults
         assert "EMAX=" not in defaults and "ImE=0.01" in defaults
+    path = tmp_path / "options.in"
     if task == "PLOT2DPR":
-        path = tmp_path / "options.in"
         p.TASK.TASK = "PLOT2DPOT"
         path.write_text(p.to_string(validate=True))
         assert InputParameters.from_file(path).TASK.TASK() == "PLOT2DPOT"
         p.TASK.TASK = "PLOT2DRHO"
         with pytest.warns(DataValidityWarning, match="still writes potential"):
             text = p.to_string(validate=True)
-        with catch_warnings():
-            filterwarnings("ignore", message="^ASA PLOT2DRHO still writes potential", category=DataValidityWarning)
-            assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
+        assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
         p.TASK.TASK = "PLOT2DPR"
     p.set(values)
     strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
                       "FSCAT", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
                       "STONER", "MEPLOT", "MECHECK", "WFPLOT")
     if task in ("TORQUE", "XAS", "XES", "XRS"):
-        path = tmp_path / "options.in"
         p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
         assert parsed.task_name == task
     else:
         text = p.to_string(validate=True) if strict else p.to_string()
         if momentum or task == "PLOT2DPR":
-            path = tmp_path / "options.in"
             path.write_text(text)
             parsed = InputParameters.from_file(path)
             assert parsed.task_name == task
