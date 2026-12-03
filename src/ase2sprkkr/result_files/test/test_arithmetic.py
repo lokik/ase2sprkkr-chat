@@ -134,32 +134,3 @@ def test_arpes_arithmetic_preserves_geometry_and_recomputes_polarization():
     with pytest.raises(ValueError, match="ARPES ENERGY"):
         file * shifted
     np.testing.assert_array_equal(file.RAW_DATA(), original)
-
-
-def test_bsf_const_e_origin_is_part_of_arithmetic_grid():
-    import pytest
-    from ..definitions.bsf import BSFResultFile
-
-    class _GridOnlyBSF(BSFResultFile):
-        def __init__(self, start):
-            self._grid = {
-                "MODE": "CONST-E", "KEYWORD": "BSF", "NQ_EFF": 1,
-                "NK1": 2, "NK2": 2, "VECKA": start,
-                "VECK1": np.array([1., 0., 0.]),
-                "VECK2": np.array([0., 1., 0.]),
-                "ERYD": np.array([0., 0.]),
-            }
-
-        def __getitem__(self, name):
-            return lambda: self._grid[name]
-
-        def RAW_DATA(self):
-            return np.ones((4,))
-
-        def MODE(self):
-            return self._grid["MODE"]
-
-    first = _GridOnlyBSF(np.array([0., 0., 0.]))
-    shifted = _GridOnlyBSF(np.array([0.1, 0., 0.]))
-    with pytest.raises(ValueError, match="BSF VECKA grids"):
-        first._check_arithmetic(shifted)

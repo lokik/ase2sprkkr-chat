@@ -45,24 +45,22 @@ def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka):
     assert np.count_nonzero(result.RAW_DATA()) == 1
 
 
-@pytest.mark.smoke
-def test_const_e_bsf_with_vecka_plots(tmp_path):
-    pytest.importorskip("matplotlib")
-    result = ResultFile.from_file(FIXTURE, unknown=False)
-    destination = tmp_path / "bsf.png"
-    result.plot(filename=str(destination), show=False, dpi=72)
-    assert destination.exists() and destination.stat().st_size > 0
+    if not with_vecka:
+        return
 
-
-def test_const_e_bsf_vecka_is_part_of_grid_identity(tmp_path):
-    source = FIXTURE.read_text()
+    # The same fully validated native grid is the baseline for arithmetic.
+    source = text
     other = tmp_path / "shifted.bsf"
     other.write_text(source.replace(
         "VECKA         0.0000    0.0000    0.0000",
         "VECKA         0.2500    0.0000    0.0000",
     ))
-    original = ResultFile.from_file(FIXTURE, unknown=False)
     shifted = ResultFile.from_file(other, unknown=False)
     np.testing.assert_allclose(shifted.VECKA(), (0.25, 0, 0))
-    with pytest.raises(ValueError, match="VECKA"):
-        _ = original + shifted
+    with pytest.raises(ValueError, match="BSF VECKA grids"):
+        _ = result + shifted
+
+    pytest.importorskip("matplotlib")
+    destination = tmp_path / "bsf.png"
+    result.plot(filename=str(destination), show=False, dpi=72)
+    assert destination.stat().st_size > 0

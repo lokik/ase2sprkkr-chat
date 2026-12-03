@@ -21,6 +21,13 @@ class TestSPRKKRAtomsCopyOwnership:
         original.magnetisation[:] = [1., 2., 3.]
         first.magnetisation[:] = [4., 5.]
 
+        if not shallow:
+            target = SPRKKRAtoms("Fe2", positions=atoms.positions, symmetry=False)
+            first_copy, second_copy = Site.copy_sites(atoms.sites, target)
+            assert first_copy.site_type is second_copy.site_type
+            assert first_copy.site_type.atoms is target
+            assert first_copy.site_type is not first.site_type
+
         copied = atoms.copy(shallow=shallow)
         site = copied.sites[0]
         edited = site.atomic_type(0)
@@ -81,14 +88,3 @@ class TestSPRKKRAtomsCopyOwnership:
         copied = atoms.copy()
         assert not copied.are_sites_inited()
         assert copied.symmetry is False
-
-    def test_copy_sites_preserves_sharing_without_reusing_source_types(self):
-        atoms = SPRKKRAtoms("Fe2", positions=[[0, 0, 0], [1, 0, 0]], symmetry=False)
-        atoms.sites[1].site_type = atoms.sites[0].site_type
-        original_type = atoms.sites[0].site_type
-        target = SPRKKRAtoms("Fe2", positions=atoms.positions, symmetry=False)
-
-        copied_sites = Site.copy_sites(atoms.sites, target)
-        assert copied_sites[0].site_type is copied_sites[1].site_type
-        assert copied_sites[0].site_type.atoms is target
-        assert copied_sites[0].site_type is not original_type

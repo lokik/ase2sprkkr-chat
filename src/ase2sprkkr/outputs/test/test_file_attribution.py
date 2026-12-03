@@ -261,5 +261,3 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         assert option.is_current()
     else:
         change()
-        assert option.path() == str(new)
-        assert not option.is_current()

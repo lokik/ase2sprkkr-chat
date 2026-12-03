@@ -1,6 +1,8 @@
 import io
 import os
 
+import numpy as np
+
 from ...common.temporary import temporary_option_value
 from ..potentials import Potential
 
@@ -14,6 +16,11 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
     potential = _converged_potential()
     assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
 
+    for site in (potential.atoms.sites[0], potential.atoms.sites[-1]):
+        assert site.potential is not None and site.charge is not None
+    site = potential.atoms.sites[1]
+    original_bt = site.potential.bt.copy()
+    site.potential.bt = -original_bt
     counts = {
         name: len(getattr(potential, name))
         for name in ("POTENTIAL", "CHARGE", "MOMENTS")
@@ -27,6 +34,8 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
         for name, expected in counts.items():
             assert len(getattr(potential, name)) == expected
             assert len(getattr(saved, name)) == expected
+        np.testing.assert_allclose(saved.atoms.sites[1].potential.bt, -original_bt)
+        assert not np.allclose(saved.atoms.sites[1].potential.bt, original_bt)
         return saved.SCF_INFO.SCFSTATUS()
 
     # restart_scf affects only the written file, not the converged input.
