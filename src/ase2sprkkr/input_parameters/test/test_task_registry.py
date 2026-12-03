@@ -10,7 +10,7 @@ from ...common.test.registry_helpers import package as _package
 
 from ...common.module_registry import RegistryDefinitionError, RegistryEntryNotFound
 from ..input_parameters import InputParameters
-from ..task_definition import InputParametersRegistry, TaskDefinition, TaskRegistry
+from ..task_definition import InputParametersRegistry, TaskDefinition, TaskRegistry, TaskFile
 
 
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
@@ -196,12 +196,14 @@ def _optional_task_file(parameters):
 
 
 def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
-    parameters = InputParameters.create("ARPES")
+    parameters = InputParameters.create("DOS")
     parameters.CONTROL.DATASET = "Fe"
     parameters.CONTROL.PRINT = 0
     task = TaskDefinition(
-        "ARPES", name="FILE_CALLBACK_TEST",
+        "DOS", name="FILE_CALLBACK_TEST",
         input_files=("{dataset}.required", _optional_task_file),
+        output_files=("data.dos", "log.out"),
+        result_files=(TaskFile("data.dos", type="DOS"),),
     )
     registry = InputParameters.input_parameters_registry
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
@@ -211,11 +213,17 @@ def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
         str(tmp_path / "Fe.required"), str(tmp_path / "Fe.optional"),
     )
+    assert tuple(map(str, task.output_files)) == ("data.dos", "log.out")
+    assert tuple(map(str, task.result_files)) == ("data.dos",)
+    assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "output"))) == (
+        str(tmp_path / "data.dos"), str(tmp_path / "log.out"),
+    )
     restored = pickle.loads(pickle.dumps(task))
     assert restored == task
     assert restored.input_files[1].pathname is _optional_task_file
-
-
+    dos = parameters.task_definition
+    assert dos.output_files == ()
+    assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
 
 
 def test_definitions_mapping_does_not_load_unrelated_definitions(monkeypatch):

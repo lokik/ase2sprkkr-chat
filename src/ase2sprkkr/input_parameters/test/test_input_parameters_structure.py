@@ -84,46 +84,16 @@ def test_numpy_array():
         with generate_grammar_context():
             assert_equal(np.asarray(value), array_type.parse(expected_text))
 
-    check(
-        gt.NumpyArray(item_format="%2.0f"),
-        [[1, 2, 3], [4, 5, 6]],
-        " 1  2  3\n 4  5  6",
-    )
-    check(
-        gt.NumpyArray(
-            shape=(5,),
-            items_per_line=3,
-            item_format="%2d",
-            written_delimiter="",
-            dtype=int,
-        ),
-        [1, 2, 3, 4, 5],
-        " 1 2 3\n 4 5",
-    )
-    check(
-        gt.NumpyArray(indented=2, item_format="%2.0f"),
-        [[1, 2, 3], [4, 5, 6]],
-        "   1  2  3\n   4  5  6",
-    )
-    check(
-        gt.NumpyArray(indented=(8, 2), item_format="%2.0f"),
-        [[1, 2, 3, 4, 5, 6], [4, 5, 6, 7, 8, 9]],
-        " 1  2  3\n    4  5\n    6\n 4  5  6\n    7  8\n    9",
-    )
-    check(
-        gt.NumpyArray(
-            indented=(8, 2),
-            no_newline_at_end=False,
-            item_format="%2.0f",
-        ),
-        [[1, 2, 3, 4, 5, 6], [4, 5, 6, 7, 8, 9]],
-        " 1  2  3\n    4  5\n    6\n 4  5  6\n    7  8\n    9\n",
-    )
-    check(
-        gt.NumpyArray(line_length=8, item_format="%2.0f", shape=(2, -1)),
-        [[1, 2, 3, 4, 5, 6], [4, 5, 6, 7, 8, 9]],
-        " 1  2  3\n 4  5  6\n 4  5  6\n 7  8  9",
-    )
+    for indentation, expected in ((0, " 1  2  3\n 4  5  6"), (2, "   1  2  3\n   4  5  6")):
+        check(gt.NumpyArray(indented=indentation, item_format="%2.0f"), [[1, 2, 3], [4, 5, 6]], expected)
+    check(gt.NumpyArray(shape=(5,), items_per_line=3, item_format="%2d", written_delimiter="", dtype=int),
+          [1, 2, 3, 4, 5], " 1 2 3\n 4 5")
+    values = [[1, 2, 3, 4, 5, 6], [4, 5, 6, 7, 8, 9]]
+    for kwargs in ({}, {"no_newline_at_end": False}):
+        check(gt.NumpyArray(indented=(8, 2), item_format="%2.0f", **kwargs), values,
+              " 1  2  3\n    4  5\n    6\n 4  5  6\n    7  8\n    9" + ("\n" if kwargs else ""))
+    check(gt.NumpyArray(line_length=8, item_format="%2.0f", shape=(2, -1)), values,
+          " 1  2  3\n 4  5  6\n 4  5  6\n 7  8  9")
 
 
 def generate_grammar_context():
@@ -199,7 +169,15 @@ def test_length():
     assert not section_definition["GENERATED"].is_stored
     for restored in (definition.copy(), pickle.loads(pickle.dumps(definition)), definition):
         parameters = restored.create_object()
-        parameters.ENERGY.set(K1=[1, 2, 3], K2=[2, 2, 3])
+        section = parameters.ENERGY
+        with ConfigurationTransaction(section) as transaction:
+            with transaction.savepoint() as savepoint:
+                section.K1.stage(transaction, [1, 2, 3])
+                section.K2.stage(transaction, [2, 2, 3])
+                assert section.NK() == 3
+                savepoint.rollback()
+            assert section.NK() is None
+        section.set(K1=[1, 2, 3], K2=[2, 2, 3])
         assert parameters.ENERGY.NK() == 3
         assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
         with pytest.raises(DataValidityError):
@@ -293,19 +271,6 @@ def test_standard_container_access_during_transactions():
     assert "EXTRA" not in section
     assert ConfigurationTransaction.current(section) is None
 
-    generated_definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", gt.Array(int)), V("NVALUES", Length("VALUES"))]}
-    )
-    generated_section = generated_definition.create_object().CONTROL
-    with ConfigurationTransaction(generated_section) as transaction:
-        with transaction.savepoint() as savepoint:
-            generated_section["VALUES"].stage(transaction, [1, 2, 3])
-            assert generated_section.NVALUES() == 3
-            savepoint.rollback()
-
-    copied = generated_definition.copy().create_object()
-    copied.CONTROL.VALUES = [1, 2]
-    assert copied.CONTROL.NVALUES() == 2
 
 
 def test_option_result_state_survives_rollback_and_pickle():

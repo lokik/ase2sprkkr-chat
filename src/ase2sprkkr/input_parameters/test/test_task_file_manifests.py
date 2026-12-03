@@ -148,29 +148,6 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     assert expected not in tuple(map(str, results))
 
 
-def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(tmp_path):
-    from ase2sprkkr.input_parameters.task_definition import TaskDefinition, TaskFile
-
-    task = TaskDefinition(
-        "DOS",
-        output_files=("data.dos", "log.out"),
-        result_files=(TaskFile("data.dos", type="DOS"),),
-    )
-    assert tuple(map(str, task.output_files)) == ("data.dos", "log.out")
-    assert tuple(map(str, task.result_files)) == ("data.dos",)
-
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    registry = parameters.input_parameters_registry
-    assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "output"))) == (
-        str(tmp_path / "data.dos"), str(tmp_path / "log.out"),
-    )
-
-    dos = parameters.task_definition
-    assert dos.output_files == ()
-    assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
-
-
 def test_task_file_is_not_implicitly_a_path():
     import os
     from ase2sprkkr.input_parameters.task_file import TaskFile, as_file_spec

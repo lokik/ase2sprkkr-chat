@@ -98,11 +98,14 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     assert resolve_sprkkr_profile(configuration=configuration).with_overrides(mpi=2).name == "cluster"
 
 
-def test_ssh_profile_requires_host():
-    with pytest.raises(ValueError, match="requires 'host'"):
-        SPRKKRProfile(executor="ssh").target
-    with pytest.raises(ValueError, match="remote_command"):
-        SPRKKRProfile(executor="ssh", host="cluster", remote_command=("custom-agent",)).target
+@pytest.mark.parametrize("kwargs,message", [
+    ({"executor": "ssh"}, "requires 'host'"),
+    ({"executor": "ssh", "host": "cluster", "remote_command": ("custom-agent",)}, "remote_command"),
+    ({"executor": "custom"}, "Unknown execution location"),
+])
+def test_invalid_execution_target(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        SPRKKRProfile(**kwargs).target
 
 
 @pytest.mark.parametrize(("executor", "url"), [("local", None), ("psij", None), ("psij", "local://scheduler")])
@@ -112,11 +115,6 @@ def test_local_target_uses_selected_backend(executor, url):
     assert profile.backend_config.name == ("direct" if executor == "local" else "psij")
     if executor == "psij":
         assert dict(profile.backend_config.options) == {"executor_name": "slurm", "url": url}
-
-
-def test_unknown_runtime_executor_is_rejected():
-    with pytest.raises(ValueError, match="Unknown execution location"):
-        SPRKKRProfile(executor="custom").target
 
 
 @pytest.mark.smoke

@@ -36,6 +36,13 @@ def test_native_clupot_uses_embedded_grammar(source_type, tmp_path):
         assert not Potential.is_cluster_file(StringIO("TITLE 'NQCLU 2'\nGLOBAL SYSTEM PARAMETER\nNQ 2\n"))
         assert Potential.is_cluster_file(CLUPOT)
         assert not Potential.is_cluster_file(tmp_path / "missing.pot")
+        assert not Potential.is_cluster_file(PERIODIC)
+        with pytest.raises(ParseBaseException):
+            PeriodicPotential.from_file(CLUPOT)
+        with pytest.raises(ParseBaseException):
+            EmbeddedPotential.from_file(PERIODIC)
+        assert isinstance(PeriodicPotential.from_file(PERIODIC), PeriodicPotential)
+        assert isinstance(EmbeddedPotential.from_file(CLUPOT), EmbeddedPotential)
     source = CLUPOT if source_type == "file" else (
         _ReadOnce(contents) if source_type == "stream" else BytesIO(contents.encode("utf-8")))
     potential = Potential.from_file(source)
@@ -51,15 +58,6 @@ def test_native_clupot_uses_embedded_grammar(source_type, tmp_path):
     assert [row["TXT"] for row in potential.TYPES.DATA()] == ["Fe", "Fe", "Fe", "Co", "Fe", "Fe", "Fe"]
     assert potential.SCF_INFO.SCFSTATUS() == "START"
     assert potential.MAGNETISATION_DIRECTION.DATA()[0]["IQ"] == 3
-
-
-@pytest.mark.parametrize("cls, correct, wrong", [
-    (PeriodicPotential, PERIODIC, CLUPOT), (EmbeddedPotential, CLUPOT, PERIODIC),
-])
-def test_specific_potential_classes_reject_opposite_format(cls, correct, wrong):
-    with pytest.raises(ParseBaseException):
-        cls.from_file(wrong)
-    assert isinstance(cls.from_file(correct), cls)
 
 
 def test_malformed_embedded_file_not_accepted_as_periodic():
