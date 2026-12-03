@@ -37,18 +37,14 @@ def test_association_uses_already_registered_converged_file(tmp_path, historical
         assert not result.file_is_current(potential)
 
 
-class _SCF(TaskResult):
-    produces_potential = True
-
-    @property
-    def potential_filename(self):
-        return str(Path(self.directory) / "Fe.pot_new")
-
-
 class _DOS(TaskResult):
     @property
     def potential_filename(self):
         return str(Path(self.directory) / "Fe.pot_new")
+
+
+class _SCF(_DOS):
+    produces_potential = True
 
 
 def _output(path, *, scf=True):

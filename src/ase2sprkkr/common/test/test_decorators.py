@@ -4,18 +4,20 @@ import pytest
 from ..decorators import add_to_signature, class_property
 
 
-def test_prepend_respects_excluding():
+def test_excluding():
     def parent(a=1, b=2):
         return a, b
 
-    @add_to_signature(parent, prepend=True, excluding="b")
-    def child(c=3, *args, **kwargs):
-        return c, parent(b=5, *args, **kwargs)
-
-    signature = inspect.signature(child)
-    assert "a" in signature.parameters
-    assert "b" not in signature.parameters
-    assert child("c", "a") == ("c", ("a", 5))
+    for prepend in (False, True):
+        def child(c=1, *args, **kwargs):
+            return c, parent(b=5, *args, **kwargs)
+        wrapped = add_to_signature(parent, prepend=prepend, excluding="b")(child)
+        signature = inspect.signature(wrapped)
+        assert "a" in signature.parameters and "b" not in signature.parameters
+        assert wrapped(*((7, 3) if prepend else (3, 7))) == (7, (3, 5))
+        assert wrapped(a=3, c=7) == (7, (3, 5))
+        if not prepend:
+            assert wrapped(3, c=7) == (7, (3, 5))
 
 
 def test_override_parent_kind():
@@ -59,7 +61,6 @@ def test_add_to_signature():
 
     assert ff("a", c="c", d="d", e="e") == ("c", ("a", 2, {"d": "d", "e": "e"}))
     assert ff("a", "b", "c", d="d", e="e") == ("c", ("a", "b", {"d": "d", "e": "e"}))
-    assert "a" in inspect.signature(ff).parameters
     assert list(inspect.signature(ff).parameters.values())[0].name == "a"
 
     @add_to_signature(f, prepend=True)
@@ -115,19 +116,6 @@ def test_add_to_signature():
         return a, c
 
     assert ff(2, c=1) == (2, 1)
-
-    def f(a=1, b=2):
-        return a, b
-
-    @add_to_signature(f, excluding="b")
-    def ff(c=1, *args, **kwargs):
-        return c, f(b=5, *args, **kwargs)
-
-    assert ff(3, 7) == (7, (3, 5))
-    assert ff(3, c=7) == (7, (3, 5))
-    assert ff(a=3, c=7) == (7, (3, 5))
-
-
 
 
 def test_order():
@@ -189,28 +177,24 @@ def test_order():
         assert child(5,6,e=4) == (6, {'a':5, 'b':2, 'e':4})
         assert child(5,e=4) == (2, {'a':5, 'b':2, 'e':4})
 
-    @add_to_signature(parent, prepend=True)
-    def child(n, /, **kwargs) :
-        return n, kwargs
-
-    with pytest.raises(TypeError):
-        child(1)
-    with pytest.raises(TypeError):
-        child(1, b=4, e=4)
-    assert child(5,6,e=4) == (5, {'a':6, 'b':2, 'e':4})
-
-    def parent(a=9, /, b=2, *, e=3):
+    def default_parent(a=9, /, b=2, *, e=3):
         pass
 
-    @add_to_signature(parent, prepend=True)
-    def child(n, /, **kwargs) :
-        return n, kwargs
-
-    assert child(1) == (1, {'a':9, 'b':2, 'e':3})
-    assert child(1, b=4) == (1, {'a':9, 'b':4, 'e':3})
-    assert child(1, e=4) == (1, {'a':9, 'b':2, 'e':4})
-    assert child(5,6,e=4) == (5, {'a':6, 'b':2, 'e':4})
-    assert child(5,e=4) == (5, {'a':9, 'b':2, 'e':4})
+    for source in (parent, default_parent):
+        def child(n, /, **kwargs):
+            return n, kwargs
+        wrapped = add_to_signature(source, prepend=True)(child)
+        assert wrapped(5, 6, e=4) == (5, {'a':6, 'b':2, 'e':4})
+        if source is parent:
+            with pytest.raises(TypeError):
+                wrapped(1)
+            with pytest.raises(TypeError):
+                wrapped(1, b=4, e=4)
+        else:
+            assert wrapped(1) == (1, {'a':9, 'b':2, 'e':3})
+            assert wrapped(1, b=4) == (1, {'a':9, 'b':4, 'e':3})
+            assert wrapped(1, e=4) == (1, {'a':9, 'b':2, 'e':4})
+            assert wrapped(5, e=4) == (5, {'a':9, 'b':2, 'e':4})
 
 
 def test_class_property_uses_accessing_class_without_caching():
