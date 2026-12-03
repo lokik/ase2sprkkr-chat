@@ -15,7 +15,12 @@ FIXTURE = Path(__file__).parent / "data" / "KK_BLOCHSF_VECKA_small.bsf"
 def test_const_e_bsf_grid(tmp_path, monkeypatch):
     from ...common.configuration_definitions import switch
     from ...input_parameters import input_parameters_definitions as cd
-    from ..definitions import bsf
+    from ..definitions import bsf, dos
+
+    # Common header members are owned by their respective schemas.
+    for definition in (bsf.definition, dos.definition):
+        assert definition["TITLE"].container is definition
+        assert definition["TYPES"].container is definition
 
     # Compiling an input switch must not make BSF hash separators comments.
     V = cd.InputValueDefinition
