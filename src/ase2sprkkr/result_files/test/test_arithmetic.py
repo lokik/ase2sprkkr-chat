@@ -94,7 +94,11 @@ def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
     np.testing.assert_array_equal(file.RAW_DATA(), original)
 
     shifted = file.copy(copy_values=True)
+    before = shifted.E().copy()
     shifted["EMIN"].set(file.EMIN() + 0.01)
+    assert shifted.E[0] != before[0]
+    assert not shifted.E.is_set()
+    np.testing.assert_array_equal(file.E(), before)
     with pytest.raises(ValueError, match="BSF E grids"):
         file * shifted
     spol = ResultFile.from_file(str(EXAMPLES / "SnTe_BLOCHSF_spol.bsf"), unknown=False)

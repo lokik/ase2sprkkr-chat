@@ -13,9 +13,8 @@ FIXTURE = Path(__file__).parent / "data" / "KK_BLOCHSF_VECKA_small.bsf"
 
 @pytest.mark.smoke
 @pytest.mark.parametrize("with_vecka", (True, False))
-def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka):
-    # Reduced from the supplied 60x60 Fe BSFKK file, preserving the native
-    # header layout and endpoint samples of every spin / site data block.
+def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka, monkeypatch):
+    # Native Fe BSFKK header with a synthetic rectangular grid to exercise orientation.
     text = FIXTURE.read_text()
     if not with_vecka:
         text = "".join(
@@ -29,7 +28,7 @@ def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka):
 
     assert result.KEYWORD() == "BSF"
     assert result.MODE() == "CONST-E"
-    assert (result.NK1(), result.NK2(), result.NQ_EFF()) == (2, 2, 2)
+    assert (result.NK1(), result.NK2(), result.NQ_EFF()) == (2, 3, 2)
     np.testing.assert_allclose(result.VECK1(), (1, 0, 0))
     np.testing.assert_allclose(result.VECK2(), (0, 1, 0))
     if with_vecka:
@@ -37,10 +36,22 @@ def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka):
     else:
         assert result.VECKA() is None
 
-    assert result.RAW_DATA().size == 24
-    assert result.I().shape == (2, 2, 2)
-    assert result.I_UP().shape == (2, 2, 2)
-    assert result.I_DOWN().shape == (2, 2, 2)
+    assert result.RAW_DATA().size == 36
+    assert result.I().shape == result.I_UP().shape == result.I_DOWN().shape == (2, 2, 3)
+    np.testing.assert_array_equal(result.K1(), [0., 1.])
+    np.testing.assert_array_equal(result.K2(), [0., 0.5, 1.])
+    np.testing.assert_array_equal(result.K2.as_dict(only_changed=False, generated=True, copy=True), [0., 0.5, 1.])
+    assert result.K2[1] == 0.5
+    assert result.MESH().shape == (2, 3, 2)
+    np.testing.assert_array_equal(result.MESH[0, 0], result.K1())
+    assert not {"K1", "K2", "MESH"} & result.as_dict(only_changed="explicit").keys()
+    result.K2()[1] = -1
+    assert result.K2[1] == 0.5
+    result.NK2.set(4)
+    assert result.MESH().shape == (2, 4, 2)
+    result.NK2.set(3)
+    with pytest.raises(ValueError, match="not allowed"):
+        result.K2.set([0., 0.5, 1.])
     assert np.isfinite(result.RAW_DATA()).all()
     assert np.count_nonzero(result.RAW_DATA()) == 1
 
@@ -61,6 +72,19 @@ def test_const_e_bsf_accepts_optional_vecka(tmp_path, with_vecka):
         _ = result + shifted
 
     pytest.importorskip("matplotlib")
+    from ..definitions import bsf
+    from ase2sprkkr.gui.plot import colormesh
+
+    channels = iter((result.I(), result.I_UP(), result.I_DOWN()))
+
+    def check_grid(x, y, intensity, **kwargs):
+        assert (kwargs["xlabel"], kwargs["ylabel"]) == ("K1", "K2")
+        np.testing.assert_array_equal(x, result.K1())
+        np.testing.assert_array_equal(y, result.K2())
+        np.testing.assert_array_equal(intensity, next(channels).sum(axis=0).T)
+        return colormesh(x, y, intensity, **kwargs)
+
+    monkeypatch.setattr(bsf, "colormesh", check_grid)
     destination = tmp_path / "bsf.png"
     result.plot(filename=str(destination), show=False, dpi=72)
     assert destination.stat().st_size > 0
