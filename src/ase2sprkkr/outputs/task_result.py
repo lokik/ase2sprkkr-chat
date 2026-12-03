@@ -294,7 +294,11 @@ class TaskResult:
         return fingerprint
 
     def new_task(self, task):
-        """Create a calculator with independent task parameters and the shared result potential."""
+        """Create a calculator with independent task parameters and the shared result potential.
+
+        Physical state is shared, including atoms and any embedded host. Copy it
+        explicitly before independent structural or electronic edits.
+        """
         from ..input_parameters.task_definition import TaskDefinition
         from ..sprkkr.calculator import SPRKKR
 
