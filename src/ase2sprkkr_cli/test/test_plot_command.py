@@ -107,10 +107,6 @@ def test_grace_plot_cli_and_dataset_selection(tmp_path, capsys):
     parsed = GraceFile.from_file(source)
     assert set(parsed.datasets) == {"G0.S0", "G0.S1"}
 
-
-def test_grace_plot_cli_rejects_unknown_set(tmp_path):
-    source = tmp_path / "empty.agr"
-    source.write_text("@target G0.S0\n@type xy\n0 1\n&\n")
     _, args = parse_args(str(source), "-v", "G1.S0", "-o", str(tmp_path / "bad.png"))
     with pytest.raises(ValueError, match="Unknown Grace dataset"):
         plot.run(args, {"debug": False})
@@ -135,19 +131,21 @@ def window_titles(monkeypatch):
     (["first.dos", "second.dos"], True, ["first.dos", "second.dos", "second.dos — SPIN UP"]),
     (["one/Fe.dos", "two/Fe.dos"], False, ["one/Fe.dos", "two/Fe.dos"]),
 ])
-def test_plot_windows_identify_sources_and_show_together(monkeypatch, window_titles, paths, split, expected):
+def test_plot_windows_identify_sources_and_show_together(monkeypatch, window_titles, paths, split, expected, tmp_path):
     import matplotlib.pyplot as plt
     from ase2sprkkr import result_files
 
     plt.close("all")
-    rendered, shown = [], []
+    rendered, shown, saved = [], [], []
 
     class DummyFile:
         def __init__(self, path):
             self.path = path
 
-        def plot(self, *, show=None, **kwargs):
+        def plot(self, *, filename=None, show=None, **kwargs):
             assert show is False
+            if filename is not None:
+                saved.append(filename)
             rendered.append(self.path)
             plt.figure()
             if split and self.path == paths[-1]:
@@ -162,33 +160,13 @@ def test_plot_windows_identify_sources_and_show_together(monkeypatch, window_tit
         plot.run(args, {"debug": False})
         assert rendered == paths
         assert shown == [expected]
+        if not split:
+            plt.close("all")
+            destination = str(tmp_path / "image.png")
+            _, args = parse_args(paths[0], "-o", destination)
+            plot.run(args, {"debug": False})
+            assert saved == [destination]
+            assert shown == [expected]
     finally:
         plt.close("all")
 
-
-def test_plot_output_only_does_not_show_windows(monkeypatch, tmp_path):
-    import matplotlib.pyplot as plt
-    from ase2sprkkr import result_files
-
-    plt.close("all")
-    calls = []
-
-    class DummyFile:
-        def plot(self, *, filename=None, show=None, **kwargs):
-            calls.append((filename, show))
-            plt.figure()
-
-    monkeypatch.setattr(
-        result_files, "read_plottable_file",
-        lambda path, **kwargs: DummyFile(),
-    )
-    monkeypatch.setattr(
-        plt, "show",
-        lambda: pytest.fail("Saving output should not open plot windows"),
-    )
-    try:
-        _, args = parse_args("Fe.dos", "-o", str(tmp_path / "image.png"))
-        plot.run(args, {"debug": False})
-        assert calls == [(str(tmp_path / "image.png"), False)]
-    finally:
-        plt.close("all")

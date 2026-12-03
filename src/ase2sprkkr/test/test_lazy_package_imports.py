@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 def test_root_import_does_not_eagerly_load_calculator_or_ase4_plugins():
-    code = """
+    code = r"""
 import sys
 import ase2sprkkr
 assert "ase2sprkkr.sprkkr.calculator" not in sys.modules
@@ -38,8 +38,13 @@ for key, expected in (
     assert getattr(ase2sprkkr, key) is expected
 
 assert ase2sprkkr.promote_ase_atoms == SPRKKRAtoms.promote_ase_atoms
-with pytest.warns(DeprecationWarning, match="OutputFile"):
+with pytest.warns(DeprecationWarning, match=r"ase2sprkkr\.OutputFile is deprecated"):
     assert ase2sprkkr.OutputFile is ResultFile
+from ase2sprkkr.result_files.output_files import OutputFile
+assert OutputFile is ResultFile
+import importlib
+with pytest.warns(DeprecationWarning):
+    importlib.import_module("ase2sprkkr.output_files")
 """
     env = dict(os.environ, ASE2SPRKKR_NO_USER_PROFILE="1")
     process = subprocess.run(
