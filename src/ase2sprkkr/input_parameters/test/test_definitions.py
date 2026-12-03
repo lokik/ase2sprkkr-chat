@@ -339,8 +339,9 @@ class TestDefinitions:
         for key in (("NKDIR", "KE1") if ek else ("K1",)):
             omitted = "".join(line for line in text.splitlines(keepends=True)
                               if not line.lstrip().startswith(key + "="))
-            member = "KE" if key == "KE1" else key
-            with pytest.raises(pp.ParseBaseException, match=f"Missing non-optional input item TASK.{member}"):
+            message = ("Missing indexed input item KE1" if key == "KE1" else
+                       f"Missing non-optional input item TASK.{key}")
+            with pytest.raises(pp.ParseBaseException, match=message):
                 definition.read_from_string(omitted)
         if ek:
             _check_empty_adsi_roundtrip(ip)
