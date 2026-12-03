@@ -393,8 +393,20 @@ class OutputFileOption(OutputOption):
         return self.parsed_file().plot(*args, **kwargs)
 
     def copy_to(self, destination):
-        """Copy an existing result file after verifying its historical identity."""
-        return shutil.copy2(self.require_current(), destination)
+        """Publish a verified copy atomically; preserve its filesystem metadata."""
+        from kkrunner.files.staging import atomic_writer
+
+        source = self.path()
+        if os.path.isdir(destination):
+            destination = os.path.join(destination, os.path.basename(source))
+        with atomic_writer(os.path.realpath(destination)) as target, self._verified_path() as source:
+            if os.path.exists(destination) and os.path.samefile(source, destination):
+                raise shutil.SameFileError(f"{source!r} and {destination!r} are the same file")
+            with open(source, "rb") as stream:
+                shutil.copyfileobj(stream, target)
+            target.flush()
+            shutil.copystat(source, target.name)
+        return destination
 
     def open(self):
         """Open this verified result file in its default external application."""

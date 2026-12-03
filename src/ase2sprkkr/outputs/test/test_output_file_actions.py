@@ -1,4 +1,5 @@
 """Scriptable result-file operations must not depend on a Qt application."""
+import shutil
 import subprocess
 from types import SimpleNamespace
 
@@ -44,6 +45,19 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
     assert option.copy_to(destination) == destination
     assert destination.read_bytes() == path.read_bytes()
     assert destination.stat().st_mtime_ns == path.stat().st_mtime_ns
+    with pytest.raises(shutil.SameFileError):
+        option.copy_to(path)
+
+    copy = shutil.copyfileobj
+    with monkeypatch.context() as patch:
+        def rewrite(source, target):
+            copy(source, target)
+            path.write_text("changed during copying")
+
+        patch.setattr(shutil, "copyfileobj", rewrite)
+        with pytest.raises(OSError, match="Result file changed"):
+            option.copy_to(destination)
+    assert destination.read_text() == "original"
     destination.unlink()
 
     calls = []
