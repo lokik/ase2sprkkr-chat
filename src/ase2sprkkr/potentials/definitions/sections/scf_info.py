@@ -91,6 +91,9 @@ def initial_cluster_scf(host_state):
 
 
 class ScfInfoSectionDefinition(PotSectionDefinition):
+    # Native and regenerated POTFIL can place FINNUC in different positions.
+    force_order = False
+
     def __init__(self, name="SCF-INFO", *, cluster=False, **kwargs):
         super().__init__(name, scf_info_members(cluster=cluster), has_hidden_members=True, **kwargs)
 

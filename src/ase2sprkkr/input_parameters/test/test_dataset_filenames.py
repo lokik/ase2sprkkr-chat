@@ -98,7 +98,8 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
             "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
         }
         if task in additional:
-            assert {str(tmp_path / name) for name in additional[task]} <= set(files)
+            outputs = parameters.output_files(tmp_path) if kind != "output" else specs
+            assert {str(tmp_path / name) for name in additional[task]} <= set(map(str, outputs))
         if task == "GILBERT":
             assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
     if task == "JXC":

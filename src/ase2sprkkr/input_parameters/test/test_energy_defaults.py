@@ -78,7 +78,7 @@ def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
     for name in ("EMIN", "EMAX"):
         assert restored.ENERGY[name]() == p.ENERGY[name]()
     if task == "WFPLOT":
-        assert restored.ENERGY.EMAX() == restored.ENERGY.EMIN()
+        assert restored.ENERGY["EMAX"]() == restored.ENERGY.EMIN()
     else:
         assert restored.to_string() == original
     if task == "DOS":

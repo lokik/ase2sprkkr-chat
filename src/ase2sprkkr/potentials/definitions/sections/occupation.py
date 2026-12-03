@@ -2,6 +2,7 @@ from ...potential_definitions import PotSectionDefinition, PotValueDefinition
 from ...potential_sections import PotentialSection
 
 from ....common.grammar_types import Table, unsigned, Array, Sequence
+from functools import partial
 import numpy as np
 from ....sprkkr.sites import Site
 from ....sprkkr.spacegroup_info import SpacegroupInfo
@@ -82,7 +83,8 @@ class OccupationSection(PotentialSection):
         atoms.info["occupancy"] = {str(kind): site.occupation.to_dict() for kind, site in tags.items()}
 
 
-def occupation_count_matches(count, occupations, *, field):
+def occupation_count_matches(row, *, field):
+    count, occupations = row[-2:]
     return count == len(occupations) or f"Number of occupations differs from {field}"
 
 
@@ -96,7 +98,7 @@ class OccupationSectionDefinition(PotSectionDefinition):
         columns.update({mesh: int, count: int, types: Array(Sequence(int, float), as_list=tuple)})
         table = Table(columns, numbering="IQCLU" if cluster else "IQ",
                       free_header=cluster,
-                      row_condition=lambda row: occupation_count_matches(row[-2], row[-1], field=count))
+                      row_condition=partial(occupation_count_matches, field=count))
         super().__init__(name, [PotValueDefinition("DATA", table)], has_hidden_members=True, **kwargs)
 
     def depends_on(self):
