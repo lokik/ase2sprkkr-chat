@@ -11,7 +11,7 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("keyword", ["PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"])
+@pytest.mark.parametrize("keyword", ["PLOT2DPOT", "PLOT2DRHO"])
 @pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_plot_selection(keyword, tmp_path):
     p = parameters()

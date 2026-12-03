@@ -70,6 +70,12 @@ _NATIVE_DEFAULTS = {
                       "ENERGY.NE": [18]}, "ME IT CL EPHOT ImE", (), ()),
     "EKREL": (True, {"TASK.NK": 1000, "TASK.NE": 501, "TASK.EMIN": .01, "TASK.EMAX": 1,
                      "TASK.ESLICE": None, "TASK.NKDIR": 0}, "NK NE EMIN EMAX ESLICE KPATH NKDIR", (), ()),
+    **{name: (False, {"ENERGY.GRID": ["1"], "ENERGY.NE": [300], "ENERGY.ImE": 0,
+                      "SITES.NL": None, "ENERGY.EMAX": 1.0 if name == "PSHIFT" else None,
+                      **({"ENERGY.EMIN": -.2} if name == "PSHIFT" else {})}, "",
+               () if name == "PSHIFT" else ("\tEMAX=",),
+               ("\tGRID={1}", "\tNE={300}") + (("\tEMAX=1.0",) if name == "PSHIFT" else ()))
+       for name in ("FSCAT", "PSHIFT", "SOCPAR")},
     "PHAGEN": (False, {"SCF.VXC": "VWN", "ENERGY.NE": [32]}, "", (), ("PHAGEN",)),
     "PLOT2DPR": (False, {"TASK.AVEC": [2.,0.,0.], "TASK.BVEC": [0,2,0],
                          "TASK.DVEC": [0.,0.,0.], "TASK.NA": 50, "TASK.NB": None,
@@ -122,8 +128,8 @@ def _check_native_defaults(name, ip, text):
     assert all(fragment in text for fragment in present)
     if name == "PHAGEN":
         assert "PHAGEN_CALCTYPE" not in ip.TASK
-    if name == "PLOTPRS":
-        assert task_text.strip() == "TASK\n\tPLOTPRS"
+    if name in {"PLOTPRS", "FSCAT", "PSHIFT", "SOCPAR"}:
+        assert task_text.strip() == "TASK\n\t" + name
     if name == "WFPLOT":
         assert re.search(r"\tGRID=\{?3\}?\n", text)
         assert re.search(r"\tNE=\{?1\}?\n", text)
@@ -372,7 +378,7 @@ class TestDefinitions:
             out = ip.to_string(validate=name != "CHIXAS")
 
             direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED", "SCF"}
-            if (name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR"}) and name not in direct_only:
+            if name in _NATIVE_DEFAULTS and name not in direct_only:
                 path = tmp_path / (name.lower() + ".in")
                 ip.save_to_file(path, atoms=False)
                 ip2 = InputParameters.from_file(path)

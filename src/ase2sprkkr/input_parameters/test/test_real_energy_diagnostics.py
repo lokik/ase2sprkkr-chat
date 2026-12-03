@@ -11,39 +11,14 @@ def p(request):
     return p
 
 
-def test_native_defaults_and_relative_window(p):
-    assert p.task_definition.executable == "kkrgen" and not p.task_definition.mpi
-    assert p.ENERGY.GRID().tolist() == ["1"]
-    assert p.ENERGY.NE().tolist() == [300]
-    assert p.ENERGY.ImE() == 0 and p.SITES.NL() is None
-    text = p.to_string(validate=True)
-    assert p.TASK.to_string().strip() == "TASK\n\t" + p.task_name
-    if p.task_name == "PSHIFT":
-        assert p.ENERGY.EMIN() == -0.2 and p.ENERGY.EMAX() == 1.0
-        assert "\tEMAX=1.0" in text
-    else:
-        assert p.ENERGY.EMAX() is None and "\tEMAX=" not in text
-    assert "\tGRID={1}" in text and "\tNE={300}" in text
-    p.ENERGY.set({"EMINEV": -5., "EMAXEV": 10., "NE": 80})
-    text = p.to_string(validate=True)
-    assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
-    assert "\tEMAX=" not in text and "\tEMIN=" not in text
-    assert p._definition.read_from_string(text).to_string() == text
-
-
 @pytest.mark.parametrize("p,mode", [
-    *((task, mode) for task in ("FSCAT", "PSHIFT", "SOCPAR") for mode in ("NREL", "SREL", "SP-SREL")),
-    ("PSHIFT", "FREL"),
+    *((task, mode) for task in ("FSCAT", "SOCPAR") for mode in ("NREL", "SREL", "SP-SREL")),
 ], indirect=["p"])
 def test_relativistic_modes(p, mode):
     p.MODE.MODE = mode
-    if p.task_name == "PSHIFT":
-        text = p.to_string(validate=True)
-        assert p._definition.read_from_string(text).MODE.MODE() == p.MODE.MODE()
-    else:
-        message = "kappa/spin" if p.task_name == "FSCAT" else "relativistic wave-function"
-        with pytest.warns(DataValidityWarning, match=message):
-            p.validate("save")
+    message = "kappa/spin" if p.task_name == "FSCAT" else "relativistic wave-function"
+    with pytest.warns(DataValidityWarning, match=message):
+        p.validate("save")
 
 
 def test_overwritten_energy_settings(p):

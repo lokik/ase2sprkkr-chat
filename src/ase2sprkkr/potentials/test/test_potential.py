@@ -52,7 +52,7 @@ class TestPotential:
         np.testing.assert_allclose(restored.atoms.positions, potential.atoms.positions)
         assert str(restored.atoms.symbols) == str(potential.atoms.symbols)
 
-    def test_update_atoms_replaces_only_a_different_site_count(self):
+    def test_single_type_and_attached_electronic_state(self):
         potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
         expected = potential.atoms
         target = Atoms(numbers=expected.numbers, positions=expected.positions)
@@ -73,8 +73,7 @@ class TestPotential:
         with pytest.raises(ValueError, match="positions rejected by constraint"):
             potential.update_atoms(target)
 
-    def test_single_type_and_attached_electronic_state(self):
-        potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
+        assert potential.atoms is expected
         site = potential.atoms.sites[0]
         atomic_type = site.atomic_type(0)
         row = potential.TYPES.DATA()[0]
