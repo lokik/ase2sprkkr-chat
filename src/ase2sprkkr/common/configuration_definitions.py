@@ -473,8 +473,8 @@ class RealItemDefinition(BaseDefinition):
          repeated_delimiter: string
             The delimiter used between repeated instances of self, if not repeated_with_name
 
-         repeated_count: string or int or callable
-            The number of repetitions. If string, the repetition is given from the parsed value at that exact
+         repeated_count: string or int or tuple or callable
+            The number of repetitions, or a (minimum, maximum) tuple. If string, the repetition is given from the parsed value at that exact
             path; ``..`` selects the parent section (for example ``..NPAN``). If callable, the function is called
             on the values of the local options named by its parameters.
 

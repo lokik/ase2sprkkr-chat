@@ -63,9 +63,9 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
     calculator.potential = _PotentialLike(atoms)
     assert calculator.atoms is atoms
     seen = []
-    generated = object()
+    generated = _PotentialLike(atoms)
     monkeypatch.setattr(Potential, "from_atoms", staticmethod(lambda value: seen.append(value) or generated))
-    calculator._potential = None
+    calculator.potential = None
     assert calculator.potential is generated
     resolved = preparation.resolve_potential_and_atoms(
         potential=None, atoms=atoms, potential_file=None,
@@ -73,8 +73,11 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
         restart_scf=False, directory=tmp_path,
     )
     assert resolved.potential is generated and resolved.atoms is atoms
-    assert resolved.filename is None
+    assert resolved.geometry is resolved.filename is None
     assert seen == [atoms, atoms]
+    generated.atoms = default_atoms
+    assert resolved.atoms is default_atoms
+    generated.atoms = atoms
 
     calls = []
     monkeypatch.setattr(preparation, "add_empty_spheres", lambda value, **kw: calls.append((value, kw)))

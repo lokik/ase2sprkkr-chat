@@ -182,7 +182,9 @@ class IntBool(BaseBool):
 class Real(Number):
     """A real value"""
 
-    _grammar = replace_whitechars(ppc.fnumber).set_parse_action(lambda x: float(x[0]))
+    _grammar = replace_whitechars(pp.Regex(
+        r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
+    )).set_parse_action(lambda x: float(x[0].upper().replace("D", "E")))
 
     def grammar_name(self):
         return "<float>"
