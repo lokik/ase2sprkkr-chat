@@ -92,9 +92,6 @@ class TestCalculator:
 
     @pytest.mark.slow
     def test_calculator(self, calc_args, tmp_path):
-        def here(name):
-            return str(tmp_path / name)
-
         atoms = bulk("Li")
         calculator = SPRKKR(atoms=atoms, **calc_args())
         _fast_atoms(atoms)
@@ -109,38 +106,25 @@ class TestCalculator:
         assert calculator.get("NE") != 11111
 
         calculator = SPRKKR(atoms=atoms, **calc_args())
-        inp_file = here("output_test_calc.inp")
-        pot_file = here("output_test_calc.pot")
-        other_pot_file = here("other.pot")
-        Path(inp_file).touch()
-        Path(pot_file).touch()
-        Path(other_pot_file).touch()
-
-        times = {"inp": 0, "pot": 0}
-
-        def assert_change(*expected):
-            for extension, should_change in zip(("inp", "pot"), expected):
-                filename = here(f"output_test_calc.{extension}")
-                mtime = os.path.getmtime(filename)
-                changed = abs(mtime - times[extension]) > 2.0
-                assert changed == should_change
-                if changed:
-                    mtime -= 10
-                    times[extension] = mtime
-                    os.utime(filename, (mtime, mtime))
-
-        assert_change(True, True)
+        inp_file, pot_file, other_pot_file = (
+            tmp_path / name for name in ("output_test_calc.inp", "output_test_calc.pot", "other.pot")
+        )
+        other_pot_file.touch()
+        files = (inp_file, pot_file)
         for kwargs, expected in (
             ({}, (True, True)),
-            ({"input_parameters": inp_file}, (True, True)),
-            ({"input_parameters": inp_file, "potential": False}, (False, False)),
-            ({"input_parameters": inp_file, "options": {"NITER": 2}, "potential": False}, (True, False)),
-            ({"input_parameters": inp_file, "potential": atoms.potential}, (True, True)),
-            ({"input_parameters": inp_file, "potential": pot_file}, (False, False)),
-            ({"input_parameters": inp_file, "potential": other_pot_file}, (True, False)),
+            ({"input_parameters": str(inp_file)}, (True, True)),
+            ({"input_parameters": str(inp_file), "potential": False}, (False, False)),
+            ({"input_parameters": str(inp_file), "options": {"NITER": 2}, "potential": False}, (True, False)),
+            ({"input_parameters": str(inp_file), "potential": atoms.potential}, (True, True)),
+            ({"input_parameters": str(inp_file), "potential": str(pot_file)}, (False, False)),
+            ({"input_parameters": str(inp_file), "potential": str(other_pot_file)}, (True, False)),
         ):
+            for path in files:
+                if path.exists():
+                    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
             calculator.save_input(**kwargs)
-            assert_change(*expected)
+            assert tuple(path.stat().st_mtime_ns != 1_000_000_000 for path in files) == expected
 
     @pytest.mark.slow
     def test_run(self, calc_args, tmp_path):

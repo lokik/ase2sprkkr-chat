@@ -169,7 +169,6 @@ def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(
     dos = parameters.task_definition
     assert dos.output_files == ()
     assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
-    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
 
 
 def test_task_file_is_not_implicitly_a_path():

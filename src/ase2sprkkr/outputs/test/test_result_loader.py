@@ -232,9 +232,15 @@ def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, 
         assert second.files[role].attribution is FileAttribution.LIKELY
 
 
-@pytest.mark.parametrize("task,suffix,explicit", [
-    ("DOS", ".inp", True), ("ARPES", ".in", False), ("ARPES", ".inp", False)])
-def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch, task, suffix, explicit):
+@pytest.mark.parametrize("task,suffix,explicit,native_task", [
+    ("DOS", ".inp", True, "DOS"),
+    ("ARPES", ".in", False, "ARPES"),
+    ("ARPES", ".inp", False, "ARPES"),
+    ("BSFEK", ".inp", False, "BSF"),
+    ("BSFKK", ".inp", False, "BSF"),
+    ("SCF", ".inp", False, "DOS"),
+])
+def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch, task, suffix, explicit, native_task):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
@@ -252,11 +258,16 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
         return read(filename, **kwargs)
 
     def parse(_cls, path, *, on_files_parsed):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name=task,
+        result = _DOS(None, None, tmp_path, output_file=path, task_name=native_task,
                       input_file=inp if explicit else None)
         assert result.known_input_parameters is None
+        if not explicit:
+            assert result.input_parameters is None
         on_files_parsed(result)
-        assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
+        if task == "SCF":
+            assert result.input_parameters is None
+        else:
+            assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
         return result
 
     monkeypatch.setattr(InputParameters, "from_file", classmethod(observe))
@@ -275,6 +286,11 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
         inp.write_text(parameters.to_string(validate=False))
         calls.clear()
     result = loader.load_file(output)
+    matches = task != "SCF"
+    assert result.input_parameters_file == (str(inp) if matches else None)
+    assert result.task_name == (task if matches else native_task).lower()
+    if native_task != task:
+        return
     manifest = result.file_manifest
     assert result.files["input"].observed_version is None
     other = _DOS(None, None, tmp_path, output_file=output, task_name=task)
@@ -306,36 +322,6 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
     gc.collect()
     assert loader_ref() is None
     assert result.input_parameters.CONTROL.DATASET() == "original"
-
-
-@pytest.mark.parametrize(("task", "native_task", "matches"), (
-    ("BSFEK", "BSF", True), ("BSFKK", "BSF", True),
-    ("SCF", "DOS", False),
-))
-def test_native_input_is_available_after_files_header(tmp_path, monkeypatch, task, native_task, matches):
-    from ase2sprkkr import InputParameters
-
-    output = _output(tmp_path / "dos.out", scf=False)
-    native_input = tmp_path / "dos.inp"
-    parameters = InputParameters.create(task)
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.CONTROL.DATASET = "prepared"
-    native_input.write_text(parameters.to_string(validate=False))
-    observed = []
-
-    def parse(_cls, path, *, on_files_parsed=None):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name=native_task)
-        assert result.input_parameters is None
-        assert on_files_parsed is not None
-        on_files_parsed(result)
-        observed.append(result.input_parameters.CONTROL.DATASET() if matches else result.input_parameters)
-        return result
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    result = ResultLoader().load_file(output)
-    assert observed == ["prepared" if matches else None]
-    assert result.input_parameters_file == (str(native_input) if matches else None)
-    assert result.task_name == (task if matches else native_task).lower()
 
 
 def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, monkeypatch):
