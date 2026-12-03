@@ -462,7 +462,8 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     _output(target / "linked.out", scf=False)
     assert root.stat().st_mtime_ns == before.st_mtime_ns
     assert loader.find_outputs(root) == (link,)
-    assert loader.find_outputs(root) == (link, _output(root / "new.out", scf=False))
+    new = _output(root / "new.out", scf=False)
+    assert loader.find_outputs(root) == (link, new)
 
 
 @pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
