@@ -401,41 +401,6 @@ def test_nested_import_reuses_caller_cache_and_scans_candidates_once(tmp_path, m
     assert loader.find_outputs(tmp_path) == (first, second, third)
 
 
-@pytest.mark.parametrize("before_parse", (False, True))
-def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch, before_parse):
-    from ase2sprkkr import InputParameters
-
-    native_input = tmp_path / "calculation.inp"
-    native_input.write_text("old")
-    loader = ResultLoader()
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parse = loader._parse_input
-
-    def change():
-        if native_input.read_text() == "old":
-            native_input.write_text("changed during read")
-
-    def read(path, identity):
-        if before_parse:
-            change()
-        return parse(path, identity)
-
-    def mutate(_cls, path):
-        if not before_parse:
-            change()
-        return parameters
-
-    monkeypatch.setattr(loader, "_parse_input", read)
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(mutate))
-    result = TaskResult(None, None, tmp_path, input_file=native_input, task_name="DOS")
-    with pytest.raises(RuntimeError, match="Native input changed during parsing"):
-        loader.associate_result(result)
-    assert result.file_manifest is None and result.known_input_parameters is None
-    assert loader.associate_result(result).input_parameters.task_name == "DOS"
-
-
 def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     root = tmp_path / "results"
     root.mkdir()
@@ -464,30 +429,55 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     assert loader.scf_claims(root, target / "second.pot") == (new,)
 
 
-@pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
-def test_rewrite_after_parse_cannot_adopt_new_version(tmp_path, monkeypatch, changed):
-    from ase2sprkkr.outputs import result_loader as module
+@pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input", "before_input", "during_input"))
+def test_rewrite_cannot_adopt_new_version(tmp_path, monkeypatch, changed):
+    from ase2sprkkr import InputParameters
 
     output = _output(tmp_path / "calc.out", scf=False)
     native_input = tmp_path / "calc.inp"
     native_input.write_text("original")
-    monkeypatch.setattr(
-        module.input_parameters.InputParameters, "from_file",
-        classmethod(lambda cls, path: module.input_parameters.InputParameters.create("DOS")),
-    )
+    loader = ResultLoader()
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.DATASET = "Fe"
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    early = changed in {"before_input", "during_input"}
+
+    def change():
+        native_input.write_text("replacement bytes")
+
+    def read(cls, path):
+        if changed == "during_input":
+            change()
+        return parameters
 
     def parse(_cls, path, *, on_files_parsed):
         result = TaskResult(None, None, tmp_path, output_file=path,
-                            input_file=native_input if changed == "explicit_input" else None, task_name="DOS")
+                            input_file=None if changed == "inferred_input" else native_input, task_name="DOS")
         if changed != "stdout":
             on_files_parsed(result)
             assert result.files["input"].observed_version is not None
-        (output if changed == "stdout" else native_input).write_text("replacement bytes")
+        if changed == "stdout":
+            output.write_text("replacement bytes")
+        elif not early:
+            change()
         return result
 
+    if changed == "before_input":
+        read_selected = loader._parse_input
+        def read_after_change(path, identity):
+            change()
+            return read_selected(path, identity)
+        monkeypatch.setattr(loader, "_parse_input", read_after_change)
+    monkeypatch.setattr(InputParameters, "from_file", classmethod(read))
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    with pytest.raises(RuntimeError, match="File changed after parsing"):
-        ResultLoader().load_file(output)
+    with pytest.raises(RuntimeError, match="Native input changed during parsing" if early else "File changed after parsing"):
+        loader.load_file(output)
+    if early:
+        # A failed observation cannot conceal the newly selected, stable input.
+        monkeypatch.setattr(InputParameters, "from_file", classmethod(lambda cls, path: parameters))
+        if changed == "before_input":
+            monkeypatch.setattr(loader, "_parse_input", read_selected)
+        assert loader.load_file(output).input_parameters.task_name == "DOS"
 
 
 @pytest.mark.parametrize("stage,error_type", [
