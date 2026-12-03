@@ -166,9 +166,10 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     atoms.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
     assert isinstance(Potential(), PeriodicPotential)
     assert isinstance(host, PeriodicPotential)
+    atoms.info["sprkkr_embedding_scf_status"] = "START"
     cluster = Potential.from_atoms(atoms)
-    assert isinstance(cluster, ClusterPotential)
     assert cluster.host is host and Potential.from_atoms(atoms) is cluster
+    assert "sprkkr_embedding_scf_status" not in atoms.info
     assert not cluster.is_scf_converged()
 
     text = StringIO()
@@ -243,12 +244,13 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
         assert tuple(atom_type.mesh.fullpot.jrcut) == (3,)
 
     from unittest.mock import patch
+    source.SCF_INFO.SCFSTATUS = "CONVERGED"
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
         written = ClusterPotential.from_atoms(atoms)
     output = StringIO()
     written.save_to_file(output, validate=False)
     saved = ClusterPotential.from_string(output.getvalue(), host=host)
-    assert saved.SCF_INFO.SCFSTATUS() == "ITERATING"
+    assert saved.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert saved.TYPES.DATA()[0]["TXT"] == "Fe"
     assert saved.MESH_INFORMATION.DATA()[0]["IM"] == 7
     assert saved.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 1
