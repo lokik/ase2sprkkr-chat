@@ -127,7 +127,9 @@ def test_normal_run_remains_untracked(monkeypatch):
 
     def record(args, global_args):
         received.append((args.profile, global_args["profile"]))
-        return execute(args, global_args)
+        result = execute(args, global_args)
+        assert result == "result"
+        return result
 
     monkeypatch.setattr(command, "run", record)
     dispatch(["run", "sample.pot", "--profile", "local"])
