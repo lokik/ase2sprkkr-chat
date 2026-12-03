@@ -154,10 +154,8 @@ class SPRKKR(BaseCalculator):
     @property
     def potential(self) -> Potential:
         """Potential associated with the calculator, generated lazily from atoms."""
-        if self._potential is None:
-            if self._atoms is None:
-                return None
-            self._potential = Potential.from_atoms(self._atoms)
+        if self._potential is None and self._atoms is not None:
+            return Potential.from_atoms(self._atoms)
         return self._potential
 
     @potential.setter
@@ -184,12 +182,10 @@ class SPRKKR(BaseCalculator):
     @atoms.setter
     def atoms(self, atoms):
         atoms = SPRKKRAtoms.promote_ase_atoms(atoms)
-        self._atoms = atoms
-        if self._potential is not None and self._potential is not False:
-            if isinstance(self._potential, str):
+        if self._potential is not None and not isinstance(self._potential, bool):
+            if isinstance(self._potential, str) or atoms is not self._atoms:
                 self._potential = None
-            elif self._potential is not True:
-                self._potential.atoms = atoms
+        self._atoms = atoms
 
     @property
     def directory(self):
