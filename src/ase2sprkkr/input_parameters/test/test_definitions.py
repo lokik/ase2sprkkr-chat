@@ -228,25 +228,30 @@ class TestDefinitions:
         with pytest.raises(TaskMismatchError):
             registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
 
-        message = "cannot be used in BSF-EK" if ek else "cannot be used in BSF-KK"
-        with pytest.raises(DataValidityError, match=message):
-            if ek:
-                ip.TASK["K1"].set([1., 0., 0.])
-            else:
-                ip.TASK["KPATH"].set(1)
-        mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
-                 else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
-        with pytest.warns(DataValidityError, match=message):
-            definition.read_from_string(mixed)
+        inactive = "NK1" if ek else "NK"
+        message = "Requires BSF-KK" if ek else "Requires BSF-EK"
+        mixed = ip.copy()
+        with pytest.warns(DataValidityWarning, match=message):
+            mixed.TASK[inactive].set(123)
+        assert not mixed.TASK[inactive].is_applicable() and mixed.copy().TASK[inactive]() == 123
+        assert mixed.to_string(validate=False) == text
+        with pytest.warns(DataValidityWarning, match=message):
+            loaded = definition.read_from_string(text.replace("\nTASK\n", f"\nTASK\n\t{inactive}=123\n"))
+        assert loaded.TASK[inactive]() == 123
 
         if ek:
-            with pytest.raises(Exception):
-                ip.TASK.NKDIR = 2
-            ip.TASK.KPATH = None
-            ip.TASK.NKDIR = 2
+            ip.TASK.set({"KPATH": None, "NKDIR": 1})
             text = ip.to_string(validate=True)
-            assert "\n\tKA1=" in text and "\n\tKE1=" in text
-            np.testing.assert_equal(ip.to_dict(), definition.read_from_string(text).to_dict())
+            mixed = text.replace("\nTASK\n", "\nTASK\n\tKPATH=1\n")
+            with pytest.warns(DataValidityWarning, match="take precedence"):
+                loaded = definition.read_from_string(mixed)
+            assert loaded.TASK["NKDIR"]() == 1
+            assert loaded.TASK.KPATH() == "1"
+            with pytest.warns(DataValidityWarning, match="take precedence"):
+                assert "KA1=" in loaded.to_string(validate=True)
+            loaded.TASK.set({"KPATH": "1", "KA": None, "KE": None})
+            assert loaded.to_string(validate=True).count("KPATH=") == 1
+            assert not loaded.TASK["KA"].is_set()
         for key in (("NKDIR", "KE1") if ek else ("K1",)):
             omitted = "".join(line for line in text.splitlines(keepends=True)
                               if not line.lstrip().startswith(key + "="))

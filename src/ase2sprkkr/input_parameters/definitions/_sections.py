@@ -8,7 +8,8 @@ from ._filenames import dataset_adsi
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
 from functools import partial
-from ...common.warnings import DataValidityError
+from ...common.configuration_definitions import NotAllowed
+from ...common.warnings import DataValidityError, DataValidityWarning
 from ...common.dangerous_values import DangerousValue
 from ._energy import energy_bound
 from ._identifiers import _DatasetString, _AdsiString, _FilenameString
@@ -51,12 +52,95 @@ def _sections_tau_bzint_default_value(option):
     return None if option._container.CLUSTER() or option._container.MOL() else "POINTS"
 
 
+def tau_integration(tau):
+    """Native integration precedence: BZINT first, then the cluster flags."""
+    return tau.BZINT() or ("CLUSTER" if tau.CLUSTER() or tau.MOL() else None)
+
+
+def _validate_tau(tau, _container, why):
+    if (tau.CLUSTER() or tau.MOL()) and tau_integration(tau) != "CLUSTER":
+        issue = DataValidityWarning if why == "set" else DataValidityError
+        return issue("TAU.BZINT conflicts with CLUSTER or MOL. Clear BZINT or select CLUSTER.",
+                     path=("TAU", "BZINT"))
+
+
+def _tau_method(option, method, reason):
+    return tau_integration(option._container) == method or NotAllowed(reason)
+
+
+_tau_points = partial(_tau_method, method="POINTS", reason="Requires special-points integration.")
+_tau_weyl = partial(_tau_method, method="WEYL", reason="Requires Weyl integration.")
+_tau_cluster = partial(_tau_method, method="CLUSTER", reason="Requires real-space integration.")
+
+
+def _tau_nktab(option):
+    tau = option._container
+    method = tau_integration(tau)
+    return (method == "POINTS" or (method == "WEYL" and not (tau.NKMIN.is_set() or tau.NKMAX.is_set()))
+            or NotAllowed("Requires special points or Weyl without explicit bounds."))
+
+
+def _weyl_uses_nktab(tau):
+    return tau_integration(tau) == "WEYL" and tau.NKTAB.is_set() and _tau_nktab(tau.NKTAB)
+
+
+def _tau_nktab_written(option):
+    return _tau_points(option) or _weyl_uses_nktab(option._container)
+
+
+def _tau_weyl_bounds_written(option):
+    tau = option._container
+    return _tau_weyl(option) and not _weyl_uses_nktab(tau)
+
+
+def _weyl_bound_default(option, default, factor):
+    tau = option._container
+    if _weyl_uses_nktab(tau):
+        # The user's logical NKTAB is not the previous prepared output value.
+        return int(tau.NKTAB.value_and_changed()[0] * factor + 0.5)
+    return default
+
+
+def _tau_cluster_extent(option):
+    tau = option._container
+    # Without the structure, automatic KKRMODE can resolve to either STANDARD or TB.
+    return (tau_integration(tau) == "CLUSTER" or tau.KKRMODE() != "STANDARD"
+            or NotAllowed("Requires real-space or tight-binding KKR."))
+
+
+def _tau_cluster_radius(option):
+    return _tau_cluster_extent(option) and (
+        not option._container.NSHLCLU.is_set() or NotAllowed("NSHLCLU takes precedence over CLURAD."))
+
+
+def _tau_cluster_site(option):
+    return _tau_cluster(option) and (
+        not option._container.MOL() or NotAllowed("MOL automatically selects all sites."))
+
+
+def _structure_constants(option):
+    root = option._get_root_container()
+    if "TAU" not in root:
+        return True
+    tau = root["TAU"]
+    return (tau_integration(tau) != "CLUSTER" and tau.KKRMODE() in (None, "STANDARD")
+            or NotAllowed("Requires standard periodic KKR."))
+
+
+def _correlated_method(option):
+    return (option._container.OP() in ("DMFT", "LDA+U")
+            or NotAllowed("Requires DMFT or LDA+U."))
+
+
+def _orbital_method(option):
+    mode = option._container
+    return (mode.OP() not in (None, "NONE") or
+            ("BEXT" in mode and mode["BEXT"]() is not None)
+            or NotAllowed("Requires orbital polarization or correlated orbitals."))
+
+
 def _sections_sfnfil_default_value(control):
     return control.DATASET() + ".sfn"
-
-
-def _sections_tau_bzint_weyl_write_condition(option):
-    return option._container.BZINT() == "WEYL"
 
 
 def _sections_energy_emax_from_emin_default_value(option):
@@ -266,22 +350,17 @@ class TauSection(Section):
 
         if atoms is not None:
             pbc = atoms.pbc.sum()
-            # setting the dangerous value to the non-used options
-            # prevents them to use its default values and so to be
-            # writed to the output file
-            if pbc == 3:
-                section.NKTAB2D.result = section.NKTAB2D._create_dangerous_value(None)
-                section.NKTAB3D.result = section.NKTAB3D._create_dangerous_value(None)
-            else:
-                section.NKTAB2D.result = section.NKTAB2D()
-                section.NKTAB3D.result = section.NKTAB3D()
-                section.NKTAB.result = section.NKTAB._create_dangerous_value(None)
-                if not section.KKRMODE():
-                    section.KKRMODE.result = "TB"
+            if tau_integration(section) == "POINTS":
+                unused = (section.NKTAB2D, section.NKTAB3D) if pbc == 3 else (section.NKTAB,)
+                for option in unused:
+                    option.result = option._create_dangerous_value(None)
+            if pbc != 3 and not section.KKRMODE():
+                section.KKRMODE.result = "TB"
 
 
 def _nktab_value(option):
-    return option._container.NKTAB()
+    # Regional defaults use the logical count even when NKTAB is omitted on output.
+    return option._container.NKTAB.value_and_changed()[0]
 
 
 TAU = TauSection(
@@ -309,14 +388,18 @@ regular mesh.
         V(
             "NKTAB",
             250,
-            info="Number of points for the special points method",
+            valid_if=_tau_nktab,
+            write_condition=_tau_nktab_written,
+            info="Special-points count or Weyl fallback without explicit bounds",
             is_optional=True,
-            description="For 2D problem, it serves only as default value for NKTABxD.",
+            description="For 2D special points, it supplies the default NKTABxD values.",
         ),
         V(
             "NKTAB2D",
             int,
             _nktab_value,
+            valid_if=_tau_points,
+            write_condition=_tau_points,
             info="Number of points for the special points method for 2D region of 2D problem",
             is_optional=True,
             description="If it is not specified, NKTAB is used.",
@@ -325,21 +408,25 @@ regular mesh.
             "NKTAB3D",
             int,
             _nktab_value,
+            valid_if=_tau_points,
+            write_condition=_tau_points,
             info="Number of points for the special points method for 3D region of 2D problem",
             is_optional=True,
             description="If it is not specified, NKTAB is used",
         ),
         V(
             "NKMIN",
-            300,
+            int, partial(_weyl_bound_default, default=300, factor=0.75),
             info="Minimal number of k-points used for Weyl integration",
-            write_condition=_sections_tau_bzint_weyl_write_condition,
+            valid_if=_tau_weyl,
+            write_condition=_tau_weyl_bounds_written,
         ),
         V(
             "NKMAX",
-            500,
+            int, partial(_weyl_bound_default, default=500, factor=1),
             info="Maximal number of k-points used for Weyl integration",
-            write_condition=_sections_tau_bzint_weyl_write_condition,
+            valid_if=_tau_weyl,
+            write_condition=_tau_weyl_bounds_written,
         ),
         # expert
         V(
@@ -355,14 +442,16 @@ regular mesh.
             int,
             is_expert=True,
             is_optional=True,
+            valid_if=_tau_cluster_extent,
             info="Number of atomic shells around the central atom of a cluster",
         ),
-        V("CLURAD", float, is_expert=True, is_optional=True, info="Radius of the cluster in multiples of ALAT."),
+        V("CLURAD", float, is_expert=True, is_optional=True, valid_if=_tau_cluster_radius, info="Radius of the cluster in multiples of ALAT."),
         V(
             "IQCNTR",
             Site.I,
             is_expert=True,
             is_optional=True,
+            valid_if=_tau_cluster_site,
             info="The center of the cluster is set at the site position with number IQCNTR of the specified basis.",
         ),
         V(
@@ -372,7 +461,7 @@ regular mesh.
             is_optional=True,
             info="The center of the cluster is set at one of the site positions that is occupied by the atomic type ITCNTR.",
         ),
-        V("NLOUT", expert=3, info="The calculated τ -matrix is printed up to lmax=NLOUT."),
+        V("NLOUT", expert=3, valid_if=_tau_cluster, info="The calculated τ -matrix is printed up to lmax=NLOUT."),
         V(
             "MOL",
             expert=False,
@@ -380,6 +469,7 @@ regular mesh.
         ),
         V("KKRMODE", Keyword("STANDARD", "TB", "IMPURITY", aliases={"TB-KKR": "TB"}), is_optional=True),
     ],
+    validators=_validate_tau,
 )
 """The definition of the TAU section of the task input file """
 
@@ -507,9 +597,9 @@ SCF = Section(
 STRCONST = Section(
     "STRCONST",
     [
-        V("ETA", float, is_optional=True, info="Ewald parameter"),
-        V("RMAX", float, is_optional=True, info="Convergency radius in real space"),
-        V("GMAX", float, is_optional=True, info="Convergency radius in reciprocal space"),
+        V("ETA", float, is_optional=True, valid_if=_structure_constants, info="Ewald parameter"),
+        V("RMAX", float, is_optional=True, valid_if=_structure_constants, info="Convergency radius in real space"),
+        V("GMAX", float, is_optional=True, valid_if=_structure_constants, info="Convergency radius in reciprocal space"),
     ],
     is_expert=True,
     is_optional=True,
@@ -649,6 +739,7 @@ MODE = Section(
         V(
             "LOPT",
             SetOf(Keyword("d", "f", "n")),
+            valid_if=_orbital_method,
             info = "Correlated orbital manifold (d or f shell) where the Hubbard U correction is applied",
             is_required = False,
             is_always_added = False
@@ -661,6 +752,7 @@ MODE = Section(
               2: "EREF = energy where the single-site DOS shows a maximum for the desired d or f states",
               -1: "EREF taken from input",
             }),
+            valid_if=_correlated_method,
             info = "How is the reference energy EREF defined for the Hubbard correction?",
             is_required = False,
             is_always_added = False
@@ -668,7 +760,8 @@ MODE = Section(
         V(
             "EREF",
             0.7,
-            info="The default value for the Hubbard correction reference energy, used if IEREF = -1",
+            valid_if=_correlated_method,
+            info="Initial correlated reference energy; fixed when IEREF = -1",
             is_required = False,
             is_always_added = False
         ),
@@ -678,18 +771,21 @@ MODE = Section(
               "ROTI": 'Fully rotational invariant(Lichtenstein et al.)',
               "DUDA": 'Spherically averaged (Dudarev et al.) (U_eff = U - J)',
             }),
+            valid_if=_correlated_method,
             info="Choice of DFT+U formulation",
             is_required = False,
             is_always_added = False
         ),
         V( "UEFF",
             SetOf(float),
+            valid_if=_correlated_method,
             info="Array of U parameter (on-site Coulomb repulsions) for each atomic type",
             is_required = False,
             is_always_added = False
         ),
         V( "JEFF",
             SetOf(float),
+            valid_if=_correlated_method,
             info="Array of J parameter (Hund’s exchange interaction) for each atomic type",
             is_required = False,
             is_always_added = False

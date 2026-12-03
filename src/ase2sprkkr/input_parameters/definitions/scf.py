@@ -1,12 +1,31 @@
 """SCF input-parameter definition."""
 
 import numpy as np
+from ...common.configuration_definitions import NotAllowed
 from ...common.grammar_types import Integer, SetOf, Keyword
 from ...common.warnings import DataValidityError
 from ._file_manifests import resolve_file
 from ._sections import CONTROL, TAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
+
+
+def _mixing_history_valid(option):
+    # The correlated self-energy mixer also uses these parameters with TCHEBY.
+    return (option._container.ALG() in ("BROYDEN2", "ANDERSON")
+            or option._get_root_container()["MODE"]["OP"]() in ("DMFT", "LDA+U")
+            or NotAllowed("Requires Broyden, Anderson or correlated self-energy mixing."))
+
+
+def _spin_density_valid(option):
+    root = option._get_root_container()
+    return (not root.CONTROL.NONMAG() and root.MODE.MODE() not in ("NREL", "SREL")
+            or NotAllowed("Requires a spin-polarized calculation."))
+
+
+def _orbital_mixing_valid(option):
+    return (option._get_root_container().MODE.OP() not in (None, "NONE")
+            or NotAllowed("Requires an orbital-polarization or correlated method."))
 
 
 class SCFInputParametersDefinition(InputParametersDefinition):
@@ -50,9 +69,10 @@ class SCFInputParametersDefinition(InputParametersDefinition):
             add=[
                 SCF["ALG"].copy(type=Keyword({"BROYDEN2": "Broyden's second method", "TCHEBY": "Tchebychev mixing", "ANDERSON": "Anderson mixing"}), default_value="BROYDEN2"),
                 SCF["NITER"].copy(type=Integer(min=1)),
-                SCF["ISTBRY"].copy(type=Integer(min=1)),
-                SCF["ITDEPT"].copy(type=Integer(min=3, max=40), info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
-                SCF["MIXOP"].copy(info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
+                SCF["ISTBRY"].copy(type=Integer(min=1), valid_if=_mixing_history_valid),
+                SCF["ITDEPT"].copy(type=Integer(min=3, max=40), valid_if=_mixing_history_valid, info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
+                SCF["MSPIN"].copy(valid_if=_spin_density_valid),
+                SCF["MIXOP"].copy(valid_if=_orbital_mixing_valid, write_condition=_orbital_mixing_valid, info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
                 SCF["EFGUESS"].copy(info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
             ],
         )
@@ -71,9 +91,10 @@ def _validate_scf(p, _values, why):
         return None
     errors = []
     for name in ("MIX", "MIXOP", "TOL", "EFGUESS"):
-        value = p.SCF[name]()
-        if value is not None and (not np.isfinite(value) or (name != "EFGUESS" and value <= 0)):
-            errors.append(DataValidityError(f"SCF.{name} must be finite" + (" and positive." if name != "EFGUESS" else ".")))
+        option = p.SCF[name]
+        value = option()
+        if option.is_applicable() and value is not None and (not np.isfinite(value) or (name != "EFGUESS" and value <= 0)):
+            errors.append(DataValidityError(f"SCF.{name} must be finite" + (" and positive." if name != "EFGUESS" else "."), path=("SCF", name)))
     if p.SCF.FULLPOT() and p.SCF.ALG() == "TCHEBY":
         errors.append(DataValidityError("Native TCHEBY is not available with FULLPOT."))
     grid, ne = p.ENERGY.GRID().tolist(), p.ENERGY.NE().tolist()
