@@ -72,7 +72,7 @@ class ScfResult(TaskResult):
         self.iterations = scf_section.create_object()
         self.scf_tolerance = None
 
-    def _interpret_potential(self, potential):
+    def _interpret_potential(self, potential, *, shared):
         """Project the final SCF convergence onto this result's embedded state.
 
         Native CLUPOT can retain SCFSTATUS=ITERATING after its OUT converges.
@@ -91,18 +91,14 @@ class ScfResult(TaskResult):
         if atoms is None:
             return potential
 
-        from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
-
-        # Detach option containers and site metadata without duplicating the
-        # large radial arrays. The periodic embedding host remains shared.
-        selected = (
-            atoms.copy(shallow=True)
-            if isinstance(atoms, SPRKKRAtoms)
-            else atoms.copy()
-        )
-        selected.potential.SCF_INFO.SCFSTATUS = "CONVERGED"
-        selected.info["sprkkr_embedding_scf_status"] = "CONVERGED"
-        return selected.potential
+        # A fresh parse is private. Only a shared native CLUPOT needs separate
+        # convergence metadata; radial arrays and host remain shared.
+        if shared:
+            atoms = atoms.copy(shallow=True)
+            potential = atoms.potential
+        potential.SCF_INFO.SCFSTATUS = "CONVERGED"
+        atoms.info["sprkkr_embedding_scf_status"] = "CONVERGED"
+        return potential
 
     @cached_property
     def calculator(self):
