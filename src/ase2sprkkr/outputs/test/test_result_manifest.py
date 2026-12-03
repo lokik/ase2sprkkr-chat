@@ -127,6 +127,11 @@ def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path, monke
     from ase2sprkkr import InputParameters
     from ase2sprkkr.input_parameters.task_file import TaskFile
 
+    empty = TaskResult(None, None, tmp_path, task_name="DOS")
+    assert empty.file_manifest is None
+    empty_manifest = ResultLoader().associate_result(empty).file_manifest
+    assert not empty_manifest.outputs.entries and empty_manifest.inputs == ()
+
     parameters = InputParameters.create("DOS")
     parameters.CONTROL.POTFIL = "start.pot"
     tau = tmp_path / "tau.dir"

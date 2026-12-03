@@ -1,13 +1,4 @@
-from ase2sprkkr.outputs import ResultLoader, TaskResult
-
-
-def test_empty_result_exports_no_file_members(tmp_path):
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    assert result.file_manifest is None
-
-    manifest = ResultLoader().associate_result(result).file_manifest
-    assert tuple(manifest.outputs.entries) == ()
-    assert manifest.inputs == ()
+from ase2sprkkr.outputs import TaskResult
 
 
 def test_captured_result_supersedes_input_version_but_not_original_input_role(tmp_path):
