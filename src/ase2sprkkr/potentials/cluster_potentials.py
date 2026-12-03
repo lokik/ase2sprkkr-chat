@@ -274,36 +274,36 @@ class EmbeddedPotential(Potential):
             self.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
             self.HEADER.TITLE = title
             self.HEADER.SYSTEM = "Embedded cluster in a host potential"
-            scf_values = {
-                "INFO": "Initial embedded cluster",
-                "SCFSTATUS": scf_status,
-                "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
-                "BREITINT": _host_value(host, "BREITINT", False),
-                "NONMAG": _host_value(host, "NONMAG", False),
-                "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
-                "EXTFIELD": _host_value(host, "EXTFIELD", False),
-                "BLCOUPL": _host_value(host, "BLCOUPL", False),
-                "BEXT": _host_value(host, "BEXT", 0.0),
-                "SEMICORE": _host_value(host, "SEMICORE", False),
-                "LLOYD": _host_value(host, "LLOYD", False),
-                "NE": _host_value(host, "NE", 32),
-                "IBZINT": _host_value(host, "IBZINT", 2),
-                "NKTAB": _host_value(host, "NKTAB", 100),
-                "XC-POT": _host_value(host, "XC-POT", "VWN"),
-                "SCF-ALG": _host_value(host, "SCF-ALG", "BROYDEN"),
-                "SCF-ITER": 0,
-                "SCF-MIX": _host_value(host, "SCF-MIX", 0.2),
-                "SCF-TOL": _host_value(host, "SCF-TOL", 1e-5),
-                "RMSAVV": 999999.0,
-                "RMSAVB": 999999.0,
-                "EF": _host_value(host, "EF", 0.0),
-                "VMTZ": _host_value(host, "VMTZ", 0.7),
-            }
-            self.SCF_INFO.set(scf_values)
-        self.SCF_INFO._set_from_atoms(atoms, None)
-        self.SCF_INFO.SCFSTATUS = scf_status
-        if has_fullpot:
-            self.SCF_INFO.FULLPOT = True
+        scf_values = {
+            "INFO": "Initial embedded cluster",
+            "SCFSTATUS": scf_status,
+            "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
+            "BREITINT": _host_value(host, "BREITINT", False),
+            "NONMAG": _host_value(host, "NONMAG", False),
+            "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
+            "EXTFIELD": _host_value(host, "EXTFIELD", False),
+            "BLCOUPL": _host_value(host, "BLCOUPL", False),
+            "BEXT": _host_value(host, "BEXT", 0.0),
+            "SEMICORE": _host_value(host, "SEMICORE", False),
+            "LLOYD": _host_value(host, "LLOYD", False),
+            "NE": _host_value(host, "NE", 32),
+            "IBZINT": _host_value(host, "IBZINT", 2),
+            "NKTAB": _host_value(host, "NKTAB", 100),
+            "XC-POT": _host_value(host, "XC-POT", "VWN"),
+            "SCF-ALG": _host_value(host, "SCF-ALG", "BROYDEN"),
+            "SCF-ITER": 0,
+            "SCF-MIX": _host_value(host, "SCF-MIX", 0.2),
+            "SCF-TOL": _host_value(host, "SCF-TOL", 1e-5),
+            "RMSAVV": 999999.0,
+            "RMSAVB": 999999.0,
+            "EF": _host_value(host, "EF", 0.0),
+            "VMTZ": _host_value(host, "VMTZ", 0.7),
+        }
+        self.SCF_INFO.set_from_state(
+            {**atoms.sprkkr_scf, "SCFSTATUS": scf_status,
+             **({"FULLPOT": True} if has_fullpot else {})},
+            defaults=scf_values,
+        )
         self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
         self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
