@@ -97,7 +97,6 @@ class ScfResult(TaskResult):
             atoms = atoms.copy(shallow=True)
             potential = atoms.potential
         potential.SCF_INFO.SCFSTATUS = "CONVERGED"
-        atoms.info["sprkkr_embedding_scf_status"] = "CONVERGED"
         return potential
 
     @cached_property
