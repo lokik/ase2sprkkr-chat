@@ -741,6 +741,10 @@ class ConfigurationRootDefinition(ContainerDefinition):
         super().__init__(name, members, **kwargs)
         self._finalize()
 
+    def create_object(self):
+        self._finalize()
+        return self.result_class(definition=self)
+
     @property
     def sections(self):
         return self._members
