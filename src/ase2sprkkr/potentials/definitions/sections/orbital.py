@@ -63,20 +63,21 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
     def _depends_on(self):
         return ["TYPES", "OCCUPATION"]
 
+    def read_data(self, typ, block):
+        read_orbital_block(self.name, typ, block)
+
+    def write_data(self, typ, block, number):
+        write_orbital_block(self.name, typ, block, number)
+
     def _update_atoms(self, atoms, io_data):
-        types = io_data["types"]
-        for block in self.values():
-            number = block.TYPE()
-            if not 1 <= number <= len(types):
-                raise ValueError(f"{self.name} refers to unknown TYPE {number}")
-            read_orbital_block(self.name, types[number - 1], block)
+        self.read_types(io_data["types"])
 
     def _set_from_atoms(self, atoms, io_data):
-        self.clear()
         if (self.name == orbital_section(self._container.SCF_INFO)
                 and io_data.has_converged_data(self._container)):
-            for typ, number in io_data.types.unique_items():
-                write_orbital_block(self.name, typ, self.add(), number)
+            self.write_types(io_data.types)
+        else:
+            self.clear()
 
 
 class OrbitalPotentialSectionDefinition(PotSectionDefinition):

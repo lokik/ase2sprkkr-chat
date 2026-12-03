@@ -13,7 +13,7 @@ from ase.units import Bohr
 from .potential_base import Potential
 from .potentials import PeriodicPotential
 from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms
-from ..sprkkr.io_data import WriteIoData
+from ..sprkkr.io_data import ReadIoData, WriteIoData
 
 
 def _from_start_native(text):
@@ -134,8 +134,15 @@ class EmbeddedPotential(Potential):
             )
         return None
 
-    def save_to_file(self, file, *, validate="save"):
-        """Write the native format, including START-specific header handling."""
+    def save_to_file(self, file, atoms=None, *, validate="save", restart_scf=False):
+        """Write CLUPOT from atoms, or its native sections with atoms=False."""
+        if restart_scf:
+            source = self.atoms if atoms is None else atoms
+            return type(self).from_atoms(source, scf_status="START").save_to_file(
+                file, False, validate=validate
+            )
+        if atoms is not False:
+            self.set_from_atoms(atoms)
         out = StringIO()
         super().save_to_file(out, atoms=False, validate=validate)
         text = _to_start_native(out.getvalue())
@@ -154,18 +161,18 @@ class EmbeddedPotential(Potential):
         data produce ITERATING, unless scf_status is explicitly specified.
         """
         cluster = cls()
-        cluster._populate_from_atoms(atoms, title=title, scf_status=scf_status)
+        cluster.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
+        cluster.HEADER.TITLE = title
+        cluster.HEADER.SYSTEM = "Embedded cluster in a host potential"
+        cluster.set_from_atoms(atoms, scf_status=scf_status)
         return cluster
 
-    def set_from_atoms(self, atoms=None):
+    def set_from_atoms(self, atoms=None, io_data=None, *, scf_status=None):
         """Regenerate the native serialization state from the authoritative atoms."""
         if self["CORE STATES"].DATA():
             raise ValueError("Cannot regenerate CLUPOT with uninterpreted CORE STATES")
-        self._populate_from_atoms(self.atoms if atoms is None else atoms)
-
-    def _populate_from_atoms(self, atoms, *, title=None, scf_status=None):
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
-        SPRKKRAtoms.promote_ase_atoms(atoms)
+        atoms = SPRKKRAtoms.promote_ase_atoms(self.atoms if atoms is None else atoms)
         host = _host_potential(atoms)
         reference = host_atoms(host)
         rows = embedding_data(atoms)
@@ -180,7 +187,7 @@ class EmbeddedPotential(Potential):
             raise ValueError("Invalid host ALAT")
 
         # A native ITCLU identifies an AtomicType, independently of SiteType.
-        write_io_data = WriteIoData(atoms)
+        write_io_data = io_data if io_data is not None else WriteIoData(atoms)
         types = write_io_data.types.value_to_class_id
         if any(not len(site.occupation) for site in atoms.sites):
             raise ValueError("Each embedded site needs at least one atomic type")
@@ -262,10 +269,6 @@ class EmbeddedPotential(Potential):
         self.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
         self.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
         self.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
-        if title is not None:
-            self.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
-            self.HEADER.TITLE = title
-            self.HEADER.SYSTEM = "Embedded cluster in a host potential"
         scf_values = {
             "INFO": "Initial embedded cluster",
             "SCFSTATUS": scf_status,
@@ -297,7 +300,7 @@ class EmbeddedPotential(Potential):
             defaults=scf_values,
         )
         self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
-        if title is not None:
+        if self.LATTICE.SYSTYPE() is None:
             self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
         site_rows = []
@@ -330,15 +333,10 @@ class EmbeddedPotential(Potential):
         self.SHIFTS.DATA = shift_rows
         self.OCCUPATION.DATA = occ_rows
         self.MAGNETISATION_DIRECTION.DATA = mag_rows
-        self.TYPES.DATA = [
-            (at.label or at.symbol, at.atomic_number, at.n_core, at.n_valence, at.n_semicore)
-            for at in types
-        ]
+        self.TYPES._set_from_atoms(atoms, write_io_data)
 
         self.MESH_INFORMATION.DATA = None
         self.MESH_INFORMATION.FULLPOT = None
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"):
-            self[name].clear()
         if with_radial:
             if cluster_meshes:
                 self.MESH_INFORMATION.DATA = [
@@ -356,38 +354,14 @@ class EmbeddedPotential(Potential):
                         (number, values[0], values[1], values[2], values[3])
                         for number, values in fullpot_meshes
                     ]
-            # Native radial blocks have GLOBAL type numbers, while TYPES and
-            # OCCUPATION use ITCLU = 1..NTCLU.  Preserve that distinction.
-            for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-                for atom_type, i in types.items():
-                    global_type = host_type_count + i
-                    fullpot_data = None
-                    if name == "MOMENTS":
-                        values = atom_type.moments.as_tuple()
-                    else:
-                        radial = getattr(atom_type, name.lower())
-                        values = np.asarray(radial.raw_value)
-                        fullpot_data = radial.fullpot_data
-                        mesh = atom_type.mesh
-                        if values.shape != (2, len(mesh)):
-                            raise ValueError(
-                                f"{name} for cluster type {i} has {values.shape}, "
-                                f"expected (2, {len(mesh)})"
-                            )
-                    block = getattr(self, name).add()
-                    block.TYPE = global_type
-                    block.DATA = values
-                    if fullpot_data:
-                        if not fullpot_data.lstrip().startswith("NFP"):
-                            raise ValueError("Non-spherical radial data must contain an NFP header")
-                        block.FULLPOT = fullpot_data
-
-            from .definitions.sections.orbital import orbital_section, write_orbital_block
-            name = orbital_section(self.SCF_INFO, cluster=True)
-            if name is not None:
-                section = self[name]
-                for atom_type, i in types.items():
-                    write_orbital_block(name, atom_type, section.add(), host_type_count + i)
+        # The block conversion is identical to POTFIL; only numbering differs.
+        from .definitions.sections.orbital import orbital_section
+        orbital = orbital_section(self.SCF_INFO, cluster=True)
+        for name in ("POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"):
+            if with_radial and (name in ("POTENTIAL", "CHARGE", "MOMENTS") or name == orbital):
+                self[name].write_types(write_io_data.types, host_type_count)
+            else:
+                self[name].clear()
 
         self._atoms = atoms
 
@@ -398,7 +372,6 @@ class EmbeddedPotential(Potential):
         records use the native global host-plus-cluster numbering; occupation
         TYPE references are local ITCLU values.
         """
-        from ..sprkkr.atomic_types import AtomicType
         from ..sprkkr.radial_meshes import ExponentialMesh, Mesh
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 
@@ -412,14 +385,9 @@ class EmbeddedPotential(Potential):
         if alat <= 0:
             raise ValueError("Invalid host ALAT")
 
-        types = [
-            AtomicType(
-                row["TXT"], atomic_number=int(row["ZT"]),
-                n_core=int(row["NCORT"]), n_valence=int(row["NVALT"]),
-                n_semicore=int(row["NSEMCORSHLT"]),
-            )
-            for row in self.TYPES.DATA()
-        ]
+        read_io_data = ReadIoData()
+        self.TYPES._update_atoms(None, read_io_data)
+        types = read_io_data["types"]
         site_rows = self.SITES.DATA()
         occ_rows = self.OCCUPATION.DATA()
         shift_rows = self.SHIFTS.DATA()
@@ -460,41 +428,15 @@ class EmbeddedPotential(Potential):
 
         # These sections use global TYPE = NTHOST + ITCLU, unlike the local
         # ITCLU indices used by the OCCUPATION table.
-        radial_blocks = []
-        for section_name, property_name in (
-            ("POTENTIAL", "potential"),
-            ("CHARGE", "charge"),
-            ("MOMENTS", "moments"),
-            ("VECTOR-POTENTIAL", "vector_potential"),
-            ("SELF-ENERGY", "lopt"),
-        ):
-            for _, block in self[section_name].items():
-                radial_blocks.append((section_name, property_name, block))
-        if radial_blocks:
+        radial_sections = [self[name] for name in (
+            "POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"
+        ) if len(self[name])]
+        if radial_sections:
             host_types = host.TYPES.DATA()
             if host_types is None:
                 raise ValueError("Reading radial cluster data requires host TYPES")
-            n_host_types = len(host_types)
-            present = set()
-            for section_name, property_name, block in radial_blocks:
-                global_index = int(block.TYPE())
-                local_index = global_index - n_host_types
-                if not 1 <= local_index <= len(types):
-                    raise ValueError(
-                        f"{section_name} TYPE {global_index} does not refer to a cluster type"
-                    )
-                key = (property_name, local_index)
-                if key in present:
-                    raise ValueError(f"Duplicate {section_name} TYPE {global_index}")
-                present.add(key)
-                atom_type = types[local_index - 1]
-                if section_name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
-                    from .definitions.sections.orbital import read_orbital_block
-                    read_orbital_block(section_name, atom_type, block)
-                    continue
-                setattr(atom_type, property_name, block.DATA())
-                if property_name in ("potential", "charge"):
-                    getattr(atom_type, property_name).fullpot_data = block.FULLPOT()
+            for section in radial_sections:
+                section.read_types(types, len(host_types))
 
         # Build geometry without handing the canonical types to from_embedding:
         # that constructor initially allocates default meshes, and would
@@ -526,7 +468,7 @@ class EmbeddedPotential(Potential):
             mesh_id = int(occ["IMQCLU"])
             mesh = meshes.get(mesh_id)
             if mesh is None:
-                if radial_blocks:
+                if radial_sections:
                     raise ValueError(f"Unknown radial mesh IMQCLU={mesh_id}")
                 mesh = meshes.setdefault(mesh_id, Mesh.default())
             site.site_type.mesh = mesh
@@ -536,7 +478,7 @@ class EmbeddedPotential(Potential):
                 if not 1 <= type_index <= len(types):
                     raise ValueError(f"Unknown cluster type {type_index}")
                 key = (type_index, mesh_id)
-                if radial_blocks:
+                if radial_sections:
                     existing_mesh = radial_type_mesh.setdefault(type_index, mesh_id)
                     if existing_mesh != mesh_id:
                         raise ValueError(

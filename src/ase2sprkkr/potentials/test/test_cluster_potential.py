@@ -123,7 +123,7 @@ def _sample(*, shifted=False, mesh=False, broken_occupation=False):
 def test_cluster_potential_round_trip(shifted, mesh):
     cluster = ClusterPotential.from_string(_sample(shifted=shifted, mesh=mesh))
     output = StringIO()
-    cluster.save_to_file(output, validate=False)
+    cluster.save_to_file(output, False, validate=False)
     native = output.getvalue()
     if not mesh:
         assert "\nMESH INFORMATION\n" not in native
@@ -249,11 +249,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     atoms.sprkkr_scf["SCFSTATUS"] = "CONVERGED"
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
         written = ClusterPotential.from_atoms(atoms)
-    written.set_from_atoms()
-    assert len(written.POTENTIAL) == len(written.CHARGE) == len(written.MOMENTS) == 1
-    assert len(written["VECTOR-POTENTIAL"]) == 1
     output = StringIO()
     written.save_to_file(output, validate=False)
+    assert len(written.POTENTIAL) == len(written.CHARGE) == len(written.MOMENTS) == 1
+    assert len(written["VECTOR-POTENTIAL"]) == 1
     saved = ClusterPotential.from_string(output.getvalue(), host=host)
     assert saved.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert saved.TYPES.DATA()[0]["TXT"] == "Fe"

@@ -64,10 +64,28 @@ class PotentialSection(PotentialSectionTrait, ConfigurationSection):
 
 
 class RepeatedPotentialSection(PotentialSectionTrait, RepeatedConfigurationSection):
-    """A base class for all repeated sections in potentials"""
+    """Repeated potential sections indexed by native atomic type number."""
+
+    def read_types(self, types, offset=0):
+        seen = set()
+        for block in self.values():
+            number = int(block.TYPE())
+            index = number - offset
+            if not 1 <= index <= len(types):
+                target = "a cluster type" if offset else "an atomic type"
+                raise ValueError(f"{self.name} TYPE {number} does not refer to {target}")
+            if number in seen:
+                raise ValueError(f"Duplicate {self.name} TYPE {number}")
+            seen.add(number)
+            self.read_data(types[index - 1], block)
+
+    def write_types(self, types, offset=0):
+        self.clear()
+        for typ, number in types.unique_items():
+            self.write_data(typ, self.add(), offset + number)
 
 
-class AtomicTypePotentialSection(PotentialSectionTrait, RepeatedConfigurationSection):
+class AtomicTypePotentialSection(RepeatedPotentialSection):
     """A section containing the data of atomic types"""
 
     @property
@@ -89,8 +107,13 @@ class AtomicTypePotentialSection(PotentialSectionTrait, RepeatedConfigurationSec
     def write_data(self, typ, section, index):
         radial = getattr(typ, self.property_name)
         section.TYPE = index
-        section.DATA = radial.raw_value
+        values = radial.raw_value
+        if values.shape != (2, len(typ.mesh)):
+            raise ValueError(f"Invalid {self.property_name} radial array shape {values.shape}")
+        section.DATA = values
         if "FULLPOT" in section and radial.fullpot_data:
+            if not radial.fullpot_data.lstrip().startswith("NFP"):
+                raise ValueError("Non-spherical radial data must contain an NFP header")
             section.FULLPOT = radial.fullpot_data
 
     def _set_from_atoms(self, atoms, write_io_data):
@@ -105,7 +128,6 @@ class AtomicTypePotentialSection(PotentialSectionTrait, RepeatedConfigurationSec
                         f"FULLPOT {self.property_name} data missing for "
                         f"atomic type {typ!r}; refusing lossy save"
                     )
-        self.clear()
         converged = write_io_data.has_converged_data(self._container)
 
         found = False
@@ -118,6 +140,7 @@ class AtomicTypePotentialSection(PotentialSectionTrait, RepeatedConfigurationSec
                 found = True
 
         if notfound:
+            self.clear()
             if found:
                 DataValidityWarning.warn(f"Not all the atomic types have the {self.property_label} set")
             elif converged:
@@ -126,22 +149,19 @@ class AtomicTypePotentialSection(PotentialSectionTrait, RepeatedConfigurationSec
                 )
             return
         elif not converged:
+            self.clear()
             DataValidityWarning.warn(
                 f"The atomic types have the {self.property_label} set, but the computation will start from scratch."
             )
             return
 
-        for typ, i in write_io_data.types.unique_items():
-            section = self.add()
-            self.write_data(typ, section, i)
+        self.write_types(write_io_data.types)
 
     def _update_atoms(self, atoms, read_io_data):
-        if len(self):
-            for i, section in self.items():
-                self.read_data(read_io_data["types"][i], section)
+        self.read_types(read_io_data["types"])
 
     def _depends_on(self):
-        return "TYPES"
+        return ["TYPES"]
 
 
 class UniqueListSection(PotentialSection):

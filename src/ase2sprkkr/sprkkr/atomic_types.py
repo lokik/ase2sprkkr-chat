@@ -258,7 +258,7 @@ n_semicore: {n_semicore}""")
         return self.__repr__()
 
     def to_tuple(self):
-        return (self.label or self.symbol, self.n_electrons, self.n_core, self.n_valence, self.n_semicore)
+        return (self.label or self.symbol, self.atomic_number, self.n_core, self.n_valence, self.n_semicore)
 
     def is_vacuum(self):
         return self.atomic_number == 0
