@@ -477,7 +477,7 @@ class ContainerDefinition(RealItemDefinition):
         if self.write_last_delimiter:
             values = values + pp.Optional(delimiter)
         if self.is_repeated and not self.repeated_with_name:
-            values = self.repeated_count.grammar(values, self.repeated_delimiter)
+            values = self.repeated_count.grammar(values, deepcopy(self.repeated_delimiter))
             #values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
             values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
         return values
