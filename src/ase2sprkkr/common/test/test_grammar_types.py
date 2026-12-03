@@ -17,7 +17,7 @@ from ..grammar import generate_grammar
     (None, "  Iterating\t", "Iterating"),
 ])
 def test_keyword_trim_before_case_conversion(transform, value, expected):
-    keyword = gt.Keyword(expected, transform=transform, trim=True)
+    keyword = gt.Keyword(expected, "ALTERNATIVE", transform=transform, trim=True)
     for restored in (keyword, pickle.loads(pickle.dumps(keyword))):
         converted = restored.convert(value)
         assert converted == expected
@@ -409,9 +409,6 @@ def test_numpy_array_trivial_parsing_preserves_values_and_shape():
     shorthand = _parse_numpy_array(gt.NumpyArray(trivial_parsing=float), "1.0 2.0 3.0\n")
     np.testing.assert_array_equal(shorthand, single_row)
 
-
-
-def test_numpy_array_trivial_parsing_respects_configured_shape():
     actual = _parse_numpy_array(
         gt.NumpyArray(float, shape=(-1, 2), trivial_parsing=True),
         "1 2\n3 4\n",

@@ -350,9 +350,11 @@ def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_pa
     with pytest.raises(RuntimeError, match="different input schema"):
         parameters.output_files(str(tmp_path))
 
-    result = TaskResult(
-        parameters, None, str(tmp_path), output_file="run.out", task_name="SPLEED",
-    )
+    from .test_task_result_input import _Reader
+    reader = _Reader(parameters, None, str(tmp_path))
+    assert reader.task_name == "SPLEED"
+    assert reader.create_result("run.out").task_name == "spleed"
+    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out")
     result.complete(None, 0)
     ResultLoader().associate_result(result)
     assert result.task_name == "spleed"
