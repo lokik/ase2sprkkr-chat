@@ -236,8 +236,9 @@ class ResultLoader:
             return
         try:
             parameters = self._parse_input(filename, identity)
-        except _INPUT_DISCOVERY_ERRORS:
-            # An explicitly named input remains registered for inspection.
+        except NATIVE_INPUT_ERRORS:
+            # An explicitly named invalid input remains registered for inspection.
+            # A changed observation, unlike invalid syntax, cannot become new history.
             return
         if not explicit:
             task = parameters.task_name
