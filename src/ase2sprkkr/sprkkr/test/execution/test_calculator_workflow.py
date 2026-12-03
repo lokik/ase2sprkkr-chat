@@ -39,22 +39,23 @@ def scf_result(tmp_path):
     return result
 
 
-@pytest.mark.parametrize("physical", ("implicit", "atoms", "potential"))
-def test_calculate_runs_and_updates_state(monkeypatch, scf_result, physical):
+def test_calculate_runs_and_updates_state(monkeypatch, scf_result):
     calculator = SPRKKR(atoms=bulk("Al"), mpi=False, empty_spheres=False)
-    expected_potential = scf_result.potential if physical == "implicit" else calculator.potential
-    runner = _Runner(scf_result)
-    callback_state = []
-    monkeypatch.setattr(calculator, "create_run", lambda **kwargs: runner)
-    kwargs = {"atoms": Atoms()} if physical == "atoms" else {"potential": False} if physical == "potential" else {}
-    returned = calculator.calculate(
-        callback=lambda out: callback_state.append((out, calculator.results["energy"], calculator._potential)),
-        **kwargs,
-    )
-    assert returned is scf_result and runner.ran
-    assert calculator.results["energy"] == scf_result.energy
-    assert calculator._potential is expected_potential
-    assert callback_state == [(scf_result, scf_result.energy, expected_potential)]
+    original = calculator.potential
+    for kwargs, expected_potential in (({"atoms": Atoms()}, original),
+                                       ({"potential": False}, original),
+                                       ({}, scf_result.potential)):
+        runner = _Runner(scf_result)
+        callback_state = []
+        monkeypatch.setattr(calculator, "create_run", lambda **kw: runner)
+        returned = calculator.calculate(
+            callback=lambda out: callback_state.append((out, calculator.results["energy"], calculator._potential)),
+            **kwargs,
+        )
+        assert returned is scf_result and runner.ran
+        assert calculator.results["energy"] == scf_result.energy
+        assert calculator._potential is expected_potential
+        assert callback_state == [(scf_result, scf_result.energy, expected_potential)]
 
 
 @pytest.mark.parametrize("task", ["SCF", "DOS"])

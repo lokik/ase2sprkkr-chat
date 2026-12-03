@@ -59,22 +59,24 @@ def _input_file(tmp_path, task):
     ("BSFEK", "BSF", BsfOutputReader, "current"),
     ("DOS", "DOS", DosOutputReader, "current"),
     ("BSFEK", "BSF", BsfOutputReader, "absent"),
-    ("DOS", "DOS", DosOutputReader, "unrecorded"),
-    ("DOS", "DOS", DosOutputReader, "overwritten"),
 ])
 def test_project_reader_uses_persisted_task_and_current_recorded_input(tmp_path, task, schema, reader_type, source):
     input_file = _input_file(tmp_path, task) if source != "absent" else None
     record = _record(tmp_path, task, input_definition=schema.lower(), input_file=input_file)
-    if source == "overwritten":
-        input_file.write_text("replacement input")
-    elif source == "unrecorded":
-        record = replace(record, files=replace(record.files, input_members=()))
     reader = _reader_for_record(record, current_input_file(record.files))
     assert isinstance(reader, reader_type)
     assert reader.task_name == task
     parameters = reader.input_parameters
     if source == "current":
         assert (parameters.definition_name, parameters.requested_task_name, parameters.task_name) == (schema, task, task)
+        if task == "DOS":
+            unrecorded = replace(record, files=replace(record.files, input_members=()))
+            for historical in (unrecorded, record):
+                if historical is record:
+                    input_file.write_text("replacement input")
+                reader = _reader_for_record(historical, current_input_file(historical.files))
+                assert isinstance(reader, reader_type) and reader.task_name == task
+                assert reader.input_parameters is None
     else:
         assert parameters is None
 

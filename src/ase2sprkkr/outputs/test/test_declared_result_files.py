@@ -160,38 +160,41 @@ def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("return_code", (0, 1))
-def test_missing_output_diagnostic_comes_from_manifest(tmp_path, return_code):
+def test_missing_output_diagnostic_comes_from_manifest(tmp_path):
     import warnings
 
     parameters = _parameters("DOS")
     output = tmp_path / "run.out"
     output.write_bytes(b"OUT")
-    result = DosResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
+    values = []
+    for return_code in (0, 1):
+        result = DosResult(parameters, None, str(tmp_path), output_file="run.out", task_name="DOS")
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result.complete(None, return_code)
-        ResultLoader().associate_result(result)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result.complete(None, return_code)
+            ResultLoader().associate_result(result)
 
-    value = result.output_values["DOS"]
-    assert value.actions() == ("open_directory",)
-    assert "output" in result.output_values
-    manifest = result.file_manifest
-    expected = _declare_file(parameters, tmp_path, ".dos")
-    declared = next(entry for entry in manifest.outputs.entries if entry.local_path == str(expected))
-    if return_code == 0:
-        assert declared.availability_state == "failed"
-        assert not declared.optional
-        assert "missing" in declared.availability_message
-        assert [str(w.message) for w in caught] == [manifest.outputs.availability_message]
-    else:
-        assert declared.availability_state == "skipped"
-        assert manifest.outputs.availability_message is None
-        assert not caught
+        value = result.output_values["DOS"]
+        assert value.actions() == ("open_directory",)
+        assert "output" in result.output_values
+        manifest = result.file_manifest
+        expected = _declare_file(parameters, tmp_path, ".dos")
+        declared = next(entry for entry in manifest.outputs.entries if entry.local_path == str(expected))
+        if return_code == 0:
+            assert declared.availability_state == "failed"
+            assert not declared.optional
+            assert "missing" in declared.availability_message
+            assert [str(w.message) for w in caught] == [manifest.outputs.availability_message]
+        else:
+            assert declared.availability_state == "skipped"
+            assert manifest.outputs.availability_message is None
+            assert not caught
+        values.append(value)
     expected.write_bytes(b"later calculation")
-    assert value.actions() == ("open_unverified", "open_directory", "plot_unverified")
-    assert not value.is_current() and value.recorded_version is None
+    for value in values:
+        assert value.actions() == ("open_unverified", "open_directory", "plot_unverified")
+        assert not value.is_current() and value.recorded_version is None
 
 
 def test_bsf_main_and_optional_spin_output_keep_distinct_keys(tmp_path):

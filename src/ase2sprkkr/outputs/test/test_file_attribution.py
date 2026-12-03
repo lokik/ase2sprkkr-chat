@@ -197,8 +197,7 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
             option.export_nexus(destination)
 
 
-@pytest.mark.parametrize("rollback", (False, True))
-def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollback):
+def test_historical_evidence_follows_transactional_path_changes(tmp_path):
     from ase2sprkkr.common.configuration_transaction import ConfigurationTransaction
 
     old, new = tmp_path / "old.dat", tmp_path / "new.dat"
@@ -228,14 +227,12 @@ def test_historical_evidence_follows_transactional_path_changes(tmp_path, rollba
         with pytest.raises(OSError, match="Result file"):
             option.require_current()
 
-    if rollback:
-        with pytest.raises(RuntimeError, match="rollback"):
-            with ConfigurationTransaction(result.files):
-                change()
-                raise RuntimeError("rollback")
-        assert option.path() == str(old)
-        assert option.recorded_version is version
-        assert option.observed_version is observed
-        assert option.is_current()
-    else:
-        change()
+    with pytest.raises(RuntimeError, match="rollback"):
+        with ConfigurationTransaction(result.files):
+            change()
+            raise RuntimeError("rollback")
+    assert option.path() == str(old)
+    assert option.recorded_version is version
+    assert option.observed_version is observed
+    assert option.is_current()
+    change()
