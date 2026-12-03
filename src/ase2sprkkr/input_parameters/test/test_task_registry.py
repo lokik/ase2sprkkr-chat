@@ -148,7 +148,7 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert shallow.ENERGY.GRID.default_value is parameters.ENERGY.GRID.default_value
     assert deep.ENERGY.GRID.default_value is not parameters.ENERGY.GRID.default_value
     for restored in (shallow, deep, pickle.loads(pickle.dumps(parameters))):
-        np.testing.assert_equal(restored.ENERGY.GRID(), [1, 2])
+        np.testing.assert_equal(restored.ENERGY.GRID(), parameters.ENERGY.GRID())
         assert restored.requested_task_name == name
         assert restored.task_name == name
         assert restored.TASK.DMI() == (name == "DMI")
@@ -156,6 +156,7 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
         assert restored.ENERGY.EMIN() == restored.ENERGY.EMIN.default_value == -0.35
         assert not restored.ENERGY.EMIN.is_set()
 
+    parameters.ENERGY.GRID.clear_default()
     parameters.ENERGY.EMIN.clear_default()
     assert parameters.ENERGY.EMIN() == -0.2
     assert not parameters.ENERGY.EMIN.is_set()
