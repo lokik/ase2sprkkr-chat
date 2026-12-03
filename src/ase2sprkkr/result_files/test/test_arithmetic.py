@@ -37,16 +37,13 @@ def test_dos_arithmetic_returns_independent_values(operation, expected):
     np.testing.assert_array_equal(result.dos, expected)
     np.testing.assert_array_equal(original.dos, [2., 4., 6.])
     assert not np.shares_memory(result.dos, original.dos)
-
-
-def test_dos_in_place_arithmetic_updates_values():
-    original = _dos()
-    values = original.dos
-    original /= 2.
-    assert original.dos is values
-    np.testing.assert_array_equal(original.dos, [1., 2., 3.])
-    original *= np.array([2., 3., 4.])
-    np.testing.assert_array_equal(original.dos, [2., 6., 12.])
+    if expected == [1., 2., 3.]:
+        values = original.dos
+        original /= 2.
+        assert original.dos is values
+        np.testing.assert_array_equal(original.dos, result.dos)
+        original *= np.array([2., 3., 4.])
+        np.testing.assert_array_equal(original.dos, [2., 6., 12.])
 
 
 def test_dos_rejects_incompatible_operands_for_all_binary_ops():
