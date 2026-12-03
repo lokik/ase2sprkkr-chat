@@ -28,7 +28,7 @@ def test_rebuild_reuses_types_on_equivalent_fullpot_meshes(shallow):
     entries = {HostSite(0, (0, 0, 0)): EmbeddedSiteParameters({"Fe": .5, "Co": .5})}
     assert not embedded_edit_discards_radial_data(original, entries)
     edited = rebuild_embedded_cluster(host, entries, original=original, shallow=shallow)
-    assert edited.info["sprkkr_embedding_scf_status"] == "ITERATING"
+    assert edited.sprkkr_scf["SCFSTATUS"] == "ITERATING"
     for atomic_type in edited.sites[0].occupation:
         source = original_types[atomic_type.symbol]
         assert atomic_type is not source
