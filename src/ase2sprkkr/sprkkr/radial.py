@@ -29,26 +29,15 @@ class RadialValue:
 
     @cached_property
     def interpolator(self):
-        def inter(x):
-            return self._mesh.interpolator(x)
+        shape = self._value.shape[:-1]
+        if not shape:
+            return self._mesh.interpolator(self._value)
 
-        ndim = self._value.ndim
-        if ndim == 1:
-            return inter(self._value)
-
-        shape = self._value.shape[0]
-
-        inters = [inter(self._value[i]) for i in range(shape)]
+        inters = [self._mesh.interpolator(row)
+                  for row in self._value.reshape(-1, self._value.shape[-1])]
 
         def multiinter(x):
-            if isinstance(x, np.ndarray):
-                sx = (shape,) + x.shape
-            else:
-                sx = (shape,)
-            out = np.empty(sx)
-            for i in range(shape):
-                out[i] = inters[i](x)
-            return out
+            return np.asarray([inter(x) for inter in inters]).reshape(shape + np.shape(x))
 
         return multiinter
 
@@ -76,6 +65,7 @@ class RadialValue:
         value = self.interpolate(mesh.coors)
         self._mesh = mesh
         self._value = value
+        self.__dict__.pop("interpolator", None)
 
     def copy(self, mesh=None, *, shallow=False):
         """Copy the radial container, optionally sharing its numerical values.
