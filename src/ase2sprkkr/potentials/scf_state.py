@@ -3,12 +3,9 @@
 
 class PotentialScfState:
     def is_scf_converged(self, atoms=None):
-        """Return whether this potential represents a converged SCF state."""
-        status = self.SCF_INFO.SCFSTATUS()
-        if status == "CONVERGED":
-            return True
-        if status != "START":
-            return False
+        """Use physical state when materialized, native status for a raw file."""
         if atoms is None:
             atoms = self._atoms
-        return atoms is not None and atoms.sprkkr_has_converged_data()
+        if atoms is not None:
+            return atoms.sprkkr_is_scf_converged()
+        return self.SCF_INFO.SCFSTATUS() == "CONVERGED"
