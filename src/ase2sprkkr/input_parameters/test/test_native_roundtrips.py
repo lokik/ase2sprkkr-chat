@@ -84,14 +84,13 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert "EMIN=" not in text and "EMAX=" not in text
         parsed.validate("save")
         if values["MODE.MODE"] == "NREL":
-            parsed.ENERGY.EMINEV.clear()
-            parsed.ENERGY.EMAXEV.clear()
+            parsed.ENERGY.set({"EMINEV": None, "EMAXEV": None})
             parsed.ENERGY.NE = 1
             for grid in (2, 3):
-                parsed.ENERGY.GRID = grid
+                parsed.ENERGY.GRID = [grid]
                 with pytest.raises((DataValidityError, DataValidityErrors), match="two energy"):
                     parsed.validate("save")
-            parsed.ENERGY.GRID = 0
+            parsed.ENERGY.GRID = [0]
             parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=20" in text
