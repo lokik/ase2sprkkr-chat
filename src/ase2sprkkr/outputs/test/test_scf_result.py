@@ -101,7 +101,11 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     result.last_iteration = SimpleNamespace(energy=SimpleNamespace(EMIN=lambda: -0.35))
     calculator = result.new_task("JXC")
     potential.write_text("overwritten")
-    assert calculator.potential is result.potential
+    assert calculator.potential is not result.potential
+    assert calculator.atoms is not result.atoms
+    original_position = result.atoms.positions[0, 0]
+    calculator.atoms.positions[0, 0] += 1
+    assert result.atoms.positions[0, 0] == original_position
     del result.potential
     with pytest.raises(OSError, match="Result file"):
         result.new_task("JXC")
@@ -135,7 +139,8 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert str(result.atoms.symbols) == "Fe3CoFe3"
     assert result.atoms.sites[0].embedding.cell_index == (-1, 0, 0)
-    assert result.calculator.potential is result.potential
+    assert result.calculator.potential is not result.potential
+    assert result.calculator.potential.host is not result.potential.host
 
     output_paths = {
         item.pathname for item in result.input_parameters.output_files(str(tmp_path))
@@ -144,7 +149,10 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert str(tmp_path / "host.pot_new") not in output_paths
 
     dos = result.new_task("DOS")
-    assert dos.potential is result.potential
+    assert dos.potential is not result.potential
+    assert dos.potential.host is dos.atoms.embedding_host
+    assert dos.potential.host is not result.potential.host
+    assert dos.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert dos.input_parameters.task_name == "DOS"
     prepared = dos.prepare(
         directory=tmp_path / "dos",
@@ -316,7 +324,8 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     result.files.add_file("converged", potential)
 
     standalone = result.atoms
-    assert result.calculator.potential is result.potential
+    assert result.calculator.potential is not result.potential
+    assert str(result.calculator.atoms.symbols) == str(standalone.symbols)
     loader = ResultLoader()
     cached = result.get_atoms(loader=loader)
     assert str(cached.symbols) == str(standalone.symbols)
