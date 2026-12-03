@@ -200,7 +200,7 @@ def test_uncertain_submission_keeps_temporary_paths_and_closes_handles(tmp_path,
     try:
         def uncertain(*args, **kwargs):
             raise ConnectionError("lost submission reply")
-        monkeypatch.setattr(runner, "_submit_native", uncertain)
+        monkeypatch.setattr(runner, "_send_submission", uncertain)
         with pytest.raises(ConnectionError, match="lost submission reply"):
             runner.run()
         # An uncertain native submission must preserve its working paths.

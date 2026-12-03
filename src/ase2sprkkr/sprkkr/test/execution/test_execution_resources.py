@@ -73,7 +73,7 @@ def test_files_are_closed_when_submission_fails_before_start(prepared, monkeypat
     def fail_submission(*args, **kwargs):
         raise SubmissionNotStarted("staging failed")
 
-    monkeypatch.setattr(runner, "_submit_native", fail_submission)
+    monkeypatch.setattr(runner, "_send_submission", fail_submission)
     with pytest.raises(SubmissionNotStarted, match="staging failed"):
         runner.run()
     assert runner.state is RunState.FAILED
