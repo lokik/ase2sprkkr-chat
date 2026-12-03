@@ -17,9 +17,14 @@ def test_mlin_spin():
     p.TASK.SETFLUCT.set("MLIN")
     with pytest.raises(ERRORS, match="TMPMIN"):
         p.validate("save")
+    p.TASK.SETFLUCT.clear()
     p.TASK.TMPMIN.set(0.)
+    with pytest.raises(ERRORS, match="together"):
+        p.validate("save")
     p.TASK.TMPMAX.set(300.)
     p.TASK.NTMP.set(4)
+    p.validate("save")
+    p.TASK.SETFLUCT.set("MLIN")
     p.TASK.NFPHI.set(4)
     p.TASK.NFTET.set(4)
     with pytest.raises(ERRORS, match="DMAGDT"):
@@ -44,13 +49,3 @@ def test_m_t_file(tmp_path):
     p.TASK.NTMP.set(4)
     with pytest.raises(ERRORS, match="temperature mesh"):
         p.validate("save")
-
-
-def test_lattice_complete_mesh():
-    p = parameters()
-    p.TASK.TMPMIN.set(0.)
-    with pytest.raises(ERRORS, match="together"):
-        p.validate("save")
-    p.TASK.TMPMAX.set(300.)
-    p.TASK.NTMP.set(4)
-    p.validate("save")

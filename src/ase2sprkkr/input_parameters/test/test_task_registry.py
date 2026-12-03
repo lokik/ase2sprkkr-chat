@@ -79,14 +79,10 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     for view in (ek, kk):
         assert InputParameters.input_parameters_registry.definition_for_task(view.task_definition) is schema
         assert view.task_definition.output_reader_name == "BSF"
-    assert ek.requested_task_name == "BSFEK"
-    assert kk.requested_task_name == "BSFKK"
-    assert ek.ENERGY.NE()[0] > 1
-    assert kk.ENERGY.NE()[0] == 1
-    assert not ek.ENERGY.NE.is_set()
-    assert not kk.ENERGY.NE.is_set()
-    assert ek.task_name == "BSFEK"
-    assert kk.task_name == "BSFKK"
+    for name, view in (("BSFEK", ek), ("BSFKK", kk)):
+        assert view.requested_task_name == view.task_name == name
+        assert (view.ENERGY.NE()[0] > 1) == (name == "BSFEK")
+        assert not view.ENERGY.NE.is_set()
 
     assert InputParameters.is_task_name("BSF") is False
     assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema

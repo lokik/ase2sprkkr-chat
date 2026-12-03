@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from ..input_parameters import InputParameters
+from ...common.warnings import DataValidityError, DataValidityErrors
 
 
 @pytest.mark.parametrize("task, values", [
@@ -20,7 +21,8 @@ from ..input_parameters import InputParameters
                   "DVEC": [-1., 0., 0.], "NA": 60, "NB": 20}),
     *(("PLOTPRS", {"MODE.MODE": mode, "CONTROL.SFNFIL": "custom.sfn"})
       for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
-    *(("DOS", {"MODE.MODE": mode}) for mode in ("NREL", "SREL", "SP-SREL")),
+    *(("DOS", {"MODE.MODE": mode, "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.})
+      for mode in ("NREL", "SREL", "SP-SREL")),
     ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
     ("CHI", {"MODE.PRINT": 2, "CHIPRINT": 3, "NOSYMCHI": True, "MODE.OP": "BROOKS"}),
@@ -43,10 +45,18 @@ def test_explicit_native_roundtrip(task, values):
         for key in checked:
             section, name = key.split(".")
             np.testing.assert_equal(parsed[section][name](), values[key])
+    if task == "DOS":
+        assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
+        assert "EMIN=" not in text and "EMAX=" not in text
+        parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=20" in text
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
+    if task == "CHILANDAU":
+        parsed.TASK.EXCLUDE = ["Co"]
+        with pytest.raises((DataValidityError, DataValidityErrors), match="mutually exclusive"):
+            parsed.validate("save")
     if task == "TDOBS":
         assert parsed.TASK.TASK() == parsed.CONTROL.ADSI() == "TDOBS"
         assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"

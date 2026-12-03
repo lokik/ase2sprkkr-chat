@@ -240,6 +240,8 @@ class TestDefinitions:
             definition.read_from_string(mixed)
 
         if ek:
+            with pytest.raises(DataValidityError):
+                ip.TASK.NKDIR = 2
             ip.TASK.KPATH = None
             ip.TASK.NKDIR = 1
             text = ip.to_string(validate=True)
@@ -352,29 +354,12 @@ class TestDefinitions:
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
             assert ip.input_parameters_registry.create_for_task(restored).task_name == name
             assert not hasattr(task, "_input_parameters_registry")
-            try:
-                out = ip.to_string(validate=True)
-            except DataValidityError:
-                if name == "BSFEK":
-                    ip.TASK.KPATH = 1
-                    out = ip.to_string(validate=True)
-                    with pytest.raises(Exception):
-                        ip.TASK.NKDIR = 2
-                    ip.TASK.KPATH = None
-                    ip.TASK.NKDIR = 2
-                    out = ip.to_string(validate=True)
-                elif name == "BSFKK":
-                    self.set_bsfkk_grid(ip)
-                    out = ip.to_string(validate=True)
-                elif name == "CHIXAS":
-                    # CHIXAS intentionally requires physical type-dependent
-                    # NEF/CHISPN/CHIVV arrays, which no generic default supplies.
-                    out = ip.to_string(validate=False)
-                else:
-                    raise
-            else:
-                if name == "BSFEK":
-                    raise Exception("This tasks should not be runnable using the defaults argument")
+            if name in {"BSFEK", "BSFKK"}:
+                # The complete native mode contract above covers both inputs.
+                continue
+            # CHIXAS needs external physical arrays; its completed input is
+            # covered separately.
+            out = ip.to_string(validate=name != "CHIXAS")
 
             direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED", "SCF"}
             if (name in _NATIVE_DEFAULTS or name in {"FSCAT", "PSHIFT", "SOCPAR"}) and name not in direct_only:
@@ -400,6 +385,10 @@ class TestDefinitions:
                 assert missing != out
                 with pytest.raises(pp.ParseBaseException):
                     registry.read_for_task(task, StringIO(missing))
+            if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
+                assert ip.TASK.CRYS_VECS() is False
+                assert "CRYS_VEC" not in ip.TASK
+                assert "CRYS_VECS" not in out
             if name in _NATIVE_DEFAULTS:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())

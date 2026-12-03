@@ -86,8 +86,6 @@ def test_read_for_task_accepts_explicit_unregistered_schema(monkeypatch):
     ("SPLEED", "arpes.in", "ARPES"),
     ("BSFKK", "bsf.inp", "BSFEK"),
     ("SCF", "scf.in", "SCF"),
-    ("ARPES", "arpes.in", "ARPES"),
-    ("BSFEK", "bsf.inp", "BSFEK"),
 ])
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")

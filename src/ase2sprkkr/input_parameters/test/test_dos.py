@@ -21,13 +21,3 @@ def test_single_point_unsafe(grid):
         p.validate("save")
     p.ENERGY.GRID.set([0])
     p.validate("save")
-
-
-def test_relative_bounds():
-    p = parameters()
-    p.ENERGY.EMINEV.set(-10.)
-    p.ENERGY.EMAXEV.set(5.)
-    text = p.to_string()
-    assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
-    assert "EMIN=" not in text and "EMAX=" not in text
-    p._definition.read_from_string(text).validate("save")

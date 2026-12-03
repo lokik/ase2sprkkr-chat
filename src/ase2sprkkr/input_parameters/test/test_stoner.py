@@ -17,10 +17,12 @@ def test_relative_zero_is_fermi_energy():
     p.to_string(validate=True)
 
 
-def test_missing_d_channel_rejected():
-    p = parameters()
+@pytest.mark.parametrize("task, message", [("STONER", "d channel"), ("JALF", "three channels")])
+def test_channel_capacity(task, message):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = "Fe.pot"
     p.SITES.NL = [2]
-    with pytest.raises(DataValidityError, match="d channel"):
+    with pytest.raises(DataValidityError, match=message):
         p.validate("save")
     p.SITES.NL = [3]
     p.validate("save")
