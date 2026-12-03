@@ -47,7 +47,7 @@ class CoreStatesSection(RepeatedPotentialSection):
         super().write_types(types, offset, include=lambda typ: typ.core_states is not None)
 
     def _set_from_atoms(self, atoms, io_data):
-        if io_data.get("potential.write_radial", True):
+        if not self._definition.cluster or io_data["potential.write_radial"]:
             self.write_types(io_data.types, io_data.get("potential.type_offset", 0))
         else:
             self.clear()
@@ -56,7 +56,8 @@ class CoreStatesSection(RepeatedPotentialSection):
 class CoreStatesSectionDefinition(PotSectionDefinition):
     repeated_class = CoreStatesSection
 
-    def __init__(self, name="CORE STATES", **kwargs):
+    def __init__(self, name="CORE STATES", *, cluster=False, **kwargs):
+        self.cluster = cluster
         super().__init__(
             name,
             [

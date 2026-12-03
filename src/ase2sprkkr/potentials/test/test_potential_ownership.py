@@ -72,7 +72,7 @@ def test_empty_atoms_are_explicit_set_from_atoms_input(monkeypatch):
     promoted = []
 
     monkeypatch.setattr(
-        potentials_module.SPRKKRAtoms,
+        potential_base.SPRKKRAtoms,
         "promote_ase_atoms",
         lambda atoms: promoted.append(atoms) or atoms,
     )

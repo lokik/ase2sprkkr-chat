@@ -4,10 +4,12 @@ from ...potential_sections import PotentialSection
 
 class GlobalSystemParameter(PotentialSection):
     def _depends_on(self):
-        return ["SITES"]
+        return ["SITES", "TYPES"]
 
     def _update_atoms(self, atoms, read_io_data):
         if self._definition.cluster:
+            if self.NQCLU() != len(atoms) or self.NTCLU() != len(read_io_data["types"]):
+                raise ValueError("NQCLU or NTCLU does not match the native tables")
             return
         for name in ("IREL", "NSPIN"):
             value = self[name]()
@@ -24,8 +26,11 @@ class GlobalSystemParameter(PotentialSection):
                 self[name].set(atoms.sprkkr_scf.get(name, self[name].default_value))
         self["NQ" + suffix].set(len(atoms.sites))
         self["NT" + suffix].set(write_io_data.types.len_of_unique())
-        self["NM" + suffix].set(write_io_data["potential.cluster_mesh_count"] if cluster
-                                else write_io_data.meshes.len_of_unique())
+        nm = len(write_io_data.mesh_rows)
+        if cluster and not write_io_data["potential.write_radial"]:
+            shifts = write_io_data["potential.shifts"]
+            nm = len(atoms) if (abs(shifts) > 1e-10).any() else 0
+        self["NM" + suffix].set(nm)
 
 
 class GlobalSystemParameterDefinition(PotSectionDefinition):

@@ -413,11 +413,8 @@ class SPRKKRAtoms(Atoms):
         """Return whether all atomic types contain restartable SCF data."""
         if not self.are_sites_inited():
             return False
-        return all(
-            atomic_type.has_converged_data(self.sprkkr_scf.get("FULLPOT", False))
-            for site in self.sites
-            for atomic_type in site.occupation.atomic_types()
-        )
+        from .io_data import WriteIoData
+        return WriteIoData(self).has_converged_data()
 
     @property
     def sprkkr_scf(self):
@@ -426,17 +423,19 @@ class SPRKKRAtoms(Atoms):
 
     def sprkkr_is_scf_converged(self):
         """Check the physical SCF status without creating a native potential."""
-        status = self.sprkkr_scf.get("SCFSTATUS", "START")
-        return status == "CONVERGED" or (status == "START" and self.sprkkr_has_converged_data())
+        return self.sprkkr_scf.get("SCFSTATUS", "START") == "CONVERGED"
 
     def sprkkr_reset_potential(self):
         """Reset all SPR-KKR potential data stored in the atoms."""
-        for i in self.sites:
-            i.reset()
+        if self._potential is not None:
+            self._potential.reset()
+        else:
+            self._clear_sprkkr_potential_data()
+
+    def _clear_sprkkr_potential_data(self):
+        for site_type in {site.site_type for site in self.sites}:
+            site_type.reset()
         self.sprkkr_scf["SCFSTATUS"] = "START"
-        if self._potential:
-            self._potential.reset(update_atoms=False)
-            self._potential.set_from_atoms()
 
     def copy(self, *, shallow=False):
         """Copy the physical structure, including its attached native potential.
@@ -467,9 +466,7 @@ class SPRKKRAtoms(Atoms):
         if self._potential is not None:
             potential = self._potential.copy(copy_values=not shallow)
             potential.atoms = out
-            from ..potentials.potentials import PeriodicPotential
-            if isinstance(self._potential, PeriodicPotential):
-                potential._complete = self._potential._complete
+            potential._complete = self._potential._complete
             out._potential = potential
         return out
 

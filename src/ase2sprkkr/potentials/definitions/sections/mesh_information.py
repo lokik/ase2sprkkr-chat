@@ -46,13 +46,14 @@ class MeshInformationSection(UniqueListSection):
         return meshes
 
     def _set_from_atoms(self, atoms: SPRKKRAtoms, write_io_data: WriteIoData):
-        cluster = self._definition.cluster
-        meshes = (write_io_data["potential.cluster_meshes"] if cluster else
-                  ((number, mesh) for mesh, number in write_io_data.meshes.unique_items()))
-        self.write_meshes(meshes, cluster=cluster)
+        self.write_meshes(write_io_data.mesh_rows, cluster=self._definition.cluster)
 
     def _update_atoms(self, atoms: SPRKKRAtoms, read_io_data: ReadIoData):
-        read_io_data[self._value_name] = list(self.read_meshes().values())
+        meshes = self.read_meshes(cluster=self._definition.cluster)
+        previous = read_io_data.setdefault(self._value_name, {})
+        if previous.keys() & meshes.keys():
+            raise ValueError("Cluster mesh conflicts with a host mesh")
+        previous.update(meshes)
 
 
 def mesh_information_members(*, cluster=False):

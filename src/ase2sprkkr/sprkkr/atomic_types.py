@@ -397,6 +397,10 @@ n_semicore: {n_semicore}""")
         self.nlmfpt = None
         self.core_states = None
 
+    def has_electronic_data(self):
+        return any(getattr(self, name) is not None for name in
+                   (*self._radial_fields, "_moments", "core_states", "lopt", "nlmfpt"))
+
     def has_converged_data(self, fullpot=False):
         return (self.potential is not None and self.charge is not None and self.moments is not None
                 and (not fullpot or (self.nlmfpt is not None and self.mesh.fullpot is not None

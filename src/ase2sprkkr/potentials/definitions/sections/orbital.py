@@ -52,10 +52,7 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
                 block.DATA = radial.raw_value
 
     def _set_from_atoms(self, atoms, io_data):
-        enabled = io_data.get("potential.write_radial")
-        if enabled is None:
-            enabled = io_data.has_converged_data(self._container)
-        if enabled and self.name == orbital_section(self._container.SCF_INFO, cluster=self._definition.cluster):
+        if io_data["potential.write_radial"] and self.name == orbital_section(self._container.SCF_INFO, cluster=self._definition.cluster):
             self.write_types(io_data.types, io_data.get("potential.type_offset", 0))
         else:
             self.clear()

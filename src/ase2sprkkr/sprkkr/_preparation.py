@@ -587,7 +587,7 @@ def write_potential(potential, planned, files, *, task_name, restart_scf):
     handle = files.open(planned)
     status = None
     if (task_name != "SCF" and atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START"
-            and atoms.sprkkr_is_scf_converged()):
+            and atoms.sprkkr_has_converged_data()):
         status = "CONVERGED"
     potential.save_to_file(handle, atoms, restart_scf=restart_scf, scf_status=status)
 

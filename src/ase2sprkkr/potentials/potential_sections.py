@@ -6,7 +6,6 @@ from ..sprkkr.configuration import ConfigurationSection, RepeatedConfigurationSe
 from ..sprkkr.io_data import ReadIoData, WriteIoData
 from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ..common.configuration_transaction import ConfigurationTransaction
-from ..common.warnings import DataValidityWarning
 
 
 class PotentialSectionTrait:
@@ -80,7 +79,7 @@ class RepeatedPotentialSection(PotentialSectionTrait, RepeatedConfigurationSecti
             self.read_data(types[index - 1], block)
 
     def _depends_on(self):
-        return ["TYPES"]
+        return ["TYPES", "OCCUPATION"]
 
     def _update_atoms(self, atoms, io_data):
         self.read_types(io_data["types"], io_data.get("potential.type_offset", 0))
@@ -103,38 +102,11 @@ class AtomicTypePotentialSection(RepeatedPotentialSection):
     def read_data(self, typ, section):
         setattr(typ, self.property_name, section.DATA())
 
-    def _set_from_atoms(self, atoms, write_io_data):
-        # CLUPOT START intentionally has no radial sections.
-        if "potential.write_radial" in write_io_data:
-            if write_io_data["potential.write_radial"]:
-                self.write_types(write_io_data.types, write_io_data["potential.type_offset"])
-            else:
-                self.clear()
-            return
-        # A file marked FULLPOT must not silently lose its non-spherical data
-        # during atom synchronization. Missing *all* radial data is legitimate
-        # for an initial START potential, but partial electronic state is not.
-        if self.property_name in ("potential", "charge") and self._container.SCF_INFO.FULLPOT():
-            for typ, _ in write_io_data.types.unique_items():
-                radial = getattr(typ, self.property_name)
-                if radial is not None and (radial.fullpot is None or typ.nlmfpt is None
-                                           or typ.mesh.fullpot is None):
-                    raise ValueError(
-                        f"FULLPOT {self.property_name} data missing for "
-                        f"atomic type {typ!r}; refusing lossy save"
-                    )
-        converged = write_io_data.has_converged_data(self._container)
-
-        present = [typ for typ in write_io_data.types.iter_unique()
-                   if getattr(typ, self.property_name) is not None]
-        if converged:
-            self.write_types(write_io_data.types)
+    def _set_from_atoms(self, atoms, io_data):
+        if io_data["potential.write_radial"]:
+            self.write_types(io_data.types, io_data.get("potential.type_offset", 0))
         else:
             self.clear()
-            if present:
-                reason = ("Not all the atomic types have" if len(present) != write_io_data.types.len_of_unique()
-                          else "The computation will start from scratch despite")
-                DataValidityWarning.warn(f"{reason} the {self.property_label} set")
 
 
 class UniqueListSection(PotentialSection):

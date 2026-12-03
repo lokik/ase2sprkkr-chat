@@ -20,14 +20,7 @@ def unique_mapping(fce):
     return cached_property(get_unique_mapping)
 
 
-class BaseIoData(dict):
-    """Base class for object used during reading/writing.
-    For a potential future use."""
-
-    pass
-
-
-class WriteIoData(BaseIoData):
+class WriteIoData(dict):
     """During writing of potential file, some lists are needed in more sections,
     typically one section contains the list itself, while another(s) reference(s)
     the items of the list.
@@ -88,18 +81,29 @@ class WriteIoData(BaseIoData):
     def meshes(self):
         return (s.mesh for s in self.site_types.iter_unique())
 
-    def has_converged_data(self, potential):
+    @property
+    def mesh_numbers(self):
+        return self["potential.mesh_numbers"] if "potential.mesh_numbers" in self else self.meshes.value_to_class_id
 
-        def compute():
-            fullpot = potential.SCF_INFO.FULLPOT()
-            return all(atom.has_converged_data(fullpot) for atom in self.types.iter_unique())
+    @property
+    def mesh_rows(self):
+        if "potential.mesh_rows" in self:
+            return self["potential.mesh_rows"]
+        return [(number, mesh) for mesh, number in self.meshes.unique_items()]
 
+    @cached_property
+    def has_electronic_data(self):
+        return any(typ.has_electronic_data() for typ in self.types.iter_unique())
+
+    def has_converged_data(self):
+        """Completeness of electronic data, independent of SCF convergence."""
         if self._has_converged_data is None:
-            self._has_converged_data = compute()
+            fullpot = self.atoms.sprkkr_scf.get("FULLPOT", False)
+            self._has_converged_data = all(typ.has_converged_data(fullpot) for typ in self.types.iter_unique())
         return self._has_converged_data
 
 
-class ReadIoData(BaseIoData):
+class ReadIoData(dict):
     """Object to store data during reading of a potential file."""
 
     def __init__(self):
