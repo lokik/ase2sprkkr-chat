@@ -231,56 +231,34 @@ def test_length():
     with pytest.raises(DataValidityError):
         invalid.to_string(validate="save")
 
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("NK", Length("K1", "K2", default_values=(1, 2))),
-                V("K1", gt.Array(int), is_optional=True),
-                V("K2", gt.Array(int), is_optional=True),
-            ]
-        }
-    )
-    parameters = pickle.loads(pickle.dumps(definition.copy())).create_object()
-    parameters.ENERGY.NK = 3
-    assert np.array_equal(parameters.ENERGY.K1(), [1, 1, 1])
-    assert np.array_equal(parameters.ENERGY.K2(), [2, 2, 2])
-    parameters.ENERGY.NK = 5
-    assert np.array_equal(parameters.ENERGY.K1(), [1, 1, 1, 1, 1])
-    parameters.ENERGY.NK = 2
-    assert np.array_equal(parameters.ENERGY.K1(), [1, 1])
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("A", 1),
+            V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
+            V("K1", gt.Array(int), is_optional=True),
+            V("K2", gt.Array(int), is_optional=True),
+            V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
+        ],
+    })
+    section = pickle.loads(pickle.dumps(definition.copy())).create_object().ENERGY
+    section.NK = 3
+    np.testing.assert_array_equal(section.K1(), [1] * 3)
+    np.testing.assert_array_equal(section.K2(), [2] * 3)
+    np.testing.assert_array_equal(section.K3(), [[1, 2, 3]] * 3)
+    section.NK = 2
+    section.K3[1] = [3, 3, 3]
+    section.NK = 5
+    np.testing.assert_array_equal(section.K1(), [1] * 5)
+    np.testing.assert_array_equal(section.K2(), [2] * 5)
+    np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [3, 3, 3]] + [[1, 2, 3]] * 3)
+    section.NK = 2
+    np.testing.assert_array_equal(section.K1(), [1, 1])
 
-    section = parameters.ENERGY
-    old_k1 = section.K1().copy()
-    old_k2 = section.K2().copy()
+    old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
     with pytest.raises(DataValidityError):
         section.set(K1=[1, 1, 1], K2=[2, 2])
-    assert np.array_equal(section.K1(), old_k1)
-    assert np.array_equal(section.K2(), old_k2)
-
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("NK", Length("K1", default_values=[1, 2, 3])),
-                V(
-                    "K1",
-                    gt.Array(int, length=3),
-                    is_repeated="REPEATED",
-                    is_optional=True,
-                ),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-    parameters.ENERGY.NK = 2
-    assert np.array_equal(parameters.ENERGY.K1(), [[1, 2, 3], [1, 2, 3]])
-    parameters.ENERGY.K1[1] = [3, 3, 3]
-    parameters.ENERGY.NK = 3
-    assert np.array_equal(
-        parameters.ENERGY.K1(),
-        [[1, 2, 3], [3, 3, 3], [1, 2, 3]],
-    )
+    for name, old in old_values.items():
+        np.testing.assert_array_equal(section[name](), old)
 
 
 def test_standard_container_access_during_transactions():
@@ -435,11 +413,13 @@ def test_dangerous_values_without_native_mixed_grammar():
     assert output.getvalue() == '"invalid integer"'
 
 
-def test_cached_grammar_invalidation_and_pickle():
+@pytest.mark.parametrize("force_order", [False, True])
+def test_cached_grammar_invalidation_and_pickle(force_order):
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, is_optional=True), V("MODE", 1)]}
     )
     section = definition["CONTROL"]
+    section.force_order = force_order
     original = definition.grammar()
     hits = []
 
@@ -481,13 +461,6 @@ def test_cached_grammar_invalidation_and_pickle():
     with pytest.raises(pp.ParseBaseException):
         definition.parse("CONTROL MODE=2")
 
-
-@pytest.mark.parametrize("force_order", [False, True])
-def test_strict_and_incomplete_grammars_can_be_reused_independently(force_order):
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, is_optional=False), V("MODE", 1)]}
-    )
-    definition["CONTROL"].force_order = force_order
     incomplete_grammar = definition.grammar(allow_incomplete=True)
     strict_grammar = definition.grammar()
     dangerous = definition.grammar(allow_dangerous=True)
@@ -618,6 +591,8 @@ def test_switch():
             }),
         ],
     })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
     definition["ENERGY"].force_order = True
     grammar = definition.grammar()
 

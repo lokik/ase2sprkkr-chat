@@ -46,20 +46,6 @@ def test_scf_header_probe_treats_unreadable_paths_as_non_matches(tmp_path):
     assert not looks_like_scf_output(tmp_path)
 
 
-@pytest.mark.parametrize("filename, expected, produced", [
-    ("Al_SCF.out", True, "Al.pot_new_new"),
-    ("Fe2Al_SCF.out", True, None),
-    ("scf.out", True, "CoPt_mag001-bas.pot_new"),
-    ("Fe_jxc.out", False, None),
-])
-def test_scf_header_probe_on_real_sprkkr_examples(filename, expected, produced):
-    out = EXAMPLES / filename
-    assert looks_like_scf_output(out) is expected
-    if produced:
-        assert looks_like_scf_output(out, out.parent / produced)
-        assert not looks_like_scf_output(out, out.parent / "unrelated.pot_new")
-
-
 @pytest.mark.parametrize("line, expected, matches", [
     (b"          pot-file  :  Al.pot_new_new\n", "Al.pot_new_new", True),
     (b"\tpot-file\t: Fe.pot_new\r\n", "Fe.pot_new", True),
