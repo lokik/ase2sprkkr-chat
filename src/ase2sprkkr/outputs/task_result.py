@@ -267,14 +267,6 @@ class TaskResult:
         except (AttributeError, KeyError, OSError, ValueError):
             return None
 
-    def _file_options(self, path):
-        """All registered roles of one path; each retains its own attribution."""
-        requested = os.path.abspath(os.fspath(path))
-        return tuple(
-            option for option in self.files.items().values()
-            if option.path() == requested
-        )
-
     def _observe_file(self, path, *, original_input=False):
         """Return the usable current fingerprint, retaining each role's attribution."""
         from .file_provenance import result_file_manifest, manifest_file_version, observe_regular_file
@@ -282,10 +274,13 @@ class TaskResult:
         manifest = result_file_manifest(self)
         recorded = manifest is not None or self.run_record is not None
         if not (original_input and recorded):
-            options = self._file_options(path)
-            if options:
-                fingerprints = {option._assess_file()[2] for option in options}
-                return next(iter(fingerprints)) if len(fingerprints) == 1 else None
+            requested = os.path.abspath(os.fspath(path))
+            options = (option for option in self.files.items().values() if option.path() == requested)
+            if (first := next(options, None)) is not None:
+                fingerprint = first._assess_file()[2]
+                if fingerprint is not None and all(option._assess_file()[2] == fingerprint for option in options):
+                    return fingerprint
+                return None
         version = manifest_file_version(manifest, path, original_input=original_input)
         if recorded and version is None:
             return None

@@ -105,8 +105,8 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, at
     path = tmp_path / "shared.agr"
     path.write_text("@type xy\n0 1\n&\n")
     result = TaskResult(None, None, tmp_path, task_name="SCF")
-    valid = result.files.add_file("input_plot", path)
     rejected = result.files.add_file("output_plot", path)
+    valid = result.files.add_file("input_plot", path)
     observed = FileVersion.capture(path, digest=False)
     valid.set_attribution(FileAttribution.LIKELY, observed_version=observed)
     attributed_to = tmp_path / owner if owner else None
@@ -114,14 +114,16 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, at
                              observed_version=observed)
     assert rejected.attribution_details() == (attribution, evidence)
     assert rejected.attributed_to == attributed_to
-    assert not result.file_is_current(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(FileVersion, "capture", lambda *a, **kw: pytest.fail("A rejected role needs no further observation"))
+        assert not result.file_is_current(path)
+        with pytest.raises(OSError, match="Result file"):
+            result.require_current_file(path)
     parsed = object()
     monkeypatch.setattr(result_options, "read_plottable_file", lambda *_args, **_kwargs: parsed)
     assert valid.parsed_file() is parsed
     with pytest.raises(OSError, match="Result file"):
         rejected.parsed_file()
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
 
 
 def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
