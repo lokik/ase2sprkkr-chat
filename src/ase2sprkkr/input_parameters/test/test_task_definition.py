@@ -133,7 +133,7 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind, tmp
     hash(task)
     with pytest.raises(FrozenInstanceError):
         file.optional = False
-    with pytest.raises(TypeError, match=rf"{field}\\[0\\]"):
+    with pytest.raises(TypeError, match=rf"{field}\[0\]"):
         TaskDefinition("SCF", **{field: ([1, 2],)})
     with pytest.raises(TypeError, match="iterable of path-like strings"):
         TaskDefinition("SCF", **{field: "{dataset}.dat"})
