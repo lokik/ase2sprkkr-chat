@@ -9,7 +9,7 @@ import pytest
 from ..task_file import TaskFile
 
 from ...common.grammar_types import Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning, catch_warnings_of
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
 from ..task_definition import TaskDefinition
 
@@ -406,6 +406,15 @@ class TestDefinitions:
                 ip2.read_from_file(StringIO(text))
                 assert ip2.TASK.CRYS_VECS() is True
                 assert ip2.task_name == name
+
+            if name == "ARPES":
+                ip.SPEC_EL.K1.set([1., 0.])
+                with pytest.raises((DataValidityError, DataValidityErrors), match="requires NK1"):
+                    ip.validate("save")
+                ip.SPEC_EL.K1.set([0., 0.])
+                ip.SPEC_EL.NK1.set(1)
+                q = definition.read_from_string(ip.to_string())
+                assert q.SPEC_EL.NK1() == 1
 
             if name == "SCF":
                 ip.MODE.MDIR[1] = 1.0, 1.0, 1.0
