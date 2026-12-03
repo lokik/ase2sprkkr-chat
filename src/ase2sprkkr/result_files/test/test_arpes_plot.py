@@ -121,6 +121,11 @@ def test_controls_switch_np_nt_on_real_parser_grid(tmp_path):
             np.asarray(_artists(fig)[0].collections[0].get_array()),
             spc.TOTAL()[:, :, 2]
         )
+        controls.widgets["direction"].set_active(0)
+        assert controls.state == {"direction": "NP", "slice": 2}
+        assert len(controls._slider_values["slice"]) == 4
+        for axis, channel in zip(_artists(fig), (spc.TOTAL, spc.UP, spc.DOWN, spc.POLARIZATION)):
+            np.testing.assert_allclose(np.asarray(axis.collections[0].get_array()), channel()[:, 2, :])
         assert len(_artists(fig)) == 4
     finally:
         plt.close("all")
