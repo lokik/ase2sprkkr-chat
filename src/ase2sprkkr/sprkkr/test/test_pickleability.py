@@ -5,12 +5,9 @@ from ..sprkkr_atoms import SPRKKRAtoms
 
 
 class TestSPRKKRPickle:
-    def test_calculator_pickles(self):
-        pickle.dumps(SPRKKR())
-
     def test_atoms_roundtrip(self):
         atoms = SPRKKRAtoms("H")
-        atoms.calc = SPRKKR()
+        atoms.calc = pickle.loads(pickle.dumps(SPRKKR()))
 
         restored = pickle.loads(pickle.dumps(atoms))
 

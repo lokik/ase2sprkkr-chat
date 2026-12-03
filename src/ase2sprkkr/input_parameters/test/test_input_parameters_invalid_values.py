@@ -65,23 +65,16 @@ def test_array_invalid_value_policy(value, expected):
 
 
 @pytest.mark.parametrize("retain,report", [("none", "warn"), ("typed", "raise")])
-@pytest.mark.parametrize("required", [False, True])
-def test_retention_and_reporting_are_independent(retain, report, required):
-    value = V("VALUE", int, None) if required else V("VALUE", 1, validators=validator_error_if_three)
+def test_required_value_retention_and_reporting_are_independent(retain, report):
     parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [value]}
+        {"CONTROL": [V("VALUE", int, None)]}
     ).create_object()
     option = parameters.CONTROL.VALUE
     option.set(1)
-    invalid = None if required else 3
-    message = "must have a value" if required else "must not be three"
     diagnostic = pytest.raises if report == "raise" else pytest.warns
-    with diagnostic(DataValidityError, match=message):
-        if required:
-            option.set(invalid, retain_invalid=retain, report_invalid=report)
-        else:
-            parameters.set(VALUE=invalid, retain_invalid=retain, report_invalid=report)
-    assert option() == (1 if retain == "none" else invalid)
+    with diagnostic(DataValidityError, match="must have a value"):
+        option.set(None, retain_invalid=retain, report_invalid=report)
+    assert option() == (1 if retain == "none" else None)
 
 
 def test_strict_batch_collects_all_value_errors_before_raising():

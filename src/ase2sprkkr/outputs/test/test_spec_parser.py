@@ -138,5 +138,3 @@ def test_spec_parser_does_not_infer_input_from_filesystem(tmp_path):
         asyncio.run(SpecOutputParser().read_output(stream, result))
     assert "input" not in result.files
     assert result.potential_barrier == {"ibar": 2}
-
-

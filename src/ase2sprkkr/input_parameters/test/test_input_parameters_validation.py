@@ -168,6 +168,13 @@ def test_validators():
             assign(3)
         assert parameters.CONTROL.VALUE() == 1
         with pytest.warns(DataValidityError, match="set: VALUE must not be three"):
+            assign(3, retain_invalid="none", report_invalid="warn")
+        assert parameters.CONTROL.VALUE() == 1
+        with pytest.raises(DataValidityError, match="set: VALUE must not be three"):
+            assign(3, retain_invalid="typed", report_invalid="raise")
+        assert parameters.CONTROL.VALUE() == 3
+        assign(1)
+        with pytest.warns(DataValidityError, match="set: VALUE must not be three"):
             assign(3, retain_invalid="typed", report_invalid="warn")
         assert parameters.CONTROL.VALUE() == 3
 
