@@ -27,15 +27,8 @@ class _ReadOnce:
 
 
 @pytest.mark.parametrize("source_type", ("file", "stream", "binary"))
-def test_native_clupot_uses_embedded_grammar(source_type, tmp_path):
+def test_native_clupot_uses_embedded_grammar(source_type):
     contents = CLUPOT.read_text(encoding="utf-8")
-    if source_type == "file":
-        from io import StringIO
-        stream = StringIO(contents)
-        assert Potential.is_cluster_file(stream) and stream.tell() == 0
-        assert not Potential.is_cluster_file(StringIO("TITLE 'NQCLU 2'\nGLOBAL SYSTEM PARAMETER\nNQ 2\n"))
-        assert Potential.is_cluster_file(CLUPOT)
-        assert not Potential.is_cluster_file(tmp_path / "missing.pot")
     source = CLUPOT if source_type == "file" else (
         _ReadOnce(contents) if source_type == "stream" else BytesIO(contents.encode("utf-8")))
     potential = Potential.from_file(source)

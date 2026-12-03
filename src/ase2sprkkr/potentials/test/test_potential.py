@@ -78,7 +78,7 @@ class TestPotential:
         atoms = potential.atoms
         assert atoms.sprkkr_is_scf_converged()
         atoms.sprkkr_scf["SCFSTATUS"] = "START"
-        assert atoms.sprkkr_is_scf_converged()
+        assert atoms.sprkkr_has_converged_data() and not atoms.sprkkr_is_scf_converged()
         copied = atoms.copy()
         assert copied.sprkkr_scf is not atoms.sprkkr_scf
         assert copied.sprkkr_scf["EF"] == atoms.sprkkr_scf["EF"]
@@ -86,7 +86,7 @@ class TestPotential:
         assert copied.sprkkr_scf["EF"] != atoms.sprkkr_scf["EF"]
         assert copied.has_potential()
         assert copied.potential is not potential
-        assert copied.sprkkr_is_scf_converged()
+        assert copied.sprkkr_has_converged_data() and not copied.sprkkr_is_scf_converged()
         for status in ("ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"):
             atoms.sprkkr_scf["SCFSTATUS"] = status
             assert not atoms.sprkkr_is_scf_converged()
@@ -114,11 +114,7 @@ class TestPotential:
         host = Potential.from_file(EXAMPLES / "Fe3CoFe3.host.pot")
 
         for path in potential_files:
-            potential = (
-                Potential.from_file(path, host=host)
-                if Potential.is_cluster_file(path)
-                else Potential.from_file(path)
-            )
+            potential = Potential.from_file(path, host=host)
             assert isinstance(potential, Potential)
             assert potential.atoms.positions.shape[0] > 0
 

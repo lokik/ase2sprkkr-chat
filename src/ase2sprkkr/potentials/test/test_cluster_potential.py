@@ -182,7 +182,7 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     assert restored.MAGNETISATION_DIRECTION.DESCRIPTION() == "Initial cluster magnetisation directions"
     assert restored.SCF_INFO.SCFSTATUS() == "START"
     assert len(restored.POTENTIAL) == 0
-    result = restored.to_atoms(host)
+    result = restored.update_atoms(host=host)
 
     assert result.info["sprkkr_embedding_host"] is host
     assert result.sites[0].embedding.cell_index == (1, 0, 0)
@@ -245,7 +245,7 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
             radial = (" 1.0E+00  2.0E+00  3.0E+00", " 0.0E+00  0.0E+00  0.0E+00")
             native = native.replace(_block(name, 9, *radial), _block(name, 9, *radial, payload))
     source = ClusterPotential.from_string(native)
-    atoms = source.to_atoms(host)
+    atoms = source.update_atoms(host=host)
     atom_type = next(iter(atoms.sites[0].occupation.items()))[0]
     assert atom_type.mesh.jrws == 3
     np.testing.assert_allclose(atom_type.potential.raw_value,
@@ -283,7 +283,7 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     else:
         assert saved.MESH_INFORMATION.DATA()[0]["IM"] == 7
     assert saved.POTENTIAL[0].TYPE() == saved.MOMENTS[0].TYPE() == 9
-    restored = saved.to_atoms()
+    restored = saved.update_atoms()
     restored_type = next(iter(restored.sites[0].occupation.items()))[0]
     np.testing.assert_allclose(restored_type.potential.raw_value,
                                atom_type.potential.raw_value)
@@ -315,14 +315,14 @@ def test_core_states_counts_and_explicit_empty_block():
     base = _sample(mesh=True)
     empty = ClusterPotential.from_string(base)
     assert len(empty["CORE STATES"]) == 0
-    assert empty.to_atoms(host).sites[0].atomic_type(0).core_states is None
+    assert empty.update_atoms(host=host).sites[0].atomic_type(0).core_states is None
 
     text = base.replace(_section("CORE STATES"), _block("CORE STATES", 9, "NCORE 0"))
     cluster = ClusterPotential.from_string(text)
-    assert cluster.to_atoms(host).sites[0].atomic_type(0).core_states == ()
+    assert cluster.update_atoms(host=host).sites[0].atomic_type(0).core_states == ()
     output = StringIO()
     cluster.save_to_file(output, False, validate=False)
-    assert ClusterPotential.from_string(output.getvalue()).to_atoms(host).sites[0].atomic_type(0).core_states == ()
+    assert ClusterPotential.from_string(output.getvalue()).update_atoms(host=host).sites[0].atomic_type(0).core_states == ()
 
     for lines, message in (
         (("NCORE 2", "L ECORE", "0 -5.0"), "NCORE"),
@@ -330,11 +330,11 @@ def test_core_states_counts_and_explicit_empty_block():
     ):
         source = base.replace(_section("CORE STATES"), _block("CORE STATES", 9, *lines))
         with pytest.raises(ValueError, match=message):
-            ClusterPotential.from_string(source).to_atoms(host)
+            ClusterPotential.from_string(source).update_atoms(host=host)
 
     duplicate = text + "TYPE      9\nNCORE 0\n" + "=" * 79 + "\n"
     with pytest.raises(ValueError, match="Duplicate CORE STATES TYPE"):
-        ClusterPotential.from_string(duplicate).to_atoms(host)
+        ClusterPotential.from_string(duplicate).update_atoms(host=host)
 
 
 @pytest.mark.parametrize("section", ["POTENTIAL", "CORE STATES"])
@@ -347,7 +347,7 @@ def test_invalid_global_radial_type_is_rejected(section):
         source = source.replace("TYPE      9", "TYPE      1", 1)
     cluster = ClusterPotential.from_string(source)
     with pytest.raises(ValueError, match=f"{section} TYPE 1 does not refer"):
-        cluster.to_atoms(host)
+        cluster.update_atoms(host=host)
 
 
 def test_shared_cluster_type_remains_shared_across_start_round_trip():
@@ -364,7 +364,7 @@ def test_shared_cluster_type_remains_shared_across_start_round_trip():
     assert cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 2
     assert [row["ITCLU CONC"][0][0] for row in cluster.OCCUPATION.DATA()] == [1, 1, 2]
 
-    restored = cluster.to_atoms(host)
+    restored = cluster.update_atoms(host=host)
     assert restored.sites[0].site_type is not restored.sites[1].site_type
     first_type = next(iter(restored.sites[0].occupation.items()))[0]
     second_type = next(iter(restored.sites[1].occupation.items()))[0]
@@ -383,7 +383,7 @@ def test_cluster_potential_rejects_nonperiodic_host_without_replacing_valid_host
     original_atoms = cluster.atoms
     assert cluster.host is host
     assert original_atoms.info["sprkkr_embedding_host"] is host
-    assert cluster.to_atoms().info["sprkkr_embedding_host"] is host
+    assert cluster.update_atoms().info["sprkkr_embedding_host"] is host
     imitation = SimpleNamespace(
         atoms=host.atoms, LATTICE=host.LATTICE, OCCUPATION=host.OCCUPATION,
     )

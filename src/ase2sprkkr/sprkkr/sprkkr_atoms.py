@@ -427,10 +427,10 @@ class SPRKKRAtoms(Atoms):
 
     def sprkkr_reset_potential(self):
         """Reset all SPR-KKR potential data stored in the atoms."""
+        self._clear_sprkkr_potential_data()
         if self._potential is not None:
-            self._potential.reset()
-        else:
-            self._clear_sprkkr_potential_data()
+            self._potential.reset(update_atoms=False)
+            self._potential.set_from_atoms()
 
     def _clear_sprkkr_potential_data(self):
         from .radial_meshes import Mesh

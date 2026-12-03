@@ -267,15 +267,16 @@ def _definition():
         cls=MeshInformationSectionDefinition,
         cluster=True,
         is_optional=True,
+        mandatory=False,
         write_condition=lambda root: _write_electronic(root) and _has_table_rows(root, "MESH_INFORMATION"),
     )
 
     # TYPES are locally numbered ITCLU = 1..NTCLU, while TYPE entries in
     # radial sections carry the global identifier NTHOST + ITCLU.
     section("TYPES", cls=TypesSectionDefinition)
-    section("POTENTIAL", cls=PotentialSectionDefinition, cluster=True, write_condition=_write_electronic)
-    section("CHARGE", cls=ChargeSectionDefinition, cluster=True, write_condition=_write_electronic)
-    section("MOMENTS", cls=MomentsSectionDefinition, cluster=True, write_condition=_write_electronic)
+    section("POTENTIAL", cls=PotentialSectionDefinition, cluster=True, mandatory=False, write_condition=_write_electronic)
+    section("CHARGE", cls=ChargeSectionDefinition, cluster=True, mandatory=False, write_condition=_write_electronic)
+    section("MOMENTS", cls=MomentsSectionDefinition, cluster=True, mandatory=False, write_condition=_write_electronic)
 
     # CLUPOTWR emits optional Brooks orbital-polarization and DMFT blocks.
     for name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):

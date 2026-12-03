@@ -162,7 +162,7 @@ def test_common_potential_conversion_contract(embedded):
     assert potential.SCF_INFO.SCFSTATUS() == atoms.sprkkr_scf["SCFSTATUS"] == status
     assert atoms.sites[0].atomic_type(0).potential.raw_value[0, 0] == original
 
-    potential.reset()
+    atoms.sprkkr_reset_potential()
     assert potential.atoms is atoms
     assert atoms.sprkkr_scf["SCFSTATUS"] == "START"
     assert not potential.is_scf_converged() and not atoms.sprkkr_has_converged_data()

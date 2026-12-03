@@ -401,7 +401,9 @@ n_semicore: {n_semicore}""")
         return any(getattr(self, name) is not None for name in
                    (*self._radial_fields, "_moments", "core_states", "lopt", "nlmfpt"))
 
-    def has_converged_data(self, fullpot=False):
+    def has_converged_data(self, fullpot=None):
+        if fullpot is None:
+            fullpot = self.mesh is not None and self.mesh.fullpot is not None
         return (self.potential is not None and self.charge is not None and self.moments is not None
                 and (not fullpot or (self.nlmfpt is not None and self.mesh.fullpot is not None
                                     and self.potential.fullpot is not None and self.charge.fullpot is not None)))

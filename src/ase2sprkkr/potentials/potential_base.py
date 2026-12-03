@@ -9,7 +9,6 @@ from contextlib import ExitStack
 from functools import lru_cache
 from io import StringIO
 from os import PathLike
-import re
 
 import pyparsing as pp
 
@@ -174,38 +173,6 @@ class Potential(ConfigurationFile):
             StringIO(content), atoms, allow_dangerous, host=host
         )
 
-    @staticmethod
-    def is_cluster_file(filename):
-        """Legacy format probe (not used for dispatch in from_file)."""
-        def detect(lines):
-            in_globals = False
-            for line in lines:
-                name = line.strip().upper()
-                if name == "GLOBAL SYSTEM PARAMETER":
-                    in_globals = True
-                elif in_globals and re.match(r"^NQCLU\s+\d+\b", name):
-                    return True
-                elif in_globals and re.match(r"^NQ\s+\d+\b", name):
-                    return False
-                elif in_globals and name.startswith("*"):
-                    continue
-                elif in_globals and name in ("SCF-INFO", "LATTICE"):
-                    return False
-            return False
-
-        if hasattr(filename, "read"):
-            position = filename.tell() if hasattr(filename, "tell") else None
-            try:
-                return detect(filename)
-            finally:
-                if position is not None:
-                    filename.seek(position)
-        try:
-            with open(filename, encoding="utf-8") as source:
-                return detect(source)
-        except FileNotFoundError:
-            return False
-
     def __init__(self, atoms=None, definition=None, set_from_atoms=True):
         self._atoms = None
         self._complete = False
@@ -259,7 +226,7 @@ class Potential(ConfigurationFile):
         self.make_complete()
         if atoms is not False:
             if self._can_update_atoms():
-                self.update_atoms(atoms)
+                self.atoms = self.update_atoms(atoms)
             elif atoms is not None:
                 raise ValueError("An embedded potential needs its host to reconstruct atoms")
 
@@ -275,6 +242,7 @@ class Potential(ConfigurationFile):
 
     def update_atoms(self, atoms=None, *, host=None):
         """Apply native sections to atoms; reuse a supplied compatible structure."""
+        attach = atoms is None
         if atoms is None:
             atoms = self._atoms
         self._resolve_host(atoms, host)
@@ -299,15 +267,12 @@ class Potential(ConfigurationFile):
 
         for section in self:
             apply(section)
-        self.atoms = atoms
+        if attach:
+            self.atoms = atoms
         self.make_complete()
         if not atoms.has_potential():
             atoms._potential = self
         return atoms
-
-    def to_atoms(self, host=None):
-        """Convert native sections using the same update mechanism."""
-        return self.update_atoms(host=host)
 
     def _prepare_write_io(self, atoms, io_data):
         pass
@@ -361,11 +326,14 @@ class Potential(ConfigurationFile):
                 else self.SCF_INFO.SCFSTATUS() == "CONVERGED")
 
     def reset(self, update_atoms=True):
-        atoms = self.atoms if update_atoms else None
+        """Reset non-mandatory native sections, optionally applying them to atoms.
+
+        Use atoms.sprkkr_reset_potential() to discard the physical electronic
+        data and regenerate the native representation from the structure.
+        """
         for section in list(self):
             if not section._definition.mandatory:
                 section.reset()
         self.SCF_INFO.SCFSTATUS = "START"
-        if atoms is not None:
-            atoms._clear_sprkkr_potential_data()
-            self.set_from_atoms(atoms)
+        if update_atoms and self._can_update_atoms():
+            self.update_atoms()
