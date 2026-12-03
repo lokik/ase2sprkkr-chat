@@ -16,10 +16,23 @@ def _calculator(tmp_path):
 @pytest.mark.parametrize("temporary", (False, True))
 def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypatch):
     from ase2sprkkr.sprkkr import _preparation
+    from ase2sprkkr.input_parameters.input_parameters import InputParameters
+    from ase2sprkkr.sprkkr.sprkkr_atoms import SPRKKRAtoms
 
     calls = []
-    monkeypatch.setattr(_preparation, "add_empty_spheres",
-                        lambda atoms, **kwargs: calls.append(atoms))
+    derived = []
+    derive = InputParameters.set_from_atoms
+
+    def add(atoms, **kwargs):
+        calls.append(atoms)
+        atoms += SPRKKRAtoms("X", positions=[[0, 0, 1]], cell=atoms.cell, pbc=atoms.pbc, symmetry=False)
+
+    def track(self, atoms, *args, **kwargs):
+        derived.append(len(atoms))
+        return derive(self, atoms, *args, **kwargs)
+
+    monkeypatch.setattr(_preparation, "add_empty_spheres", add)
+    monkeypatch.setattr(InputParameters, "set_from_atoms", track)
     calculator = _calculator(tmp_path)
     if temporary:
         calculator.input_file = calculator.potential_file = calculator.output_file = True
@@ -46,6 +59,7 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypat
         assert not calls
         prepared = plan.prepare()
         assert calls == [plan.resolved_potential.atoms]
+        assert derived == [1, 2]
         assert prepared.input_file.name == plan.input_file
         assert prepared.potential_file == plan.potential_file
         assert prepared.temporary_potential == temporary

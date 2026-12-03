@@ -87,7 +87,7 @@ def test_nested_files_use_calculation_directory_for_serialized_references(
     ("reuse", "case.data", "case.data.out"),
     ("override", "case.inp", None),
 ])
-def test_reused_input_paths_and_output_name(tmp_path, li_bulk, selection, input_name, output_name):
+def test_reused_input_paths_and_output_name(tmp_path, li_bulk, selection, input_name, output_name, monkeypatch):
     _, saved_input, saved_potential, _ = _calculator(tmp_path, li_bulk).save_input(
         input_file="inputs/" + input_name,
         potential_file="potentials/case.pot",
@@ -105,7 +105,9 @@ def test_reused_input_paths_and_output_name(tmp_path, li_bulk, selection, input_
         potential = {"absolute": expected, "relative": Path("subdir/../potentials/case.pot"),
                      "reuse": False}[selection]
         kwargs = dict(potential=potential, output_file=True)
-    prepared = _calculator(tmp_path).prepare(input_parameters="inputs/" + input_name, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(InputParameters, "copy", lambda *args, **kw: pytest.fail("freshly parsed input must not be copied"))
+        prepared = _calculator(tmp_path).prepare(input_parameters="inputs/" + input_name, **kwargs)
     try:
         assert prepared.potential_file == str(expected)
         assert Path(saved_input).read_bytes() == original

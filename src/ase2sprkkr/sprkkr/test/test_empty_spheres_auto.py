@@ -4,7 +4,7 @@ import pytest
 from ase.build import bulk
 
 from .. import _preparation as preparation
-from .._preparation import resolve_empty_spheres
+from ...input_parameters.input_parameters import InputParameters
 from ..calculator import SPRKKR
 
 
@@ -23,22 +23,14 @@ def test_auto_empty_spheres_only_for_effective_scf(
     atoms = bulk("Fe")
     calculator = SPRKKR(atoms=atoms, directory=tmp_path, empty_spheres="auto")
 
-    class PolicyChecked(Exception):
-        """Abort after checking the real policy, before file serialization."""
+    original = InputParameters.set_from_atoms
+    with (
+        patch.object(InputParameters, "set_from_atoms", autospec=True, side_effect=original) as derive,
+        patch.object(preparation, "add_empty_spheres") as add_empty_spheres,
+    ):
+        parameters, _, _, _ = calculator.save_input(input_parameters=input_parameters, task=task)
 
-    selected_tasks = []
-
-    def check_policy(**kwargs):
-        selected_tasks.append(kwargs["input_parameters"].task_name)
-        resolve_empty_spheres(**kwargs)
-        raise PolicyChecked
-
-    monkeypatch.setattr(preparation, "resolve_empty_spheres", check_policy)
-    with patch("ase2sprkkr.sprkkr._preparation.add_empty_spheres") as add_empty_spheres:
-        with pytest.raises(PolicyChecked):
-            calculator.save_input(input_parameters=input_parameters, task=task)
-
-    assert selected_tasks == [task or input_parameters]
+    assert parameters.task_name == (task or input_parameters)
     assert bool(add_empty_spheres.call_count) is should_add
-    assert not list(tmp_path.glob("*.inp"))
-    assert not list(tmp_path.glob("*.pot"))
+    # The mocked search adds no sites, so no task needs a second derivation.
+    assert derive.call_count == 1
