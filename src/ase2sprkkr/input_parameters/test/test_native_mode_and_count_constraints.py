@@ -16,29 +16,6 @@ def _parameters(task):
     return p
 
 
-@pytest.mark.parametrize("task,option,value,message", [
-    (task, "OP", method, "does not support MODE.OP" if task == "WFPLOT" else "does not support")
-    for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
-                 "APS", "NRAES", "FSCAT", "PSHIFT", "SOCPAR")
-    for method in ("DMFT", "LDA+U")
-] + [
-    (task, "MODE", mode, message)
-    for tasks, modes, message in [
-        (("AES","CLXPS","VBPES","MECHECK"), ("NREL","SREL","SP-SREL"), "IREL=3"),
-        (("STONER",), ("NREL","SREL","SP-SREL"), "WAVFUN_READ_REL"),
-        (("T1",), ("NREL","SREL"), "not available"),
-        (("JALF","JORB"), ("NREL","SREL","SP-SREL"), "use FREL"),
-    ] for task in tasks for mode in modes
-])
-@pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
-def test_native_mode_restriction(task, option, value, message):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.MODE[option].set(value)
-    with pytest.raises(DataValidityError, match=message):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("task,section,option,value", [
     (task, "ENERGY", "NE", value)
     for task in ("BONDING","BSDOSIJ","PHAGEN","PLOTPRS","TORQUE","FSCAT","PSHIFT","SOCPAR","JXC")
@@ -78,62 +55,6 @@ def test_invalid_native_option(task, section, option, value):
 
 # Keep per-task declarations explicit: sharing a validator does not prove that
 # each native task selects it.
-@pytest.mark.parametrize("task,section,option,value", [
-    *(("BONDING", s, n, v) for s, n, v in [
-        ("TAU", "BZINT", "POINTS"), ("TAU", "MOL", False),
-        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("MODE", "MODE", "SP-SREL"),
-        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [3, 5]), ("ENERGY", "NE", [300, 30]),
-    ]),
-    *(("BSDOSIJ", s, n, v) for s, n, v in [
-        ("ENERGY", "GRID", 5), ("ENERGY", "GRID", [3, 5]),
-        ("ENERGY", "NE", [30, 10]), ("ENERGY", "SPLITSS", True),
-        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"),
-        ("MODE", "MODE", "SP-SREL"), ("CONTROL", "NONMAG", True),
-        ("TAU", "BZINT", "WEYL"),
-    ]),
-    *(("PHAGEN", s, n, v) for s, n, v in [
-        ("SCF", "FULLPOT", True), ("SCF", "VXC", "PBE"), ("SCF", "VXC", "PW92"),
-        ("MODE", "OP", "DMFT"), ("MODE", "OP", "LDA+U"),
-        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [5, 3]), ("ENERGY", "NE", [32, 10]),
-    ]),
-    *(("STONER", "ENERGY", n, v) for n, v in [
-        ("GRID", 3), ("NE", 2), ("ImE", .01), ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.),
-    ]),
-    *((task, "ENERGY", n, v) for task, grid, ne in [
-        ("JALF", [5, 3], [30, 10]), ("JORB", [5, 3], [30, 10]),
-        ("FMAG", [5, 3], [30, 10]), ("TORQUE", [8, 3], [36, 10]),
-    ] for n, v in [("SPLITSS", True), ("GRID", grid), ("NE", ne)]),
-    *((task, section, key, value) for task in ("XAS","XES","XRS")
-      for section,key,value in [("MODE","MODE","NREL"),("MODE","MODE","SREL"),
-                               ("MODE","MODE","SP-SREL"),("ENERGY","SPLITSS",True),("TASK","CL","1P")]),
-    *((task, "ENERGY", key, value) for task, grid, ne in [
-        ("XAS",[6,3],[180,30]), ("XES",[3,5],[300,30]), ("XRS",[6,3],[180,30]),
-    ] for key,value in [("GRID",grid),("NE",ne)]),
-    ("XAS","TASK","FRAMEGAM",float("inf")),
-    *((task,"TASK","TAUCORE",[-.1]) for task in ("XES","XRS")),
-    *(("XRS","TASK","EMAX3",value) for value in (4.,float("inf"))),
-    ("TORQUE","TASK","THETAQ",[float("nan")]),
-    ("TORQUE","TASK","PHIQ",[float("inf")]),
-    *(pytest.param(task,section,key,value,
-                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
-      for task in ("POSANIPREP","POSANITAU") for section,key,value in [
-        ("MODE","MODE","SREL"),("MODE","MODE","SP-SREL"),("MODE","MODE","NREL"),
-        ("SCF","FULLPOT",True),("ENERGY","EMINEV",1.),("TAU","BZINT","CLUSTER"),
-      ]),
-    *(pytest.param(task,"ENERGY",key,value,
-                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
-      for task,key,value in [("POSANIPREP","GRID",[5]),("POSANIPREP","NE",[2]),
-                             ("POSANITAU","GRID",[0]),("POSANITAU","NE",[30,30]),
-                             ("POSANITAU","EMAXEV",1.)]),
-])
-def test_native_save_restriction(task, section, option, value):
-    p = _parameters(task)
-    p[section][option].set(value)
-    errors = (DataValidityError, DataValidityErrors) if task in ("POSANIPREP","POSANITAU") else DataValidityError
-    with pytest.raises(errors):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("task,option,value,message", [
     *(("OPTABS", *case) for case in [
         ("TASK.TEMPEL", 0., "KBT"),
@@ -255,6 +176,66 @@ def test_native_input_domain(task, option, value, message):
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
+    *((task, "MODE", "OP", method, "does not support MODE.OP" if task == "WFPLOT" else "does not support")
+    for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
+                 "APS", "NRAES", "FSCAT", "PSHIFT", "SOCPAR")
+    for method in ("DMFT", "LDA+U")
+    ),
+    *(    (task, "MODE", "MODE", mode, message)
+    for tasks, modes, message in [
+        (("AES","CLXPS","VBPES","MECHECK"), ("NREL","SREL","SP-SREL"), "IREL=3"),
+        (("STONER",), ("NREL","SREL","SP-SREL"), "WAVFUN_READ_REL"),
+        (("T1",), ("NREL","SREL"), "not available"),
+        (("JALF","JORB"), ("NREL","SREL","SP-SREL"), "use FREL"),
+    ] for task in tasks for mode in modes),
+
+    *(("BONDING", s, n, v, None) for s, n, v in [
+        ("TAU", "BZINT", "POINTS"), ("TAU", "MOL", False),
+        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"), ("MODE", "MODE", "SP-SREL"),
+        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [3, 5]), ("ENERGY", "NE", [300, 30]),
+    ]),
+    *(("BSDOSIJ", s, n, v, None) for s, n, v in [
+        ("ENERGY", "GRID", 5), ("ENERGY", "GRID", [3, 5]),
+        ("ENERGY", "NE", [30, 10]), ("ENERGY", "SPLITSS", True),
+        ("MODE", "MODE", "NREL"), ("MODE", "MODE", "SREL"),
+        ("MODE", "MODE", "SP-SREL"), ("CONTROL", "NONMAG", True),
+        ("TAU", "BZINT", "WEYL"),
+    ]),
+    *(("PHAGEN", s, n, v, None) for s, n, v in [
+        ("SCF", "FULLPOT", True), ("SCF", "VXC", "PBE"), ("SCF", "VXC", "PW92"),
+        ("MODE", "OP", "DMFT"), ("MODE", "OP", "LDA+U"),
+        ("ENERGY", "SPLITSS", True), ("ENERGY", "GRID", [5, 3]), ("ENERGY", "NE", [32, 10]),
+    ]),
+    *(("STONER", "ENERGY", n, v, None) for n, v in [
+        ("GRID", 3), ("NE", 2), ("ImE", .01), ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.),
+    ]),
+    *((task, "ENERGY", n, v, None) for task, grid, ne in [
+        ("JALF", [5, 3], [30, 10]), ("JORB", [5, 3], [30, 10]),
+        ("FMAG", [5, 3], [30, 10]), ("TORQUE", [8, 3], [36, 10]),
+    ] for n, v in [("SPLITSS", True), ("GRID", grid), ("NE", ne)]),
+    *((task, section, key, value, None) for task in ("XAS","XES","XRS")
+      for section,key,value in [("MODE","MODE","NREL"),("MODE","MODE","SREL"),
+                               ("MODE","MODE","SP-SREL"),("ENERGY","SPLITSS",True),("TASK","CL","1P")]),
+    *((task, "ENERGY", key, value, None) for task, grid, ne in [
+        ("XAS",[6,3],[180,30]), ("XES",[3,5],[300,30]), ("XRS",[6,3],[180,30]),
+    ] for key,value in [("GRID",grid),("NE",ne)]),
+    ("XAS","TASK","FRAMEGAM",float("inf"),None),
+    *((task,"TASK","TAUCORE",[-.1],None) for task in ("XES","XRS")),
+    *(("XRS","TASK","EMAX3",value,None) for value in (4.,float("inf"))),
+    ("TORQUE","TASK","THETAQ",[float("nan")],None),
+    ("TORQUE","TASK","PHIQ",[float("inf")],None),
+    *(pytest.param(task,section,key,value,None,
+                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
+      for task in ("POSANIPREP","POSANITAU") for section,key,value in [
+        ("MODE","MODE","SREL"),("MODE","MODE","SP-SREL"),("MODE","MODE","NREL"),
+        ("SCF","FULLPOT",True),("ENERGY","EMINEV",1.),("TAU","BZINT","CLUSTER"),
+      ]),
+    *(pytest.param(task,"ENERGY",key,value,None,
+                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
+      for task,key,value in [("POSANIPREP","GRID",[5]),("POSANIPREP","NE",[2]),
+                             ("POSANITAU","GRID",[0]),("POSANITAU","NE",[30,30]),
+                             ("POSANITAU","EMAXEV",1.)]),
+
     ("AES", "ENERGY", "NE", 2, "three TAU energies"),
     ("AES", "TASK", "CL", "4F", "STRME"),
     ("T1", "CONTROL", "PRINT", 0, "NN/MM"),
@@ -297,10 +278,11 @@ def test_native_input_domain(task, option, value, message):
                     marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for mode in ("NREL","SREL","SP-SREL")),
 ])
+@pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_native_save_diagnostic(task, section, option, value, message):
     p = _parameters(task)
     p[section][option].set(value)
-    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI") else DataValidityError
+    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI","POSANIPREP","POSANITAU") else DataValidityError
     with pytest.raises(errors, match=message):
         p.validate("save")
 

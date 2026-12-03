@@ -284,17 +284,14 @@ def test_length():
 
 
 def test_standard_container_access_during_transactions():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
     nested = cd.InputParametersDefinition([
         cd.InputSectionDefinition("OUTER", [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])])
     ]).create_object()
     with ConfigurationTransaction(nested):
         assert nested["OUTER"]["CONTROL"]["VALUE"]() == 1
 
-    section = definition.create_object().CONTROL
-    section_definition = definition["CONTROL"]
+    section = nested.OUTER.CONTROL
+    section_definition = section._definition
     assert not section_definition.is_option
     assert section_definition["VALUE"].is_option
 
