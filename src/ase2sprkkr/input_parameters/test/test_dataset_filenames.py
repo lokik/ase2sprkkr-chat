@@ -86,14 +86,14 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
         }
     if adsi == "":
         additional = {
-        "DMI": {"Fe_DMIVEC_Dij.dat", "Fe_DMIVEC_Dij_[xyz]_*.agr"},
-        "CHI": {"Fe*_dens.agr", "Fe*_chifmag.agr", "Fe_*_GAMMA-OP.dat",
-                "Fe_*_CHI-r.dat", "Fe_*_*_I-spin.dat"},
-        "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
-        "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
-        "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
-        "FSCAT": {"Fe_GEO?_*.agr"},
-        "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
+            "DMI": {"Fe_DMIVEC_Dij.dat", "Fe_DMIVEC_Dij_[xyz]_*.agr"},
+            "CHI": {"Fe*_dens.agr", "Fe*_chifmag.agr", "Fe_*_GAMMA-OP.dat",
+                    "Fe_*_CHI-r.dat", "Fe_*_*_I-spin.dat"},
+            "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
+            "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
+            "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
+            "FSCAT": {"Fe_GEO?_*.agr"},
+            "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
         }
         if task in additional:
             assert {str(tmp_path / name) for name in additional[task]} <= set(files)
