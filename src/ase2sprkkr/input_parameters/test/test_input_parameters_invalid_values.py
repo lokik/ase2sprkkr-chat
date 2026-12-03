@@ -139,12 +139,20 @@ def test_clear_is_validated_and_rolled_back():
         assert parameters.CONTROL.FIRST() == 1
         assert parameters.CONTROL.SECOND() == 1
 
-    required_definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, None, is_required=True)]}
-    )
-    required = required_definition.create_object()
+    # A required value is checked on save, not on unrelated assignments.
+    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
+    disabled.condition = lambda _definition, _container: False
+    required = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [V("REQUIRED", int, None, is_required=True), V("OTHER", 1)]),
+        disabled,
+    ]).create_object()
+    required.CONTROL.OTHER = 2
+    assert required.CONTROL.OTHER() == 2
+    with pytest.raises(DataValidityError, match="REQUIRED"):
+        required.validate("save")
     option = required.CONTROL.REQUIRED
     option.set(1)
+    required.validate("save")
     for clear in (required.CONTROL.clear, lambda: option.set(None)):
         with pytest.raises(DataValidityError, match="must have a value"):
             clear()
@@ -192,23 +200,6 @@ def test_container_clear_skips_generated_setters():
     parameters.CONTROL.GENERATED.clear()
     assert parameters.CONTROL.SOURCE() is None
     assert generated_clears == [None]
-
-
-def test_unconditional_required_values_are_save_time_completeness_checks():
-    disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
-    disabled.condition = lambda _definition, _container: False
-    definition = cd.InputParametersDefinition([
-        cd.InputSectionDefinition("CONTROL", [V("REQUIRED", int, None), V("OTHER", 1)]),
-        disabled,
-    ])
-    parameters = definition.create_object()
-
-    parameters.CONTROL.OTHER = 2
-    assert parameters.CONTROL.OTHER() == 2
-    with pytest.raises(DataValidityError, match="REQUIRED"):
-        parameters.validate("save")
-    parameters.CONTROL.REQUIRED = 1
-    parameters.validate("save")
 
 
 @pytest.mark.parametrize("dictionary", [False, True])

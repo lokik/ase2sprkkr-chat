@@ -111,18 +111,17 @@ def test_unrecognized_failures_still_raise(saved_run, monkeypatch, error, constr
 
 @pytest.mark.parametrize("when, fallback", [
     ("before", True), ("overwrite", True), ("disappear", True),
-    ("input", False), ("overwrite", False), ("auxiliary", False),
+    ("input", False), ("overwrite", False),
 ])
 def test_historical_read_checks_captured_sources(saved_run, monkeypatch, when, fallback):
     manager, record, output = saved_run
     input_file = output.with_name("run.inp")
-    auxiliary = output.with_name("curve.agr")
 
     def change():
         if when == "disappear":
             output.unlink()
         else:
-            {"input": input_file, "auxiliary": auxiliary}.get(when, output).write_text("replacement bytes")
+            (input_file if when == "input" else output).write_text("replacement bytes")
 
     if fallback:
         if when == "before":
@@ -138,15 +137,10 @@ def test_historical_read_checks_captured_sources(saved_run, monkeypatch, when, f
         monkeypatch.setattr(project_results, "_reader_for_record",
                             lambda *a, **kw: SimpleNamespace(read_from_file=read))
 
-    if when == "auxiliary":
-        result = project_results.load_project_result(manager, record.id)
-        assert result.run_record is record and result.captured_sources_are_current()
-        assert manager.reads == [record.id]
-    else:
-        message = None if when == "before" else (
-            "historical input .*changed during parsing" if when == "input" else "changed during parsing")
-        with pytest.raises(project_results.ProjectResultUnavailableError, match=message):
-            project_results.load_project_result(manager, record.id, allow_unparsed=fallback)
+    message = None if when == "before" else (
+        "historical input .*changed during parsing" if when == "input" else "changed during parsing")
+    with pytest.raises(project_results.ProjectResultUnavailableError, match=message):
+        project_results.load_project_result(manager, record.id, allow_unparsed=fallback)
 
 
 def test_real_truncated_scf_output_is_inspectable_from_run_store(tmp_path):
@@ -191,6 +185,8 @@ def test_history_loading_restoration_policy(saved_run, monkeypatch):
 
     class Reader:
         def read_from_file(self, filename, **kwargs):
+            # Auxiliary result changes must not invalidate original OUT/INP.
+            output.with_name("curve.agr").write_text("replacement bytes")
             result = TaskResult(None, None, output.parent, output_file=filename,
                                 input_file=kwargs["input_file"], task_name="SCF")
             result.return_code = kwargs["return_code"]

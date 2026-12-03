@@ -164,15 +164,14 @@ def test_validators():
         with pytest.warns(DataValidityWarning, match="set: VALUE should not be two") as caught:
             assign(2)
         assert len(caught) == 1
-        parameters = root.create_object()
-        with pytest.raises(DataValidityError, match="set: VALUE must not be three"):
-            assign(3)
-        assert parameters.CONTROL.VALUE() == 1
-        for retain, report, expected in (("none", "warn", 1), ("typed", "warn", 3), ("typed", "raise", 3)):
-            assign(1)
-            diagnostic = pytest.raises if report == "raise" else pytest.warns
+        assert parameters.CONTROL.VALUE() == 2
+        for retain, report, expected in ((None, None, 2), ("none", "warn", 2),
+                                         ("typed", "warn", 3), ("typed", "raise", 3)):
+            if retain == "typed" and report == "raise":
+                assign(1)
+            diagnostic = pytest.warns if report == "warn" else pytest.raises
             with diagnostic(DataValidityError, match="set: VALUE must not be three"):
-                assign(3, retain_invalid=retain, report_invalid=report)
+                assign(3, **({} if retain is None else dict(retain_invalid=retain, report_invalid=report)))
             assert parameters.CONTROL.VALUE() == expected
 
     # A retained invalid value can be committed even when both its
