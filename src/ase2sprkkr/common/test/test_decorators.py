@@ -8,10 +8,9 @@ def test_excluding():
     def parent(a=1, b=2):
         return a, b
 
-    def child(c=1, *args, **kwargs):
-        return c, parent(b=5, *args, **kwargs)
-
     for prepend in (False, True):
+        def child(c=1, *args, **kwargs):
+            return c, parent(b=5, *args, **kwargs)
         wrapped = add_to_signature(parent, prepend=prepend, excluding="b")(child)
         signature = inspect.signature(wrapped)
         assert "a" in signature.parameters and "b" not in signature.parameters
@@ -178,13 +177,12 @@ def test_order():
         assert child(5,6,e=4) == (6, {'a':5, 'b':2, 'e':4})
         assert child(5,e=4) == (2, {'a':5, 'b':2, 'e':4})
 
-    def child(n, /, **kwargs):
-        return n, kwargs
-
     def default_parent(a=9, /, b=2, *, e=3):
         pass
 
     for source in (parent, default_parent):
+        def child(n, /, **kwargs):
+            return n, kwargs
         wrapped = add_to_signature(source, prepend=True)(child)
         assert wrapped(5, 6, e=4) == (5, {'a':6, 'b':2, 'e':4})
         if source is parent:
