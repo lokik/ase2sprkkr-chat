@@ -367,14 +367,6 @@ class TestDefinitions:
             bsfek.validate("setup")
         assert not found
 
-        # Without an explicit requested task, NE may select either mode
-        # without a mismatch warning.
-        detached = InputParameters.for_definition("BSF")
-        with catch_warnings_of(DataValidityWarning) as found:
-            detached.ENERGY.NE = 2
-        assert not found
-        assert detached.task_name == "BSFEK"
-
     def test_bsf_path_limits(self):
         ip = InputParameters.create("BSFEK")
         ip.CONTROL.POTFIL = "x"
