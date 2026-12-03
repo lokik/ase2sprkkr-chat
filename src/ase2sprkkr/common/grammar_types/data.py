@@ -411,7 +411,8 @@ class NumpyArray(RawData):
     def convert(self, value):
         return np.asarray(value)
 
-    def _string(self, value):
+    def _string(self, value, *, item_format=None):
+        item_format = self.item_format if item_format is None else item_format
         value = np.asarray(value)
         if self.written_shape:
             value = value.reshape(self.written_shape)
@@ -422,7 +423,7 @@ class NumpyArray(RawData):
                 chunk = values[start : start + self.items_per_line]
                 lines.append(
                     self.written_delimiter.join(
-                        self.item_format % item for item in chunk
+                        item_format % item for item in chunk
                     )
                 )
             output = "\n".join(lines)
@@ -431,7 +432,7 @@ class NumpyArray(RawData):
             return super()._string(output)
 
         out = io.StringIO()
-        np.savetxt(out, value, delimiter=self.written_delimiter, fmt=self.item_format)
+        np.savetxt(out, value, delimiter=self.written_delimiter, fmt=item_format)
         if self.no_newline_at_end and out.tell():
             out.seek(out.tell() - 1, os.SEEK_SET)
             out.truncate()
@@ -439,6 +440,10 @@ class NumpyArray(RawData):
         return super()._string(out)
 
     is_the_same_value = staticmethod(compare_numpy_values)
+
+    def _normalize_numeric_text(self, text):
+        """Normalize numeric tokens before NumPy reads them."""
+        return text
 
     def _grammar(self, param_name=False):
         grammar = super()._grammar(param_name)
@@ -472,9 +477,10 @@ class NumpyArray(RawData):
                                 remaining -= count
                             v = "".join(lines)
                         else:
-                            v = v.replace("\n", "")
+                            v = v.replace("\n", " " if self.delimiter is None else "")
                     else:
                         v = v.replace("\n", " ")
+                v = self._normalize_numeric_text(v)
                 if self.trivial_parsing:
                     dtype = self.dtypes[0]
                     inferred_shape = None
