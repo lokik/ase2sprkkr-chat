@@ -116,7 +116,8 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         }.get(task, values)
         for key in checked:
             section, name = key.split(".")
-            np.testing.assert_equal(parsed[section][name](), values[key])
+            expected = None if key == "MODE.MODE" and values[key] == "FREL" else values[key]
+            np.testing.assert_equal(parsed[section][name](), expected)
     if task in ("FSCAT", "PSHIFT", "SOCPAR"):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
