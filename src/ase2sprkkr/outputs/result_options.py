@@ -225,8 +225,9 @@ class OutputFileOption(OutputOption):
         return self._version_from_manifest(result_file_manifest(self._container.result))
 
     def _version_from_manifest(self, manifest):
-        return manifest_file_version(manifest, self.path(),
-                                     original_input=self.name.casefold() == "input")
+        if manifest is not None:
+            return manifest_file_version(manifest, self.path(),
+                                         original_input=self.name.casefold() == "input")
 
     @property
     def observed_version(self):
