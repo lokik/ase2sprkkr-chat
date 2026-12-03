@@ -11,21 +11,9 @@ def _parser():
     return parser
 
 
-def test_info_parser_accepts_executables_option():
-    args = _parser().parse_args(["--executables"])
-
-    assert args.executables is True
-
-
-def test_info_parser_leaves_executables_unselected_by_default():
-    args = _parser().parse_args([])
-
-    assert args.executables is False
-
-
 def test_info_executables_lists_only_executable_capabilities(capsys):
     args = _parser().parse_args(["--executables"])
-
+    assert args.executables is True
     info_command.run(args, None)
 
     output = capsys.readouterr().out
@@ -41,7 +29,7 @@ def test_info_executables_lists_only_executable_capabilities(capsys):
 
 def test_info_without_selection_keeps_original_default_sections(capsys):
     args = _parser().parse_args([])
-
+    assert args.executables is False
     info_command.run(args, None)
 
     output = capsys.readouterr().out

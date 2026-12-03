@@ -47,12 +47,8 @@ def test_gather():
             ]
         }
     )
-    assert_parse(
-        "ENERGY GRID={3} A B=1 2 C=3",
-        {"ENERGY": {"GRID": as_array(3), "A": 1, "B": 2, "C": 3}},
-        definition.grammar(),
-    )
     parameters = definition.read_from_string("ENERGY GRID={3} A B=1 2 C=3")
+    assert_equal(parameters.to_dict(), {"ENERGY": {"GRID": as_array(3), "A": 1, "B": 2, "C": 3}})
     assert re.sub(r"[\s\t\n]+", " ", parameters.to_string()) == (
         "ENERGY GRID={3} A B=1 2 C=3 "
     )

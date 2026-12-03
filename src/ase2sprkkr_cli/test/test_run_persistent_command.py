@@ -16,25 +16,9 @@ def _args(*argv):
     return parser.parse_args(argv)
 
 
-def test_cli_profile_is_independent_of_global_python_profiler(monkeypatch):
-    from ase2sprkkr_cli.main import run as dispatch
-
-    received = []
-    monkeypatch.setattr(command, "run", lambda args, global_args: received.append(
-        (args.profile, global_args["profile"])
-    ))
-    dispatch(["run", "sample.pot", "--profile", "cluster"])
-    assert received == [("cluster", False)]
-
-
 def test_submit_only_needs_project_before_loading_calculation():
     with pytest.raises(CLIUsageError, match="requires --project-id"):
         command.run(_args("missing.pot", "--submit-only"), None)
-
-
-def test_invalid_project_id_has_helpful_error():
-    with pytest.raises(CLIUsageError, match="Invalid project ID"):
-        command._project_manager("not-a-uuid")
 
 
 def test_project_id_resolves_existing_application_project(monkeypatch, tmp_path):
@@ -52,6 +36,8 @@ def test_project_id_resolves_existing_application_project(monkeypatch, tmp_path)
 
     with pytest.raises(CLIUsageError, match="does not exist"):
         command._project_manager(uuid4().hex)
+    with pytest.raises(CLIUsageError, match="Invalid project ID"):
+        command._project_manager("not-a-uuid")
 
 
 def _fake_calculator(monkeypatch, *, detached=True, state=None):
@@ -133,8 +119,21 @@ def test_project_execution_failure(monkeypatch, submit_only, message):
 
 
 def test_normal_run_remains_untracked(monkeypatch):
+    from ase2sprkkr_cli.main import run as dispatch
+
     calls = _fake_calculator(monkeypatch)
-    assert command.run(_args("sample.pot", "--profile", "local"), None) == "result"
+    received = []
+    execute = command.run
+
+    def record(args, global_args):
+        received.append((args.profile, global_args["profile"]))
+        result = execute(args, global_args)
+        assert result == "result"
+        return result
+
+    monkeypatch.setattr(command, "run", record)
+    dispatch(["run", "sample.pot", "--profile", "local"])
+    assert received == [("local", False)]
     assert calls[0] == ("profile", "local")
     assert calls[1][0] == "calculate"
     assert "project" not in calls[1][1]
