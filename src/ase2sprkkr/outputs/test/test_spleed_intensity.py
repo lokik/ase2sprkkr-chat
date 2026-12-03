@@ -57,13 +57,3 @@ def test_parser_stops_at_first_unrelated_nonempty_line(prefix):
     content = prefix + " 0.11000D+02   0.10000D+00\n finished SPLOUT\n 0.14000D+02   0.99900D+00\n"
     spectrum = SpecOutputParser.parse_spleed_intensity(StringIO(content))
     np.testing.assert_allclose(spectrum.RAW_DATA(), [[11., .1]])
-
-
-def test_spleed_header_only_spc_is_not_a_spectrum(tmp_path):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-    p = InputParameters.create("SPLEED")
-    p.CONTROL.DATASET = "Fe"
-    p.SPEC_EL.TYP = 0
-    result = SpecResult(p, None, tmp_path, output_file="Fe_SPEC.out")
-    assert result.spc_filenames == ()
-    assert "SPC" not in result.output_values

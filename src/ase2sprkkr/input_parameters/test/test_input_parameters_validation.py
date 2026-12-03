@@ -167,9 +167,12 @@ def test_validators():
         with pytest.raises(DataValidityError, match="set: VALUE must not be three"):
             assign(3)
         assert parameters.CONTROL.VALUE() == 1
-        with pytest.warns(DataValidityError, match="set: VALUE must not be three"):
-            assign(3, retain_invalid="typed", report_invalid="warn")
-        assert parameters.CONTROL.VALUE() == 3
+        for retain, report, expected in (("none", "warn", 1), ("typed", "warn", 3), ("typed", "raise", 3)):
+            assign(1)
+            diagnostic = pytest.raises if report == "raise" else pytest.warns
+            with diagnostic(DataValidityError, match="set: VALUE must not be three"):
+                assign(3, retain_invalid=retain, report_invalid=report)
+            assert parameters.CONTROL.VALUE() == expected
 
     with pytest.warns(DataValidityWarning, match="parse: VALUE should not be two") as caught:
         parameters = root.read_from_string("CONTROL\n\tVALUE=2\n")

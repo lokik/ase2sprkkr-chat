@@ -68,6 +68,9 @@ class TestSPRKKRAtomsCopyOwnership:
     def test_copy_preserves_regions_and_independent_region_caches(self):
         atoms = SPRKKRAtoms("Fe2", positions=[[0, 0, 0], [0, 0, 1]],
                             cell=[2, 2, 2], symmetry=False)
+        pristine = atoms.copy()
+        assert not pristine.are_sites_inited()
+        assert pristine.symmetry is False
         region = AtomsRegion("left", np.array([0]), atoms.cell.copy(), atoms=atoms)
         original_info = region.spacegroup_info
         copied = atoms.copy()
@@ -82,9 +85,3 @@ class TestSPRKKRAtomsCopyOwnership:
         copied_region.incomplete_cell[0, 0] = 10
         np.testing.assert_array_equal(region.slice, [0])
         assert region.incomplete_cell[0, 0] == 2
-
-    def test_copy_preserves_symmetry_before_site_initialization(self):
-        atoms = SPRKKRAtoms("Fe", symmetry=False)
-        copied = atoms.copy()
-        assert not copied.are_sites_inited()
-        assert copied.symmetry is False
