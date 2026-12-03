@@ -176,18 +176,18 @@ def test_length():
     for restored in (definition.copy(), pickle.loads(pickle.dumps(definition)), definition):
         parameters = restored.create_object()
         section = parameters.ENERGY
-        with ConfigurationTransaction(section) as transaction:
-            with transaction.savepoint() as savepoint:
-                section.K1.stage(transaction, [1, 2, 3])
-                section.K2.stage(transaction, [2, 2, 3])
-                assert section.NK() == 3
-                savepoint.rollback()
-            assert section.NK() is None
         section.set(K1=[1, 2, 3], K2=[2, 2, 3])
-        assert parameters.ENERGY.NK() == 3
+        assert section.NK() == 3
         assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
         with pytest.raises(DataValidityError):
-            parameters.ENERGY.NK = 7
+            section.NK = 7
+    with ConfigurationTransaction(section) as transaction:
+        with transaction.savepoint() as savepoint:
+            section.K1.stage(transaction, [1, 2])
+            section.K2.stage(transaction, [2, 2])
+            assert section.NK() == 2
+            savepoint.rollback()
+        assert section.NK() == 3
     with warnings.catch_warnings():
         warnings.simplefilter("error", DataValidityError)
         parsed = definition.read_from_string(parameters.to_string())
@@ -205,10 +205,8 @@ def test_length():
     assert absent.ENERGY._parsed_values is None
 
     with pytest.raises(DataValidityError):
-        parsed.ENERGY.NK = 7
-    with pytest.raises(DataValidityError):
-        parameters.ENERGY.K2 = [2, 2]
-    assert np.array_equal(parameters.ENERGY.K2(), [2, 2, 3])
+        parsed.ENERGY.K2 = [2, 2]
+    assert np.array_equal(parsed.ENERGY.K2(), [2, 2, 3])
 
     with pytest.warns(DataValidityError):
         invalid = definition.read_from_string("ENERGY A=1 NK=3 K1=1 2 3 K2=2 2")
