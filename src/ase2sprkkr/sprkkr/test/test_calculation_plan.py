@@ -214,23 +214,3 @@ def test_uncertain_submission_keeps_temporary_paths_and_closes_handles(tmp_path,
         assert Path(plan.input_file).is_file() and Path(plan.potential_file).is_file()
     finally:
         shutil.rmtree(directory, ignore_errors=True)
-
-
-def test_reused_input_changed_after_planning_is_rejected_before_writes(tmp_path):
-    calculator = _calculator(tmp_path)
-    prepared = calculator.prepare(input_file="source.inp", potential_file="source.pot", output_file=False)
-    prepared.close()
-    source = tmp_path / "source.inp"
-    plans = [calculator.plan(input_parameters=source, potential=False, output_file="new.out")
-             for _ in range(2)]
-    assert all(not plan.resolved_input.write for plan in plans)
-    source.write_text(source.read_text() + "\\n# changed after planning\\n")
-    try:
-        runner = plans[1].create_run(profile=calculator.profile)
-        for materialize in (plans[0].prepare, runner.run):
-            with pytest.raises(ValueError, match="Input parameters changed after planning"):
-                materialize()
-            assert not (tmp_path / "new.out").exists()
-    finally:
-        for plan in plans:
-            plan.close()

@@ -209,18 +209,14 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
                             tmp_path / "config" / "third.ini")
     monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third))))
     assert storage.ase_config_target() == third
+    first.write_text("[abinit]\ncommand = abinit\n")
+    second.write_text("[espresso]\ncommand = pw.x\n")
+    assert storage.ase_config_target() == third
     external = SimpleNamespace(parser=configparser.ConfigParser())
     monkeypatch.setattr(ProfilesConfigurationContainer, "_ase_config", staticmethod(lambda: external))
     config = definition.create_object()
     assert _run_with_config(monkeypatch, config, "--set", "profiles.default.executable_dir", "/new") == []
     assert config.default_profile() is None and config.profiles.resolve_name() == "ase"
-    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
-    assert not first.exists() and not second.exists()
-    third.unlink()
-    first.write_text("[abinit]\ncommand = abinit\n")
-    second.write_text("[espresso]\ncommand = pw.x\n")
-    assert storage.ase_config_target() == third
-    storage.write_ase_sprkkr({"command": "/new/kkrscf"})
     assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
     assert first.read_text() == "[abinit]\ncommand = abinit\n"
     assert second.read_text() == "[espresso]\ncommand = pw.x\n"

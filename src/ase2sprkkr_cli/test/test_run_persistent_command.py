@@ -126,14 +126,16 @@ def test_normal_run_remains_untracked(monkeypatch):
     execute = command.run
 
     def record(args, global_args):
-        received.append((args.profile, global_args["profile"]))
+        received.append((args.profile, global_args["profile"], args.task, args.options))
         result = execute(args, global_args)
         assert result == "result"
         return result
 
     monkeypatch.setattr(command, "run", record)
-    dispatch(["run", "sample.pot", "--profile", "local"])
-    assert received == [("local", False)]
+    # The actual dispatcher must merge trailing positional overrides after flags.
+    dispatch(["run", "sample.pot", "--profile", "local", "--task", "SCF", "NKTAB=7"])
+    assert received == [("local", False, "SCF", ["NKTAB=7"])]
     assert calls[0] == ("profile", "local")
     assert calls[1][0] == "calculate"
     assert "project" not in calls[1][1]
+    assert calls[1][1]["options"] == {"NKTAB": 7}
