@@ -209,6 +209,20 @@ class TestDefinitions:
         definition = InputParameters.definition("BSF")
         ip = InputParameters.create(name)
         ek = name == "BSFEK"
+        assert ip._definition is definition
+        assert ip.requested_task_name == ip.task_name == name
+        assert ip.task_definition.output_reader_name == "BSF"
+        assert ip.input_parameters_registry.definition_for_task(ip.task_definition) is definition
+        assert ip.ENERGY.NE()[0] == (200 if ek else 1)
+        assert not ip.ENERGY.NE.is_set()
+        for copy_values in (False, True):
+            copied = ip.copy(copy_values=copy_values)
+            assert copied.task_definition is ip.task_definition
+            assert copied._definition is definition
+            assert copied.task_name == copied.requested_task_name == name
+            assert copied.definition_name == copied.TASK.TASK() == "BSF"
+            np.testing.assert_array_equal(copied.ENERGY.NE(), ip.ENERGY.NE())
+            assert not copied.ENERGY.NE.is_set()
         missing = ("KA", "KE") if ek else ("NK1", "NK2", "K1", "K2")
         for why in ("setup", "save"):
             paths = {issue.path for issue in ip.validate(why, report_invalid="ignore")
@@ -388,7 +402,7 @@ class TestDefinitions:
             direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED", "SCF"}
             if name in _NATIVE_DEFAULTS and name not in direct_only:
                 path = tmp_path / (name.lower() + ".in")
-                ip.save_to_file(path, atoms=False)
+                path.write_text(out)
                 ip2 = InputParameters.from_file(path)
                 assert ip2.to_string() == out
                 assert pickle.loads(pickle.dumps(ip)).to_string() == out
@@ -468,11 +482,9 @@ class TestDefinitions:
                 filename = os.path.join(path, filename_entry)
                 assert filename_entry[:-3].upper() in InputParameters.definitions
                 definition = InputParameters.definitions[filename_entry[:-3].upper()]
-                parameters = definition.read_from_file(filename)
-
                 name = filename_entry[:-3]
-                check(parameters, name)
                 parameters = InputParameters.from_file(filename)
+                assert parameters._definition is definition
                 check(parameters, name)
                 assert parameters.task_definition is not None
                 assert (

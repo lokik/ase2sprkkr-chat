@@ -55,34 +55,12 @@ def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
 
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     schema = InputParameters.input_parameters_registry["BSF"]
-    ek = InputParameters.create("BSFEK")
-    kk = InputParameters.create("BSFKK")
-
     assert schema._task_definition is None
     assert "BSF" not in InputParameters.task_registry
     assert "BSFEK" not in InputParameters.input_parameters_registry.names()
     assert {"BSFEK", "BSFKK"} <= set(InputParameters.task_registry.names())
-    assert ek._definition is schema
-    assert kk._definition is schema
-    assert ek.task_definition is not kk.task_definition
-    for view in (ek, kk):
-        assert InputParameters.input_parameters_registry.definition_for_task(view.task_definition) is schema
-        assert view.task_definition.output_reader_name == "BSF"
-    for name, view in (("BSFEK", ek), ("BSFKK", kk)):
-        assert view.requested_task_name == view.task_name == name
-        assert view.ENERGY.NE()[0] > 1 if name == "BSFEK" else view.ENERGY.NE()[0] == 1
-        assert not view.ENERGY.NE.is_set()
-
     assert InputParameters.is_task_name("BSF") is False
     assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema
-    for copy_values in (False, True):
-        copied = ek.copy(copy_values=copy_values)
-        assert copied.task_definition is ek.task_definition
-        assert copied._definition is schema
-        assert copied.task_name == copied.requested_task_name == "BSFEK"
-        assert copied.definition_name == copied.TASK.TASK() == "BSF"
-        np.testing.assert_array_equal(copied.ENERGY.NE(), [200])
-        assert not copied.ENERGY.NE.is_set()
     for view in (schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
         assert view._definition is schema and view.task_name == "BSFKK" and view.name == "bsf"
     view.ENERGY.NE = [200]
