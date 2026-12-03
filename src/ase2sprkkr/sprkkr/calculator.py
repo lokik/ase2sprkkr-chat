@@ -42,10 +42,9 @@ class SPRKKR(BaseCalculator):
     concrete files and resources, so execution no longer depends on subsequent
     changes to those physical objects.
 
-    A calculator instance is not intended to be prepared concurrently from
-    multiple threads because filename-template counters and physical
-    preprocessing are mutable state. Prepared runners themselves own independent
-    resources and may run concurrently.
+    Concurrent preparation on one calculator or on shared physical objects
+    requires caller synchronization. No implicit physical copies are made.
+    Prepared runners own independent resources and may run concurrently.
     """
 
     implemented_properties = ["energy"]
