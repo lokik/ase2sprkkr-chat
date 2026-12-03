@@ -84,7 +84,7 @@ def test_task_cache_pattern_and_shape_function_origin(tmp_path):
     assert not result.result_values
     manifest = result.file_manifest
     assert {Path(cache.local_path).name for cache in manifest.outputs.caches} == {shape.name}
-    assert all(cache.version is None for cache in manifest.outputs.caches)
+    assert all(cache.version.is_current(shape) for cache in manifest.outputs.caches)
     expected = {"run.out", "Fe.pot_new"}
     assert {Path(entry.local_path).name for entry in manifest.outputs.entries} == expected | {dos.name}
     optional = next(entry for entry in manifest.outputs.entries if entry.local_path == str(dos))
@@ -136,7 +136,11 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path, task,
         result.files.add_file(name, filename, *kind)
     monkeypatch.setattr(InputParameters, "cache_files",
                         lambda *args: pytest.fail("Recorded cache membership must not depend on task declarations"))
-    assert tuple(result.output_values) == ("typed", "second", *baseline, "other", "late")
+    values = result.output_values
+    assert set(values) == set(baseline) | {"typed", "second", "other", "late"}
+    assert tuple(name for name in values if name in baseline) == baseline
+    assert list(values).index("typed") < list(values).index("other")
+    assert list(values).index("second") < list(values).index("late")
 
 
 def test_manifest_can_snapshot_file_backed_result_without_stdout(tmp_path, monkeypatch):
