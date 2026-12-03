@@ -236,6 +236,12 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     ip.load_preset("input_parameters:bsf.common", store=store)
     assert ip.task_name == ip.requested_task_name == "BSFEK"
     assert ip.TAU.NKTAB() == 542 and int(np.asarray(ip.ENERGY.NE()).flat[0]) > 1
+    ip.ENERGY.NE.set([280])
+    with pytest.raises(ValueError, match="specific task"):
+        ip.save_preset("input_parameters:bsf.invalid", store=store)
+    assert not (tmp_path / "input_parameters" / "bsf" / "invalid.yaml").exists()
+    with pytest.raises(ValueError, match="Cannot save"):
+        ip.save_preset("task:bsfkk.invalid", store=store)
 
     common = store.resolve("input_parameters:bsf.common")
     common.write_text("version: 1\nparameters: {ENERGY: {NE: [300]}}\n")
@@ -268,17 +274,6 @@ def test_task_preset_switches_effective_task_only_on_allowed_replace(tmp_path, m
         assert ip.requested_task_name == before
         assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
     assert ip.CONTROL.POTFIL() == "keep.pot"
-
-
-def test_neutral_scope_rejects_task_selecting_values(tmp_path):
-    store = PresetStore(tmp_path)
-    ek = InputParameters.for_task("BSFEK")
-    ek.ENERGY.NE.set([280])
-    with pytest.raises(ValueError, match="specific task"):
-        ek.save_preset("input_parameters:bsf.invalid", store=store)
-    assert not (tmp_path / "input_parameters" / "bsf" / "invalid.yaml").exists()
-    with pytest.raises(ValueError, match="Cannot save"):
-        ek.save_preset("task:bsfkk.invalid", store=store)
 
 
 def test_jxc_dmi_colliding_name_requires_explicit_scope(tmp_path):

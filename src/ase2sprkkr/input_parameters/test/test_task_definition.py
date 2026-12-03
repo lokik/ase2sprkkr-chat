@@ -112,33 +112,22 @@ def test_task_definition_is_an_immutable_value_object():
         first.output_reader_name = "BSF"
 
 
-def test_optional_file_template_retains_metadata(tmp_path):
-    task = TaskDefinition(
-        "SCF",
-        input_files=(TaskFile("aux.dat", optional=True),),
-        output_files=(TaskFile("{dataset}_optional-*.dat", optional=True),),
-    )
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.DATASET = "Fe"
-    registry = InputParameters.input_parameters_registry
-    for kind in ("input", "output"):
-        resolved = registry._resolve_file_templates(
-            parameters, str(tmp_path), getattr(task, f"{kind}_files")
-        )
-        assert len(resolved) == 1
-        assert resolved[0].optional is True
-    assert task.input_files[0].optional is True
-
-
 @pytest.mark.parametrize("kind", ("input", "output", "cache"))
-def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind):
+def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind, tmp_path):
     from dataclasses import fields
     field = f"{kind}_files"
-    file = TaskFile("{dataset}.dos", type="DOS", info="DOS", optional=True)
+    template = "{dataset}_optional-*.dat" if kind == "output" else "{dataset}.dos"
+    file = TaskFile(template, type="DOS", info="DOS", optional=True)
     task = TaskDefinition("SCF", **{field: (Path("input.dat"), file)})
     declarations = getattr(task, f"{kind}_files")
     assert declarations == (TaskFile("input.dat"), file)
     assert declarations[1] is file
+    parameters = InputParameters.create("SCF")
+    parameters.CONTROL.DATASET = "Fe"
+    resolved = parameters.input_parameters_registry._resolve_file_templates(parameters, str(tmp_path), declarations)
+    assert len(resolved) == 2 and resolved[1].optional
+    assert resolved[1].pathname == str(tmp_path / template.format(dataset="Fe"))
+    assert resolved[1].type == file.type and resolved[1].info == file.info
     assert file != file.pathname
     assert task != replace(task, **{field: (declarations[0], replace(file, optional=False))})
     assert f"{kind}_files" in {f.name for f in fields(task)}

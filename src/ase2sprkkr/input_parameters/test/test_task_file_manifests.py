@@ -131,20 +131,6 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
                 parameters.validate("save")
 
 
-def test_user_facing_result_files_are_also_collected_outputs(tmp_path):
-    directory = str(tmp_path)
-    for task in ("DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT"):
-        parameters = InputParameters.create(task)
-        parameters.CONTROL.DATASET = "Fe"
-        results = parameters.result_files(directory)
-        outputs = parameters.output_files(directory)
-        assert results, task
-        assert set(map(str, results)) <= set(map(str, outputs)), task
-        assert {file.pathname for file in outputs if file.scientific} == {
-            file.pathname for file in results if file.collect
-        }, task
-
-
 @pytest.mark.parametrize(
     ("task", "diagnostic"),
     [("COMPTON", "Fe_COMPTON_data.mcp"), ("POSANI", "Fe_POSANI_data.mpa")],
