@@ -82,18 +82,12 @@ class SpecResult(ArpesResult):
 
     @property
     def spectral_data(self) -> np.ndarray:
-        """Convenience array from the unique spectrum or legacy text log."""
+        """Array from native SPLOUT or a unique registered spectral file."""
         if (spectrum := self.spleed_intensity) is not None:
             return spectrum.RAW_DATA()
-        spectra = self.spectra
-        if len(spectra) > 1:
+        if len(self._spectral_files()) > 1:
             raise ValueError("Multiple spectral files; select one from result.spectra")
-        if spectra:
-            return spectra[0].RAW_DATA()
-        if self._file_content is not None or (
-                self.output_file is not None and os.path.isfile(self.path_to("output"))):
-            return SpecOutputParser.parse_inline_spectral_data(self._get_file_content())
-        return np.array([])
+        return self.spectra[0].RAW_DATA() if self.spectra else np.array([])
 
     @cached_property
     def potential_barrier(self) -> Dict[str, float]:
@@ -209,28 +203,6 @@ class SpecOutputParser(DefaultOutputParser):
                 break
         return SpleedIntensity(rows) if rows else None
 
-    @staticmethod
-    def parse_inline_spectral_data(content):
-        """Read legacy photoemission diagnostic rows from a text-only log."""
-        marker = re.search(r"stookes-vector\s+of the photonfield", content)
-        if marker is None:
-            return np.array([])
-        rows = []
-        for line in content[marker.end():].splitlines():
-            try:
-                values = [
-                    float(item.replace("D", "E").replace("d", "e"))
-                    for item in line.split()
-                ]
-            except ValueError:
-                if rows and line.strip():
-                    break
-                continue
-            if values:
-                if rows and len(values) != len(rows[0]):
-                    break
-                rows.append(values)
-        return np.asarray(rows) if rows else np.array([])
 
 class SpleedDiagram:
     """Select the first native diagram, independently of storage and INFO events."""
