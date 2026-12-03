@@ -213,7 +213,8 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     native = native.replace(_section("CORE STATES"), _block("VECTOR-POTENTIAL", 9,
                             "LOPT      2", " 1.0 2.0 3.0", " 4.0 5.0 6.0")
                             + "\n" + _section("CORE STATES"))
-    native = native.replace("1   0.0  0.0  0.0", "1   0.2  0.0  0.0")
+    native = native.replace("FQZ\n         1   0.0  0.0  0.0",
+                            "FQZ\n         1   0.2  0.0  0.0")
     if fullpot:
         native = native.replace("FULLPOT   F", "FULLPOT   T")
         native = native.replace(
