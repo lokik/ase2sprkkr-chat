@@ -28,7 +28,7 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
             typ.lopt = block.LOPT()
         if self.name == "VECTOR-POTENTIAL":
             data = block.DATA()
-            typ.vector_potential = data if data is not None and data.size else None
+            typ.vector_potential = data if typ.lopt > 0 else None
             if typ.lopt > 0 and typ.vector_potential is None:
                 raise ValueError("Missing Brooks vector potential")
         elif self.name == "VECPOT-BREITINT":

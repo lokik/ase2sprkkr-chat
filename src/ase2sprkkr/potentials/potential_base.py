@@ -226,7 +226,10 @@ class Potential(ConfigurationFile):
         self.make_complete()
         if atoms is not False:
             if self._can_update_atoms():
-                self.atoms = self.update_atoms(atoms)
+                result = self.update_atoms(atoms)
+                self.atoms = result
+                if not result.has_potential():
+                    result._potential = self
             elif atoms is not None:
                 raise ValueError("An embedded potential needs its host to reconstruct atoms")
 
@@ -269,9 +272,9 @@ class Potential(ConfigurationFile):
             apply(section)
         if attach:
             self.atoms = atoms
+            if not atoms.has_potential():
+                atoms._potential = self
         self.make_complete()
-        if not atoms.has_potential():
-            atoms._potential = self
         return atoms
 
     def _prepare_write_io(self, atoms, io_data):

@@ -144,10 +144,10 @@ def _definition():
         "HEADER",
         [
             Separator(),
-            V("HEADER", line_string, "SPR-KKR cluster potential"),
+            V("HEADER", line_string, "SPR-KKR cluster dataset created by ASE2SPRKKR"),
             Separator(),
             V("TITLE", line_string, "Embedded cluster"),
-            V("SYSTEM", line_string, "Cluster in a reference host"),
+            V("SYSTEM", line_string, "Embedded cluster in a host potential"),
         ],
         name_in_grammar=False,
     )

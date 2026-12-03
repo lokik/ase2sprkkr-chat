@@ -150,6 +150,9 @@ def test_common_potential_conversion_contract(embedded):
     assert other.atoms is atoms and atoms.potential is potential
     assert atoms.sites[0].atomic_type(0).potential.raw_value[0, 0] == original
     assert other.update_atoms() is atoms
+    unrelated = atoms.copy()
+    assert other.update_atoms(unrelated) is unrelated
+    assert other.atoms is atoms and unrelated.potential.atoms is unrelated
     other.read_from_file(path, atoms=atoms)
     assert other.atoms is atoms and atoms.potential is potential
 
