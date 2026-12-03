@@ -101,28 +101,12 @@ class SpecResult(ArpesResult):
         values = {}
         content = self._get_file_content()
 
-        # Parse potential barrier parameters
-        ibar_match = re.search(r"#\s*ibar:\s*(\d+)", content)
-        if ibar_match:
-            values["ibar"] = int(ibar_match.group(1))
-
-        epsx_match = re.search(r"#\s*epsx:\s*([\d.E+-]+)", content)
-        if epsx_match:
-            values["epsx"] = float(epsx_match.group(1))
-
-        # Parse zparup and zpardn (these appear to be arrays)
-        zpar_match = re.search(r"#\s*zparup:\s*([\d.E+-]+)\s+([\d.E+-]+)\s+([\d.E+-]+)", content)
-        if zpar_match:
-            values["zparup"] = [float(x) for x in zpar_match.groups()]
-
-        zpardn_match = re.search(r"#\s*zpardn:\s*([\d.E+-]+)\s+([\d.E+-]+)\s+([\d.E+-]+)", content)
-        if zpardn_match:
-            values["zpardn"] = [float(x) for x in zpardn_match.groups()]
-
-        # Parse bparp
-        bparp_match = re.search(r"#\s*bparp:\s*([\d.E+-]+)\s+([\d.E+-]+)\s+([\d.E+-]+)", content)
-        if bparp_match:
-            values["bparp"] = [float(x) for x in bparp_match.groups()]
+        for name, pattern, convert in (("ibar", r"\d+", int), ("epsx", r"[\d.E+-]+", float)):
+            if match := re.search(rf"#\s*{name}:\s*({pattern})", content):
+                values[name] = convert(match.group(1))
+        for name in ("zparup", "zpardn", "bparp"):
+            if match := re.search(rf"#\s*{name}:\s*([\d.E+-]+)\s+([\d.E+-]+)\s+([\d.E+-]+)", content):
+                values[name] = [float(x) for x in match.groups()]
 
         return values
 
