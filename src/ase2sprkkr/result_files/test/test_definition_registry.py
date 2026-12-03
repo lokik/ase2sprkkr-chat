@@ -79,7 +79,7 @@ def test_nonseekable_stream_requires_unique_candidate(monkeypatch, ambiguous):
 
 
 def test_task_file_help_uses_native_format_help_or_explicit_override():
-    from kkrunner.files.task_file import TaskFile
+    from ase2sprkkr.input_parameters.task_file import TaskFile
     from ase2sprkkr.result_files.definition_registry import result_file_definition_registry
 
     registry = result_file_definition_registry

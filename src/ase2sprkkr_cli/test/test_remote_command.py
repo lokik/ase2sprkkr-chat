@@ -136,8 +136,7 @@ def test_follow_uses_manager_observation_and_filters(monkeypatch, capsys, info):
 
 
 def test_follow_raw_has_framing(monkeypatch):
-    import asyncio
-    from kkrunner.remote.stream import read_stream_frames
+    from kkrunner.remote.stream import FrameDecoder
     capture = io.BytesIO()
     proxy = SimpleNamespace(buffer=capture, write=lambda *args: None, flush=lambda: None)
     monkeypatch.setattr(remote.sys, "stdout", proxy)
@@ -151,15 +150,11 @@ def test_follow_raw_has_framing(monkeypatch):
     monkeypatch.setattr(observation, "follow_record", following)
     monkeypatch.setattr(remote, "_manager_and_record", lambda run: (None, _record()))
     remote.run(_parse("follow", "run-123", "--raw"), None)
-    async def frames():
-        reader = asyncio.StreamReader()
-        reader.feed_data(capture.getvalue())
-        reader.feed_eof()
-        return [frame async for frame in read_stream_frames(reader)]
-
-    assert asyncio.run(frames()) == [
-        ("out", b"raw"), ("err", b"error"), ("terminal", {"state": "finished"}),
+    decoder = FrameDecoder(None)
+    assert list(decoder.feed(capture.getvalue())) == [
+        ("out", None, b"raw"), ("err", None, b"error"), ("terminal", 0, {"state": "finished"}),
     ]
+    decoder.finish()
 
 
 def test_cancel_persisted_and_direct(monkeypatch, capsys):
