@@ -50,6 +50,9 @@ def test_primitive_bcc_preserves_uninitialized_source(symmetry):
         original.positions[0, 0] += 0.1
         with pytest.raises(SymmetryError, match="Geometry changed"):
             analysis.find_primitive(original)
+        original.pbc = (True, True, False)
+        with pytest.raises(SymmetryError, match="periodic"):
+            analyze_symmetry(original)
 
 
 def test_occupation_copy_independence():
@@ -111,11 +114,18 @@ def test_ase_array_policies_are_explicit():
     assert list(equal.arrays["custom"]) == [7.0]
 
 
-def test_idealize_warns_for_electronic_data_only_when_geometry_changes():
-    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87), symmetry=False)
-    atom_type = atoms.sites[0].site_type.atomic_type(0)
+def test_radial_potential_survives_cell_conversion_and_idealization():
+    atoms = SPRKKRAtoms(bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True)
+    source_type = atoms.sites[0].site_type
+    atom_type = source_type.atomic_type(0)
     atom_type.potential = np.ones((2, len(atom_type.mesh)))
     analysis = analyze_symmetry(atoms)
+    primitive = analysis.find_primitive(atoms)
+    target_type = primitive.sites[0].site_type
+    target_atomic = target_type.atomic_type(0)
+    assert target_type is not source_type and target_type.atoms is primitive
+    assert target_atomic.potential is not atom_type.potential
+    np.testing.assert_allclose(target_atomic.potential.raw_value, atom_type.potential.raw_value)
     from ...bindings.spglib import TransformedCell
     source = atoms
     fake = TransformedCell(
@@ -132,13 +142,6 @@ def test_idealize_warns_for_electronic_data_only_when_geometry_changes():
             warnings.simplefilter("always")
             analysis.idealize(atoms)
     assert not any("new SCF" in str(w.message) for w in caught)
-
-
-def test_nonperiodic_is_rejected():
-    atoms = bulk("Fe", "bcc", a=2.87)
-    atoms.pbc = (True, True, False)
-    with pytest.raises(SymmetryError, match="periodic"):
-        analyze_symmetry(atoms)
 
 
 def test_ase_equality_only_within_translation_classes():
@@ -190,39 +193,17 @@ def test_ase_array_policy_can_choose_initial_magmoms():
     assert result.get_initial_magnetic_moments()[0] in (2.0, -2.0)
 
 
-def test_primitive_conversion_copies_radial_potential_independently():
-    atoms = SPRKKRAtoms(
-        bulk("Fe", "bcc", a=2.87, cubic=True), symmetry=True,
-    )
-    source_type = atoms.sites[0].site_type
-    atype = source_type.atomic_type(0)
-    atype.potential = np.ones((2, len(atype.mesh)))
-
-    primitive = analyze_symmetry(atoms).find_primitive(atoms)
-    target_type = primitive.sites[0].site_type
-    target_atomic = target_type.atomic_type(0)
-    assert target_type is not source_type
-    assert target_type.atoms is primitive
-    assert target_atomic.potential is not atype.potential
-    np.testing.assert_allclose(
-        target_atomic.potential.raw_value,
-        atype.potential.raw_value,
-    )
-
-
 @pytest.mark.parametrize("structure, sheared", [("NaCl", False), ("C", False), ("C", True)])
 def test_real_spglib_primitive_and_conventional_with_shifted_origin(
     structure, sheared,
 ):
-    if structure == "NaCl":
-        atoms = bulk("NaCl", "rocksalt", a=5.64)
-    else:
-        atoms = bulk("C", "diamond", a=3.57)
+    nacl = structure == "NaCl"
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True) if nacl else bulk("C", "diamond", a=3.57)
     if sheared:
         cartesian = atoms.positions.copy()
         atoms.set_cell(np.array([[1, 1, 0], [0, 1, 0], [0, 0, 1]]) @ atoms.cell.array, scale_atoms=False)
         np.testing.assert_allclose(atoms.positions, cartesian)
-    atoms.set_array("local", np.array([7, 13]))
+    atoms.set_array("local", np.where(atoms.numbers == 11, 7, 13) if nacl else np.array([7, 13]))
     atoms.set_scaled_positions(atoms.get_scaled_positions() + [.173, .221, .091])
     analysis = analyze_symmetry(atoms)
     primitive = analysis.find_primitive(atoms)
@@ -231,7 +212,7 @@ def test_real_spglib_primitive_and_conventional_with_shifted_origin(
     np.testing.assert_array_equal(np.sort(conventional.arrays["local"]), [7] * 4 + [13] * 4)
     np.testing.assert_allclose(
         abs(np.linalg.det(primitive.cell)),
-        abs(np.linalg.det(atoms.cell)),
+        abs(np.linalg.det(atoms.cell)) / (4 if nacl else 1),
         rtol=1e-6,
     )
     np.testing.assert_allclose(
@@ -240,25 +221,19 @@ def test_real_spglib_primitive_and_conventional_with_shifted_origin(
         rtol=1e-6,
     )
 
+    if nacl:
+        import io
+        from ...potentials.potentials import Potential
 
-def test_potential_serialization_roundtrip_after_cell_conversion():
-    import io
-    from ...potentials.potentials import Potential
-
-    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
-    analysis = analyze_symmetry(atoms)
-    transformed = analysis.find_primitive(atoms)
-    assert analysis.dataset.number == 225
-    assert len(atoms) == 8 and len(transformed) == 2
-    assert set(transformed.get_chemical_symbols()) == {"Na", "Cl"}
-    buffer = io.StringIO()
-    Potential.from_atoms(transformed).save_to_file(buffer)
-    buffer.seek(0)
-    restored = Potential.from_file(buffer).atoms
-    assert len(restored) == 2
-    np.testing.assert_allclose(restored.cell, transformed.cell)
-    np.testing.assert_allclose(restored.positions, transformed.positions)
-    assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
+        assert analysis.dataset.number == 225
+        assert sorted(primitive.get_chemical_symbols()) == ["Cl", "Na"]
+        buffer = io.StringIO()
+        Potential.from_atoms(primitive).save_to_file(buffer)
+        buffer.seek(0)
+        restored = Potential.from_file(buffer).atoms
+        np.testing.assert_allclose(restored.cell, primitive.cell)
+        np.testing.assert_allclose(restored.positions, primitive.positions)
+        assert sorted(restored.get_chemical_symbols()) == ["Cl", "Na"]
 
 
 def test_declared_cif_symmetry_handles_legacy_and_modern_tags():
