@@ -29,6 +29,10 @@ def _copy_validator(_item, _values, _why):
     return None
 
 
+def _generated_one(section):
+    return 1
+
+
 def length_is_optional(option):
     """Require an input count whenever any of its source fields has a value."""
     return all(
@@ -182,9 +186,17 @@ def test_length():
                 ).copy(validators=(_copy_validator,)),
                 V("K1", gt.Array(int), is_optional=True),
                 V("K2", gt.Array(int), is_optional=True),
+                V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
+                GeneratedValueDefinition("GENERATED", _generated_one),
             ]
         }
     )
+    section_definition = definition["ENERGY"]
+    assert not VirtualDefinition("VIRTUAL").is_stored
+    assert definition.is_stored and section_definition.is_stored
+    assert section_definition["K1"].is_stored and section_definition["NK"].is_stored
+    assert not section_definition["NOT_STORED"].is_stored
+    assert not section_definition["GENERATED"].is_stored
     for restored in (definition.copy(), pickle.loads(pickle.dumps(definition)), definition):
         parameters = restored.create_object()
         parameters.ENERGY.set(K1=[1, 2, 3], K2=[2, 2, 3])
@@ -192,7 +204,9 @@ def test_length():
         assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
         with pytest.raises(DataValidityError):
             parameters.ENERGY.NK = 7
-    parsed = definition.read_from_string(parameters.to_string())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DataValidityError)
+        parsed = definition.read_from_string(parameters.to_string())
     assert parsed.ENERGY.NK() == 3
 
     for sources in ("K1=1 2 3", "K2=2 2 3", "K1=1 2 3 K2=2 2 3"):
@@ -351,40 +365,6 @@ def test_option_result_state_survives_rollback_and_pickle():
     option.set(5)
     assert option.result == 5
     assert option.default_value == 1
-
-
-def test_definition_storage_metadata():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("VALUES", gt.Array(int), is_optional=True),
-                V(
-                    "NVALUES", Length("VALUES"),
-                    is_optional=length_is_optional, is_required=False,
-                ),
-                V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
-                GeneratedValueDefinition("GENERATED", lambda section: 1),
-            ]
-        }
-    )
-
-    assert not VirtualDefinition("VIRTUAL").is_stored
-    assert definition.is_stored
-    assert definition["CONTROL"].is_stored
-    assert definition["CONTROL"]["VALUES"].is_stored
-    assert definition["CONTROL"]["NVALUES"].is_stored
-    assert not definition["CONTROL"]["NOT_STORED"].is_stored
-    assert not definition["CONTROL"]["GENERATED"].is_stored
-
-    # Length is generated but explicitly stored; other generated/non-stored
-    # options must not be required by the input grammar.
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DataValidityError)
-        parsed = definition.read_from_string("CONTROL VALUES=1 2 3 NVALUES=3")
-    assert parsed.CONTROL.NVALUES() == 3
-
-    with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
-        definition.read_from_string("CONTROL VALUES=1 2 3")
 
 
 def test_parse_validation_sees_keyword_assignments():

@@ -251,32 +251,6 @@ def test_container_clear_skips_generated_setters():
     assert generated_clears == [None]
 
 
-def test_repeated_clear_is_validated_and_rolled_back():
-    def reject_empty(_root, values, _why):
-        if len(values["ROWS"]) == 0:
-            return DataValidityError("empty rows rejected")
-
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "ROWS",
-                [V("VALUE", 1)],
-                is_repeated=True,
-            )
-        ],
-        validators=reject_empty,
-    )
-    parameters = definition.create_object()
-    assert parameters.ROWS.as_dict(False) is None
-    parameters.ROWS.set([{"VALUE": 2}])
-
-    with pytest.raises(DataValidityError, match="empty rows rejected"):
-        parameters.ROWS.clear()
-
-    assert len(parameters.ROWS) == 1
-    assert parameters.ROWS[0].VALUE() == 2
-
-
 def test_unconditional_required_values_are_save_time_completeness_checks():
     disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
     disabled.condition = lambda _definition, _container: False
@@ -294,23 +268,7 @@ def test_unconditional_required_values_are_save_time_completeness_checks():
     parameters.validate("save")
 
 
-def test_repeated_and_generated_sets_are_transactional():
-    repeated = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "ROWS",
-                [V("VALUE", 0)],
-                is_repeated=True,
-                validators=repeated_validator_reject_two,
-            )
-        ]
-    ).create_object()
-    repeated.ROWS.set([{"VALUE": 1}])
-    for set_rows in (repeated.ROWS.set, lambda rows: repeated.set(ROWS=rows)):
-        with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
-            set_rows([{"VALUE": 2}])
-        assert repeated.ROWS[0].VALUE() == 1
-
+def test_generated_sets_are_transactional():
     generated = cd.InputParametersDefinition.definition_from_dict(
         {
             "CONTROL": [
@@ -352,6 +310,15 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
     def snapshot():
         return [(rows[i].VALUE(), rows[i].OTHER()) for i in rows]
 
+    assert rows.as_dict(False) is None
+    if not dictionary:
+        rows._definition.validators = (repeated_validator_reject_two,)
+        rows.set([{"VALUE": 1}])
+        for setter in (rows.set, lambda entries: parameters.set(ROWS=entries)):
+            with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
+                setter([{"VALUE": 2}])
+            assert snapshot() == [(1, 0)]
+        rows._definition.validators = ()
     rows.set(values(initial))
     rows.set(values(update))
     assert snapshot() == [(3, 0)]
@@ -362,7 +329,16 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
         value.validate_parsed = validate_parsed
     rows.set(values(update), merge=True, **({} if dictionary else {"validation_reason": "parse"}))
     assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
-    if dictionary:
+    if not dictionary:
+        def reject_empty(_root, values, _why):
+            if len(values["ROWS"]) == 0:
+                return DataValidityError("empty rows rejected")
+
+        parameters._definition.validators = (reject_empty,)
+        with pytest.raises(DataValidityError, match="empty rows rejected"):
+            rows.clear()
+        assert snapshot() == [(1, 10), (2, 0), (3, 0)]
+    else:
         assert list(rows) == [1, 2]
         rows._definition.validators = (repeated_validator_reject_two,)
         with pytest.raises(DataValidityError, match="repeated VALUE must not be two"):
