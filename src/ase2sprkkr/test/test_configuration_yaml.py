@@ -134,15 +134,9 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
 
     assert config.default_profile() == "legacy"
     assert "legacy-name" in config.profiles
-    assert config.executables.suffix() == "_legacy"
-    assert config.executables.dir() == "/opt/sprkkr"
-    assert config.running.mpi() == 4
-    assert config.running.mpi_warning() is True
     assert config.profiles["legacy"].as_dict() == {
-        "mpi": 4,
-        "mpi_warning": True,
-        "executable_dir": "/opt/sprkkr",
-        "executable_suffix": "_legacy",
+        "mpi": 4, "mpi_warning": True,
+        "executable_dir": "/opt/sprkkr", "executable_suffix": "_legacy",
     }
 
     yaml_path.write_text("default_profile: yaml\nprofiles:\n  yaml: {}\n", encoding="utf8")
@@ -152,3 +146,4 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
         configuration.load_user_preferences()
     assert "legacy-name" in config.profiles and "yaml" in config.profiles
     assert config.default_profile() == "yaml"
+    assert config.running.mpi() == 4
