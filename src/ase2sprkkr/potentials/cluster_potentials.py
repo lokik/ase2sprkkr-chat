@@ -204,26 +204,29 @@ class EmbeddedPotential(Potential):
                 raise ValueError("Each embedded site needs at least one atomic type")
             occupations.append(components)
 
-        complete_radial = all(t.has_converged_data() for t in types)
-        any_radial = any(
-            t.potential is not None or t.charge is not None or t.moments is not None
-            for t in types
-        )
         if scf_status is None:
-            scf_status = atoms.info.get("sprkkr_embedding_scf_status")
-        if scf_status is None:
-            if any_radial and not complete_radial:
-                raise ValueError(
-                    "Partial radial data cannot be serialized implicitly; "
-                    "use scf_status='START' to intentionally discard them"
-                )
-            scf_status = "ITERATING" if complete_radial else "START"
-        scf_status = str(scf_status).upper()
-        if scf_status not in ("START", "ITERATING", "CONVERGED"):
-            raise ValueError(f"Unsupported cluster SCFSTATUS {scf_status!r}")
+            attached = atoms.potential if atoms.has_potential() else None
+            scf_status = (attached.SCF_INFO.SCFSTATUS() if isinstance(attached, EmbeddedPotential)
+                          else atoms.info.get("sprkkr_embedding_scf_status"))
+        if scf_status is not None:
+            scf_status = str(scf_status).upper()
+            if scf_status not in ("START", "ITERATING", "CONVERGED"):
+                raise ValueError(f"Unsupported cluster SCFSTATUS {scf_status!r}")
+        if scf_status != "START":
+            complete = all(t.has_converged_data() for t in types)
+            if scf_status is None:
+                if not complete and any(
+                    t.potential is not None or t.charge is not None or t.moments is not None
+                    for t in types
+                ):
+                    raise ValueError(
+                        "Partial radial data cannot be serialized implicitly; "
+                        "use scf_status='START' to intentionally discard them"
+                    )
+                scf_status = "ITERATING" if complete else "START"
+            elif not complete:
+                raise ValueError("Writing an iterating/converged CLUPOT requires complete radial data")
         with_radial = scf_status != "START"
-        if with_radial and not complete_radial:
-            raise ValueError("Writing an iterating/converged CLUPOT requires complete radial data")
 
         shifted = any(np.linalg.norm(site.embedding.displacement) > 1e-10 for site in atoms.sites)
         mesh_ids = []
@@ -555,7 +558,6 @@ class EmbeddedPotential(Potential):
             row = directions[number]
             site.magnetisation = np.array((row["QMTET"], row["QMPHI"]))
 
-        atoms.info["sprkkr_embedding_scf_status"] = self.SCF_INFO.SCFSTATUS()
         atoms._potential = self
         self._atoms = atoms
         return atoms
