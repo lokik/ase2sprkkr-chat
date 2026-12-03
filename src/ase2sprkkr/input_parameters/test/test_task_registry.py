@@ -81,7 +81,7 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
         assert view.task_definition.output_reader_name == "BSF"
     for name, view in (("BSFEK", ek), ("BSFKK", kk)):
         assert view.requested_task_name == view.task_name == name
-        assert (view.ENERGY.NE()[0] > 1) == (name == "BSFEK")
+        assert view.ENERGY.NE()[0] > 1 if name == "BSFEK" else view.ENERGY.NE()[0] == 1
         assert not view.ENERGY.NE.is_set()
 
     assert InputParameters.is_task_name("BSF") is False

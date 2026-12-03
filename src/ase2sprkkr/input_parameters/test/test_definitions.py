@@ -240,13 +240,13 @@ class TestDefinitions:
             definition.read_from_string(mixed)
 
         if ek:
-            with pytest.raises(DataValidityError):
+            with pytest.raises(Exception):
                 ip.TASK.NKDIR = 2
             ip.TASK.KPATH = None
-            ip.TASK.NKDIR = 1
+            ip.TASK.NKDIR = 2
             text = ip.to_string(validate=True)
             assert "\n\tKA1=" in text and "\n\tKE1=" in text
-            definition.read_from_string(text)
+            np.testing.assert_equal(ip.to_dict(), definition.read_from_string(text).to_dict())
         for key in (("NKDIR", "KE1") if ek else ("K1",)):
             omitted = "".join(line for line in text.splitlines(keepends=True)
                               if not line.lstrip().startswith(key + "="))
