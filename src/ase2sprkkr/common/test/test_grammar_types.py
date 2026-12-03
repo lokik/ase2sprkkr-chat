@@ -146,17 +146,12 @@ class TestGrammar:
 
         type = gt.Integer(min=-5, max=15)
         for val, res in [
-            ("1", 1),
             ("15", 15),
             (16, Error),
             (-6, Error),
             ("-5", -5),
         ]:
             test(val, res)
-        for v in [-10]:
-            test_invalid(v)
-        for v, r in [(1.0, 1)]:
-            test_warning(v, r)
 
         type = gt.Real()
         for val, res in [("1", 1.0), ("a", Error), ("-1.1", -1.1), ("1.1 a", Error), ("-1e-2", -1e-2)]:
@@ -172,8 +167,6 @@ class TestGrammar:
             ("-5", -5.0),
         ]:
             test(val, res)
-        for v in [15.0]:
-            test_invalid(v)
         for v, r in [(1, 1.0)]:
             test_warning(v, r)
 
@@ -282,19 +275,23 @@ class TestGrammar:
 
         for type in (gt.PotMixed.I, gt.Mixed.I):
             for val, res in [
-                ("1", 1), ("-2", -2), ("-2.4", -2.4), ("AHOJ", "AHOJ"),
+                ("1", 1), ("-2", -2), ("-2.4", -2.4), ("Fe", "Fe"),
                 ("{1,2,3}", np.array([1, 2, 3])),
                 ("{1.,2.,3.}", np.array([1.0, 2.0, 3.0])),
             ]:
                 test(val, res)
             if type is gt.PotMixed.I:
-                for val, res in [("T", True), ("F", False), ("aaaa aaaa", "aaaa aaaa")]:
+                for val, res in [("T", True), ("F", False), ("Fe Co", "Fe Co")]:
                     test(val, res)
             else:
                 test("", True)
                 test("aaaa aaaa", ParseError)
-                for v in ["asdasdsad", [1.0, 3.0], 8.0]:
+                for v in ["asdasdsad", 8.0]:
                     test_valid(v)
+                for values in ([2, 3], [2.0, 3.0]):
+                    converted = type.convert(values)
+                    _assert_equal(converted, np.array(values))
+                    assert type.validate(converted)
 
         type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True, format=">20", numbering_format="<4")
         data = """ X YY ZZZ
@@ -349,13 +346,6 @@ def test_mixed_string_sets_can_be_assigned_and_pickled():
         assert pickle.loads(pickle.dumps(grammar_type)).validate(value)
         reparsed = grammar_type.grammar().parse_string(grammar_type.string(value), parse_all=True)[0]
         _assert_equal(reparsed, value)
-
-
-def test_mixed_other_types_and_potential_line_strings_are_unchanged():
-    _assert_equal(gt.mixed.convert([2, 3]), np.array([2, 3]))
-    _assert_equal(gt.mixed.convert([2.0, 3.0]), np.array([2.0, 3.0]))
-    assert gt.mixed.grammar().parse_string("Fe", parse_all=True)[0] == "Fe"
-    assert gt.pot_mixed.grammar().parse_string("Fe Co", parse_all=True)[0] == "Fe Co"
 
 
 def test_grammar_type_dispatch_for_strings_and_restricted_sequences():

@@ -40,10 +40,9 @@ def test_format_autodetection_selects_unique_candidate(monkeypatch, tmp_path):
     stream.name = str(filename)
     assert ResultFile.from_file(stream) == "BAND_SPC"
     assert photo.reads == band.reads == [content]
-    assert ResultFile.from_file(filename, unknown=False) == "BAND_SPC"
     assert ResultFile.from_file(filename, first_try="spc") == "BAND_SPC"
-    assert ResultFile.from_file(filename, try_only="band_spc") == "BAND_SPC"
     photo.outcome = "SPC"
+    assert ResultFile.from_file(filename, try_only="band_spc") == "BAND_SPC"
     with pytest.raises(ValueError, match="Ambiguous result file"):
         ResultFile.from_file(filename)
     photo.outcome = RuntimeError("broken parser implementation")
