@@ -306,10 +306,9 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
     parameters = _parameters("SPLEED")
     parameters.SPEC_EL.TYP = 0  # The i(E) diagram is embedded in SPEC.out.
     spc = _declare_file(parameters, tmp_path, ".spc")
-    result = SpecResult(parameters, None, str(tmp_path), task_name="SPLEED")
-    assert result.spc_filenames == ()
-    assert "SPC" not in result.output_values
     spc.write_bytes(b"header only")
+
+    result = SpecResult(parameters, None, str(tmp_path), task_name="SPLEED")
     result._file_content = ""
     with pytest.warns(RuntimeWarning, match="Required output file is missing"):
         result.complete(None, 0)

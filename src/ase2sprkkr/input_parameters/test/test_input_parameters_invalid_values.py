@@ -21,7 +21,6 @@ from ._test_callbacks import (
     repeated_validator_reject_two,
     required_in_mode_one,
     set_cross_section_generated,
-    validator_error_if_three,
 )
 
 V = cd.InputValueDefinition
