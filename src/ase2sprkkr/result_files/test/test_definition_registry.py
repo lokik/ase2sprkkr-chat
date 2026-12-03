@@ -76,18 +76,12 @@ def test_format_autodetection_selects_unique_candidate(monkeypatch, tmp_path, st
         assert ResultFile.from_file(filename, unknown=False) == "BAND_SPC"
         assert ResultFile.from_file(filename, first_try="spc") == "BAND_SPC"
         assert ResultFile.from_file(filename, try_only="band_spc") == "BAND_SPC"
-
-
-@pytest.mark.parametrize("broken", [False, True])
-def test_autodetection_does_not_hide_ambiguity_or_programmer_error(monkeypatch, tmp_path, broken):
-    filename = tmp_path / "example.spc"
-    filename.write_text("data")
-    photo = Candidate("SPC", RuntimeError("broken parser implementation") if broken else "SPC")
-    band = Candidate("BAND_SPC", "BAND_SPC")
-    install_candidates(monkeypatch, photo, band)
-    with pytest.raises(RuntimeError if broken else ValueError,
-                       match="broken parser implementation" if broken else "Ambiguous result file"):
-        ResultFile.from_file(filename)
+        photo.outcome = "SPC"
+        with pytest.raises(ValueError, match="Ambiguous result file"):
+            ResultFile.from_file(filename)
+        photo.outcome = RuntimeError("broken parser implementation")
+        with pytest.raises(RuntimeError, match="broken parser implementation"):
+            ResultFile.from_file(filename)
 
 
 class NonSeekable(io.StringIO):
@@ -117,26 +111,6 @@ def test_nonseekable_stream_requires_unique_candidate(monkeypatch, ambiguous):
     else:
         assert CustomResult.from_file(stream) == "data"
 
-
-def test_subclass_extension_hint_uses_own_readers(tmp_path):
-    path = tmp_path / "example.bsf"
-    path.write_text("custom content")
-    attempts = []
-
-    class Reader:
-        def __init__(self, name, extension):
-            self.name = name
-            self.extension = extension
-
-        def read_from_file(self, file, potential=None):
-            attempts.append(self.name)
-            return self.name
-
-    class CustomResult(ResultFile):
-        definitions = {"custom_dos": Reader("DOS", "dos"), "custom_bsf": Reader("BSF", "bsf")}
-
-    assert CustomResult.from_file(path, unknown=False) == "BSF"
-    assert attempts == ["BSF"]
 
 def test_task_file_help_uses_native_format_help_or_explicit_override():
     from kkrunner.files.task_file import TaskFile

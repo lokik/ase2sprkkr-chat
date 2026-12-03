@@ -274,8 +274,12 @@ def test_scalar_task_selector_and_registration_immutability_contract():
             schema.accepted_task_selectors()
 
 
+@pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
+@pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
+@pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
 def test_incomplete_explicit_ipd_accepts_missing_required_selector():
     from ...common.warnings import DataValidityError, DataValidityWarning
+    from ..task_definition import TaskMismatchError
     import warnings
     source = (_EXAMPLES / "arpes.in").read_text()
     incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
@@ -310,6 +314,29 @@ def test_incomplete_explicit_ipd_accepts_missing_required_selector():
                                            report_invalid="ignore")
     assert not any(issubclass(w.category, DataValidityWarning) for w in recorded)
     assert not parsed.TASK.TASK.is_set()
+
+
+    registry = InputParameters.input_parameters_registry
+    spleed = InputParameters.task_registry["SPLEED"]
+
+    # Strict parsing still requires the native task selector.
+    with pytest.raises(pp.ParseBaseException, match=r"Missing non-optional input item TASK.TASK"):
+        registry.read_for_task(spleed, io.StringIO(incomplete))
+
+    # Incomplete parsing is an explicit opt-in, with a diagnostic.
+    with pytest.warns(DataValidityWarning, match="TASK.TASK"):
+        parsed = registry.read_for_task(
+            spleed, io.StringIO(incomplete), allow_incomplete=True
+        )
+    assert parsed.task_name == "SPLEED"
+    assert parsed.requested_task_name == "SPLEED"
+    assert not parsed.TASK.TASK.is_set()
+
+    # An explicitly supplied, incompatible selector cannot be overridden.
+    with pytest.raises(TaskMismatchError):
+        registry.read_for_task(
+            spleed, io.StringIO(source), allow_incomplete=True
+        )
 
 
 def test_incomplete_parse_does_not_warn_on_failed_parse():

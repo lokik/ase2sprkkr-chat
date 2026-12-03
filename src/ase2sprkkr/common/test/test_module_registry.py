@@ -1,25 +1,15 @@
 from concurrent.futures import ThreadPoolExecutor
-import importlib
 import sys
 from threading import Barrier, Thread
 
 import pytest
+from .registry_helpers import package as _package
 
 from ..module_registry import (
     ModuleRegistry,
     RegistryDefinitionError,
     RegistryEntryNotFound,
 )
-
-
-def _package(tmp_path, monkeypatch, name, modules):
-    root = tmp_path / name
-    root.mkdir()
-    (root / "__init__.py").write_text("")
-    for module_name, source in modules.items():
-        (root / f"{module_name}.py").write_text(source)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    return importlib.import_module(name)
 
 
 def test_discovery_and_membership_do_not_import_modules(tmp_path, monkeypatch):

@@ -1,21 +1,11 @@
-import importlib
 import sys
 
 import pytest
+from ...common.test.registry_helpers import package as _reader_package
 
 from ...common.module_registry import RegistryDefinitionError
 from ..reader_registry import OutputReaderRegistry, reader_registry
 from ..readers.default import DefaultOutputReader
-
-
-def _reader_package(tmp_path, monkeypatch, name, modules):
-    root = tmp_path / name
-    root.mkdir()
-    (root / "__init__.py").write_text("")
-    for module_name, source in modules.items():
-        (root / f"{module_name}.py").write_text(source)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    return importlib.import_module(name)
 
 
 def test_missing_task_reader_uses_default_reader():

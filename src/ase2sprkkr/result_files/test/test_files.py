@@ -227,7 +227,10 @@ def test_result_file_parser_selection(
             return self.name
 
     class TestResult(ResultFile):
-        definitions = {name: Reader(name) for name in readers}
+        definitions = {
+            ('custom_' + name if filename == 'result.bsf' else name): Reader(name)
+            for name in readers
+        }
 
     assert TestResult.from_file(str(path), **options) == expected
     assert attempted == [
