@@ -101,21 +101,24 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     result.last_iteration = SimpleNamespace(energy=SimpleNamespace(EMIN=lambda: -0.35))
     calculator = result.new_task("JXC")
     potential.write_text("overwritten")
-    assert calculator.potential is not result.potential
-    assert calculator.atoms is not result.atoms
-    original_position = result.atoms.positions[0, 0]
-    calculator.atoms.positions[0, 0] += 1
-    assert result.atoms.positions[0, 0] == original_position
+    assert calculator.potential is result.potential
+    assert calculator.atoms is result.atoms
+    another = result.new_task("JXC")
+    assert another.potential is calculator.potential
+    assert another.input_parameters is not calculator.input_parameters
+    assert calculator.input_parameters.ENERGY.EMIN() == -0.35
+    calculator.input_parameters.ENERGY.EMIN = -0.5
+    assert another.input_parameters.ENERGY.EMIN() == -0.35
     del result.potential
     with pytest.raises(OSError, match="Result file"):
         result.new_task("JXC")
     assert calculator.input_parameters.task_definition.name == "JXC"
-    assert calculator.input_parameters.ENERGY.EMIN() == -0.35
 
 
 def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embedded_scf_result):
     """SCF output must not replace CLUPOT by the unchanged periodic host."""
     from ...potentials.cluster_potentials import ClusterPotential
+    from ...sprkkr.calculator import SPRKKR
     from ...sprkkr.executables import executables
 
     result = embedded_scf_result
@@ -123,6 +126,9 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
         CLUSTER_OUTPUT, None, [result], return_code=0
     )
     result.complete(error, return_code)
+    original = SPRKKR(input_parameters="JXC", directory=tmp_path)
+    original.results["energy"] = -999
+    result._calculator = original
     assert len(result.iterations) == 1 and result.converged
     assert [atom.IT() for atom in result.last_iteration.atomic_types.values()] == [3, 4, 5]
     assert result.last_iteration.energy.EMIN() == pytest.approx(-0.2)
@@ -139,8 +145,14 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert str(result.atoms.symbols) == "Fe3CoFe3"
     assert result.atoms.sites[0].embedding.cell_index == (-1, 0, 0)
-    assert result.calculator.potential is not result.potential
-    assert result.calculator.potential.host is not result.potential.host
+    assert result.calculator.potential is result.potential
+    assert result.calculator.directory == original.directory
+    assert result.calculator.profile is original.profile
+    assert result.calculator.input_parameters.task_name == "JXC"
+    assert result.calculator.input_parameters is not original.input_parameters
+    result.calculator.change_task("DOS")
+    assert original.input_parameters.task_name == "JXC"
+    assert result.calculator.results == {} and original.results == {"energy": -999}
 
     output_paths = {
         item.pathname for item in result.input_parameters.output_files(str(tmp_path))
@@ -149,9 +161,8 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert str(tmp_path / "host.pot_new") not in output_paths
 
     dos = result.new_task("DOS")
-    assert dos.potential is not result.potential
+    assert dos.potential is result.potential
     assert dos.potential.host is dos.atoms.embedding_host
-    assert dos.potential.host is not result.potential.host
     assert dos.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert dos.input_parameters.task_name == "DOS"
     prepared = dos.prepare(
@@ -324,8 +335,8 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     result.files.add_file("converged", potential)
 
     standalone = result.atoms
-    assert result.calculator.potential is not result.potential
-    assert str(result.calculator.atoms.symbols) == str(standalone.symbols)
+    assert result.calculator.potential is result.potential
+    assert result.calculator.atoms is standalone
     loader = ResultLoader()
     cached = result.get_atoms(loader=loader)
     assert str(cached.symbols) == str(standalone.symbols)

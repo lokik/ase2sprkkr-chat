@@ -293,19 +293,12 @@ class TaskResult:
             raise OSError(f"Result file is missing, overwritten, or not attributed: {path}")
         return fingerprint
 
-    def _continuation_potential(self):
-        """Detach mutable calculation state from the verified result."""
-        atoms = self.potential.atoms.copy()
-        potential = atoms.potential
-        if atoms.embedding_host is not None:
-            # Ordinary structure copies intentionally retain their external host.
-            atoms.embedding_host = potential.host.atoms.copy().potential
-            potential.host = atoms.embedding_host
-            potential.atoms = atoms
-        return potential
-
     def new_task(self, task):
-        """Create a fresh calculator for *task* using values from this result."""
+        """Create a calculator with independent task parameters and the shared result potential.
+
+        Physical state is shared, including atoms and any embedded host. Copy it
+        explicitly before independent structural or electronic edits.
+        """
         from ..input_parameters.task_definition import TaskDefinition
         from ..sprkkr.calculator import SPRKKR
 
@@ -320,7 +313,7 @@ class TaskResult:
             )
         )
         return SPRKKR(
-            potential=self._continuation_potential(),
+            potential=self.potential,
             input_parameters=parameters,
         )
 
