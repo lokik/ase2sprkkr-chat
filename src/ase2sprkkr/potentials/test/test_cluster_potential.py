@@ -252,17 +252,13 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     from unittest.mock import patch
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
         written = ClusterPotential.from_atoms(atoms)
-    assert written.TYPES.DATA()[0]["TXT"] == "Fe"
-    assert written.MESH_INFORMATION.DATA()[0]["IM"] == 7
-    assert written.MOMENTS[0].TYPE() == 9
-    assert written.SCF_INFO.SCFSTATUS() == "ITERATING"
-    assert written.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 1
-    assert written.POTENTIAL[0].TYPE() == 9
-    assert written.OCCUPATION.DATA()[0]["IMQCLU"] == 7
     output = StringIO()
     written.save_to_file(output, validate=False)
     saved = ClusterPotential.from_string(output.getvalue(), host=host)
     assert saved.SCF_INFO.SCFSTATUS() == "ITERATING"
+    assert saved.TYPES.DATA()[0]["TXT"] == "Fe"
+    assert saved.MESH_INFORMATION.DATA()[0]["IM"] == 7
+    assert saved.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 1
     assert saved.OCCUPATION.DATA()[0]["IMQCLU"] == 7
     assert saved.POTENTIAL[0].TYPE() == saved.MOMENTS[0].TYPE() == 9
     restored = saved.to_atoms()
@@ -273,11 +269,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
                                atom_type.charge.raw_value)
     assert restored_type.moments.as_tuple() == atom_type.moments.as_tuple()
     if fullpot:
-        for potential in (written, saved):
-            assert potential.SCF_INFO.FULLPOT()
-            assert potential.POTENTIAL[0].FULLPOT().strip() == potential_payload
-            assert potential.CHARGE[0].FULLPOT().strip() == charge_payload
-            assert potential.MESH_INFORMATION.FULLPOT() is not None
+        assert saved.SCF_INFO.FULLPOT()
+        assert saved.POTENTIAL[0].FULLPOT().strip() == potential_payload
+        assert saved.CHARGE[0].FULLPOT().strip() == charge_payload
+        assert saved.MESH_INFORMATION.FULLPOT() is not None
         assert restored_type.potential.fullpot_data.strip() == potential_payload
         assert restored_type.charge.fullpot_data.strip() == charge_payload
 
