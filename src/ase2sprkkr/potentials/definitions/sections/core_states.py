@@ -32,12 +32,24 @@ class CoreStatesData(GrammarType):
                             raise ValueError("Expected L ECORE heading")
                         blocks.append((int(number), ()))
                         continue
-                    states = []
-                    for _ in range(count):
-                        l, energy = next(lines)
-                        states.append((int(l), float(energy.upper().replace("D", "E"))))
-                    if next(lines) != ["=" * 79]:
+                    rows = []
+                    for row in lines:
+                        if row == ["=" * 79]:
+                            break
+                        l, energy = row
+                        rows.append((int(l), float(energy.upper().replace("D", "E"))))
+                    else:
+                        raise ValueError("Missing CORE STATES block separator")
+                    if (not count and rows) or (count and (not rows or len(rows) % count)):
                         raise ValueError("NCORE does not match the number of core states")
+                    # The native writer loops over spin first, then over levels.
+                    channels = [rows[i:i + count] for i in range(0, len(rows), count)] if count else []
+                    states = []
+                    for level in zip(*channels):
+                        l = level[0][0]
+                        if any(other_l != l for other_l, _ in level):
+                            raise ValueError("Inconsistent L across spin channels")
+                        states.append((l, tuple(energy for _, energy in level)))
                     blocks.append((int(number), tuple(states)))
                 return [tuple(blocks)]
             except (ValueError, StopIteration) as exc:
@@ -46,7 +58,7 @@ class CoreStatesData(GrammarType):
         return SectionString._grammar.copy().add_parse_action(parse)
 
     def convert(self, value):
-        return tuple((number, tuple(tuple(state) for state in states))
+        return tuple((int(number), tuple((int(l), tuple(energies)) for l, energies in states))
                      for number, states in value)
 
     def _validate(self, value, why="set"):
@@ -55,16 +67,21 @@ class CoreStatesData(GrammarType):
             if int(number) != number or number < 1 or number in numbers:
                 return "Invalid or duplicate CORE STATES TYPE"
             numbers.add(number)
-            for l, energy in states:
-                if int(l) != l or l < 0 or not math.isfinite(energy):
+            for l, energies in states:
+                if (int(l) != l or l < 0 or not energies
+                        or len(energies) != len(states[0][1])
+                        or not all(math.isfinite(energy) for energy in energies)):
                     return "Invalid core state (L, ECORE)"
         return True
 
     def _string(self, value):
         lines = []
         for number, states in value:
-            lines.extend((f"TYPE        {number:>8d}", f"NCORE       {len(states):>8d}", "    L     ECORE"))
-            lines.extend(f"{l:5d} {energy:22.14E}" for l, energy in states)
+            lines.extend((f"TYPE        {number:>8d}", f"NCORE       {len(states):>8d}"))
+            if states:
+                lines.append("    L     ECORE")
+                for spin in range(len(states[0][1])):
+                    lines.extend(f"{l:5d} {energies[spin]:22.14E}" for l, energies in states)
             lines.append("=" * 79)
         return "\n".join(lines)
 

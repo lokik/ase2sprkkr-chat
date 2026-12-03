@@ -333,7 +333,7 @@ n_semicore: {n_semicore}""")
 
     @property
     def core_states(self):
-        """Ordered (L, ECORE in Ry) pairs, or None when not supplied."""
+        """Ordered (L, energies per spin channel in Ry) pairs, or None."""
         return self._core_states
 
     @core_states.setter
@@ -342,10 +342,13 @@ n_semicore: {n_semicore}""")
             self._core_states = None
             return
         states = []
-        for l, energy in values:
-            if int(l) != l or l < 0 or not np.isfinite(energy):
+        for l, energies in values:
+            energies = tuple(float(energy) for energy in energies)
+            if int(l) != l or l < 0 or not energies or not all(np.isfinite(energies)):
                 raise ValueError("Invalid core state (L, ECORE)")
-            states.append((int(l), float(energy)))
+            if states and len(energies) != len(states[0][1]):
+                raise ValueError("Inconsistent number of core-state spin channels")
+            states.append((int(l), energies))
         self._core_states = tuple(states)
 
     def for_mesh(self, mesh):
@@ -388,7 +391,7 @@ n_semicore: {n_semicore}""")
             setattr(self, name, None)
         self._moments = None
         self.lopt = None
-        # Ordered (orbital angular momentum L, energy in Ry) core levels.
+        # Ordered (L, energies per spin channel in Ry) core levels.
         # None means absent; () means a present block with NCORE = 0.
         self.core_states = None
 
