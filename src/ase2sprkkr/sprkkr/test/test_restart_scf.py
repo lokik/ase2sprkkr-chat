@@ -20,18 +20,18 @@ def _converged_potential():
 ])
 def test_scf_status_serialization_follows_effective_task(tmp_path, task, override, status, expected, restart):
     potential = _converged_potential()
-    potential.SCF_INFO.SCFSTATUS = status
+    potential.atoms.sprkkr_scf["SCFSTATUS"] = status
     calculator = SPRKKR(potential=potential, directory=tmp_path, empty_spheres=False)
     if restart:
         with pytest.raises(ValueError, match="only valid for an SCF"):
             calculator.save_input(input_parameters="DOS", restart_scf=True)
-        assert potential.SCF_INFO.SCFSTATUS() == status
+        assert potential.atoms.sprkkr_scf["SCFSTATUS"] == status
     parameters, _, filename, _ = calculator.save_input(
         input_parameters=task, task=override, restart_scf=restart,
         input_file="task.inp", potential_file="task.pot", output_file=False,
     )
     assert parameters.task_name.upper() == (override or task)
-    assert potential.SCF_INFO.SCFSTATUS() == status
+    assert potential.atoms.sprkkr_scf["SCFSTATUS"] == status
     saved = Potential.from_file(filename)
     assert saved.SCF_INFO.SCFSTATUS() == expected
     if restart:
