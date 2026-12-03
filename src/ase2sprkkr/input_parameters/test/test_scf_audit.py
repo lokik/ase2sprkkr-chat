@@ -11,8 +11,7 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("option, expected", [("IQCNTR", 2), ("ITCNTR", 3)])
-def test_cluster_centre_object_references_are_written_as_native_numbers(option, expected):
+def test_cluster_centre_object_references_are_written_as_native_numbers():
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 
     atoms = SPRKKRAtoms(
@@ -20,21 +19,18 @@ def test_cluster_centre_object_references_are_written_as_native_numbers(option, 
         pbc=True, symmetry=False,
     )
     atoms.sites[0].occupation = {"Fe": 0.5, "Co": 0.5}
-    value = (atoms.sites[1] if option == "IQCNTR"
-             else atoms.sites[1].occupation.atomic_type("Ni"))
     p = parameters()
-    p.TAU[option].set(value)
-    with pytest.raises(ValueError, match="requires atoms"):
-        p.save_to_file(io.StringIO())
-    output = io.StringIO()
-    p.save_to_file(output, atoms)
-    parsed = p._definition.read_from_string(output.getvalue())
-    assert parsed.TAU[option]() == expected
-    # Replacing a reference with a numeric input must still work.
-    p.TAU[option].set(1)
-    output = io.StringIO()
-    p.save_to_file(output, atoms)
-    assert p._definition.read_from_string(output.getvalue()).TAU[option]() == 1
+    for option, value, expected in (("IQCNTR", atoms.sites[1], 2),
+                                    ("ITCNTR", atoms.sites[1].occupation.atomic_type("Ni"), 3)):
+        p.TAU[option].set(value)
+        with pytest.raises(ValueError, match="requires atoms"):
+            p.save_to_file(io.StringIO())
+        for selected, number in ((value, expected), (1, 1)):
+            p.TAU[option].set(selected)
+            output = io.StringIO()
+            p.save_to_file(output, atoms)
+            assert p._definition.read_from_string(output.getvalue()).TAU[option]() == number
+        p.TAU[option].clear()
 
 
 def test_cluster_site_reference_follows_2d_potfil_order_on_each_write():

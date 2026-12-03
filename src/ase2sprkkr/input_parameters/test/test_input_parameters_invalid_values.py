@@ -63,65 +63,24 @@ def test_array_invalid_value_policy(value, expected):
     assert np.array_equal(parameters.CONTROL.VALUES(), expected)
 
 
-@pytest.mark.parametrize("retain,report", [("none", "warn"), ("typed", "raise")])
-def test_required_value_retention_and_reporting_are_independent(retain, report):
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", int, None)]}
-    ).create_object()
-    option = parameters.CONTROL.VALUE
-    option.set(1)
-    diagnostic = pytest.raises if report == "raise" else pytest.warns
-    with diagnostic(DataValidityError, match="must have a value"):
-        option.set(None, retain_invalid=retain, report_invalid=report)
-    assert option() == (1 if retain == "none" else None)
-
-
-def test_strict_batch_collects_all_value_errors_before_raising():
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("FIRST", gt.Unsigned(), 1),
-                V("SECOND", gt.Unsigned(), 2),
-                V("THIRD", int, 3),
-                V("FOURTH", int, 4),
-            ]
-        }
-    ).create_object()
-
+def test_strict_batch_and_repeated_dictionary_collect_all_errors_atomically():
+    parameters = cd.InputParametersDefinition.definition_from_dict({
+        "CONTROL": [
+            V("FIRST", gt.Unsigned(), 1), V("SECOND", gt.Unsigned(), 2),
+            V("THIRD", int, 3), V("FOURTH", int, 4),
+            V("VALUES", gt.Unsigned(), is_optional=True, is_repeated=V.Repeated.DICT),
+        ]
+    }).create_object()
+    section = parameters.CONTROL
     with pytest.raises(DataValidityErrors) as caught:
-        parameters.CONTROL.set(
-            FIRST=-1,
-            SECOND=-2,
-            THIRD="not-an-integer",
-            FOURTH="also-not-an-integer",
-        )
-
+        section.set(FIRST=-1, SECOND=-2, THIRD="not-an-integer", FOURTH="also-not-an-integer")
     assert len(caught.value.exceptions) == 4
-    assert parameters.CONTROL.FIRST() == 1
-    assert parameters.CONTROL.SECOND() == 2
-    assert parameters.CONTROL.THIRD() == 3
-    assert parameters.CONTROL.FOURTH() == 4
-
-
-def test_repeated_dictionary_collects_all_errors_atomically():
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V(
-                    "VALUES",
-                    gt.Unsigned(),
-                    is_optional=True,
-                    is_repeated=V.Repeated.DICT,
-                )
-            ]
-        }
-    ).create_object()
+    assert (section.FIRST(), section.SECOND(), section.THIRD(), section.FOURTH()) == (1, 2, 3, 4)
 
     with pytest.raises(DataValidityErrors) as caught:
-        parameters.CONTROL.VALUES = {1: -1, 2: -2}
-
+        section.VALUES = {1: -1, 2: -2}
     assert len(caught.value.exceptions) == 2
-    assert parameters.CONTROL.VALUES(all_values=True) is None
+    assert section.VALUES(all_values=True) is None
 
 
 def test_repeated_values_use_invalid_value_policy():
@@ -207,11 +166,18 @@ def test_clear_is_validated_and_rolled_back():
         {"CONTROL": [V("REQUIRED", int, None, is_required=True)]}
     )
     required = required_definition.create_object()
-    for value, clear in ((1, required.CONTROL.clear), (2, lambda: required.CONTROL.REQUIRED.set(None))):
-        required.CONTROL.REQUIRED = value
+    option = required.CONTROL.REQUIRED
+    option.set(1)
+    for clear in (required.CONTROL.clear, lambda: option.set(None)):
         with pytest.raises(DataValidityError, match="must have a value"):
             clear()
-        assert required.CONTROL.REQUIRED() == value
+        assert option() == 1
+    with pytest.warns(DataValidityError, match="must have a value"):
+        option.set(None, retain_invalid="none", report_invalid="warn")
+    assert option() == 1
+    with pytest.raises(DataValidityError, match="must have a value"):
+        option.set(None, retain_invalid="typed", report_invalid="raise")
+    assert option() is None
 
 
 def test_container_clear_skips_generated_setters():
