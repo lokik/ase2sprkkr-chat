@@ -8,7 +8,7 @@ from ..common.file_utils import filename_from_file
 from ..potentials.potentials import Potential
 from kkrunner.files import FileVersion
 from ..input_parameters import input_parameters as input_parameters
-from .result_options import OutputFileOption, create_files_section
+from .result_options import create_files_section
 
 
 class MissingPotentialError(ValueError):
@@ -307,13 +307,6 @@ class TaskResult:
         if fingerprint is None:
             raise OSError(f"Result file is missing, overwritten, or not attributed: {path}")
         return fingerprint
-
-    def parse_result_file(self, file, potential=None):
-        """Parse a registered structured result file in this calculation context."""
-
-        if not isinstance(file, OutputFileOption) or file._container.result is not self:
-            raise ValueError("A parsed result file must belong to this TaskResult")
-        return file.parsed_file(potential=potential)
 
     def new_task(self, task):
         """Create a fresh calculator for *task* using values from this result."""
