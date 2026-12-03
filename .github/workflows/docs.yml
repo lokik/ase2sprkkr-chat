@@ -1,4 +1,5 @@
 name: docs
+# Independent verification: explicitly trigger the path-filtered docs workflow.
 
 on:
   pull_request:
