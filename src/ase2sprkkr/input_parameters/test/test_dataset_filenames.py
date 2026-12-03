@@ -80,11 +80,15 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     if task in ("BSFEK", "BSFKK"):
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (".bsf", "_spol.bsf"))
     elif task == "DOS":
-        from ...outputs.readers.dos import DosResult
-        result = DosResult(parameters, None, tmp_path)
-        assert result.dos_filename == str(tmp_path / (prefix + ".dos"))
-        assert files == (result.dos_filename,)
+        assert files == (str(tmp_path / (prefix + ".dos")),)
         assert parameters.output_files(tmp_path)[0].type == "DOS"
+    if kind == "output" and task in {"DOS", "BSFEK", "BSFKK", "XAS", "JXC", "DMI", "GILBERT"}:
+        results = parameters.result_files(tmp_path)
+        outputs = parameters.output_files(tmp_path)
+        assert results and set(map(str, results)) <= set(files)
+        assert {file.pathname for file in outputs if file.scientific} == {
+            file.pathname for file in results if file.collect
+        }
 
 
 @pytest.mark.parametrize("task", ["SCF", "DOS", "BSFEK", "TDOBS", "ARPES"])
@@ -104,4 +108,3 @@ def test_empty_adsi_roundtrip_and_pickle(task):
     parameters.CONTROL.ADSI = "OLD"
     parameters.read_from_file(io.StringIO(text))
     assert parameters.CONTROL.ADSI() == ""
-

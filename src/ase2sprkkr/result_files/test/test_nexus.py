@@ -73,7 +73,20 @@ def test_atomic_output_on_failure(tmp_path):
 def test_native_spectrum_export(tmp_path, filename, mode):
     from ase2sprkkr.result_files import ResultFile
     source = Path(__file__).resolve().parents[1] / "examples" / filename
-    spc = ResultFile.from_file(str(source), try_only="spc")
+    params = None
+    if mode == "kx_ky":
+        from shutil import copy2
+        from ase2sprkkr import InputParameters
+        from ase2sprkkr.outputs.task_result import TaskResult
+
+        source = Path(copy2(source, tmp_path / source.name))
+        source.with_name("Au_kx_ky_ARPES.inp").write_text("INVALID FOREIGN INPUT", encoding="utf-8")
+        params = InputParameters.create("ARPES")
+        result = TaskResult(params, None, str(tmp_path), task_name="ARPES")
+        option = result.files.add_file("SPC", str(source), "spc")
+        spc = option.parsed_file()
+    else:
+        spc = ResultFile.from_file(str(source), try_only="spc")
     assert spc.MODE() == mode
     assert spc.RAW_DATA().shape[1] == (7 if mode == "kx_ky" else 8)
     if filename == "WSe2_ARPES.spc":
@@ -91,9 +104,15 @@ def test_native_spectrum_export(tmp_path, filename, mode):
         # Misinterpreting this momentum as pi/angstrom would give slope pi**2.
         assert slope * np.pi**2 != pytest.approx(1.0, abs=0.002)
     out = tmp_path / "native.nxs"
-    with pytest.warns(UserWarning, match="No SPR-KKR input"):
-        spc.to_nexus(out)
+    if params is not None:
+        assert option.export_nexus(out) == out
+    else:
+        with pytest.warns(UserWarning, match="No SPR-KKR input"):
+            spc.to_nexus(out)
     with h5py.File(out) as f:
+        if params is not None:
+            assert f["entry/calculation/parameters/sprkkr_input"].asstr()[()] == params.to_string(validate=False)
+            assert "original_input" in f["entry/calculation"]
         data = f["entry/data"]
         assert data.attrs["sprkkr_mode"] == mode
         np.testing.assert_array_equal(data["data"], spc.TOTAL())
@@ -414,27 +433,3 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         assert len(f["entry/sprkkr_spc/raw_data"].attrs["columns"]) == 7
         assert list(f["entry/data/data"].dims[0]) == ["k_y"]
         assert list(f["entry/data/data"].dims[1]) == ["k_x"]
-
-
-def test_export_nexus_real_spc_contains_owned_task_parameters(tmp_path):
-    from ase2sprkkr.input_parameters.input_parameters import InputParameters
-    from ase2sprkkr.outputs.task_result import TaskResult
-    import shutil
-
-    source = Path(__file__).resolve().parents[1] / "examples" / "Au_kx_ky_ARPES_data.spc"
-    spc_path = tmp_path / source.name
-    shutil.copy2(source, spc_path)
-    # This sibling must not override authoritative in-memory parameters.
-    (tmp_path / "Au_kx_ky_ARPES.inp").write_text(
-        "INVALID FOREIGN INPUT", encoding="utf-8",
-    )
-    params = InputParameters.create("ARPES")
-    result = TaskResult(params, None, str(tmp_path), task_name="ARPES")
-    option = result.files.add_file("SPC", str(spc_path), "spc")
-    destination = tmp_path / "export.nxs"
-
-    assert option.export_nexus(destination) == destination
-    with h5py.File(destination) as exported:
-        text = exported["entry/calculation/parameters/sprkkr_input"].asstr()[()]
-        assert text == params.to_string(validate=False)
-        assert "original_input" in exported["entry/calculation"]
