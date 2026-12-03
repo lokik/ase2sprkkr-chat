@@ -58,7 +58,8 @@ run(sys.argv[1:])
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert proc.stdout.strip()
     expected = {("--help",): ("--cprofile",), ("run", "--help"): ("--profile NAME", "--project-id UUID"),
-                ("remote", "--help"): ("remote",)}
+                ("remote", "--help"): ("remote",),
+                ("nexus", "--help"): ("spc", "--output FILE", "--input-file FILE")}
     assert all(fragment in proc.stdout for fragment in expected.get(tuple(argv), ()))
 
 

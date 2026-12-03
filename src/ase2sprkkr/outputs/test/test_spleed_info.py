@@ -103,9 +103,6 @@ def test_native_splout_branches_2_6_7_columns():
     row7 = native_record([13., 45., 0.9, 0.2, 0.3, 0.4, 0.5])
 
     assert [len(row) for row in (row2, row6, row7)] == [26, 82, 96]
-    assert SpecOutputParser.parse_spleed_diagram_row(row2) == (11., 0.25)
-    assert SpecOutputParser.parse_spleed_diagram_row(row6) == (12., 0.8)
-    assert SpecOutputParser.parse_spleed_diagram_row(row7) == (13., 0.9)
 
     for row, expected in ((row2, [11., 0.25]),
                           (row6, [12., 0.8]),

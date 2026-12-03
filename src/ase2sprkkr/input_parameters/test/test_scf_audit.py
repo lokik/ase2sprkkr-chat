@@ -1,29 +1,14 @@
 """SCF native algorithm and input-domain regressions."""
 import io
-import pickle
 import numpy as np
 import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
 
 
 def parameters():
     p = InputParameters.create("SCF")
     p.CONTROL.POTFIL.set("Fe.pot")
     return p
-
-
-@pytest.mark.parametrize("algorithm", ["ANDERSON", "TCHEBY"])
-def test_algorithms_roundtrip(algorithm):
-    p = parameters()
-    p.SCF.ALG.set(algorithm)
-    q = p._definition.read_from_file(io.StringIO(p.to_string()))
-    assert q.SCF.ALG() == algorithm
-    assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
-    if algorithm == "TCHEBY":
-        q.SCF.FULLPOT.set(True)
-        with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
-            q.validate("save")
 
 
 @pytest.mark.parametrize("option, expected", [("IQCNTR", 2), ("ITCNTR", 3)])

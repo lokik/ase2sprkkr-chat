@@ -27,16 +27,6 @@ def test_nexus_requires_spc_file():
         parse_args()
 
 
-def test_real_cli_nexus_help_shows_export_options(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        cli_run(["nexus", "--help"])
-    assert exit_info.value.code == 0
-    output = capsys.readouterr().out
-    assert "spc" in output
-    assert "--output FILE" in output
-    assert "--input-file FILE" in output
-
-
 def test_missing_optional_dependency_is_cli_usage_error(tmp_path, monkeypatch, capsys):
     source = tmp_path / "sample.spc"
     source.write_text("placeholder", encoding="utf-8")

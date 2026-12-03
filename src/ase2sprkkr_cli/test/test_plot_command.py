@@ -20,15 +20,6 @@ def parse_args(*arguments):
     return parser, parser.parse_args(arguments)
 
 
-def test_sfn_mode_flags_are_documented():
-    parser, args = parse_args("file.sfn", "--shape")
-
-    assert args.what == "shape"
-    help_text = parser.format_help()
-    for mode in plot.SFN_PLOT_MODES:
-        assert f"--{mode}" in help_text
-
-
 def test_sfn_plot_modes_are_mutually_exclusive():
     with pytest.raises(SystemExit):
         parse_args("file.sfn", "--shape", "--radial")
@@ -78,7 +69,10 @@ def test_sfn_mode_flag_and_deferred_sites_are_passed_to_plot(monkeypatch, sites,
         "from_file",
         staticmethod(lambda *args, **kwargs: output),
     )
-    _, args = parse_args("file.sfn", "--shape", "--sites", sites)
+    parser, args = parse_args("file.sfn", "--shape", "--sites", sites)
+    if sites == "2":
+        assert all(f"--{mode}" in parser.format_help() for mode in plot.SFN_PLOT_MODES)
+        assert args.what == "shape"
 
     assert args.sites == sites  # The parser preserves text for deferred conversion.
     assert plot.run(args, {"debug": True}) is None

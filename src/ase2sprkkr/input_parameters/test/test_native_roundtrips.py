@@ -1,5 +1,7 @@
 """Explicit native inputs: one serialization contract for task-specific values."""
 
+import pickle
+
 import numpy as np
 import pytest
 
@@ -23,6 +25,11 @@ from ...common.warnings import DataValidityError, DataValidityErrors
       for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
     *(("DOS", {"MODE.MODE": mode, "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.})
       for mode in ("NREL", "SREL", "SP-SREL")),
+    *((task, {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80,
+              **({"MODE.MODE": mode} if mode else {})})
+      for task, mode in (("FSCAT", None), ("SOCPAR", None),
+                         *(("PSHIFT", mode) for mode in ("NREL", "SREL", "SP-SREL", "FREL")))),
+    *(("SCF", {"SCF.ALG": algorithm}) for algorithm in ("ANDERSON", "TCHEBY")),
     ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
     ("CHI", {"MODE.PRINT": 2, "CHIPRINT": 3, "NOSYMCHI": True, "MODE.OP": "BROOKS"}),
@@ -38,13 +45,18 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
     p.set(values)
-    if task in ("TORQUE", "XAS", "XES", "XRS"):
+    if task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
         path = tmp_path / "options.in"
-        p.save_to_file(path, atoms=False)
+        if task == "PLOT2DPR":
+            text = p.to_string(validate=True)
+            path.write_text(text)
+        else:
+            p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
         assert parsed.task_name == task
     else:
-        strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS")
+        strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
+                          "FSCAT", "PSHIFT", "SOCPAR")
         text = p.to_string(validate=True) if strict else p.to_string()
         parsed = p._definition.read_from_string(text)
     if task in ("AES", "APS", "NRAES", "PLOT2DPR"):
@@ -57,10 +69,29 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         for key in checked:
             section, name = key.split(".")
             np.testing.assert_equal(parsed[section][name](), values[key])
+    if task in ("FSCAT", "PSHIFT", "SOCPAR"):
+        assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
+        assert "\tEMAX=" not in text and "\tEMIN=" not in text
+        assert parsed.to_string() == text
+    if task == "SCF":
+        assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
+        if values["SCF.ALG"] == "TCHEBY":
+            parsed.SCF.FULLPOT = True
+            with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
+                parsed.validate("save")
     if task == "DOS":
         assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
         assert "EMIN=" not in text and "EMAX=" not in text
         parsed.validate("save")
+        if values["MODE.MODE"] == "NREL":
+            parsed.ENERGY.set({"EMINEV": None, "EMAXEV": None})
+            parsed.ENERGY.NE = 1
+            for grid in (2, 3):
+                parsed.ENERGY.GRID = [grid]
+                with pytest.raises((DataValidityError, DataValidityErrors), match="two energy"):
+                    parsed.validate("save")
+            parsed.ENERGY.GRID = [0]
+            parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=20" in text
     if task == "PLOTPRS":
