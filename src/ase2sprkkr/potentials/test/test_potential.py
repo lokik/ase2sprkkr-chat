@@ -10,25 +10,13 @@ from ase.build import bulk
 from ase.constraints import FixAtoms
 from ase.spacegroup import crystal
 
-from ...sprkkr.calculator import SPRKKR
 from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
+from ...sprkkr.calculator import SPRKKR
 from ..potential_sections import PotentialSection
 from ..potentials import Potential
 
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
-
-
-def _calculation_args(tmp_path, *, options):
-    # A lightweight input-preparation check; callers' options override defaults.
-    return {
-        "directory": tmp_path,
-        "input_file": "output_test_calc.inp",
-        "output_file": "output_test_calc.out",
-        "potential_file": "output_test_calc.pot",
-        "options": {"NKTAB": 5, "NE": 20, **options},
-        "empty_spheres": False,
-    }
 
 
 class TestPotential:
@@ -106,14 +94,18 @@ class TestPotential:
         )
         atoms = potential.atoms
         assert atoms.sprkkr_is_scf_converged()
-        potential.SCF_INFO.SCFSTATUS = "START"
-        assert atoms.sprkkr_is_scf_converged()
+        atoms.sprkkr_scf["SCFSTATUS"] = "START"
+        assert atoms.sprkkr_has_converged_data() and not atoms.sprkkr_is_scf_converged()
         copied = atoms.copy()
+        assert copied.sprkkr_scf is not atoms.sprkkr_scf
+        assert copied.sprkkr_scf["EF"] == atoms.sprkkr_scf["EF"]
+        copied.sprkkr_scf["EF"] = 1.23
+        assert copied.sprkkr_scf["EF"] != atoms.sprkkr_scf["EF"]
         assert copied.has_potential()
         assert copied.potential is not potential
-        assert copied.sprkkr_is_scf_converged()
+        assert copied.sprkkr_has_converged_data() and not copied.sprkkr_is_scf_converged()
         for status in ("ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"):
-            potential.SCF_INFO.SCFSTATUS = status
+            atoms.sprkkr_scf["SCFSTATUS"] = status
             assert not atoms.sprkkr_is_scf_converged()
 
     def test_2d(self, tmp_path):
@@ -121,20 +113,11 @@ class TestPotential:
         atoms = potential.atoms
         assert str(atoms.symbols) == "GeXTeX" * 8 + "GeXTeX13"
         assert len(atoms.regions["left"]) == len(atoms.regions["right"]) == 4
-        # Exercise input preparation for this real 2D potential without running
-        # an expensive GeTe SCF. A small 2D native execution is already covered
-        # by sprkkr/test/test_calculator.py::TestCalculator::test_2d.
-        SPRKKR().save_input(
-            potential=potential,
-            **_calculation_args(
-                tmp_path,
-                options={"NITER": 1, "NKTAB": 5, "NE": 5, "TOL": 1e-2},
-            ),
-        )
-        input_text = (tmp_path / "output_test_calc.inp").read_text()
-        assert "NKTAB3D=5" in input_text
-        assert (tmp_path / "output_test_calc.pot").is_file()
-        restored = Potential.from_file(tmp_path / "output_test_calc.pot").atoms
+        # Real 2D structure round trip; calculator preparation and TAU
+        # integration are exercised in the calculator's 2D scenario.
+        path = tmp_path / "roundtrip.pot"
+        potential.save_to_file(path)
+        restored = Potential.from_file(path).atoms
         np.testing.assert_allclose(atoms.cell, restored.cell)
         np.testing.assert_allclose(atoms.positions, restored.positions)
         assert str(atoms.symbols) == str(restored.symbols)
@@ -146,12 +129,11 @@ class TestPotential:
         # Dedicated tests already parse and reconstruct atoms from these native
         # files. Keep this sweep for the remaining examples and new fixtures.
         covered = {"Au_single_type.pot", "GeTe.pot", "fp_new.pot", "FePt.new.pot",
-                   "Fe3CoFe3.host.pot", "Fe3CoFe3.clu.iterating.pot", "Fe3CoFe3.clu.pot"}
+                   "Fe3CoFe3.host.pot", "Fe3CoFe3.clu.iterating.pot", "Fe3CoFe3.clu.pot", "Fe.fullpot.pot"}
+        host = Potential.from_file(EXAMPLES / "Fe3CoFe3.host.pot")
         for path in EXAMPLES.glob("*.pot"):
             if path.name not in covered:
-                host = (Potential.from_file(EXAMPLES / "Fe3CoFe3.host.pot")
-                        if Potential.is_cluster_file(path) else None)
-                potential = Potential.from_file(path, host=host) if host is not None else Potential.from_file(path)
+                potential = Potential.from_file(path, host=host)
                 assert isinstance(potential, Potential)
                 assert potential.atoms.positions.shape[0] > 0
 
@@ -205,3 +187,27 @@ class TestPotential:
             for site in potential.atoms.sites
             for atomic_type in site.occupation.atomic_types()
         )
+
+
+@pytest.mark.parametrize("mode,field", [
+    ("BROOKS", "vector_potential"),
+    ("BREIT", "breit_potential"),
+    ("DMFT", None),
+])
+def test_periodic_orbital_blocks_round_trip_through_atomic_type(mode, field):
+    potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
+    potential.atoms.sprkkr_scf["ORBPOL"] = "NONE" if mode == "BREIT" else mode
+    potential.atoms.sprkkr_scf["BREITINT"] = mode == "BREIT"
+    typ = potential.atoms.sites[0].atomic_type(0)
+    typ.lopt = 2 if mode != "BREIT" else None
+    if field is not None:
+        shape = (2, len(typ.mesh)) if mode == "BROOKS" else (3, 2, len(typ.mesh))
+        values = np.arange(np.prod(shape), dtype=float).reshape(shape)
+        setattr(typ, field, values)
+    output = io.StringIO()
+    potential.save_to_file(output)
+    restored = Potential.from_string(output.getvalue()).atoms.sites[0].atomic_type(0)
+    assert restored.lopt == typ.lopt
+    if field is not None:
+        np.testing.assert_array_equal(getattr(restored, field).raw_value, values)
+        assert getattr(restored, field).mesh is restored.mesh

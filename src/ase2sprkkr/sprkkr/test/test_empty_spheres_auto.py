@@ -18,14 +18,11 @@ from ..calculator import SPRKKR
     ],
 )
 def test_auto_empty_spheres_only_for_effective_scf(
-    tmp_path, monkeypatch, input_parameters, task, should_add
+    tmp_path, input_parameters, task, should_add
 ):
-    atoms = bulk("Fe")
-    calculator = SPRKKR(atoms=atoms, directory=tmp_path, empty_spheres="auto")
-
-    original = InputParameters.set_from_atoms
+    calculator = SPRKKR(atoms=bulk("Fe"), directory=tmp_path, empty_spheres="auto")
     with (
-        patch.object(InputParameters, "set_from_atoms", autospec=True, side_effect=original) as derive,
+        patch.object(InputParameters, "set_from_atoms", autospec=True, side_effect=InputParameters.set_from_atoms) as derive,
         patch.object(preparation, "add_empty_spheres") as add_empty_spheres,
     ):
         parameters, _, _, _ = calculator.save_input(input_parameters=input_parameters, task=task)

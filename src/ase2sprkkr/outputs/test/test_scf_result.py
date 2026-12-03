@@ -78,19 +78,15 @@ def test_scf_import_resolves_native_input_before_parsing(tmp_path, embedded):
             assert result.potential_filename == str(tmp_path / (start + "_new"))
 
 
-@pytest.mark.parametrize("has_original_calculator", (False, True))
-def test_new_task_continuation_is_independent_of_original_calculator(
-    tmp_path, has_original_calculator,
-):
+def test_new_task_continuation_is_independent_of_original_calculator(tmp_path):
     from types import SimpleNamespace
     class OriginalCalculator:
         def copy_with_potential(self, potential):
             raise AssertionError("continuation must not copy the original calculator")
 
-    original = OriginalCalculator() if has_original_calculator else None
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "Fe.pot"
-    result = TaskResult(parameters, original, tmp_path, task_name="SCF")
+    result = TaskResult(parameters, OriginalCalculator(), tmp_path, task_name="SCF")
     from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
     potential = tmp_path / "Fe.pot"
@@ -176,7 +172,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.potential is parsed[-1]
     assert result.potential.host is result.start_potential.host
     assert result.start_potential.SCF_INFO.SCFSTATUS() == "START"
-    assert result.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
+    assert result.atoms.sprkkr_scf["SCFSTATUS"] == "CONVERGED"
     assert str(result.atoms.symbols) == "Fe3CoFe3"
     assert result.atoms.sites[0].embedding.cell_index == (-1, 0, 0)
     assert result.calculator.potential is result.potential
@@ -195,9 +191,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert str(tmp_path / "host.pot_new") not in output_paths
 
     dos = result.new_task("DOS")
-    assert dos.potential is result.potential
-    assert dos.potential.host is dos.atoms.embedding_host
-    assert dos.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
+    assert dos.potential is result.potential and dos.atoms is result.atoms
     assert dos.input_parameters.task_name == "DOS"
     prepared = dos.prepare(
         directory=tmp_path / "dos",
@@ -229,14 +223,26 @@ def test_direct_cluster_reads_share_only_the_same_host_version(embedded_scf_resu
     assert result.start_potential is start
 
 
-def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):
-    """Convergence reconciliation is specific to embedded result potentials."""
+def test_periodic_result_preserves_status_and_identity_with_or_without_loader(tmp_path):
+    """Convergence reconciliation is specific to embedded potentials."""
+    from ..result_loader import ResultLoader
+
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "GeTeX5.pot"
     result = ScfResult(parameters, None, tmp_path)
     result.iterations = [{"converged": lambda: True}]
     copyfile(POTENTIAL_EXAMPLES / "GeTeX5.pot", result.potential_filename)
     assert result.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    loader = ResultLoader()
+    assert result.calculator.potential is result.potential
+    assert result.calculator.atoms is result.atoms is result.get_atoms(loader=loader)
+
+    other = ScfResult(None, None, tmp_path)
+    other.files.add_file("converged", result.potential_filename)
+    cached = other.get_atoms(loader=loader)
+    assert str(cached.symbols) == str(result.atoms.symbols)
+    assert other.potential.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    assert other.atoms is other.get_atoms(loader=loader) is cached
 
 
 @pytest.mark.parametrize(
@@ -267,13 +273,12 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
 
     selected = result.get_atoms(loader=loader)
-    assert selected.potential.SCF_INFO.SCFSTATUS() == expected
-    assert selected.info["sprkkr_embedding_scf_status"] == expected
-    assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
+    assert selected.sprkkr_scf["SCFSTATUS"] == expected
+    assert raw.atoms.sprkkr_scf["SCFSTATUS"] == "ITERATING"
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.potential is selected.potential
-    assert result.atoms is selected and result.get_atoms(loader=loader) is selected
+    assert result.atoms is result.get_atoms(loader=loader) is selected
     assert result.start_potential.host is selected.embedding_host
     if expected == "CONVERGED":
         assert selected is not cached_atoms

@@ -68,6 +68,7 @@ def test_computed_cluster_atoms_and_radial_restart_round_trip(tmp_path):
         copies.append(copied)
 
     copied = copies[0]
+    copied.sites[0].atomic_type(0).potential.raw_value[0, 0] += 1
     prepared = SPRKKR(atoms=copied).prepare(
         directory=tmp_path, input_file="restart.inp", potential_file="host.pot",
         output_file=False, empty_spheres=False,
@@ -77,11 +78,16 @@ def test_computed_cluster_atoms_and_radial_restart_round_trip(tmp_path):
         assert written.GLOBAL_SYSTEM_PARAMETER.NTCLU() == 3
         np.testing.assert_array_equal(written.SCF_INFO.NE(), [32, 0])
         np.testing.assert_allclose(written.atoms.positions, atoms.positions)
-        np.testing.assert_array_equal(written.OCCUPATION.DATA(), source.OCCUPATION.DATA())
-        for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-            for original, saved in zip(getattr(source, name).values(), getattr(written, name).values()):
-                assert saved.TYPE() == original.TYPE()
-                np.testing.assert_array_equal(saved.DATA(), original.DATA())
+        # Native numbering may change; compare the actual site-associated data.
+        assert written.LATTICE.SYSTYPE() == source.LATTICE.SYSTYPE()
+        for original, saved in zip(copied.sites, written.atoms.sites):
+            original_type = original.atomic_type(0)
+            saved_type = saved.atomic_type(0)
+            assert saved_type.label == original_type.label
+            np.testing.assert_allclose(saved_type.potential.raw_value, original_type.potential.raw_value)
+            np.testing.assert_allclose(saved_type.charge.raw_value, original_type.charge.raw_value)
+            assert saved_type.moments.as_tuple() == original_type.moments.as_tuple()
+        assert written.atoms.sites[0].atomic_type(0) is written.atoms.sites[1].atomic_type(0)
     finally:
         prepared.close()
 

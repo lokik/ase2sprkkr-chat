@@ -33,7 +33,7 @@ def test_host_lattice_change_and_repeat_preserve_embedding_and_source():
     np.testing.assert_array_equal(result.arrays["sprkkr_embedding"],
                                   c.arrays["sprkkr_embedding"])
     np.testing.assert_allclose(c.embedding_host.cell, np.diag([2, 2, 4]))
-    assert result.info["sprkkr_embedding_scf_status"] == "START"
+    assert result.sprkkr_scf["SCFSTATUS"] == "START"
     np.testing.assert_array_equal(c.positions, old_positions)
 
     result = repeat_embedded_host(c, (2, 3, 1))
