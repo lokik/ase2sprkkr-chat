@@ -130,6 +130,8 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     assert saved.SCF_INFO.FULLPOT()
     restored = saved.atoms.sites[0].atomic_type(0)
     assert restored.mesh.signature == typ.mesh.signature
+    assert tuple(restored.mesh.fullpot.jrcut) == (715, 724, 727, 730)
+    assert saved.MESH_INFORMATION.FULLPOT()[0]["NPAN"] == 4
     assert restored.nlmfpt == typ.nlmfpt
     copied = saved.atoms.copy().sites[0].atomic_type(0)
     for name in ("potential", "charge"):

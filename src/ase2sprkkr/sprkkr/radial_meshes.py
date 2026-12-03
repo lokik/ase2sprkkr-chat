@@ -96,15 +96,19 @@ class ExponentialMesh(Mesh):
           First mesh item
 
         dx : float
-          Multiplier: r_n = r_{n-1} * dx
+          Logarithmic step: r_n = r_{n-1} * exp(dx)
 
         jrmt: int
+          Last exponential sphere point in FULLPOT.
 
         rmt: float
+          Muffin-tin radius.
 
         jrws: int
+          ASA mesh size. May be zero in FULLPOT.
 
         rws: float
+          Wigner-Seitz radius.
         """
         self._r1 = r1
         self._dx = dx

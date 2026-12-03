@@ -309,6 +309,27 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
             for lm, data in original_radial.fullpot.items():
                 np.testing.assert_array_equal(restored_radial.fullpot[lm], data)
 
+        # Native FULLPOT may have JRWS=0 and thus two empty spherical
+        # charge records. CLUPOTWR can also use the previous IRTOP for
+        # nonspherical charge data. Preserve what is actually in the file.
+        host_data = host.MESH_INFORMATION.DATA().copy()
+        host_data["JRWS"] = 0
+        host.MESH_INFORMATION.DATA = host_data
+        atom_type.mesh.jrws = 0
+        atom_type.charge = np.empty((2, 0))
+        atom_type.charge.fullpot = {1: np.arange(8.).reshape(2, 4),
+                                   3: np.arange(6.).reshape(2, 3)}
+        # Brooks uses JRWS, not JRCRI.
+        atom_type.vector_potential = np.empty((2, 0))
+        output = StringIO()
+        written.save_to_file(output, validate=False)
+        again = ClusterPotential.from_string(output.getvalue(), host=host)
+        actual = again.atoms.sites[0].atomic_type(0)
+        assert actual.mesh.jrws == 0 and len(actual.mesh) == 3
+        assert actual.charge.raw_value.shape == (2, 0)
+        np.testing.assert_array_equal(actual.charge.fullpot[1], atom_type.charge.fullpot[1])
+        np.testing.assert_array_equal(actual.charge.fullpot[3], atom_type.charge.fullpot[3])
+
 
 def test_core_states_counts_and_explicit_empty_block():
     host = _radial_host()

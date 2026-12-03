@@ -49,10 +49,9 @@ class RadialSections(AtomicTypePotentialSection):
         fullpot = self._container.SCF_INFO.FULLPOT()
         if fullpot and mesh.fullpot is None:
             raise ValueError("FULLPOT radial data require FULLPOT mesh information")
-        top = len(mesh)
-        # CLUPOTRD/CLUPOTWR still use JRWS for the spherical charge.
-        spherical = mesh.jrws if self._definition.cluster and self._charge else top
-        if radial.raw_value.shape != (2, spherical):
+        # Preserve native record lengths: different SPR-KKR versions and
+        # CLUPOTWR can use JRWS or IRTOP, including empty JRWS=0 records.
+        if radial.raw_value.ndim != 2 or radial.raw_value.shape[0] != 2:
             raise ValueError(f"Invalid {self.property_name} radial array shape")
         coefficients = radial.fullpot
         if not fullpot:
@@ -65,8 +64,8 @@ class RadialSections(AtomicTypePotentialSection):
                 return
             raise ValueError("Missing FULLPOT radial data")
         offset = 0 if self._charge else 1
-        length = top if self._charge else top - mesh.fullpot.jrns + 1
-        if (typ.nlmfpt is None or any(not 1 + offset <= lm <= typ.nlmfpt or data.shape != (2, length)
+        if (typ.nlmfpt is None or any(not 1 + offset <= lm <= typ.nlmfpt
+                                     or data.ndim != 2 or data.shape[0] != 2
                                      for lm, data in coefficients.items())
                 or (self._charge and 1 not in coefficients)):
             raise ValueError("Invalid FULLPOT harmonic data")
