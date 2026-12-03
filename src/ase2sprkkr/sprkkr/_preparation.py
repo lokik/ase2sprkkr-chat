@@ -11,7 +11,6 @@ import collections.abc
 import os
 import re
 import tempfile
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +22,6 @@ from kkrunner.files.versions import FileVersion
 from ..ase.symbols import filename_from_symbols
 from ..bindings.empty_spheres import add_empty_spheres
 from ..common.file_utils import calculation_path
-from ..common.temporary import temporary_option_value
 from ..input_parameters.input_parameters import InputParameters
 from ..potentials.potentials import Potential
 from ..potentials.cluster_potentials import ClusterPotential
@@ -421,8 +419,7 @@ def resolve_empty_spheres(*, input_parameters, atoms, empty_spheres):
             input_parameters.task_name == "SCF"
             and atoms is not None
             and (
-                not atoms.has_potential()
-                or atoms.potential.SCF_INFO.SCFSTATUS() == "START"
+                atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START"
             )
         )
         if empty_spheres:
@@ -590,17 +587,11 @@ def write_potential(potential, planned, files, *, task_name, restart_scf):
         return
     atoms = potential.atoms
     handle = files.open(planned)
-    status_context = nullcontext()
-    if (
-        task_name != "SCF"
-        and potential.SCF_INFO.SCFSTATUS() == "START"
-        and potential.is_scf_converged(atoms)
-    ):
-        status_context = temporary_option_value(
-            potential.SCF_INFO.SCFSTATUS, "CONVERGED"
-        )
-    with status_context:
-        potential.save_to_file(handle, atoms, restart_scf=restart_scf)
+    status = None
+    if (task_name != "SCF" and atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START"
+            and atoms.sprkkr_is_scf_converged()):
+        status = "CONVERGED"
+    potential.save_to_file(handle, atoms, restart_scf=restart_scf, scf_status=status)
 
     if isinstance(handle, TemporaryNamedFile):
         handle.close_file()
@@ -638,7 +629,7 @@ def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_na
         )
     else:
         cluster_to_write = cluster
-        if cluster.SCF_INFO.SCFSTATUS() == "START":
+        if cluster.atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START":
             cluster.synchronize_start()
     handle = files.open(cluster_plan)
     cluster_to_write.save_to_file(handle)
