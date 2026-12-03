@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from ase import Atoms
+from ase.build import bulk
 from kkrunner.files.fingerprints import file_fingerprint
 
 from ase2sprkkr.potentials import potential_base
@@ -18,6 +19,13 @@ def _example_potential():
 
 
 def test_potential_attachment_sharing_and_reassignment():
+    from ase2sprkkr.sprkkr.calculator import SPRKKR
+
+    fresh = bulk("Fe")
+    generated = Potential.from_atoms(fresh)
+    assert generated is fresh.potential is SPRKKR(atoms=fresh).potential
+    assert Potential.from_atoms(fresh) is generated
+
     attached = Potential.from_file(_example_potential())
     atoms = attached.atoms
 
@@ -48,6 +56,15 @@ def test_potential_attachment_sharing_and_reassignment():
     assert new_atoms.has_potential()
     assert new_atoms.potential is not attached
     assert new_atoms.potential.atoms is new_atoms
+
+    first = SPRKKR(potential=attached)
+    second = first.copy_with_potential(attached)
+    second.atoms = atoms
+    assert second.potential is attached
+    second.atoms = new_atoms
+    assert second.potential is new_atoms.potential
+    assert first.potential is attached and attached.atoms is atoms
+    assert atoms.potential is attached
 
 
 def test_empty_atoms_are_explicit_set_from_atoms_input(monkeypatch):
