@@ -14,6 +14,7 @@ class TestSPRKKRAtomsCopyOwnership:
         first, second = atoms.sites
         second.site_type = first.site_type
         original = first.atomic_type(0)
+        original.mesh.jrmt = 1
         original.mesh.set_fullpot((1, 2, 1, [3]))
         original.potential = np.ones((2, len(original.mesh)))
         original.charge = np.ones(len(original.mesh))
@@ -37,7 +38,8 @@ class TestSPRKKRAtomsCopyOwnership:
         assert edited is not original
         assert edited.mesh is site.site_type.mesh
         assert edited.mesh is not original.mesh
-        assert not np.shares_memory(edited.mesh.coors, original.mesh.coors)
+        np.testing.assert_equal(edited.mesh.sphere_coors, original.mesh.sphere_coors)
+        assert not np.shares_memory(edited.mesh.sphere_coors, original.mesh.sphere_coors)
         edited.mesh.fullpot.jrcut[0] = 2
         assert original.mesh.fullpot.jrcut == [3]
         for name in ("potential", "charge"):

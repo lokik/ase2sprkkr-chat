@@ -515,7 +515,7 @@ class NumpyArray(RawData):
                             # when fromstring stops at non-numeric input.
                             warnings.simplefilter("error", DeprecationWarning)
                             v = np.fromstring(
-                                v, dtype=dtype, sep=self.delimiter or " "
+                                v.strip(), dtype=dtype, sep=self.delimiter or " "
                             )
                     except DeprecationWarning as exc:
                         raise ValueError(
