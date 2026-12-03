@@ -639,6 +639,8 @@ def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_na
         )
     else:
         cluster_to_write = cluster
+        if cluster.SCF_INFO.SCFSTATUS() == "START":
+            cluster.synchronize_start()
     cluster_to_write.save_to_file(handle)
     if isinstance(handle, TemporaryNamedFile):
         handle.close_file()
