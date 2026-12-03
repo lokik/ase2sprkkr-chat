@@ -98,6 +98,16 @@ def test_failed_download_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(manager, "attach", unexpected_attach)
     with pytest.raises(project_output.ProjectResultUnavailableError, match="finish_project_files"):
         attach_project_run(manager, record.id)
+    # This layer delegates transfer recovery to KKRunner. A local fixture
+    # cannot represent a real failed remote transfer without its download plan.
+    def collect(run):
+        assert run.id == failed.id and run.file_state == RunFileState.FAILED
+        captured = capture_local_manifest(FileManifest.from_declarations(
+            directory=tmp_path, output_file=output))
+        return save_snapshot(run, files=captured, file_state=RunFileState.READY,
+                             file_failure_phase=None, file_message=None, finished_at=None)
+
+    monkeypatch.setattr(manager, "collect_files", collect)
     result = project_output.finish_project_files(manager, record.id)
     saved = manager.store.get(record.id)
     assert saved.file_state == RunFileState.POSTPROCESSED
