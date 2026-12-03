@@ -41,27 +41,41 @@ def test_native_magnetic_dipole_table_is_preserved():
     assert data["P"][-1] == pytest.approx(0.0052)
 
 
-def test_scf_import_resolves_native_input_before_parsing(tmp_path):
+@pytest.mark.parametrize("embedded", (False, True))
+def test_scf_import_resolves_native_input_before_parsing(tmp_path, embedded):
     from ..readers.scf import ScfOutputReader
 
     source = Path(__file__).parent.parent / "examples" / "scf.out"
     output = tmp_path / "scf.out"
     output.write_bytes(source.read_bytes())
-    result = TaskResult.from_file(output)
-    assert isinstance(result, ScfResult)
-    assert result.task_name == "scf" and result.produces_potential
-    assert result.input_parameters is None
+    if not embedded:
+        result = TaskResult.from_file(output)
+        assert isinstance(result, ScfResult)
+        assert result.task_name == "scf" and result.produces_potential
+        assert result.input_parameters is None
 
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.POTFIL = "native-input.pot"
-    (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
-    for result in (TaskResult.from_file(output),
-                   ScfOutputReader(None, None, tmp_path).read_from_file(output)):
+    start = "native-input.pot"
+    if embedded:
+        parameters.CONTROL.POTFIL = "host.pot"
+        parameters.CONTROL.CLUTYPE = "embedded"
+        parameters.CONTROL.POTFIL_CLU = start = "cluster.pot"
+        reader = parameters.task_definition_required().output_reader(
+            input_parameters=parameters, directory=str(tmp_path))
+        results = (reader.read_from_file(output),)
+    else:
+        (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
+        results = (TaskResult.from_file(output), ScfOutputReader(None, None, tmp_path).read_from_file(output))
+    for result in results:
         assert isinstance(result, ScfResult)
         assert result.task_name == "scf" and result.produces_potential
         assert result.input_parameters.task_name == "SCF"
-        assert result.start_potential_filename == str(tmp_path / "native-input.pot")
-        assert result.files["converged"].path() == str(tmp_path / "native-input.pot_new")
+        assert result.start_potential_filename == str(tmp_path / start)
+        assert result.files["converged"].path() == str(tmp_path / (start + "_new"))
+        if embedded:
+            assert result.is_embedded
+            assert result.potential_filename == str(tmp_path / (start + "_new"))
 
 
 @pytest.mark.parametrize("has_original_calculator", (False, True))
@@ -213,25 +227,6 @@ def test_direct_cluster_reads_share_only_the_same_host_version(embedded_scf_resu
     host.write_bytes(host.read_bytes() + b"\n")
     assert result.potential.host is not start.host
     assert result.start_potential is start
-
-
-def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embedded_scf_result):
-    """The parsed FILES table must not redirect embedded SCF to host.pot_new."""
-    parameters = embedded_scf_result.input_parameters
-
-    original = Path(__file__).parent.parent / "examples" / "scf.out"
-    output = tmp_path / "cluster_scf.out"
-    output.write_bytes(original.read_bytes())
-
-    reader = parameters.task_definition_required().output_reader(
-        input_parameters=parameters, directory=str(tmp_path)
-    )
-    result = reader.read_from_file(output)
-
-    assert result.is_embedded
-    assert result.start_potential_filename == str(tmp_path / "cluster.pot")
-    assert result.potential_filename == str(tmp_path / "cluster.pot_new")
-    assert os.fspath(result.files["converged"]()) == str(tmp_path / "cluster.pot_new")
 
 
 def test_scf_result_does_not_reinterpret_periodic_status(tmp_path):

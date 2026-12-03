@@ -3,8 +3,10 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from ..cluster_potentials import EmbeddedPotential
+from .test_restart_scf import check_native_numeric_blocks
 from ..potential_base import Potential
 from ...sprkkr.calculator import SPRKKR
 
@@ -14,9 +16,11 @@ CLUSTER = EXAMPLES / "Fe3CoFe3.clu.iterating.pot"
 HOST = EXAMPLES / "Fe3CoFe3.host.pot"
 
 
+@pytest.mark.smoke
 def test_computed_cluster_atoms_and_radial_restart_round_trip(tmp_path):
     host = Potential.from_file(HOST)
-    cluster = Potential.from_file(CLUSTER, host=host)
+    cluster = Potential.from_file(CLUSTER, atoms=False, host=host)
+    check_native_numeric_blocks(cluster)
     assert isinstance(cluster, EmbeddedPotential)
     assert cluster.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert cluster.SCF_INFO.SCF_ITER() == 34

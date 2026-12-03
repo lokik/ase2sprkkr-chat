@@ -115,6 +115,8 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path, monkeyp
     assert "legacy" not in config.profiles
     assert "legacy" not in list(config.profiles)
     assert config.executables.suffix() == "_mpi"
+    config.executables.suffix.set("_custom")
+    assert config.profiles["legacy"].executable_suffix() == "_custom"
 
 def test_ase_profile_uses_common_profile_schema(monkeypatch):
     external = ase_config(

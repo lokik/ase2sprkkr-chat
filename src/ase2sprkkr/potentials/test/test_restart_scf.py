@@ -15,8 +15,24 @@ def _converged_potential():
     return Potential.from_file(path)
 
 
+def check_native_numeric_blocks(potential):
+    seen = set()
+    for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
+        for section in getattr(potential, name).values():
+            data = section.DATA._definition.type
+            assert data.trivial_parsing is True and data.dtypes == [float]
+            array = section.DATA()
+            assert isinstance(array, np.ndarray) and np.issubdtype(array.dtype, np.floating)
+            assert array.ndim == 2 and array.shape[0] == 2 if name != "MOMENTS" else array.shape == (5,)
+            seen.add(name)
+    assert {"POTENTIAL", "CHARGE"} <= seen
+
+
+@pytest.mark.smoke
 def test_restart_and_normal_save_preserve_status_and_electronic_data(tmp_path):
-    potential = _converged_potential()
+    path = os.path.join(os.path.dirname(__file__), "..", "examples", "FePt.new.pot")
+    potential = Potential.from_file(path, atoms=False)
+    check_native_numeric_blocks(potential)
     assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
 
     for site in (potential.atoms.sites[0], potential.atoms.sites[-1]):

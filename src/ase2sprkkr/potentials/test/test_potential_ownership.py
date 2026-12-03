@@ -91,16 +91,16 @@ def test_save_to_file_synchronizes_atoms_once(monkeypatch):
         assert calls == [expected]
 
 
-@pytest.mark.parametrize("check", ("none", "observed", "during_read"))
+@pytest.mark.parametrize("check", ("observed", "during_read"))
 def test_file_unchanged_check_contract(monkeypatch, tmp_path, check):
     path = tmp_path / "potential.pot"
     path.write_bytes(_example_potential().read_bytes())
     original = file_fingerprint(path)
-    if check == "none":
-        monkeypatch.setattr(potential_base, "file_fingerprint",
-                            lambda _: pytest.fail("fingerprinting must be disabled by default"))
-        potential = Potential.from_file(path)
-    elif check == "observed":
+    if check == "observed":
+        with monkeypatch.context() as patch:
+            patch.setattr(potential_base, "file_fingerprint",
+                          lambda _: pytest.fail("fingerprinting must be disabled by default"))
+            assert isinstance(Potential.from_file(path), PeriodicPotential)
         potential = Potential.from_file(path, check_file_unchanged=original)
         replacement = path.with_suffix(".replacement")
         replacement.write_bytes(path.read_bytes())

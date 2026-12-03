@@ -76,27 +76,20 @@ class TestRepeatedCountParsing:
         root.create_object()
         assert value.added_count == 1
 
-    def test_single_section_cannot_repeat(self):
-        item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)])
-        parent = S("PARENT", members=[V("N", int), item])
-        root = IP([parent])
-        data = "PARENT\n\tN=3\n\tITEM\n\t\t1\n\t"
-        assert root.read_from_string(data).PARENT.ITEM.VAL() == 1
-        with pytest.raises(Exception):
-            parent.parse("PARENT\n\tITEM\n\t\t10\n\tITEM\n\t\t20\n")
-
     @pytest.mark.parametrize(("count", "parent_values", "values"), [
+        ("single", {"N": 3}, (1,)),
         (None, {"N": 2}, (10, 20, 30)),
         (2, {"N": 2}, (10, 20)),
         ("N", {"N": 1}, (10,)),
         ("N", {"N": 3}, (1, 2, 3)),
         (lambda N: int(N) * 2, {"N": 2}, (1, 2, 3, 4)),
         (lambda N, M: int(N) + int(M), {"N": 2, "M": 1}, (10, 20, 30)),
-    ], ids=("unbounded", "fixed", "one", "dependency", "double", "sum"))
+    ], ids=("single", "unbounded", "fixed", "one", "dependency", "double", "sum"))
     def test_repeated_count(self, count, parent_values, values):
-        kwargs = {} if count is None else {"repeated_count": count}
-        item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)],
-                 is_repeated=Repeated.REPEATED, repeated_with_name=True, **kwargs)
+        kwargs = {} if count == "single" else {"is_repeated": Repeated.REPEATED, "repeated_with_name": True}
+        if count not in (None, "single"):
+            kwargs["repeated_count"] = count
+        item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)], **kwargs)
         parent = S("PARENT", members=[*(V(name, int) for name in parent_values), item])
         root = IP([parent])
 
@@ -107,11 +100,14 @@ class TestRepeatedCountParsing:
 
         def check(rows):
             parsed = root.read_from_string(input_data(rows))
-            assert [it.VAL() for it in parsed.PARENT.ITEM.values()] == list(rows)
+            if count == "single":
+                assert parsed.PARENT.ITEM.VAL() == rows[0]
+            else:
+                assert [it.VAL() for it in parsed.PARENT.ITEM.values()] == list(rows)
 
         check(values)
         if count is not None:
-            for rows in (values[:-1], (*values, 99)):
+            for rows in (((*values, 99),) if count == "single" else (values[:-1], (*values, 99))):
                 with pytest.raises(Exception):
                     parent.parse(input_data(rows))
             check(values)
