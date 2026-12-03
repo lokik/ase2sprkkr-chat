@@ -331,7 +331,7 @@ def test_spec_header_only_spc_is_not_promoted_to_spectrum(tmp_path):
     assert "SPC" not in result.output_values
 
 
-def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_path):
+def test_missing_declared_files_are_inspectable_without_opening(tmp_path):
     parameters = _parameters("GILBERT")
     declared = parameters.output_files(str(tmp_path))
     plot = next(Path(x.pathname) for x in declared if x.pathname.endswith(".agr"))
@@ -344,10 +344,11 @@ def test_only_existing_files_are_exposed_even_with_wildcard_declarations(tmp_pat
 
     assert plot.name in result.output_values
     assert "open" in result.output_values[plot.name].actions()
-    assert all(
-        os.path.isfile(option.path()) for key, option in result.output_values.items()
-        if key not in {"output", "potential"}
-    )
+    for key, option in result.output_values.items():
+        if key not in {"output", "potential"} and not os.path.isfile(option.path()):
+            assert option.actions() == ("open_directory",)
+            assert not option.is_current()
+            assert "*" not in option.path()
 
 
 def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_path):
