@@ -398,9 +398,10 @@ class TestDefinitions:
                 ip.TASK.CRYS_VECS = True
                 text = ip.to_string(validate=True)
                 assert "CRYS_VECS" in text
-                ip.read_from_file(StringIO(text))
-                assert ip.TASK.CRYS_VECS() is True
-                assert ip.task_name == name
+                assert ip2.TASK.CRYS_VECS() is False
+                ip2.read_from_file(StringIO(text))
+                assert ip2.TASK.CRYS_VECS() is True
+                assert ip2.task_name == name
 
             if name == "SCF":
                 ip.MODE.MDIR[1] = 1.0, 1.0, 1.0
