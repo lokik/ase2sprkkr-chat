@@ -217,6 +217,17 @@ def test_sfn_legacy_format(tmp_path, parsed_sfn, with_voronoi):
     assert len(reread.VORONOI_MESHES) == len(result.VORONOI_MESHES)
     np.testing.assert_allclose(reread.meshes[1].sfn, result.meshes[1].sfn)
 
+    # Native Fortran writes three-digit exponents without the D/E marker.
+    result.meshes[0].radial.SHAPE_FUNCTIONS[0].VALUES.set(
+        np.array([1.0, -1.23e-100, 1e100])
+    )
+    result.save_to_file(path, validate=True)
+    assert "  0.100000000000D+01 -0.123000000000D-99  0.100000000000+101" in path.read_text()
+    reread = ResultFile.from_file(path, unknown=False)
+    np.testing.assert_allclose(
+        reread.meshes[0].sfn[0], [1.0, -1.23e-100, 1e100], atol=0
+    )
+
 
 def test_sfn_dependent_array_lengths_are_validated():
     output = definition.read_from_string(SFN)
