@@ -394,6 +394,20 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
             option = result.files.add_file("SPC", spc._filename, "spc")
             monkeypatch.setattr(type(option), "parsed_file", lambda self: spc)
             spc.to_nexus = lambda filename, **kw: write_arpes_nexus(spc, filename, **kw)
+            from ase2sprkkr.input_parameters import input_parameters_definitions as definitions
+
+            read_text = definitions._read_input_text
+            def replaced_during_capture(path):
+                text = read_text(path)
+                source.write_text("replacement during capture", encoding="utf-8")
+                return text
+
+            with monkeypatch.context() as patch:
+                patch.setattr(definitions, "_read_input_text", replaced_during_capture)
+                with pytest.raises(OSError, match="changed during parsing"):
+                    option.export_nexus(dest)
+            assert not dest.exists()
+            source.write_text("TASK ARPES\n", encoding="utf-8")
             option.export_nexus(dest)
         else:
             write_arpes_nexus(spc, dest, **kwargs)
