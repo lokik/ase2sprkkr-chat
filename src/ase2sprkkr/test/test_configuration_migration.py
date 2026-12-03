@@ -64,15 +64,21 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
         "# or just command line to run mpi programm, e.g.: [ '/usr/bin/mpiexec', '-n', '4' ]\n"
         "# config.running.mpi = []\n"
         "\n"
+        "# MPI configuration\n"
+        "config.running.mpi = [\n"
+        "    'mpirun', '-n', '4',\n"
+        "]\n"
+        "\n"
         "# You can change the verbosity of the output by setting the following to False or True\n"
         "# config.running.print_output = 'info'\n"
         "\n"
         "# Authentication token to Nomad.\n"
-        'config.nomad.token = "TOKEN"\n',
+        'config.nomad.token = "TOKEN"\n'
+        "\nvalue = 42\n",
         encoding="utf8",
     )
 
-    assert clean_legacy_configuration(path) == 4
+    assert clean_legacy_configuration(path) == 5
     assert path.read_text(encoding="utf8") == (
         "# ASE2SRPKKR configuration file\n"
         "# -------------------------------\n"
@@ -92,6 +98,5 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
         "# You can change the verbosity of the output by setting the following to False or True\n"
         "# config.running.print_output = 'info'\n"
         "\n"
+        "value = 42\n"
     )
-
-
