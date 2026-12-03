@@ -15,6 +15,7 @@ from .warnings import DataValidityError
 from .native_preset_io import reading_preset
 import re
 import inspect
+from copy import deepcopy
 from io import StringIO
 
 
@@ -350,7 +351,7 @@ class ContainerDefinition(RealItemDefinition):
             custom_value = self.custom_member_grammar(self.excluded_names_condition())
         else:
             custom_value = None
-        delimiter = delimiter or self.delimiter
+        delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
         def repeated_grammars():
@@ -489,7 +490,7 @@ class ContainerDefinition(RealItemDefinition):
         return self[name].allow_duplication()
 
     def _create_grammar(self, allow_dangerous=False, *, allow_incomplete=False):
-        delimiter = self.delimiter
+        delimiter = deepcopy(self.delimiter)
         values = self._grammar_of_values(
             allow_dangerous, delimiter, allow_incomplete=allow_incomplete
         )
