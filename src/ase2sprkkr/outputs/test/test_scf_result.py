@@ -41,36 +41,24 @@ def test_native_magnetic_dipole_table_is_preserved():
     assert data["P"][-1] == pytest.approx(0.0052)
 
 
-def test_cluster_restart_before_first_iteration(tmp_path, embedded_scf_result):
-    result = embedded_scf_result
-    truncated = tmp_path / "truncated.out"
-    truncated.write_text(CLUSTER_OUTPUT.read_text().split("   1 ERR", 1)[0])
-    ScfOutputParser().read_from_file(truncated, None, [result])
-    assert not result.iterations
-    assert result.converged is False
-    with pytest.raises(AttributeError, match="No iteration has been finished"):
-        _ = result.last_iteration
-
-
-@pytest.mark.parametrize("source_kind", ("no-input", "import", "reader"))
-def test_scf_import_resolves_native_input_before_parsing(tmp_path, source_kind):
+def test_scf_import_resolves_native_input_before_parsing(tmp_path):
     from ..readers.scf import ScfOutputReader
 
     source = Path(__file__).parent.parent / "examples" / "scf.out"
     output = tmp_path / "scf.out"
     output.write_bytes(source.read_bytes())
-    if source_kind != "no-input":
-        parameters = InputParameters.create("SCF")
-        parameters.CONTROL.POTFIL = "native-input.pot"
-        (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
-    result = (ScfOutputReader(None, None, tmp_path).read_from_file(output)
-              if source_kind == "reader" else TaskResult.from_file(output))
+    result = TaskResult.from_file(output)
     assert isinstance(result, ScfResult)
-    assert result.task_name == "scf"
-    assert result.produces_potential
-    if source_kind == "no-input":
-        assert result.input_parameters is None
-    else:
+    assert result.task_name == "scf" and result.produces_potential
+    assert result.input_parameters is None
+
+    parameters = InputParameters.create("SCF")
+    parameters.CONTROL.POTFIL = "native-input.pot"
+    (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
+    for result in (TaskResult.from_file(output),
+                   ScfOutputReader(None, None, tmp_path).read_from_file(output)):
+        assert isinstance(result, ScfResult)
+        assert result.task_name == "scf" and result.produces_potential
         assert result.input_parameters.task_name == "SCF"
         assert result.start_potential_filename == str(tmp_path / "native-input.pot")
         assert result.files["converged"].path() == str(tmp_path / "native-input.pot_new")
@@ -121,6 +109,15 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     from ...sprkkr.calculator import SPRKKR
     from ...sprkkr.executables import executables
     from ..result_loader import ResultLoader
+
+    result = ScfResult(embedded_scf_result.input_parameters, None, tmp_path)
+    truncated = tmp_path / "truncated.out"
+    truncated.write_text(CLUSTER_OUTPUT.read_text().split("   1 ERR", 1)[0])
+    ScfOutputParser().read_from_file(truncated, None, [result])
+    assert not result.iterations
+    assert result.converged is False
+    with pytest.raises(AttributeError, match="No iteration has been finished"):
+        _ = result.last_iteration
 
     result = embedded_scf_result
     _, error, return_code = ScfOutputParser().read_from_file(

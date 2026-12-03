@@ -61,14 +61,24 @@ def test_discovery_and_membership_do_not_import_modules(tmp_path, monkeypatch):
     assert modules["BETA"] is sys.modules["_ase2sprkkr_registry_lazy.beta"]
 
 
-def test_module_import_does_not_hold_registry_lock(tmp_path, monkeypatch):
+def test_concurrent_first_lookup_imports_without_lock_and_materializes_factory_once(tmp_path, monkeypatch):
     package = _package(
         tmp_path,
         monkeypatch,
-        "_ase2sprkkr_registry_import_lock",
-        {"alpha": "value = object()\n"},
+        "_ase2sprkkr_registry_concurrent",
+        {
+            "alpha": (
+                "import time\n"
+                "calls = 0\n"
+                "def value():\n"
+                "    global calls\n"
+                "    calls += 1\n"
+                "    time.sleep(0.05)\n"
+                "    return object()\n"
+            )
+        },
     )
-    registry = ModuleRegistry(package, "value")
+    registry = ModuleRegistry(package, "value", factory=True)
     original_import = importlib.import_module
 
     def checked_import(name, package=None):
@@ -88,27 +98,6 @@ def test_module_import_does_not_hold_registry_lock(tmp_path, monkeypatch):
 
     monkeypatch.setattr(importlib, "import_module", checked_import)
 
-    registry["alpha"]
-
-
-def test_concurrent_first_lookup_materializes_factory_once(tmp_path, monkeypatch):
-    package = _package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_registry_concurrent",
-        {
-            "alpha": (
-                "import time\n"
-                "calls = 0\n"
-                "def value():\n"
-                "    global calls\n"
-                "    calls += 1\n"
-                "    time.sleep(0.05)\n"
-                "    return object()\n"
-            )
-        },
-    )
-    registry = ModuleRegistry(package, "value", factory=True)
     workers = 8
     start = Barrier(workers)
 

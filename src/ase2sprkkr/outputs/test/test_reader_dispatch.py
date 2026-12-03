@@ -124,42 +124,21 @@ def test_builtin_legacy_output_fingerprints(tmp_path):
     assert reader_registry.detect(unrelated) is None
 
 
-@pytest.mark.parametrize(
-    ("case", "module_source", "diagnostic"),
-    (
-        ("missing", "class SomethingElse:\n    pass\n", "BrokenOutputReader"),
-        ("wrong_type", "BrokenOutputReader = object()\n", "KkrOutputReader subclass"),
-    ),
-)
-def test_reader_registry_rejects_invalid_module_exports(
-    tmp_path, monkeypatch, case, module_source, diagnostic,
-):
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        f"_ase2sprkkr_reader_registry_invalid_{case}",
-        {"broken": module_source},
-    )
-    registry = OutputReaderRegistry(package)
-
-    with pytest.raises(RegistryDefinitionError, match=diagnostic):
-        registry.class_for_task_name("BROKEN")
-
-
-def test_reader_dependency_errors_remain_visible(tmp_path, monkeypatch):
-    missing_dependency = "_ase2sprkkr_missing_reader_dependency"
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_dependency",
-        {"broken": f"import {missing_dependency}\n"},
-    )
-    registry = OutputReaderRegistry(package)
-
+def test_reader_registry_invalid_exports_and_dependencies(tmp_path, monkeypatch):
+    dependency = "_ase2sprkkr_missing_reader_dependency"
+    registry = OutputReaderRegistry(_reader_package(
+        tmp_path, monkeypatch, "_ase2sprkkr_reader_invalid",
+        {"missing": "class SomethingElse:\n    pass\n",
+         "wrong": "WrongOutputReader = object()\n",
+         "broken": f"import {dependency}\n"},
+    ))
+    for task, diagnostic in (("MISSING", "MissingOutputReader"),
+                             ("WRONG", "KkrOutputReader subclass")):
+        with pytest.raises(RegistryDefinitionError, match=diagnostic):
+            registry.class_for_task_name(task)
     with pytest.raises(ModuleNotFoundError) as exc_info:
         registry.class_for_task_name("BROKEN")
-
-    assert exc_info.value.name == missing_dependency
+    assert exc_info.value.name == dependency
 
 
 @pytest.mark.parametrize("task", ("PLOT2DPOT", "PLOT2DRHO", "PLOTSFN", "SCF", "scf"))
