@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lokik/kkrunner-chat
-          ref: 01e0be04d1d8d6cf6857bd7eb44f1d601d2ab71d
+          ref: 15207d5ac484d69b62c18e626700478a49c6abe0
           path: .ci/kkrunner
       - name: Install matching KKRunner
         if: github.repository == 'lokik/ase2sprkkr-chat'
