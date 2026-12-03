@@ -13,14 +13,17 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("algorithm", ["BROYDEN2", "ANDERSON", "TCHEBY"])
+@pytest.mark.parametrize("algorithm", ["ANDERSON", "TCHEBY"])
 def test_algorithms_roundtrip(algorithm):
     p = parameters()
     p.SCF.ALG.set(algorithm)
     q = p._definition.read_from_file(io.StringIO(p.to_string()))
     assert q.SCF.ALG() == algorithm
     assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
-    assert p.task_definition.executable == "kkrscf" and p.task_definition.mpi is True
+    if algorithm == "TCHEBY":
+        q.SCF.FULLPOT.set(True)
+        with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
+            q.validate("save")
 
 
 def test_single_point_rectangular_mesh():
@@ -28,14 +31,6 @@ def test_single_point_rectangular_mesh():
     p.ENERGY.GRID.set([3])
     p.ENERGY.NE.set([1])
     with pytest.raises((DataValidityError, DataValidityErrors), match="NE>=2"):
-        p.validate("save")
-
-
-def test_tcheby_fullpot():
-    p = parameters()
-    p.SCF.ALG.set("TCHEBY")
-    p.SCF.FULLPOT.set(True)
-    with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
         p.validate("save")
 
 

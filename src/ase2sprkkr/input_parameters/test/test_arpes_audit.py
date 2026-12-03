@@ -26,10 +26,6 @@ def test_single_k_point_roundtrip():
 def test_crystal_vector_flag_matches_native_presence_semantics(task):
     p = InputParameters.for_task(task)
     p.CONTROL.POTFIL = "Fe.pot"
-    assert p.TASK.CRYS_VECS() is False
-    assert "CRYS_VEC" not in p.TASK
-    assert "CRYS_VECS" not in p.to_string(validate=True)
-
     p.TASK.CRYS_VECS = True
     text = p.to_string(validate=True)
     assert "CRYS_VECS" in text

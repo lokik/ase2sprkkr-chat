@@ -212,6 +212,7 @@ def test_native_save_restriction(task, section, option, value):
         (("SPLEED",), "SPEC_EL.POL0", [0,0,1]),
     ] for task in tasks
     ),
+    ("CLPES", "SPEC_CL.IE_ICST", 7, "state count"),
     *(("TDOBS", option, value, None) for option, value in [("ENERGY.NE", [0]), ("ENERGY.NE", [1]), ("ENERGY.ImE", -1.), ("ENERGY.EMIN", float("nan"))]),
 ])
 def test_native_input_domain(task, option, value, message):
@@ -222,6 +223,8 @@ def test_native_input_domain(task, option, value, message):
         p.TASK.NK2.set(10)
         p.TASK.K1.set([1., 0., 0.])
         p.TASK.K2.set([0., 1., 0.])
+    elif task == "CLPES" and option == "SPEC_CL.IE_ICST":
+        p.ENERGY.NE.set([1])
     elif task == "CHIXAS":
         p.TASK.NEF.set([[1., 2., 3.]])
         p.TASK.CHISPN.set([1.])
