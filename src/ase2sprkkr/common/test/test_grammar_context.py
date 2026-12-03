@@ -156,6 +156,13 @@ def test_comment_grammar_does_not_change_native_table_or_shared_tokens():
     from ..grammar import line_end
     from ..grammar_types import Table, integer
 
+    from ...potentials.definitions.potential import potential_definition
+
+    # FULLPOT coefficients are an unnamed repeated section using line_end.
+    # Compiling the potential parser must not mutate that shared delimiter.
+    with potential_definition.grammar().acquire():
+        assert not line_end.ignoreExprs
+
     table = Table([int], header=False)
 
     # Build a comment-aware table first. Its ignore rule must not leak into
