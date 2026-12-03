@@ -77,14 +77,18 @@ class TestPotential:
         )
         atoms = potential.atoms
         assert atoms.sprkkr_is_scf_converged()
-        potential.SCF_INFO.SCFSTATUS = "START"
+        atoms.sprkkr_scf["SCFSTATUS"] = "START"
         assert atoms.sprkkr_is_scf_converged()
         copied = atoms.copy()
+        assert copied.sprkkr_scf is not atoms.sprkkr_scf
+        assert copied.sprkkr_scf["EF"] == atoms.sprkkr_scf["EF"]
+        copied.sprkkr_scf["EF"] = 1.23
+        assert copied.sprkkr_scf["EF"] != atoms.sprkkr_scf["EF"]
         assert copied.has_potential()
         assert copied.potential is not potential
         assert copied.sprkkr_is_scf_converged()
         for status in ("ITR", "ITR-BULK", "ITR-L-BULK", "ITR-R-BULK", "ITR-I-ZONE"):
-            potential.SCF_INFO.SCFSTATUS = status
+            atoms.sprkkr_scf["SCFSTATUS"] = status
             assert not atoms.sprkkr_is_scf_converged()
 
     def test_2d(self, tmp_path):
@@ -177,8 +181,8 @@ class TestPotential:
 ])
 def test_periodic_orbital_blocks_round_trip_through_atomic_type(mode, field):
     potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
-    potential.SCF_INFO.ORBPOL = "NONE" if mode == "BREIT" else mode
-    potential.SCF_INFO.BREITINT = mode == "BREIT"
+    potential.atoms.sprkkr_scf["ORBPOL"] = "NONE" if mode == "BREIT" else mode
+    potential.atoms.sprkkr_scf["BREITINT"] = mode == "BREIT"
     typ = potential.atoms.sites[0].atomic_type(0)
     typ.lopt = 2 if mode != "BREIT" else None
     if field is not None:
