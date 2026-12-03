@@ -417,13 +417,14 @@ class NumpyArray(RawData):
         if self.written_shape:
             value = value.reshape(self.written_shape)
         if self.items_per_line is not None:
+            formatter = item_format if callable(item_format) else lambda item: item_format % item
             values = value.reshape(-1)
             lines = []
             for start in range(0, len(values), self.items_per_line):
                 chunk = values[start : start + self.items_per_line]
                 lines.append(
                     self.written_delimiter.join(
-                        item_format % item for item in chunk
+                        formatter(item) for item in chunk
                     )
                 )
             output = "\n".join(lines)
@@ -477,7 +478,7 @@ class NumpyArray(RawData):
                                 remaining -= count
                             v = "".join(lines)
                         else:
-                            v = v.replace("\n", " " if self.delimiter is None else "")
+                            v = v.replace("\n", "")
                     else:
                         v = v.replace("\n", " ")
                 v = self._normalize_numeric_text(v)
