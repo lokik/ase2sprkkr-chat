@@ -106,12 +106,10 @@ class ScfResult(TaskResult):
 
     @cached_property
     def calculator(self):
-        """The calculator that has the new (output) potential assigned - i.e. that
-        can be used for further calculations with the (hopefully) converged wavefunctions etc."""
-        potential = self._continuation_potential()
-        if self._calculator:
-            return self._calculator.copy_with_potential(potential)
-        return SPRKKR(potential=potential)
+        """Calculator sharing the output potential, without selecting a new task."""
+        if self._calculator is not None:
+            return self._calculator.copy_with_potential(self.potential)
+        return SPRKKR(potential=self.potential)
 
     @cached_property
     def sfn_filename(self):
