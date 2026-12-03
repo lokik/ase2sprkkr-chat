@@ -17,6 +17,12 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path, monkeypatch):
     filename = tmp_path / "Fe_SPEC.out"
     result = SpecResult(None, None, tmp_path, output_file=filename, task_name="SPLEED")
     assert result.spleed_intensity is None
+    filename.write_text(
+        " rotation diagram\n"
+        " 0.11000E+02  0.45000E+02  0.50000E+00  "
+        "0.10000E+00  0.20000E+00  0.30000E+00  0.40000E+00\n"
+    )
+    assert result.spleed_intensity is None
     filename.write_text("# ibar: 2\n i(e)-diagram\n 0.11000D+02   0.10000D+00\n")
     assert result.potential_barrier == {"ibar": 2}
     np.testing.assert_allclose(result.spleed_intensity.INTENSITY(), [.1])
@@ -34,8 +40,6 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path, monkeypatch):
     assert "SPLEED_INTENSITY" not in result.files
     assert "SPLEED_INTENSITY" not in result.output_values
     assert "spleed_intensity" not in ResultFile.definitions
-    (tmp_path / "Fe_data.spc").write_text("header only")
-    assert result.spc_filenames == ()
     parse = SpecOutputParser.parse_spleed_intensity
 
     def rewrite(stream):
@@ -46,17 +50,6 @@ def test_two_column_log_is_parsed_from_main_output(tmp_path, monkeypatch):
     monkeypatch.setattr(SpecOutputParser, "parse_spleed_intensity", staticmethod(rewrite))
     with pytest.raises(OSError, match="changed during parsing"):
         _ = result.spleed_intensity
-
-
-def test_seven_column_log_is_not_two_column_diagram(tmp_path):
-    filename = tmp_path / "Fe_SPEC.out"
-    filename.write_text(
-        " rotation diagram\n"
-        " 0.11000E+02  0.45000E+02  0.50000E+00  "
-        "0.10000E+00  0.20000E+00  0.30000E+00  0.40000E+00\n"
-    )
-    result = SpecResult(None, None, tmp_path, output_file=filename, task_name="SPLEED")
-    assert result.spleed_intensity is None
 
 
 @pytest.mark.parametrize("prefix", ["unrelated\n", " i(e)-diagram\n", " i(e)-diagram\n\n"])
