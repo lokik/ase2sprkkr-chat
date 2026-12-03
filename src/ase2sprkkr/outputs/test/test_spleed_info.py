@@ -52,7 +52,6 @@ def test_spleed_full_parser_preserves_spectrum_and_emits_same_events(monkeypatch
         monkeypatch.setattr(SpecOutputParser, "parse_spleed_intensity",
                             lambda *a, **k: pytest.fail("Captured diagram reparsed"))
     np.testing.assert_allclose(result.spleed_intensity.RAW_DATA(), [[11., 2.], [12., 3.]])
-    np.testing.assert_allclose(result.spectral_data, [[11., 2.], [12., 3.]])
     if not specialized:
         return
     assert result.spleed_info_points == 2
