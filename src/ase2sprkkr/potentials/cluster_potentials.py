@@ -387,17 +387,12 @@ class EmbeddedPotential(Potential):
                             raise ValueError("Non-spherical radial data must contain an NFP header")
                         block.FULLPOT = fullpot_data
 
-            orbital = self.SCF_INFO.ORBPOL()
-            if orbital.startswith(("BROOKS", "DMFT")):
-                section = self["VECTOR-POTENTIAL" if orbital.startswith("BROOKS") else "SELF-ENERGY"]
+            from .definitions.sections.orbital import orbital_section, write_orbital_block
+            name = orbital_section(self.SCF_INFO, cluster=True)
+            if name is not None:
+                section = self[name]
                 for i, atom_type in enumerate(types, 1):
-                    block = section.add()
-                    block.TYPE = host_type_count + i
-                    block.LOPT = atom_type.lopt if atom_type.lopt is not None else 0
-                    if orbital.startswith("BROOKS") and block.LOPT() > 0:
-                        if atom_type.vector_potential is None:
-                            raise ValueError("Missing Brooks vector potential")
-                        block.DATA = atom_type.vector_potential.raw_value
+                    write_orbital_block(name, atom_type, section.add(), host_type_count + i)
 
         self._atoms = atoms
 
@@ -499,11 +494,8 @@ class EmbeddedPotential(Potential):
                 present.add(key)
                 atom_type = types[local_index - 1]
                 if section_name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
-                    atom_type.lopt = block.LOPT()
-                    if section_name == "VECTOR-POTENTIAL":
-                        atom_type.vector_potential = block.DATA()
-                        if atom_type.lopt > 0 and atom_type.vector_potential is None:
-                            raise ValueError("Missing Brooks vector potential")
+                    from .definitions.sections.orbital import read_orbital_block
+                    read_orbital_block(section_name, atom_type, block)
                     continue
                 setattr(atom_type, property_name, block.DATA())
                 if property_name in ("potential", "charge"):
