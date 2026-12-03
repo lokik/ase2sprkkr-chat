@@ -90,19 +90,16 @@ class ResultLoader:
         if entry is None or entry[0] != identity:
             try:
                 parameters = input_parameters.InputParameters.from_file(path)
-                # A native input is shared between results.  Do not cache a
-                # partial or mixed parse if its contents changed in the middle
-                # of reading, even if a later output load is otherwise valid.
-                if not FileVersion(identity).is_current(path):
-                    raise _FileChangedDuringReadError(f"Native input changed during parsing: {path}")
-            except _INPUT_DISCOVERY_ERRORS as exc:
-                self._inputs[path] = (identity, exc)
-                raise
+            except NATIVE_INPUT_ERRORS as exc:
+                parameters = exc
+            # Even a failed parse must not adopt a replacement input.
+            if not FileVersion(identity).is_current(path):
+                raise _FileChangedDuringReadError(f"Native input changed during parsing: {path}")
             self._inputs[path] = (identity, parameters)
         else:
             parameters = entry[1]
-            if isinstance(parameters, Exception):
-                raise parameters
+        if isinstance(parameters, Exception):
+            raise parameters
         # Parameters are mutable; every result receives its own detached copy.
         return parameters.copy(copy_values=True)
 
