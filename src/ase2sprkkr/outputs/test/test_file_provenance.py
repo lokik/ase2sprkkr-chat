@@ -39,9 +39,11 @@ def test_captured_shape_functions_use_cache_identity(tmp_path):
         declarations=None, caches=(FileEntry(path, version=version, cache_only=True,
                                              availability_state="available"),),
         captured_at="2026-11-26T00:00:00+00:00"))
-    option = result.files.add_file("SFN", path, "sfn")
-    assert result_file_version(result, path) == version
+    assert result_file_version(result, path) is None
     assert result_file_version(result, path, original_input=True) is None
+    assert not result.file_is_current(path)
+    option = result.files.add_file("SFN", path, "sfn")
+    assert option.recorded_version == version
     assert option.is_current()
     path.write_text("replacement")
     assert not option.is_current()
