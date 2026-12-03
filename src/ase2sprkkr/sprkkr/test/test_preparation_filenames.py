@@ -108,7 +108,8 @@ def test_reused_input_paths_and_output_name(tmp_path, li_bulk, selection, input_
         kwargs = dict(potential=potential, output_file=True)
     with monkeypatch.context() as patch:
         patch.setattr(InputParameters, "copy", lambda *args, **kw: pytest.fail("freshly parsed input must not be copied"))
-        prepared = _calculator(tmp_path).prepare(input_parameters="inputs/" + input_name, **kwargs)
+        calculator = _calculator(tmp_path)
+        prepared = calculator.prepare(input_parameters="inputs/" + input_name, **kwargs)
     try:
         assert prepared.potential_file == str(expected)
         assert Path(saved_input).read_bytes() == original
@@ -122,6 +123,21 @@ def test_reused_input_paths_and_output_name(tmp_path, li_bulk, selection, input_
             assert Path(prepared.output_file.name) == tmp_path / output_name
     finally:
         prepared.close()
+    if selection == "reuse":
+        source = Path(saved_input)
+        plans = [calculator.plan(input_parameters=source, potential=False, output_file="new.out")
+                 for _ in range(2)]
+        assert all(not plan.resolved_input.write for plan in plans)
+        source.write_text(source.read_text() + "\\n# changed after planning\\n")
+        try:
+            runner = plans[1].create_run(profile=calculator.profile)
+            for materialize in (plans[0].prepare, runner.run):
+                with pytest.raises(ValueError, match="Input parameters changed after planning"):
+                    materialize()
+                assert not (tmp_path / "new.out").exists()
+        finally:
+            for plan in plans:
+                plan.close()
 
 
 def test_filename_templates_share_one_counter_per_preparation(tmp_path, li_bulk):

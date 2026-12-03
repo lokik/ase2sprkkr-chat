@@ -46,7 +46,7 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     loaded = fresh_config(monkeypatch)
     load_configuration_yaml(loaded, path)
     profile = resolve_sprkkr_profile("cluster", configuration=loaded)
-    assert profile.name == "cluster" and profile.detached and not SPRKKRProfile().detached
+    assert profile.name == "cluster" and profile.detached
     assert profile.target == SshTarget(
         "user@cluster", options=("-p", "2222", "-i", "/tmp/key file"), compression="zstd",
         python_command=("python3",),
@@ -86,7 +86,8 @@ def test_named_ssh_profile_resolves_client_and_staging(monkeypatch, tmp_path):
     save_configuration_yaml(loaded, path)
     load_configuration_yaml(configuration, path)
     shared = resolve_sprkkr_profile("cluster", configuration=configuration)
-    assert not SPRKKRProfile().shared_filesystem
+    default = SPRKKRProfile()
+    assert not default.detached and not default.shared_filesystem
     assert shared.shared_filesystem and shared.launch_parameters.shared_filesystem
     assert shared.backend_config == direct.backend_config
     spec = shared.create_execution("kkrscf", "/home/user/work/test.inp",
