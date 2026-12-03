@@ -108,8 +108,9 @@ def ase_config_target(*, system: bool = False) -> Path:
     """Select the highest-priority *permitted* ASE file with [sprkkr].
 
     By default, Linux /etc and Windows shared system configuration are
-    excluded. With system=True, select only system configuration. Do not write a lower-priority user file if a protected
-    higher-priority [sprkkr] section would override the edit.
+    excluded. With system=True, select only system configuration. Do not
+    write a lower-priority user file if a protected higher-priority
+    [sprkkr] section would override the edit.
     """
     paths = ase_config_candidates()
     permitted = [
