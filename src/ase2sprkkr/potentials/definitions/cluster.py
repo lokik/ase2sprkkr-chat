@@ -5,20 +5,18 @@ cluster site/type numbers and host site numbers are *different* namespaces.
 A cluster potential is not a periodic potential with extra atomic sites.
 """
 
-import re
-
-from ...common.configuration_definitions import BaseDefinition, SeparatorDefinition
-from ...common.grammar_types import Array, Keyword, NumpyArray, RawData, Sequence, Table, line_string
+from ...common.configuration_definitions import BaseDefinition
+from ...common.grammar_types import Array, Keyword, RawData, Sequence, Table, line_string
 from ..potential_definitions import (
     PotSectionDefinition,
     PotValueDefinition as V,
     PotentialDefinition,
     Separator,
 )
-from ..potential_sections import RepeatedPotentialSection
 from ..cluster_potentials import EmbeddedPotential
 from .sections import ChargeSectionDefinition, PotentialSectionDefinition, TypesSectionDefinition, MomentsSectionDefinition
 from .sections.scf_info import scf_info_members
+from .sections.orbital import OrbitalPotentialSectionDefinition
 from .sections.mesh_information import mesh_information_members
 from .sections.occupation import occupation_count_matches
 
@@ -46,23 +44,6 @@ class ClusterPotentialDefinition(PotentialDefinition):
 
     def _generic_info(self):
         return "Definition of the SPR-KKR embedded-cluster potential format"
-
-
-class ClusterRepeatedSectionDefinition(PotSectionDefinition):
-    """Repeated radial or moment block within a cluster potential."""
-
-    repeated_class = RepeatedPotentialSection
-
-
-def _repeated_block(name, members):
-    """Define a repeated TYPE block, separated by 79 equal signs."""
-    return ClusterRepeatedSectionDefinition(
-        name,
-        [V("TYPE", int), *members, SeparatorDefinition("=", length=79)],
-        has_hidden_members=True,
-        is_repeated=BaseDefinition.Repeated.LIST_SECTION,
-        is_optional=True,
-    )
 
 
 def _definition():
@@ -222,26 +203,8 @@ def _definition():
     section("MOMENTS", cls=MomentsSectionDefinition, cluster=True)
 
     # CLUPOTWR emits optional Brooks orbital-polarization and DMFT blocks.
-    sections.append(
-        _repeated_block(
-            "VECTOR-POTENTIAL",
-            [
-                V("LOPT", int),
-                V(
-                    "DATA",
-                    NumpyArray(
-                        shape=(2, -1),
-                        ends_with=re.compile(r"\n?(={79}|-{79})"),
-                        item_format="% .14E",
-                        indented=1,
-                    ),
-                    name_in_grammar=False,
-                    is_optional=True,
-                ),
-            ],
-        )
-    )
-    sections.append(_repeated_block("SELF-ENERGY", [V("LOPT", int)]))
+    for name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
+        section(name, cls=OrbitalPotentialSectionDefinition)
     section(
         "CORE STATES",
         [V("DATA", RawData(), name_in_grammar=False, is_required=False)],
