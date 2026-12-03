@@ -6,7 +6,7 @@ import pytest
 
 from kkrunner.files import FileEntry, FileManifest, FileVersion, OutputFiles
 
-from ase2sprkkr.outputs import FileAttribution, TaskResult
+from ase2sprkkr.outputs import FileAttribution, TaskResult, result_options
 
 
 def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkeypatch):
@@ -114,8 +114,6 @@ def test_unversioned_file_evidence_and_later_rewrites(tmp_path):
     (FileAttribution.UNKNOWN, "scf_mtime_tie_or_unreadable", None),
 ])
 def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, attribution, evidence, owner):
-    from ase2sprkkr import result_files
-
     path = tmp_path / "shared.agr"
     path.write_text("@type xy\n0 1\n&\n")
     result = TaskResult(None, None, tmp_path, task_name="SCF")
@@ -130,7 +128,7 @@ def test_specific_result_file_action_uses_its_own_role(tmp_path, monkeypatch, at
     assert rejected.attributed_to == attributed_to
     assert not result.file_is_current(path)
     parsed = object()
-    monkeypatch.setattr(result_files, "read_plottable_file", lambda *_args, **_kwargs: parsed)
+    monkeypatch.setattr(result_options, "read_plottable_file", lambda *_args, **_kwargs: parsed)
     assert result.parse_result_file(valid) is parsed
     with pytest.raises(OSError, match="Result file"):
         result.parse_result_file(rejected)
@@ -159,7 +157,7 @@ def test_directory_snapshot_cannot_validate_a_file_option(tmp_path):
 
 @pytest.mark.parametrize("source", ("none", "provided", "lazy", "replaced", "registered", "overwritten"))
 def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatch, source):
-    from ase2sprkkr import InputParameters, result_files
+    from ase2sprkkr import InputParameters
 
     initial = InputParameters.create("ARPES") if source in ("provided", "lazy", "replaced") else None
     native = tmp_path / "run.inp"
@@ -181,7 +179,7 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
     option = result.files.add_file("spectrum", spectrum)
     version = FileVersion.capture(spectrum, digest=False)
     option.set_attribution(FileAttribution.LIKELY, observed_version=version)
-    monkeypatch.setattr(result_files, "read_plottable_file", lambda *args, **kwargs:
+    monkeypatch.setattr(result_options, "read_plottable_file", lambda *args, **kwargs:
                         SimpleNamespace(to_nexus=lambda dest, **kw: (dest, kw)))
     if source == "overwritten":
         result.file_manifest = FileManifest(
@@ -214,7 +212,7 @@ def test_nexus_export_uses_known_input_and_checks_file_once(tmp_path, monkeypatc
         assert option.export_nexus(destination, input_parameters=other, discover_input=True) == (
             destination, {"input_parameters": other, "discover_input": True},
         )
-        monkeypatch.setattr(result_files, "read_plottable_file", lambda *a, **kw: SimpleNamespace())
+        monkeypatch.setattr(result_options, "read_plottable_file", lambda *a, **kw: SimpleNamespace())
         with pytest.raises(ValueError, match="NeXus export is unavailable"):
             option.export_nexus(destination)
 
