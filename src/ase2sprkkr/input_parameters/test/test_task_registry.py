@@ -46,7 +46,11 @@ def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     assert InputParameters.definition("BSFEK") is InputParameters.definition("BSFKK") is schema
     for view in (schema.create_object(), InputParameters.create("BSF"), InputParameters.for_definition("BSF")):
         assert view._definition is schema and view.task_name == "BSFKK" and view.name == "bsf"
-    view.ENERGY.NE = [200]
+    from ...common.warnings import DataValidityWarning, catch_warnings_of
+
+    with catch_warnings_of(DataValidityWarning) as found:
+        view.ENERGY.NE = 2
+    assert not found
     assert view.task_name == view.task_definition.name == "BSFEK"
 
 
