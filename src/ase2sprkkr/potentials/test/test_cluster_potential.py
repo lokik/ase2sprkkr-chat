@@ -209,7 +209,11 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     import numpy as np
 
     host = _radial_host()
-    native = _sample(mesh=True)
+    native = _sample(mesh=True).replace("ORBPOL    NONE", "ORBPOL    BROOKS")
+    native = native.replace(_section("CORE STATES"), _block("VECTOR-POTENTIAL", 9,
+                            "LOPT      2", " 1.0 2.0 3.0", " 4.0 5.0 6.0")
+                            + "\n" + _section("CORE STATES"))
+    native = native.replace("1   0.0  0.0  0.0", "1   0.2  0.0  0.0")
     if fullpot:
         native = native.replace("FULLPOT   F", "FULLPOT   T")
         native = native.replace(
@@ -232,6 +236,9 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     np.testing.assert_allclose(atom_type.charge.raw_value,
                                [[1, 2, 3], [0, 0, 0]])
     assert atom_type.moments.as_tuple() == (1, 0, 2, 0, 0)
+    assert atom_type.lopt == 2
+    np.testing.assert_array_equal(atom_type.vector_potential.raw_value, [[1, 2, 3], [4, 5, 6]])
+    np.testing.assert_allclose(atoms.arrays["sprkkr_forces"], [[0.2, 0., 0.]])
     if fullpot:
         assert atom_type.potential.fullpot_data.strip() == potential_payload
         assert atom_type.charge.fullpot_data.strip() == charge_payload
@@ -257,6 +264,9 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     np.testing.assert_allclose(restored_type.charge.raw_value,
                                atom_type.charge.raw_value)
     assert restored_type.moments.as_tuple() == atom_type.moments.as_tuple()
+    assert restored_type.lopt == atom_type.lopt
+    np.testing.assert_array_equal(restored_type.vector_potential.raw_value, atom_type.vector_potential.raw_value)
+    np.testing.assert_array_equal(restored.arrays["sprkkr_forces"], atoms.arrays["sprkkr_forces"])
     if fullpot:
         assert saved.SCF_INFO.FULLPOT()
         assert saved.POTENTIAL[0].FULLPOT().strip() == potential_payload
