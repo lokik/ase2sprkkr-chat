@@ -2,9 +2,9 @@
 
 import os
 from enum import Enum
+from pathlib import Path
 from ..common.decorators import cached_property, maybeclassmethod
 from ..common.file_utils import filename_from_file
-from ..potentials.potentials import Potential
 from kkrunner.files import FileVersion
 from ..input_parameters import input_parameters as input_parameters
 from .file_provenance import manifest_file_version, observe_regular_file, result_file_manifest
@@ -51,7 +51,7 @@ class TaskResult:
         task_name=None,
     ):
         self._workspace = None
-        self._host_potential = None
+        self._host_potentials = {}
         self.run_record = None
         self.file_manifest = None
         self._imported_manifest = False
@@ -215,33 +215,29 @@ class TaskResult:
         """
         return (self.host_potential_filename,) if self.is_embedded else ()
 
-    def _interpret_potential(self, potential):
+    def _interpret_potential(self, potential, *, shared):
         return potential
 
     def _load_potential(self, filename, *, loader=None, original_input=False):
-        """Read a potential and verify the selected native sources around the read."""
-        host = self.host_potential_filename if self.is_embedded else None
+        """Resolve the authoritative sources before loading their native potential."""
+        from .result_loader import _read_potential
+        from ..potentials.potential_base import PotentialFileChanged
 
-        primary = self.require_current_file(filename, original_input=original_input)
-        host_version = self.require_current_file(host, original_input=True) if host is not None else None
-        if loader is not None:
-            potential = loader.potential(filename, host=host, fingerprints=(primary, host_version))
-        elif host is None:
-            potential = Potential.from_file(filename)
-        else:
-            from ..potentials.cluster_potentials import ClusterPotential
-            cached = self._host_potential
-            if cached is None or cached[0] != host_version:
-                cached = self._host_potential = (
-                    host_version, Potential.from_file(host, check_file_unchanged=host_version))
-            potential = ClusterPotential.from_file(filename, host=cached[1])
-        if not original_input:
-            potential = self._interpret_potential(potential)
-        potential.atoms  # Complete reconstruction before verifying the sources.
-        for path, fingerprint in ((filename, primary), (host, host_version)):
-            if fingerprint is not None and not FileVersion(fingerprint).is_current(path):
-                raise OSError(f"Result file changed during potential read: {path}")
-        return potential
+        host = self.host_potential_filename if self.is_embedded else None
+        fingerprints = (self.require_current_file(filename, original_input=original_input),
+                        self.require_current_file(host, original_input=True) if host is not None else None)
+        # A previously selected host belongs to this result, even if a loader
+        # is supplied later for its output potential.
+        if self._host_potentials:
+            loader = None
+        try:
+            potential = (_read_potential(filename, host, fingerprints, self._host_potentials, shared=False)
+                         if loader is None else loader.potential(filename, host=host, fingerprints=fingerprints))
+        except PotentialFileChanged as exc:
+            raise OSError(f"Result file changed during potential read: {exc}") from exc
+        if loader is not None and host is not None:
+            self._host_potentials[(Path(host).expanduser().resolve(), None)] = ((fingerprints[1], None), potential.host)
+        return potential if original_input else self._interpret_potential(potential, shared=loader is not None)
 
     @cached_property
     def potential(self):
@@ -249,13 +245,10 @@ class TaskResult:
         return self._load_potential(self.potential_filename)
 
     def get_atoms(self, *, loader=None):
-        """Return this result's atoms, optionally sharing raw parses via loader.
-
-        Passing a loader changes performance, never scientific interpretation.
-        The loader is not retained on the result.
-        """
-        potential = self.potential if loader is None else self._load_potential(self.potential_filename, loader=loader)
-        return potential.atoms
+        """Use the loader only for the first load; retain one interpreted potential."""
+        if loader is not None and "potential" not in vars(self):
+            self.potential = self._load_potential(self.potential_filename, loader=loader)
+        return self.potential.atoms
 
     @property
     def any_potential(self):

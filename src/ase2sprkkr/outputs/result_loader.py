@@ -423,23 +423,32 @@ class ResultLoader:
         return None
 
     def potential(self, filename, *, host=None, fingerprints=None):
-        """Cache raw potentials without mutating shared SCF convergence state."""
-        from ..potentials.potential_base import Potential, require_unchanged_potential
-
-        path = Path(filename).expanduser().resolve()
-        host_path = Path(host).expanduser().resolve() if host is not None else None
+        """Share native potentials by source identity, without result-specific interpretation."""
         if fingerprints is None:
-            fingerprints = (self.file_operations.fingerprint(path, refresh=True),
-                            self.file_operations.fingerprint(host_path, refresh=True) if host_path is not None else None)
-        version, host_version = fingerprints
-        key, versions = (path, host_path), fingerprints
-        entry = self._potentials.get(key)
-        if entry is not None and entry[0] == versions:
-            return entry[1]
-        host_pot = self.potential(host_path, fingerprints=(host_version, None)) if host_path is not None else None
-        potential = Potential.from_file(path, atoms=False, host=host_pot,
-                                        check_file_unchanged=version)
-        if host_path is not None:
-            require_unchanged_potential(host_path, host_version)
-        self._potentials[key] = versions, potential
-        return potential
+            fingerprints = (self.file_operations.fingerprint(Path(filename).expanduser(), refresh=True),
+                            self.file_operations.fingerprint(Path(host).expanduser(), refresh=True) if host is not None else None)
+        return _read_potential(filename, host, fingerprints, self._potentials)
+
+
+def _read_potential(filename, host, fingerprints, cache, *, shared=True):
+    """Read and reconstruct one native potential, sharing host parses by identity."""
+    from ..potentials.potential_base import Potential, require_unchanged_potential
+    from ..potentials.cluster_potentials import ClusterPotential
+
+    path = Path(filename).expanduser()
+    host_path = Path(host).expanduser() if host is not None else None
+    key = (path.resolve(), host_path.resolve() if host_path is not None else None) if shared else None
+    entry = cache.get(key) if shared else None
+    if entry is not None and entry[0] == fingerprints:
+        return entry[1]  # No native read or reconstruction to verify.
+    host_pot = (_read_potential(host_path, None, (fingerprints[1], None), cache)
+                if host_path is not None else None)
+    cls = ClusterPotential if host_path is not None else Potential
+    potential = cls.from_file(path, atoms=False, host=host_pot)
+    potential.atoms  # Verify after reconstruction, not just after parsing.
+    for source, version in zip((path, host_path), fingerprints):
+        if version is not None:
+            require_unchanged_potential(source, version)
+    if shared:
+        cache[key] = fingerprints, potential
+    return potential
