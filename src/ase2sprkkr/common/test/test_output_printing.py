@@ -12,24 +12,16 @@ from ...outputs.readers.scf import ScfOutputReader
 from ...configuration import config
 
 
-def test_split_lines(capsys):
-    (listener,), print_info = output_listeners(r"ERR|WARNING")
+def test_split_lines_with_overlapping_regexes(capsys):
+    (listener,), print_info = output_listeners(("ERR", "ERROR", "WARNING"))
     assert print_info is False
-    listener("ignore\nER", "out")
-    listener("R\nWARN", "out")
+    listener("ignore\nwarning\nprefix ER", "out")
+    listener("ROR suffix\nWARN", "out")
     listener("ING", "out")
     listener("ERR in stderr\n", "err")
     listener.flush()
     listener.flush()
-    assert capsys.readouterr() == ("ERR\nWARNING", "ERR in stderr\n")
-
-
-def test_print_all(capsys):
-    (listener,), print_info = output_listeners(True)
-    assert print_info is False
-    listener("hello", "out")
-    listener("problem", "err")
-    assert capsys.readouterr() == ("hello", "problem")
+    assert capsys.readouterr() == ("prefix ERROR suffix\nWARNING", "ERR in stderr\n")
 
 
 def test_parser_receives_only_boolean():
@@ -63,7 +55,7 @@ def test_config_accepts_regex_tuple():
     ((True, "info", "ERROR"), "all", 0, True, False),
     (re.compile("info"), "regex", 1, False, False),
 ])
-def test_normalized_filter_modes(raw, mode, regex_count, all_output, info):
+def test_normalized_filter_modes(raw, mode, regex_count, all_output, info, capsys):
     normalized = normalize_output_filter(raw)
     assert normalized.mode == mode
     assert len(normalized.regexes) == regex_count
@@ -73,6 +65,9 @@ def test_normalized_filter_modes(raw, mode, regex_count, all_output, info):
     assert print_info is info
     if all_output:
         assert len(listeners) == 1 and isinstance(listeners[0], PrintAll)
+        listeners[0]("hello", "out")
+        listeners[0]("problem", "err")
+        assert capsys.readouterr() == ("hello", "problem")
     elif regex_count:
         assert len(listeners) == 1 and isinstance(listeners[0], PrintMatching)
         assert len(listeners[0].patterns) == regex_count
@@ -92,13 +87,6 @@ def test_matcher_uses_search_not_match_and_returns_boolean():
     assert combined.matcher("not relevant") is False
     assert normalize_output_filter(None).matcher("anything") is False
     assert normalize_output_filter(True).matcher("anything") is True
-
-
-def test_overlapping_regexes_print_line_only_once(capsys):
-    listener = PrintMatching(tuple(map(re.compile, ("ERR", "ERROR", "WARNING"))))
-    listener("hello\nprefix ERROR suffix\nwarning\nWARNING\n", "out")
-    listener.flush()
-    assert capsys.readouterr().out == "prefix ERROR suffix\nWARNING\n"
 
 
 @pytest.mark.parametrize("sources", [
