@@ -138,14 +138,10 @@ def test_reader_uses_captured_membership_before_enriching_results(tmp_path, monk
     monkeypatch.setattr(availability, "materialize_local_manifest", unexpected)
     result = reader.read_from_file(str(output), file_manifest=manifest)
     paths = {item.path() for item in result.files.items().values()}
-    if kind == "pattern":
-        assert paths == {str(output), str(selected)}
-        value, = result.result_values.values()
-        assert value.path() == str(selected)
-        assert value.is_current()
-    else:
-        assert paths == {str(output)}
-        assert not result.result_values
+    assert paths == ({str(output), str(selected)} if kind == "pattern" else {str(output)})
+    assert [value.path() for value in result.result_values.values()] == (
+        [str(selected)] if kind == "pattern" else [])
+    assert all(value.is_current() for value in result.result_values.values())
 
 
 def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
