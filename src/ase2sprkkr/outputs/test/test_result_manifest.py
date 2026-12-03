@@ -127,11 +127,11 @@ def test_internal_tau_cache_stays_in_manifest_not_result_actions(tmp_path, task,
     from kkrunner.files import FileEntry
     baseline = tuple(result.output_values)
     result.file_manifest = replace(manifest, outputs=replace(manifest.outputs, caches=(
-        *manifest.outputs.caches, FileEntry(tmp_path / "cache.dat"), FileEntry(tmp_path / "typed.dos"),
+        *manifest.outputs.caches, FileEntry(tmp_path / "cache.untyped"), FileEntry(tmp_path / "typed.dos"),
     )))
     for name, filename, *kind in (
-        ("internal", "cache.dat"), ("typed", "typed.dos", "dos"), ("other", "other.dat"),
-        ("second", "second.dos", "dos"), ("late", "cache-other.dat"),
+        ("internal", "cache.untyped"), ("typed", "typed.dos", "dos"), ("other", "other.untyped"),
+        ("second", "second.dos", "dos"), ("late", "cache-other.untyped"),
     ):
         result.files.add_file(name, filename, *kind)
     monkeypatch.setattr(InputParameters, "cache_files",
