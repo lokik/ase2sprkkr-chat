@@ -482,6 +482,8 @@ class NumpyArray(RawData):
                         v = v.replace("\n", " ")
                 if self.trivial_parsing:
                     dtype = self.dtypes[0]
+                    if np.dtype(dtype).kind == "f":
+                        v = v.replace("D", "E").replace("d", "e")
                     inferred_shape = None
                     if (
                         self.items_per_line is None

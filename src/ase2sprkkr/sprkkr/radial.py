@@ -15,12 +15,12 @@ class RadialValue:
         self.fullpot = fullpot  # native LM -> two radial components, or None
 
     def _coordinates(self):
-        if self._mesh.fullpot is None:
+        if getattr(self._mesh, "fullpot", None) is None:
             return self._mesh.coors
         length = self._value.shape[-1]
-        if length > self._mesh.jrmt:
-            raise ValueError("FULLPOT outer panel coordinates are not stored in POTFIL")
-        return self._mesh.r1 * np.exp(self._mesh.dx * np.arange(length))
+        if length > self._mesh.sphere_size:
+            return self._mesh.coors  # raises for unknown outer panel coordinates
+        return self._mesh.sphere_coors[:length]
 
     @cached_property
     def interpolator(self):
@@ -48,7 +48,7 @@ class RadialValue:
         if not self._mesh:
             self._mesh = mesh
             return
-        if self.fullpot is not None or self._mesh.fullpot is not None:
+        if self.fullpot is not None or getattr(self._mesh, "fullpot", None) is not None:
             if _equivalent_meshes(self._mesh, mesh):
                 self._mesh = mesh
                 return

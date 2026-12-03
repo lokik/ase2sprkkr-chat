@@ -2,7 +2,6 @@
 
 import copy
 import numpy as np
-import math
 from ..common.decorators import cached_class_property
 
 
@@ -124,7 +123,11 @@ class ExponentialMesh(Mesh):
     rws = _clearing_property("rws")
 
     def __len__(self):
-        return self.jrws
+        return self.fullpot.jrcri if self.fullpot is not None else self.jrws
+
+    @property
+    def sphere_size(self):
+        return self.jrmt if self.fullpot is not None else self.jrws
 
     def __bool__(self):
         return True
@@ -136,14 +139,17 @@ class ExponentialMesh(Mesh):
         self._coors = None
 
     @property
-    def coors(self):
+    def sphere_coors(self):
+        """Exponential part of the radial mesh (ASA: the whole mesh)."""
         if self._coors is None:
-            self._coors = np.empty(self.jrws)
-            self._coors[0] = r = self.r1
-            dx = math.exp(self.dx)
-            for i in range(1, self.jrws):
-                self._coors[i] = r = r * dx
+            self._coors = self.r1 * np.exp(self.dx * np.arange(self.sphere_size))
         return self._coors
+
+    @property
+    def coors(self):
+        if len(self) > self.sphere_size:
+            raise ValueError("FULLPOT outer panel coordinates are not stored in POTFIL")
+        return self.sphere_coors
 
     def to_tuple(self):
         return (self.r1, self.dx, self.jrmt, self.rmt, self.jrws, self.rws)
@@ -155,7 +161,8 @@ class ExponentialMesh(Mesh):
         return out
 
     def set_fullpot(self, data):
-        self.fullpot = FullpotMesh.from_tuple(data)
+        self.fullpot = FullpotMesh.from_tuple(data) if data is not None else None
+        self._clear()
 
     def fullpot_tuple(self):
         if self.fullpot:

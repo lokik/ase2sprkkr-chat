@@ -104,7 +104,14 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     assert original.SCF_INFO.FULLPOT()
     assert original.SCF_INFO.SCFSTATUS() == "ITR-BULK"
     assert typ.nlmfpt == 25
-    assert (typ.mesh.fullpot.jrns, typ.mesh.fullpot.jrcri) == (561, 730)
+    assert typ.mesh.jrws == 0
+    assert (typ.mesh.fullpot.jrns, len(typ.mesh), typ.mesh.sphere_size) == (561, 730, 715)
+    assert len(typ.mesh.sphere_coors) == 715
+    np.testing.assert_allclose(typ.potential.raw_value[0, 0], -5.19998162787317e7)
+    np.testing.assert_allclose(typ.potential.fullpot[7][0, 0], -2.86644536388379e-5, rtol=1e-14)
+    assert typ.potential.raw_value.shape == typ.charge.raw_value.shape == (2, 730)
+    assert original.atoms.sites[0].magnetisation.shape == (2,)
+    assert typ.magnetisation.shape == (3,)
     assert typ.potential.fullpot.keys() == {7, 21, 25}
     assert typ.charge.fullpot.keys() == {1, 7, 21, 25}
     assert typ.potential.fullpot[7].shape == (2, 170)

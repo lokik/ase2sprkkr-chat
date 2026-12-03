@@ -520,3 +520,4 @@ def test_numpy_array_separate_records():
         text = array.string(values)
         assert [len(line.split()) for line in text.splitlines()] == [5, 2, 5, 2]
         np.testing.assert_array_equal(array.parse(text), values)
+        np.testing.assert_array_equal(array.parse(text.replace("e", "D")), values)

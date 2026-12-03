@@ -128,11 +128,13 @@ class AtomicType:
     def mesh(self, mesh):
         if self._mesh is mesh:
             return
+        # Resolve all new radial containers before changing the atomic type.
+        # Equivalent meshes share the existing arrays; no numerical copy is needed.
+        values = {name: value.copy(mesh, shallow=True)
+                  for name in self._radial_fields
+                  if (value := getattr(self, name)) is not None}
+        self.__dict__.update(values)
         self._mesh = mesh
-        for name in self._radial_fields:
-            value = getattr(self, name)
-            if value is not None:
-                value.mesh = mesh
 
     def _check_n_electrons(
         self,

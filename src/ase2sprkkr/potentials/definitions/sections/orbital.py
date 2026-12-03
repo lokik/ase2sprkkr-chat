@@ -32,7 +32,7 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
             if typ.lopt > 0 and typ.vector_potential is None:
                 raise ValueError("Missing Brooks vector potential")
         elif self.name == "VECPOT-BREITINT":
-            typ.breit_potential = block.DATA().reshape(3, -1, len(typ.mesh))
+            typ.breit_potential = block.DATA().reshape(3, -1, typ.mesh.jrws)
 
     def write_data(self, typ, block, index):
         block.TYPE = index
@@ -40,14 +40,14 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
             if typ.breit_potential is None:
                 raise ValueError("Missing Breit vector potential")
             data = typ.breit_potential.raw_value
-            if data.ndim != 3 or data.shape[0] != 3 or data.shape[-1] != len(typ.mesh):
+            if data.ndim != 3 or data.shape[0] != 3 or data.shape[-1] != typ.mesh.jrws:
                 raise ValueError("Invalid Breit radial array shape")
             block.DATA = data
         else:
             block.LOPT = typ.lopt if typ.lopt is not None else 0
             if self.name == "VECTOR-POTENTIAL" and block.LOPT() > 0:
                 radial = typ.vector_potential
-                if radial is None or radial.raw_value.shape != (2, len(typ.mesh)):
+                if radial is None or radial.raw_value.shape != (2, typ.mesh.jrws):
                     raise ValueError("Missing or invalid Brooks vector potential")
                 block.DATA = radial.raw_value
 

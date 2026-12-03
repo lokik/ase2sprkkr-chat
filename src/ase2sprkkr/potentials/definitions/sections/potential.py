@@ -49,8 +49,9 @@ class RadialSections(AtomicTypePotentialSection):
         fullpot = self._container.SCF_INFO.FULLPOT()
         if fullpot and mesh.fullpot is None:
             raise ValueError("FULLPOT radial data require FULLPOT mesh information")
-        top = mesh.fullpot.jrcri if fullpot else len(mesh)
-        spherical = len(mesh) if self._definition.cluster and self._charge else top
+        top = len(mesh)
+        # CLUPOTRD/CLUPOTWR still use JRWS for the spherical charge.
+        spherical = mesh.jrws if self._definition.cluster and self._charge else top
         if radial.raw_value.shape != (2, spherical):
             raise ValueError(f"Invalid {self.property_name} radial array shape")
         coefficients = radial.fullpot
