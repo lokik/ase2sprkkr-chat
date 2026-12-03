@@ -31,19 +31,18 @@ def test_ase_command_locates_sprkkr_executable_family():
     assert profile.executable_suffix == "_v8"
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_named_kkrunner_backend_round_trips_through_user_config(explicit):
+def test_named_kkrunner_backend_round_trips_through_user_config():
     from kkrunner.backends import SupervisedBackend
 
     config = definition.create_object()
     ssh = config.profiles.add("cluster")
     ssh.executor.set("ssh")
     ssh.host.set("cluster.example")
-    if explicit:
-        ssh.backend.set("kkrunner")
-    profile = resolve_sprkkr_profile("cluster", configuration=config)
-    assert profile.backend_config.name == "kkrunner"
-    assert profile.backend_config.implementation is SupervisedBackend
+    default = resolve_sprkkr_profile("cluster", configuration=config)
+    assert default.backend_config.name == "kkrunner"
+    assert default.backend_config.implementation is SupervisedBackend
+    ssh.backend.set("kkrunner")
+    assert resolve_sprkkr_profile("cluster", configuration=config).backend_config == default.backend_config
 
 
 def test_obsolete_process_backend_name_is_rejected():

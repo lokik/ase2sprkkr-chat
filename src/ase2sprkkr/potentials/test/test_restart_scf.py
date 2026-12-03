@@ -42,6 +42,17 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
     assert serialize(restart_scf=True) == "START"
     assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
 
+    # A temporary serialization override must also restore an existing result.
+    status = potential.SCF_INFO.SCFSTATUS
+    status.result = "ITR"
+    with temporary_option_value(status, "START"):
+        assert status() == status.result == "START"
+    assert status() == status.result == "ITR"
+    assert serialize(restart_scf=True) == "START"
+    assert status() == status.result == "ITR"
+    status.clear_result()
+    assert status() == "CONVERGED"
+
     # A normal write respects an explicit START state.
     potential.SCF_INFO.SCFSTATUS = "START"
     assert serialize(restart_scf=False) == "START"
@@ -55,34 +66,7 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
     assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
 
 
-def test_temporary_override_and_restart_restore_existing_result():
-    potential = _converged_potential()
-    status = potential.SCF_INFO.SCFSTATUS
-    status.result = "ITR"
-
-    with temporary_option_value(status, "START"):
-        assert status() == "START"
-        assert status.result == "START"
-
-    assert status() == "ITR"
-    assert status.result == "ITR"
-
-    output = io.StringIO()
-    potential.save_to_file(output, restart_scf=True)
-
-    assert status() == "ITR"
-    assert status.result == "ITR"
-    output.seek(0)
-    assert Potential.from_file(output).SCF_INFO.SCFSTATUS() == "START"
-
-    status.clear_result()
-    assert status() == "CONVERGED"
-
-
-
 def test_fullpot_radial_blocks_survive_potential_save_and_copy():
-    import numpy as np
-
     import pytest
     original = _converged_potential()
     original.SCF_INFO.FULLPOT = True
@@ -107,7 +91,6 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
         atom_type.potential.fullpot_data = payload_pot
         atom_type.charge.fullpot_data = payload_charge
 
-    original.SCF_INFO.FULLPOT = True
     out = io.StringIO()
     original.save_to_file(out, validate=False)
     saved = Potential.from_string(out.getvalue())
