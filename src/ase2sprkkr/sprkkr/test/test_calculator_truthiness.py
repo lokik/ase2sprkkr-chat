@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import numpy as np
 from ase import Atoms
 from ase.build import bulk
@@ -13,57 +16,17 @@ from ..io_data import ReadIoData, WriteIoData
 from ..sprkkr_atoms import SPRKKRAtoms
 
 
-class _PotentialLike:
-    def __init__(self, atoms):
-        self.atoms = atoms
-
-
-class _ConfigurationTraitRecorder(ConfigurationSectionTrait):
-    def _set_from_atoms(self, atoms, io_data):
-        self.seen = atoms, io_data
-
-
-class _Option:
-    def __init__(self, value):
-        self.value = value
-
-    def __call__(self):
-        return self.value
-
-
-class _SitesStub:
-    _container = object()
-
-    def __init__(self):
-        self.options = {
-            "SCALED_ATOMIC_POSITIONS": _Option(np.empty((0, 3))),
-            "BASSCALE": _Option(np.ones(3)),
-        }
-
-    def __getitem__(self, name):
-        return self.options[name]
-
-
-class _ReadData(dict):
-    def __init__(self):
-        super().__init__({"lattice.alat": 1.0})
-        self.updated = []
-
-    def update_atoms(self, atoms):
-        self.updated.append(atoms)
-
-
 def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, tmp_path):
     atoms = Atoms()
     default_atoms = bulk("Fe")
     with pytest.raises(ValueError, match="both atoms and potential"):
-        SPRKKR(atoms=atoms, potential=_PotentialLike(default_atoms))
+        SPRKKR(atoms=atoms, potential=SimpleNamespace(atoms=default_atoms))
 
     calculator = SPRKKR(atoms=default_atoms)
-    calculator.potential = _PotentialLike(atoms)
+    calculator.potential = SimpleNamespace(atoms=atoms)
     assert calculator.atoms is atoms
     seen = []
-    generated = _PotentialLike(atoms)
+    generated = SimpleNamespace(atoms=atoms)
     monkeypatch.setattr(Potential, "from_atoms", staticmethod(lambda value: seen.append(value) or generated))
     calculator.potential = None
     assert calculator.potential is generated
@@ -91,54 +54,35 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
     ) == "empty"
 
 
-def test_configuration_trait_preserves_empty_atoms_and_explicit_io_data():
+def test_empty_atoms_remain_explicit_during_native_io_and_region_setup(monkeypatch):
     atoms = Atoms()
-    io_data = WriteIoData(atoms)
-    recorder = _ConfigurationTraitRecorder()
+    read_data = ReadIoData()
+    handler = Mock()
+    read_data.apply_on_atoms(handler, atoms)
+    handler.assert_called_once_with(atoms)
+    assert read_data._postponed == [handler]
 
-    returned = recorder.set_from_atoms(atoms, io_data)
-
-    promoted_atoms, seen_io_data = recorder.seen
-    assert promoted_atoms is atoms
-    assert isinstance(promoted_atoms, SPRKKRAtoms)
-    assert returned is io_data
-    assert seen_io_data is io_data
-
-
-def test_read_io_data_applies_handler_to_empty_atoms():
-    atoms = Atoms()
-    seen = []
-    io_data = ReadIoData()
-
-    def handler(value):
-        seen.append(value)
-
-    io_data.apply_on_atoms(handler, atoms)
-
-    assert seen == [atoms]
-    assert io_data._postponed == [handler]
-
-
-def test_atoms_region_treats_empty_atoms_as_supplied(monkeypatch):
-    atoms = Atoms()
-    seen = []
-
-    def set_atoms(region, value, add=True):
-        seen.append((region, value, add))
-
+    set_atoms = Mock()
     monkeypatch.setattr(AtomsRegion, "set_atoms", set_atoms)
-
     region = AtomsRegion("empty", slice(None), np.eye(3), atoms=atoms)
+    set_atoms.assert_called_once_with(atoms, True)
+    assert region.atoms is atoms and set_atoms.call_args.args[0] is atoms
 
-    assert seen == [(region, atoms, True)]
-
-
-def test_sites_section_updates_explicit_empty_atoms():
-    atoms = Atoms()
-    read_data = _ReadData()
-
-    result = SitesSection._update_atoms(_SitesStub(), atoms, read_data)
-
-    assert result is None
-    assert read_data.updated == []
+    read_data["lattice.alat"] = 1.0
+    read_data.update_atoms = Mock()
+    options = {
+        "SCALED_ATOMIC_POSITIONS": lambda: np.empty((0, 3)),
+        "BASSCALE": lambda: np.ones(3),
+    }
+    assert SitesSection._update_atoms(options, atoms, read_data) is None
+    read_data.update_atoms.assert_not_called()
     assert len(atoms) == 0
+
+    io_data = WriteIoData(atoms)
+    trait = ConfigurationSectionTrait()
+    trait._set_from_atoms = Mock()
+    assert trait.set_from_atoms(atoms, io_data) is io_data
+    trait._set_from_atoms.assert_called_once_with(atoms, io_data)
+    assert isinstance(atoms, SPRKKRAtoms)
+    assert trait._set_from_atoms.call_args.args[0] is atoms
+    assert trait._set_from_atoms.call_args.args[1] is io_data
