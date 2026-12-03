@@ -550,6 +550,8 @@ def test_raw_potential_cache_replaces_old_version(tmp_path, monkeypatch, changed
     primary.write_text("first")
     host.write_text("host")
     class Parsed:
+        atoms = None
+
         def __init__(self, path, host):
             self.contents = Path(path).read_text()
             self.host = host
