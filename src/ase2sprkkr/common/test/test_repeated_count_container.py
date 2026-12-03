@@ -86,7 +86,8 @@ class TestRepeatedCountParsing:
         (lambda N, M: int(N) + int(M), {"N": 2, "M": 1}, (10, 20, 30)),
     ], ids=("single", "unbounded", "fixed", "one", "dependency", "double", "sum"))
     def test_repeated_count(self, count, parent_values, values):
-        kwargs = {} if count == "single" else {"is_repeated": Repeated.REPEATED, "repeated_with_name": True}
+        kwargs = {} if count == "single" else {"is_repeated": Repeated.REPEATED, "repeated_with_name": True,
+                                                "is_optional": count is None}
         if count not in (None, "single"):
             kwargs["repeated_count"] = count
         item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)], **kwargs)
