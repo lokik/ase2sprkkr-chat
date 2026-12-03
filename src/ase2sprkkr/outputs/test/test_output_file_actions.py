@@ -10,11 +10,11 @@ from ase2sprkkr.outputs.result_options import (
 from ase2sprkkr.outputs.task_result import TaskResult
 
 
-def _file(tmp_path):
+def _file(tmp_path, associated=True):
     path = tmp_path / "result.dat"
     path.write_text("original", encoding="utf-8")
-    result = TaskResult(None, None, str(tmp_path), task_name="DOS")
-    option = result.files.add_file("extra", str(path))
+    files = TaskResult(None, None, str(tmp_path), task_name="DOS").files if associated else create_files_section()
+    option = files.add_file("extra", str(path))
     return option, path
 
 
@@ -70,9 +70,7 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("associated", [False, True])
 def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch, associated):
-    option, path = _file(tmp_path)
-    if not associated:
-        option = create_files_section().add_file("extra", str(path))
+    option, path = _file(tmp_path, associated)
     calls = []
     def read(*args, **kwargs):
         assert kwargs["potential_source"] is option._container.result
