@@ -80,9 +80,9 @@ class TestOutput:
     def test_output(self):
         directory = os.path.realpath(EXAMPLES)
         filename = FilePath("scf.out", directory)
-        assert looks_like_scf_output(filename)
-        assert looks_like_scf_output(filename, EXAMPLES / "CoPt_mag001-bas.pot_new")
-        assert not looks_like_scf_output(filename, EXAMPLES / "unrelated.pot_new")
+        assert looks_like_scf_output(EXAMPLES / "scf.out")
+        assert looks_like_scf_output(EXAMPLES / "scf.out", EXAMPLES / "CoPt_mag001-bas.pot_new")
+        assert not looks_like_scf_output(EXAMPLES / "scf.out", EXAMPLES / "unrelated.pot_new")
         result = InputParameters.create("scf").read_output_from_file(filename)
         assert str(result.output_file) == "scf.out"
         assert os.fspath(result.output_file) == result.path_to("output") == os.path.join(directory, "scf.out")

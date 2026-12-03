@@ -1,13 +1,10 @@
 """The SCF prefilter must avoid parsing unrelated outputs."""
 
-from pathlib import Path
 
 import pytest
 
 from ase2sprkkr.outputs import looks_like_scf_output
 
-
-EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 
 def _banner(executable="KKRSCF", version="9.7"):

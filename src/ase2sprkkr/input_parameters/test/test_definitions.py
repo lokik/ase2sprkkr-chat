@@ -314,7 +314,7 @@ class TestDefinitions:
                 for value in (path, str(path)):
                     ip.TASK.KPATH = value
                     assert ip.TASK.KPATH() == str(path)
-    
+
                 # Formatting and parsing depend on the chosen path, not on
                 # whether its setter received an int or a numeric string.
                 if path == 1:
