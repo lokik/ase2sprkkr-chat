@@ -1,6 +1,5 @@
 import asyncio
 import os
-import tempfile
 import warnings
 
 import pytest
@@ -96,7 +95,8 @@ class TestCommon:
         assert os.path.abspath(path) == absolute
         assert path == FilePath(absolute, directory)
 
-    def test_asyncio_file_reader(self):
+    @pytest.mark.parametrize("borrowed", (False, True))
+    def test_asyncio_file_reader(self, tmp_path, borrowed):
         async def check(reader):
             assert await reader.readline() == b"First line\n"
             assert await reader.readline() == b"Second line\n"
@@ -107,11 +107,15 @@ class TestCommon:
             with pytest.raises(asyncio.IncompleteReadError):
                 await reader.readuntil(b"123456")
 
-        with tempfile.TemporaryFile(mode="w+b") as tfile:
-            tfile.write(b"First line\nSecond line\nHi, this is a very long file!! really!!! 12345123456789")
-            tfile.seek(0)
-            reader = AsyncioFileReader(tfile, buffersize=5)
-            asyncio.run(check(reader))
+        from contextlib import nullcontext
+        source = tmp_path / "output"
+        source.write_bytes(b"First line\nSecond line\nHi, this is a very long file!! really!!! 12345123456789")
+        with (source.open("rb") if borrowed else nullcontext(source)) as file:
+            with AsyncioFileReader(file, buffersize=5) as reader:
+                stream = reader.file
+                assert not stream.closed
+                asyncio.run(check(reader))
+            assert stream.closed is not borrowed
 
     @pytest.mark.parametrize("custom,wrapped", [(False, False), (True, False), (False, True)])
     def test_cached_property(self, custom, wrapped):

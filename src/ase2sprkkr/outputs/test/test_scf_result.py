@@ -215,21 +215,6 @@ def test_direct_cluster_reads_share_only_the_same_host_version(embedded_scf_resu
     assert result.start_potential is start
 
 
-def test_embedded_result_requires_clupot_and_validates_host_file(tmp_path):
-    parameters = InputParameters.create("SCF")
-    parameters.CONTROL.POTFIL = "host.pot"
-    parameters.CONTROL.CLUTYPE = "embedded"
-    result = ScfResult(parameters, None, tmp_path)
-    with pytest.raises(ValueError, match="CONTROL.POTFIL_CLU"):
-        _ = result.potential_filename
-
-    parameters.CONTROL.POTFIL_CLU = "cluster.pot"
-    result = ScfResult(parameters, None, tmp_path)
-    (tmp_path / "cluster.pot").touch()
-    with pytest.raises(OSError, match="host.pot"):
-        _ = result.start_potential
-
-
 def test_embedded_scf_parser_registers_converged_cluster_not_host(tmp_path, embedded_scf_result):
     """The parsed FILES table must not redirect embedded SCF to host.pot_new."""
     parameters = embedded_scf_result.input_parameters
@@ -316,9 +301,16 @@ def test_registered_scf_output_never_replaces_start_potential(
     parameters.CONTROL.POTFIL = "host.pot" if embedded else "Fe.pot"
     if embedded:
         parameters.CONTROL.CLUTYPE = "embedded"
+        result = ScfResult(parameters, None, tmp_path)
+        with pytest.raises(ValueError, match="CONTROL.POTFIL_CLU"):
+            _ = result.potential_filename
         parameters.CONTROL.POTFIL_CLU = "cluster.pot"
-
-    result = ScfResult(parameters, None, tmp_path)
+        result = ScfResult(parameters, None, tmp_path)
+        (tmp_path / "cluster.pot").touch()
+        with pytest.raises(OSError, match="host.pot"):
+            _ = result.start_potential
+    else:
+        result = ScfResult(parameters, None, tmp_path)
     start = result.start_potential_filename
     output = tmp_path / ("cluster.pot_new" if embedded else "Fe.pot_new")
     result.files.add_file("converged", output)
