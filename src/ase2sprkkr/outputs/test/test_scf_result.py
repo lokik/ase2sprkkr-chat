@@ -76,14 +76,6 @@ def test_scf_import_resolves_native_input_before_parsing(tmp_path, source_kind):
         assert result.files["converged"].path() == str(tmp_path / "native-input.pot_new")
 
 
-def test_scf_result_calculator_without_original_calculator(tmp_path):
-    result = ScfResult(None, None, tmp_path)
-    result.files.add_file("potential", "Fe.pot")
-    copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", tmp_path / "Fe.pot_new")
-    calculator = result.calculator
-    assert calculator.potential is result.potential
-
-
 @pytest.mark.parametrize("has_original_calculator", (False, True))
 def test_new_task_continuation_is_independent_of_original_calculator(
     tmp_path, has_original_calculator,
@@ -110,7 +102,7 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     calculator = result.new_task("JXC")
     potential.write_text("overwritten")
     assert calculator.potential is result.potential
-    result.__dict__.pop("potential")
+    del result.potential
     with pytest.raises(OSError, match="Result file"):
         result.new_task("JXC")
     assert calculator.input_parameters.task_definition.name == "JXC"
@@ -320,10 +312,11 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
 
     potential = tmp_path / "FePt.pot"
     copyfile(POTENTIAL_EXAMPLES / "FePt.new.pot", potential)
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    result.files.add_file("potential", potential)
+    result = ScfResult(None, None, tmp_path)
+    result.files.add_file("converged", potential)
 
     standalone = result.atoms
+    assert result.calculator.potential is result.potential
     loader = ResultLoader()
     cached = result.get_atoms(loader=loader)
     assert str(cached.symbols) == str(standalone.symbols)

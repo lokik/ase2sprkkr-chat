@@ -225,74 +225,35 @@ def test_companion_ignores_header_false_positive_and_tries_older(tmp_path, monke
         assert reads == ["dos.out", "misleading.out", "correct.out"]
 
 
-@pytest.mark.parametrize("source", ("input", "invalid_input", "potential", "late_potential"))
-def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, monkeypatch, source):
-    from ase2sprkkr import InputParameters
-    from ase2sprkkr.input_parameters.input_parameters import NativeInputError
-
-    input_case = source in ("input", "invalid_input")
-    scf = source == "potential"
+@pytest.mark.parametrize("scf", (True, False))
+def test_explicit_import_observes_new_files_without_rewriting_history(tmp_path, monkeypatch, scf):
     output = _output(tmp_path / "run.out", scf=scf)
-    path = tmp_path / ("run.inp" if input_case else "Fe.pot_new")
-    parameters = InputParameters.create("DOS")
-    parameters.CONTROL.POTFIL = "Fe.pot"
-    parameters.CONTROL.DATASET = "before"
-    if source != "late_potential":
-        path.write_text("TASK\n  TASK=INVALID_TASK_SELECTOR\n" if source == "invalid_input"
-                        else parameters.to_string(validate=False) if input_case else "before")
+    path = tmp_path / "Fe.pot_new"
+    if scf:
+        path.write_text("before")
     loader = ResultLoader()
-    reads, input_reads = [], []
-
-    def parse(_cls, filename, *, on_files_parsed=None):
-        reads.append(filename)
-        kind = _SCF if scf else TaskResult if source == "input" else _DOS
-        result = kind(None, None, tmp_path, output_file=filename,
-                      input_file=path if source == "input" else None,
-                      task_name="SCF" if scf else "DOS")
-        on_files_parsed(result)
-        return result
-
-    read_input = InputParameters.from_file
-
-    def parse_input(cls, filename, **kwargs):
-        input_reads.append(filename)
-        return read_input(filename, **kwargs)
-
-    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
-    monkeypatch.setattr(InputParameters, "from_file", classmethod(parse_input))
+    kind = _SCF if scf else _DOS
+    role = "converged" if scf else "potential"
+    monkeypatch.setattr(TaskResult, "_parse_file", classmethod(
+        lambda cls, filename, **kw: kind(None, None, tmp_path, output_file=filename,
+                                         task_name="SCF" if scf else "DOS")))
     first = loader.load_file(output)
     manifest = first.file_manifest
-    role = "input" if input_case else "converged" if scf else "potential"
-    if source == "invalid_input":
-        assert role not in first.files and first.input_parameters is None
-        guessed = TaskResult(None, None, tmp_path, output_file="another.out", task_name="DOS")
-        loader.associate_result(guessed)
-        assert guessed.input_parameters is None and guessed.input_parameters_file is None
-        assert len(input_reads) == 1
-        with pytest.raises(NativeInputError):
-            _ = TaskResult(None, None, tmp_path, input_file=path).input_parameters
-    else:
-        assert first.files[role].observed_version is None
-    parameters.CONTROL.DATASET = "replacement"
-    path.write_text(parameters.to_string(validate=False) if input_case else "replacement bytes")
-    if role in first.files:
-        assert not first.files[role].is_current()
-        assert "open_unverified" in first.files[role].actions()
+    assert first.files[role].observed_version is None
+    path.write_text("replacement bytes")
+    assert not first.file_is_current(path)
+    assert "open_unverified" in first.files[role].actions()
     second = loader.load_file(output)
-    assert second is not first
-    assert len(reads) == 2
-    assert first.file_manifest is manifest
+    assert second is not first and first.file_manifest is manifest
     assert second.files[role].is_current()
     assert second.files[role].observed_version is None
-    if input_case:
-        assert second.input_parameters.CONTROL.DATASET() == "replacement"
     if scf:
         assert second.files[role].attribution is FileAttribution.LIKELY
-        assert not first.file_is_current(path)
 
 
-@pytest.mark.parametrize("task,suffix", [("DOS", ".inp"), ("ARPES", ".in"), ("ARPES", ".inp")])
-def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch, task, suffix):
+@pytest.mark.parametrize("task,suffix,explicit", [
+    ("DOS", ".inp", True), ("ARPES", ".in", False), ("ARPES", ".inp", False)])
+def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch, task, suffix, explicit):
     import gc
     import weakref
     from ase2sprkkr import InputParameters
@@ -310,8 +271,9 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
         return read(filename, **kwargs)
 
     def parse(_cls, path, *, on_files_parsed):
-        result = _DOS(None, None, tmp_path, output_file=path, task_name=task)
-        assert result.input_parameters is None
+        result = _DOS(None, None, tmp_path, output_file=path, task_name=task,
+                      input_file=inp if explicit else None)
+        assert result.known_input_parameters is None
         on_files_parsed(result)
         assert result.input_parameters.CONTROL.DATASET() == parameters.CONTROL.DATASET()
         return result
@@ -319,7 +281,21 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
     monkeypatch.setattr(InputParameters, "from_file", classmethod(observe))
     monkeypatch.setattr(TaskResult, "_parse_file", classmethod(parse))
     loader = ResultLoader()
+    if explicit:
+        from ase2sprkkr.input_parameters.input_parameters import NativeInputError
+
+        inp.write_text("TASK\n  TASK=INVALID_TASK_SELECTOR\n")
+        for name in (output.name, "another.out"):
+            guessed = loader.associate_result(TaskResult(None, None, tmp_path, output_file=name, task_name=task))
+            assert guessed.input_parameters is None and guessed.input_parameters_file is None
+        assert len(calls) == 1
+        with pytest.raises(NativeInputError):
+            _ = TaskResult(None, None, tmp_path, input_file=inp).input_parameters
+        inp.write_text(parameters.to_string(validate=False))
+        calls.clear()
     result = loader.load_file(output)
+    manifest = result.file_manifest
+    assert result.files["input"].observed_version is None
     other = _DOS(None, None, tmp_path, output_file=output, task_name=task)
     assert other.input_parameters_file is None
     assert loader.associate_result(other) is other
@@ -337,7 +313,11 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
 
     parameters.CONTROL.DATASET = "replaced-by-new-content"
     inp.write_text(parameters.to_string(validate=False))
+    assert not result.files["input"].is_current()
+    assert "open_unverified" in result.files["input"].actions()
     fresh = loader.load_file(output)
+    assert fresh is not result and result.file_manifest is manifest
+    assert fresh.files["input"].is_current() and fresh.files["input"].observed_version is None
     assert fresh.input_parameters.CONTROL.DATASET() == "replaced-by-new-content"
     assert len(calls) == 3
     loader_ref = weakref.ref(loader)
@@ -429,7 +409,8 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
     loader = ResultLoader()
 
     def mutate(_cls, path):
-        native_input.write_text("changed during read")
+        if native_input.read_text() == "old":
+            native_input.write_text("changed during read")
         return module.input_parameters.InputParameters.create("SCF")
 
     monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(mutate))
@@ -437,11 +418,6 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
         loader._parse_input(native_input)
 
     # The old fingerprint's failed parse must not conceal a repaired input.
-    monkeypatch.setattr(
-        module.input_parameters.InputParameters,
-        "from_file",
-        classmethod(lambda _cls, path: module.input_parameters.InputParameters.create("SCF")),
-    )
     assert loader._parse_input(native_input)[0].task_name == "SCF"
 
 
