@@ -90,7 +90,7 @@ class OrbitalPotentialSectionDefinition(PotSectionDefinition):
             members.append(V("DATA", OrbitalRadialArray(
                 dtype=float, trivial_parsing=True, items_per_line=5,
                 shape=(2, -1) if name == "VECTOR-POTENTIAL" else None,
-                ends_with=re.compile(r"\n?={79}"), item_format="%22.14E",
+                ends_with=re.compile(r"\n?={79}"), item_format="%22.14E", written_delimiter="",
             ), name_in_grammar=False, is_optional=name == "VECTOR-POTENTIAL"))
         members.append(SeparatorDefinition("=", length=79))
         super().__init__(name, members, has_hidden_members=True,
