@@ -189,16 +189,13 @@ def test_length():
             ]
         }
     )
-    for restored in (definition.copy(), pickle.loads(pickle.dumps(definition))):
-        candidate = restored.create_object()
-        candidate.ENERGY.set(K1=[1, 2, 3], K2=[2, 2, 3])
-        assert candidate.ENERGY.NK() == 3
-        assert "NK=3" in compact(candidate.to_string())
+    for restored in (definition.copy(), pickle.loads(pickle.dumps(definition)), definition):
+        parameters = restored.create_object()
+        parameters.ENERGY.set(K1=[1, 2, 3], K2=[2, 2, 3])
+        assert parameters.ENERGY.NK() == 3
+        assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
         with pytest.raises(DataValidityError):
-            candidate.ENERGY.NK = 7
-    parameters = definition.create_object()
-    parameters.ENERGY.set(K1=[1, 2, 3], K2=[2, 2, 3])
-    assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
+            parameters.ENERGY.NK = 7
     parsed = definition.read_from_string(parameters.to_string())
     assert parsed.ENERGY.NK() == 3
 
