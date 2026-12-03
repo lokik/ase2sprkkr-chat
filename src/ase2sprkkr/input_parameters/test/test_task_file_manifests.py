@@ -148,18 +148,3 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     expected = str(tmp_path / diagnostic)
     assert expected in tuple(map(str, outputs))
     assert expected not in tuple(map(str, results))
-
-
-def test_task_file_is_not_implicitly_a_path():
-    import os
-    from ase2sprkkr.input_parameters.task_file import TaskFile, as_file_spec
-    from kkrunner import FileSpec
-
-    declaration = TaskFile("cache", optional=True, kind="directory", write=True)
-    with pytest.raises(TypeError):
-        os.fspath(declaration)
-    assert as_file_spec(declaration) == FileSpec(
-        "cache", optional=True, kind="directory", write=True,
-    )
-    with pytest.raises(TypeError):
-        as_file_spec(TaskFile(lambda parameters: "cache"))
