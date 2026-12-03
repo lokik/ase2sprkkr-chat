@@ -58,11 +58,16 @@ def test_scf_import_resolves_native_input_before_parsing(tmp_path, embedded):
     parameters.CONTROL.POTFIL = "native-input.pot"
     start = "native-input.pot"
     if embedded:
+        parameters.CONTROL.POTFIL = "host.pot"
         parameters.CONTROL.CLUTYPE = "embedded"
         parameters.CONTROL.POTFIL_CLU = start = "cluster.pot"
-    (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
-    for result in (TaskResult.from_file(output),
-                   ScfOutputReader(None, None, tmp_path).read_from_file(output)):
+        reader = parameters.task_definition_required().output_reader(
+            input_parameters=parameters, directory=str(tmp_path))
+        results = (reader.read_from_file(output),)
+    else:
+        (tmp_path / "scf.inp").write_text(parameters.to_string(validate=False))
+        results = (TaskResult.from_file(output), ScfOutputReader(None, None, tmp_path).read_from_file(output))
+    for result in results:
         assert isinstance(result, ScfResult)
         assert result.task_name == "scf" and result.produces_potential
         assert result.input_parameters.task_name == "SCF"
