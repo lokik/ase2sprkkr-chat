@@ -106,19 +106,19 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     another = result.new_task("JXC")
     assert another.potential is calculator.potential
     assert another.input_parameters is not calculator.input_parameters
+    assert calculator.input_parameters.ENERGY.EMIN() == -0.35
     calculator.input_parameters.ENERGY.EMIN = -0.5
     assert another.input_parameters.ENERGY.EMIN() == -0.35
-    calculator.input_parameters.ENERGY.EMIN = -0.35
     del result.potential
     with pytest.raises(OSError, match="Result file"):
         result.new_task("JXC")
     assert calculator.input_parameters.task_definition.name == "JXC"
-    assert calculator.input_parameters.ENERGY.EMIN() == -0.35
 
 
 def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embedded_scf_result):
     """SCF output must not replace CLUPOT by the unchanged periodic host."""
     from ...potentials.cluster_potentials import ClusterPotential
+    from ...sprkkr.calculator import SPRKKR
     from ...sprkkr.executables import executables
 
     result = embedded_scf_result
@@ -126,8 +126,6 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
         CLUSTER_OUTPUT, None, [result], return_code=0
     )
     result.complete(error, return_code)
-    from ...sprkkr.calculator import SPRKKR
-
     original = SPRKKR(input_parameters="JXC", directory=tmp_path)
     original.results["energy"] = -999
     result._calculator = original
