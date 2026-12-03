@@ -108,13 +108,24 @@ def test_config_default_profile_lifecycle(monkeypatch, capsys):
     assert saved == [{"profiles": {"local": {"mpi": 4}}}]
 
 
-def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("system", [False, True])
+def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeypatch, capsys, system):
     import configparser
+    import stat
+    from ase2sprkkr import ase_profile_storage as storage
     from ase2sprkkr.profiles import ProfilesConfigurationContainer
 
     path = tmp_path / "ase.ini"
-    path.write_text("[espresso]\ncommand = pw.x\n\n[sprkkr]\ncommand = /old/kkrscf_v7\nmpi = 4\n")
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(path))
+    path.write_text("# my ASE settings\n[espresso]\ncommand = pw.x\n"
+                    "\n[sprkkr]\n# user comment\ncommand = /old/kkrscf_v7\nmpi = 4\n"
+                    "\n[abinit]\ncommand = abinit\n")
+    path.chmod(0o640)
+    link = tmp_path / "config.ini"
+    link.symlink_to(path)
+    monkeypatch.setenv("ASE_CONFIG_PATH", str(link))
+    if system:
+        monkeypatch.setattr(storage.sys, "platform", "linux")
+        monkeypatch.setattr(storage, "_SYSTEM_CONFIG_DIRECTORY", tmp_path)
     parser = configparser.ConfigParser()
     parser.read(path)
     external = SimpleNamespace(parser=parser)
@@ -124,6 +135,15 @@ def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeyp
     )
     config = definition.create_object()
     assert config.profiles.resolve_name() == "ase"
+
+    if system:
+        original = path.read_text()
+        assert not _run_with_config(monkeypatch, config, "--set", "profiles.ase.executable_dir", "/unsafe")
+        assert path.read_text() == original
+        assert not _run_with_config(monkeypatch, config, "--system", "--set",
+                                    "profiles.ase.executable_dir", "/new")
+        assert "command = /new/kkrscf_v7" in path.read_text()
+        return
 
     saved = _run_with_config(
         monkeypatch, config, "--set", "profiles.default.executable_dir", "/new"
@@ -156,6 +176,30 @@ def test_ase_profile_cli_modifies_existing_config_and_not_yaml(tmp_path, monkeyp
     assert not _run_with_config(monkeypatch, config, "--unset", "profiles.ase")
     assert "virtual profile" in capsys.readouterr().out
 
+    assert link.is_symlink()
+    data = path.read_text()
+    assert "# user comment" in data and "# my ASE settings" in data
+    assert "[espresso]\ncommand = pw.x" in data
+    assert "[abinit]\ncommand = abinit" in data
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    monkeypatch.setenv("ASE_CONFIG_PATH", str(path))
+
+    def fail_replace(*args):
+        raise OSError("simulated rename failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="simulated"):
+            storage.write_ase_sprkkr({"command": "kkrscf_v9"})
+    assert path.read_text() == data
+    assert set(tmp_path.iterdir()) == {path, link}
+    invalid = "[sprkkr\ncommand = invalid\n"
+    path.write_text(invalid)
+    with pytest.raises(Exception):
+        storage.write_ase_sprkkr({"command": "kkrscf"})
+    assert path.read_text() == invalid
+
+
 
 def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
     import configparser
@@ -176,47 +220,6 @@ def test_ase_profile_cli_creates_config_when_missing(tmp_path, monkeypatch):
     assert config.default_profile() is None
     assert "command = /installed/kkrscf" in target.read_text()
     assert config.profiles.resolve_name() == "ase"
-
-
-def test_cli_system_option_is_forwarded_to_ase_writer(
-    tmp_path, monkeypatch,
-):
-    import configparser
-    from ase2sprkkr.profiles import ProfilesConfigurationContainer
-    from ase2sprkkr import ase_profile_storage as storage
-
-    system_dir = tmp_path / "etc"
-    system_dir.mkdir()
-    system_config = system_dir / "ase.ini"
-    system_config.write_text("[sprkkr]\ncommand = /old/kkrscf\n")
-    monkeypatch.setattr(storage.sys, "platform", "linux")
-    monkeypatch.setattr(storage, "_SYSTEM_CONFIG_DIRECTORY", system_dir)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(system_config))
-    parser = configparser.ConfigParser()
-    parser.read(system_config)
-    external = SimpleNamespace(parser=parser)
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: external),
-    )
-    config = definition.create_object()
-
-    # Normal CLI writes cannot modify a system-only configuration.
-    saved = _run_with_config(
-        monkeypatch, config,
-        "--set", "profiles.ase.executable_dir", "/unsafe",
-    )
-    assert saved == []
-    assert system_config.read_text() == "[sprkkr]\ncommand = /old/kkrscf\n"
-
-    # Explicit permission is needed for the file on this path.
-    saved = _run_with_config(
-        monkeypatch, config,
-        "--system", "--set", "profiles.ase.executable_dir", "/new",
-    )
-    assert saved == []
-    assert "command = /new/kkrscf" in system_config.read_text()
 
 
 def test_cli_rejects_undocumented_system_wide_alias():
