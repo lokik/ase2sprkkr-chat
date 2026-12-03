@@ -117,8 +117,12 @@ def test_borrowed_stream_uses_absolute_cwd_path(tmp_path, monkeypatch, materiali
           open("outside.out", "w+b") as output_file):
         prepare = calculator.prepare if materialize else calculator.plan
         plan = prepare(input_file=input_file, potential_file=potential_file, output_file=output_file)
-        runner = plan.create_run(profile=calculator.profile)
+        from unittest.mock import patch
+        with patch.object(InputParameters, "file_declarations", autospec=True,
+                          side_effect=InputParameters.file_declarations) as declared:
+            runner = plan.create_run(profile=calculator.profile)
         try:
+            assert declared.call_count == 1 and declared.call_args.args[2:] == ("input", "output", "cache")
             files = runner.record.files
             assert files.input_path == str(tmp_path / "outside.inp") and files.input.write
             assert plan.potential_file == str(tmp_path / "outside.pot")
