@@ -49,29 +49,17 @@ def test_linux_system_config_opt_in(tmp_path, monkeypatch, only_system):
         assert not user_file.exists()
     else:
         assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
-
-
-def test_linux_user_symlink_into_system_config_is_rejected(tmp_path, monkeypatch):
-    system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
-    original = "[sprkkr]\ncommand = /system/kkrscf\n"
-    system_file.write_text(original)
-    user_file.symlink_to(system_file)
-    with pytest.raises(PermissionError, match="system=True"):
-        storage.ase_config_target()
-    assert system_file.read_text() == original
-
-
-def test_linux_higher_priority_system_config_requires_opt_in(tmp_path, monkeypatch):
-    system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
-    monkeypatch.setenv("ASE_CONFIG_PATH", f"{user_file}:{system_file}")
-    user_file.write_text("[sprkkr]\ncommand = /user/kkrscf\n")
-    system_file.write_text("[sprkkr]\ncommand = /system/kkrscf\n")
-
-    # Editing the user file would not take effect, because the system
-    # section wins when ASE merges the configured paths.
-    with pytest.raises(PermissionError, match="higher-priority system"):
-        storage.ase_config_target()
-    assert storage.ase_config_target(system=True) == system_file
+        updated = system_file.read_text()
+        monkeypatch.setenv("ASE_CONFIG_PATH", f"{user_file}:{system_file}")
+        with pytest.raises(PermissionError, match="higher-priority system"):
+            storage.ase_config_target()
+        assert storage.ase_config_target(system=True) == system_file
+        user_file.unlink()
+        user_file.symlink_to(system_file)
+        monkeypatch.setenv("ASE_CONFIG_PATH", f"{system_file}:{user_file}")
+        with pytest.raises(PermissionError, match="system=True"):
+            storage.ase_config_target()
+        assert system_file.read_text() == updated
 
 
 def test_windows_programdata_is_system_config_but_user_home_is_not(monkeypatch):
@@ -130,12 +118,21 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
     first, second, third = (
         tmp_path / name for name in ("first.ini", "second.ini", "third.ini")
     )
-    first.write_text("[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n")
+    monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third))))
+    assert storage.ase_config_target() == third
+    storage.write_ase_sprkkr({"command": "/new/kkrscf"})
+    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
+    assert not first.exists() and not second.exists()
+    third.unlink()
+    first.write_text("[abinit]\ncommand = abinit\n")
     second.write_text("[espresso]\ncommand = pw.x\n")
+    assert storage.ase_config_target() == third
+    storage.write_ase_sprkkr({"command": "/new/kkrscf"})
+    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
+    assert first.read_text() == "[abinit]\ncommand = abinit\n"
+    assert second.read_text() == "[espresso]\ncommand = pw.x\n"
+    first.write_text("[sprkkr]\ncommand = /first/kkrscf\nmpi = 2\n")
     third.write_text("[other]\nsetting = value\n")
-    monkeypatch.setenv(
-        "ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third)))
-    )
 
     # The highest-priority file exists but does not define [sprkkr].
     assert storage.ase_config_target() == first
@@ -160,23 +157,6 @@ def test_edit_existing_sprkkr_profile_in_precedence_order(tmp_path, monkeypatch)
     parser.read([first, second, third])
     assert parser["sprkkr"]["command"] == "/second/kkrscf"
     assert parser["sprkkr"]["mpi"] == "4"
-
-
-@pytest.mark.parametrize("existing", [False, True])
-def test_no_sprkkr_section_uses_highest_priority_path(tmp_path, monkeypatch, existing):
-    first, second, third = (tmp_path / name for name in ("first.ini", "second.ini", "third.ini"))
-    if existing:
-        first.write_text("[espresso]\ncommand = pw.x\n")
-        second.write_text("[abinit]\ncommand = abinit\n")
-    monkeypatch.setenv("ASE_CONFIG_PATH", os.pathsep.join(map(str, (first, second, third))))
-    assert storage.ase_config_target() == third
-    storage.write_ase_sprkkr({"command": "/new/kkrscf"})
-    assert third.read_text() == "[sprkkr]\ncommand = /new/kkrscf\n"
-    if existing:
-        assert first.read_text() == "[espresso]\ncommand = pw.x\n"
-        assert second.read_text() == "[abinit]\ncommand = abinit\n"
-    else:
-        assert not first.exists() and not second.exists()
 
 
 def test_no_configured_path_does_not_write_somewhere_else(monkeypatch):
@@ -206,32 +186,22 @@ def test_existing_ini_sections_comments_and_permissions_preserved(tmp_path, monk
     assert "command = /new/kkrscf_v8" in data
     assert "mpi = 4" in data
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
-
-
-def test_failed_replace_preserves_original(tmp_path, monkeypatch):
-    target = tmp_path / "ase.ini"
-    original = "[sprkkr]\ncommand = kkrscf\n"
-    target.write_text(original)
     monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
 
     def fail_replace(*args):
         raise OSError("simulated rename failure")
 
-    monkeypatch.setattr(storage.os, "replace", fail_replace)
-    with pytest.raises(OSError, match="simulated"):
-        storage.write_ase_sprkkr({"command": "kkrscf_v9"})
-    assert target.read_text() == original
-    assert list(tmp_path.iterdir()) == [target]
-
-
-def test_invalid_existing_ini_is_not_overwritten(tmp_path, monkeypatch):
-    target = tmp_path / "ase.ini"
-    original = "[sprkkr\ncommand = invalid\n"
-    target.write_text(original)
-    monkeypatch.setenv("ASE_CONFIG_PATH", str(target))
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="simulated"):
+            storage.write_ase_sprkkr({"command": "kkrscf_v9"})
+    assert target.read_text() == data
+    assert set(tmp_path.iterdir()) == {target, link}
+    invalid = "[sprkkr\ncommand = invalid\n"
+    target.write_text(invalid)
     with pytest.raises(Exception):
         storage.write_ase_sprkkr({"command": "kkrscf"})
-    assert target.read_text() == original
+    assert target.read_text() == invalid
 
 
 def test_append_missing_option_after_unterminated_line():

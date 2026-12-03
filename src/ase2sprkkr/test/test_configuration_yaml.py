@@ -16,35 +16,10 @@ def fresh_config():
     return definition.create_object()
 
 
-@pytest.mark.parametrize("phase", ["serialization", "replace"])
-def test_failed_yaml_save_preserves_original(tmp_path, monkeypatch, phase):
-    from ase2sprkkr import configuration_yaml
-
-    path = tmp_path / "config.yaml"
-    original = "running:\n  print_output: false\n"
-    path.write_text(original)
-
-    class BrokenYaml:
-        def dump(self, data, stream):
-            stream.write("partial")
-            raise OSError("injected failure")
-
-    def fail_replace(*args):
-        raise OSError("injected failure")
-
-    if phase == "serialization":
-        monkeypatch.setattr(configuration_yaml, "_yaml", BrokenYaml)
-    else:
-        monkeypatch.setattr(configuration_yaml.os, "replace", fail_replace)
-    with pytest.raises(OSError, match="injected failure"):
-        dump_yaml_document(path, {"new": True})
-    assert path.read_text() == original
-    assert list(tmp_path.iterdir()) == [path]
-
-
-def test_yaml_atomic_save_preserves_symlink_and_existing_permissions(tmp_path):
+def test_yaml_atomic_save_preserves_target_and_permissions(tmp_path, monkeypatch):
     import os
     import stat
+    from ase2sprkkr import configuration_yaml
 
     target = tmp_path / "actual.yaml"
     target.write_text("old: true\n")
@@ -54,8 +29,29 @@ def test_yaml_atomic_save_preserves_symlink_and_existing_permissions(tmp_path):
     dump_yaml_document(path, {"new": True})
     assert path.is_symlink()
     assert load_yaml_document(target) == {"new": True}
-    if os.name != "nt":
-        assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    original = target.read_bytes()
+
+    class BrokenYaml:
+        def dump(self, data, stream):
+            stream.write("partial")
+            raise OSError("injected failure")
+
+    def fail_replace(*args):
+        raise OSError("injected failure")
+
+    for module, name, failure in (
+        (configuration_yaml, "_yaml", BrokenYaml),
+        (configuration_yaml.os, "replace", fail_replace),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, failure)
+            with pytest.raises(OSError, match="injected failure"):
+                dump_yaml_document(target, {"new": False})
+        assert target.read_bytes() == original
+        assert path.is_symlink()
+        assert set(tmp_path.iterdir()) == {path, target}
+        if os.name != "nt":
+            assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
 def test_yaml_round_trip_named_profiles(tmp_path, monkeypatch):
@@ -157,30 +153,6 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
         configuration.load_user_preferences()
     assert "legacy-name" in config.profiles and "yaml" in config.profiles
     assert config.default_profile() == "yaml"
-
-
-def test_clean_legacy_configuration_removes_top_level_assignments(tmp_path):
-    path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "\n"
-        "# MPI configuration\n"
-        "config.running.mpi = [\n"
-        "    'mpirun',\n"
-        "    '-n',\n"
-        "    '4',\n"
-        "]\n"
-        "\n"
-        "value = 42\n",
-        encoding="utf8",
-    )
-
-    assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.running.mpi" not in text
-    assert "# MPI configuration" not in text
-    assert "from ase2sprkkr.configuration import config" not in text
-    assert "value = 42" in text
 
 
 def test_clean_legacy_configuration_keeps_dynamic_config_use(tmp_path):

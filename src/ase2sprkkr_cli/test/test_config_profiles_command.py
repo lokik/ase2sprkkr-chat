@@ -70,22 +70,9 @@ def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
     assert not _run_with_config(monkeypatch, config, "--system", "--set", "profiles.invalid.mpi", "4")
     assert "invalid" not in config.profiles
     assert "--system is only valid for ASE" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    (
-        ("profiles.legacy.mpi", "8"),
-        ("profiles.legacy", "{mpi: 8}"),
-    ),
-)
-def test_config_set_rejects_reserved_legacy_profile(monkeypatch, capsys, field, value):
-    config = definition.create_object()
-
-    saved = _run_with_config(monkeypatch, config, "--set", field, value)
-
-    assert saved == []
-    assert "reserved profile name" in capsys.readouterr().out
+    for field, value in (("profiles.legacy.mpi", "8"), ("profiles.legacy", "{mpi: 8}")):
+        assert _run_with_config(monkeypatch, config, "--set", field, value) == []
+        assert "reserved profile name" in capsys.readouterr().out
 
 
 def test_config_default_profile_lifecycle(monkeypatch, capsys):
