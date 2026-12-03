@@ -106,7 +106,7 @@ class ScfResult(TaskResult):
 
     @cached_property
     def calculator(self):
-        """Calculator sharing the output potential, without selecting a new task."""
+        """Calculator sharing the mutable output potential, without selecting a new task."""
         if self._calculator is not None:
             return self._calculator.copy_with_potential(self.potential)
         return SPRKKR(potential=self.potential)
