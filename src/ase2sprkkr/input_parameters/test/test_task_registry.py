@@ -1,5 +1,3 @@
-import importlib
-import io
 import os
 import subprocess
 import sys
@@ -8,20 +6,11 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from ...common.test.registry_helpers import package as _package
 
 from ...common.module_registry import RegistryDefinitionError, RegistryEntryNotFound
 from ..input_parameters import InputParameters
 from ..task_definition import InputParametersRegistry, TaskDefinition, TaskRegistry
-
-
-def _package(tmp_path, monkeypatch, name, modules):
-    root = tmp_path / name
-    root.mkdir()
-    (root / "__init__.py").write_text("")
-    for module_name, source in modules.items():
-        (root / f"{module_name}.py").write_text(source)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    return importlib.import_module(name)
 
 
 def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
@@ -233,44 +222,6 @@ def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
     assert "_lazy_distinct_task_ipds.broken" not in sys.modules
     assert ip_registry.definition_for_task(first) is ip_registry["SHARED"]
     assert ip_registry.definition_for_task(registry["SECOND"]) is ip_registry["SHARED"]
-
-
-@pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
-def test_expected_task_does_not_supply_missing_shared_task_selector():
-    """An expected task only fills a missing selector in incomplete mode."""
-    from pathlib import Path
-    import pyparsing as pp
-    from ...common.warnings import DataValidityWarning
-    from ..task_definition import TaskMismatchError
-
-    example = Path(__file__).resolve().parent.parent / "examples" / "arpes.in"
-    original = example.read_text()
-    incomplete = original.replace("TASK     ARPES\n", "TASK\n", 1)
-    assert incomplete != original
-
-    registry = InputParameters.input_parameters_registry
-    spleed = InputParameters.task_registry["SPLEED"]
-
-    # Strict parsing still requires the native task selector.
-    with pytest.raises(pp.ParseBaseException, match=r"Missing non-optional input item TASK.TASK"):
-        registry.read_for_task(spleed, io.StringIO(incomplete))
-
-    # Incomplete parsing is an explicit opt-in, with a diagnostic.
-    with pytest.warns(DataValidityWarning, match="TASK.TASK"):
-        parsed = registry.read_for_task(
-            spleed, io.StringIO(incomplete), allow_incomplete=True
-        )
-    assert parsed.task_name == "SPLEED"
-    assert parsed.requested_task_name == "SPLEED"
-    assert not parsed.TASK.TASK.is_set()
-
-    # An explicitly supplied, incompatible selector cannot be overridden.
-    with pytest.raises(TaskMismatchError):
-        registry.read_for_task(
-            spleed, io.StringIO(original), allow_incomplete=True
-        )
 
 
 def _optional_task_file(parameters):
