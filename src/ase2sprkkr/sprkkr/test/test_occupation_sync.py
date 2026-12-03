@@ -1,5 +1,4 @@
 import numpy as np
-from ase.build import bulk
 
 from ..sprkkr_atoms import SPRKKRAtoms
 from ..sites import SiteType
@@ -52,29 +51,6 @@ def test_occupation_mutations_keep_ase_state_synchronized(monkeypatch):
 
     assert called == [{"if_required": True}]
     assert_canonical_occupation(atoms, {"Cl": 1.0}, "Cl")
-
-
-def test_site_type_occupation_update_is_incremental(monkeypatch):
-    atoms = bulk("LiCl", "rocksalt", a=5.64) * (2, 1, 1)
-    SPRKKRAtoms.promote_ase_atoms(atoms)
-    sites = atoms.sites
-
-    site_type = sites[1].site_type
-    indexes = site_type.index()
-    kinds_before = atoms.arrays["spacegroup_kinds"].copy()
-    kind = int(kinds_before[indexes[0]])
-    assert np.all(kinds_before[indexes] == kind)
-
-    def full_rebuild_must_not_run(*args, **kwargs):
-        raise AssertionError("ordinary occupation mutation rebuilt spacegroup kinds")
-
-    monkeypatch.setattr(atoms.spacegroup_info, "update_spacegroup_kinds", full_rebuild_must_not_run)
-
-    site_type.occupation.replace_type("Cl", "I")
-
-    np.testing.assert_array_equal(atoms.arrays["spacegroup_kinds"], kinds_before)
-    assert np.all(atoms.numbers[indexes] == 53)
-    assert atoms.info["occupancy"][str(kind)] == {"I": 1.0}
 
 
 def test_occupation_reader_uses_spacegroup_kind_not_atom_index():

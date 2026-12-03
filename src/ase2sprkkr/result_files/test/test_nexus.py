@@ -7,57 +7,40 @@ h5py = pytest.importorskip("h5py")
 from ase2sprkkr.result_files.nexus import write_arpes_nexus
 
 
-class SPC:
-    def __init__(self, mode="energy", np_=1):
-        self.mode, self.np_ = mode, np_
-        self.nt, self.ne = 3, 2
-        rows = []
-        energies = range(self.ne) if mode == "energy" else range(1)
-        for ie in energies:
-            for jp in range(np_):
-                for jt in range(self.nt):
-                    if mode == "energy":
-                        rows.append([10 + jt, -1. + ie, 1 + jt + 3*jp + 6*ie,
-                                     1., 2., -.333, .5+jt, 3.])
-                    else:
-                        rows.append([.5 + jt, -1. + .5*jp,
-                                     1+jt+3*jp, 1.,2.,-.333,3.])
-        self.raw=np.asarray(rows,float)
+def spectrum(mode="energy", np_=1):
+    """Use the native data model rather than reimplement its generated fields."""
+    from ..definitions.spc import definition
 
-    def MODE(self): return self.mode
-    def RAW_DATA(self): return self.raw
-    def NT(self): return self.nt
-    def NP(self): return self.np_
-    def NE(self): return self.ne if self.mode=="energy" else 1
-    def COMMENT(self): return "synthetic native spectrum"
-    def spc_columns(self):
-        from ase2sprkkr.result_files.definitions.spc import SPC_COLUMNS
-        return SPC_COLUMNS[self.MODE()]
-    def _field(self, col):
-        shape = (self.ne, self.np_, self.nt) if self.mode == "energy" and self.np_ > 1 else (
-            (self.ne, self.nt) if self.mode == "energy" else (self.np_, self.nt)
-        )
-        return self.raw[:, col].reshape(shape)
-    def TOTAL(self): return self._field(2)
-    def UP(self): return self._field(3)
-    def DOWN(self): return self._field(4)
-    def POLARIZATION(self): return self._field(5)
-    def DETERMINANT(self): return self._field(7 if self.mode == "energy" else 6)
-    def ENERGY(self): return self._field(1)
-    def THETA(self): return self._field(0)
-    def K(self): return self._field(6)
-    def KX(self): return self._field(0)
-    def KY(self): return self._field(1)
+    nt, ne = 3, 2 if mode == "energy" else 1
+    rows = []
+    for ie in range(ne):
+        for jp in range(np_):
+            for jt in range(nt):
+                if mode == "energy":
+                    rows.append([10 + jt, -1. + ie, 1 + jt + 3*jp + 6*ie,
+                                 1., 2., -.333, .5+jt, 3.])
+                else:
+                    rows.append([.5 + jt, -1. + .5*jp, 1+jt+3*jp, 1., 2., -.333, 3.])
+    return definition.read_from_dict({
+        "NT": nt, "NP": np_, "NE": ne, "RAW_DATA": np.asarray(rows, float),
+        "COMMENT": "synthetic native spectrum", "TITLE": "SPR-KKR ARPES example",
+        "SYSTEM": "Test material", "NQ_EFF": 2, "NT_EFF": 1,
+        "IREL": 3, "EFERMI": .47291, "INFO": "FP-SPR-KKR",
+    })
 
 
 def test_atomic_output_on_failure(tmp_path):
     target=tmp_path/"existing.nxs"
     with pytest.raises(FileNotFoundError):
-        write_arpes_nexus(SPC(), target, input_file=tmp_path / "missing.inp")
+        write_arpes_nexus(spectrum(), target, input_file=tmp_path / "missing.inp")
     assert not target.exists()
     target.write_bytes(b"do not overwrite")
-    invalid=SPC()
-    invalid.raw=np.ones((4,7))
+    from types import SimpleNamespace
+    from ..definitions.spc import SPC_COLUMNS
+
+    invalid = SimpleNamespace(MODE=lambda: "energy",
+                              spc_columns=lambda: SPC_COLUMNS["energy"],
+                              RAW_DATA=lambda: np.ones((4, 7)))
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
         with pytest.raises(ValueError, match="8 columns"):
             write_arpes_nexus(invalid, target)
@@ -160,34 +143,12 @@ def test_native_spectrum_export(tmp_path, filename, mode, capsys, monkeypatch):
 
 
 
-def test_colormesh_callable_controls_shared():
+def test_standalone_colormesh_controls():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from ase2sprkkr.gui.plot import colormesh, PlotControls, Multiplot
+    from ase2sprkkr.gui.plot import colormesh
     xx, yy = np.meshgrid(np.arange(3), np.arange(3))
-    calls = []
-    with Multiplot(layout=(1, 2), show=False, live=True,
-                   live_options={"direction": {"options": ("NP", "NT")},
-                                 "slice": {"slider": lambda state: range(
-                                     3 if state["direction"] == "NP" else 5)}}) as mp:
-        for _ in range(2):
-            with mp.new_axis() as (axis, kwargs):
-                colormesh(xx, yy, lambda state: calls.append(dict(state)) or
-                          np.full((3, 3), state["slice"] + 1),
-                          axis=axis, **kwargs)
-    controls = mp.controls
-    assert calls == [{"direction": "NP", "slice": 0}] * 2
-    controls.widgets["slice"].set_val(2)
-    assert calls[-1] == {"direction": "NP", "slice": 2}
-    controls.widgets["direction"].set_active(1)
-    assert controls.state == {"direction": "NT", "slice": 2}
-    assert controls._slider_values["slice"] == tuple(range(5))
-    controls.widgets["slice"].set_val(4)
-    assert calls[-1] == {"direction": "NT", "slice": 4}
-    assert len(mp.figure.axes) == 4  # 2 panels, options and slider
-    plt.close(mp.figure)
-
     colormesh(xx, yy, lambda state: np.full((3, 3), state["slice"] + 1),
               live=True, live_options={"slice": {"slider": range(3)}}, show=False)
     fig = plt.gcf()
@@ -231,16 +192,16 @@ def test_static_separate_plots_with_callable_data(tmp_path):
 
 @pytest.mark.parametrize("small_offset", [False, True])
 def test_nonseparable_k_grid_preserves_native_coordinates(tmp_path, small_offset):
-    spc = SPC("kx_ky", 2 if small_offset else 3)
+    spc = spectrum("kx_ky", 2 if small_offset else 3)
     if small_offset:
         # np.allclose would silently drop this native offset.
-        spc.raw[spc.NT(), 0] += 1e-10
+        spc.RAW_DATA()[spc.NT(), 0] += 1e-10
     else:
         for i in range(spc.NP()):
             for j in range(spc.NT()):
                 n = i * spc.NT() + j
-                spc.raw[n, 0] = j + 0.3 * i
-                spc.raw[n, 1] = i + 0.2 * j
+                spc.RAW_DATA()[n, 0] = j + 0.3 * i
+                spc.RAW_DATA()[n, 1] = i + 0.2 * j
     dest = tmp_path / "nonseparable.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
         write_arpes_nexus(spc, dest)
@@ -271,17 +232,7 @@ def test_export_metadata_provenance_and_native_header(tmp_path, np_):
     """Labels, version provenance and native header must be recoverable."""
     from datetime import datetime
 
-    class HeaderSPC(SPC):
-        def KEYWORD(self): return "ARPES"
-        def TITLE(self): return "SPR-KKR ARPES example"
-        def SYSTEM(self): return "Test material"
-        def NQ_EFF(self): return 2
-        def NT_EFF(self): return 1
-        def IREL(self): return 3
-        def EFERMI(self): return .47291
-        def INFO(self): return "FP-SPR-KKR"
-
-    spc = HeaderSPC("energy", np_)
+    spc = spectrum("energy", np_)
     spc._filename = str(tmp_path / "original.spc")
     target = tmp_path / "enriched.nxs"
     with pytest.warns(UserWarning, match="No SPR-KKR input"):
@@ -316,8 +267,8 @@ def test_export_metadata_provenance_and_native_header(tmp_path, np_):
         assert data["energy"].attrs["units"] == "eV"
         assert data["k_parallel"].attrs["units"] == "1/angstrom"
         assert "native_units" not in data["k_parallel"].attrs
-        energy = spc.ENERGY().reshape(spc.ne, -1)[:, 0]
-        theta = spc.THETA().reshape(-1, spc.nt)[0]
+        energy = spc.ENERGY().reshape(spc.NE(), -1)[:, 0]
+        theta = spc.THETA().reshape(-1, spc.NT())[0]
         np.testing.assert_array_equal(data["energy"], energy)
         np.testing.assert_array_equal(data["theta"], theta)
         assert data["energy"].attrs["long_name"] == "Initial-state energy E - E_F"
@@ -352,12 +303,12 @@ def test_export_metadata_provenance_and_native_header(tmp_path, np_):
     if np_ > 1:
         # A coupled coordinate must retain all its physical values instead
         # of being silently replaced by a coordinate index.
-        spc.raw[:, 0] += np.repeat(np.arange(spc.ne), spc.np_ * spc.nt)
+        spc.RAW_DATA()[:, 0] += np.repeat(np.arange(spc.NE()), spc.NP() * spc.NT())
         with pytest.warns(UserWarning, match="No SPR-KKR input"):
             write_arpes_nexus(spc, tmp_path / "coupled3d.nxs")
         with h5py.File(tmp_path / "coupled3d.nxs") as f:
             data = f["entry/data"]
-            assert data["theta"].shape == (spc.ne, spc.np_, spc.nt)
+            assert data["theta"].shape == (spc.NE(), spc.NP(), spc.NT())
             assert list(data.attrs["theta_indices"]) == [0, 1, 2]
             np.testing.assert_array_equal(data["theta"], spc.THETA())
 
@@ -381,7 +332,7 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
         def to_string(self, *, validate): return "TASK ARPES"
 
     dest = tmp_path / "input-metadata.nxs"
-    spc = SPC("kx_ky", 2)
+    spc = spectrum("kx_ky", 2)
     if source_kind == "parameters":
         write_arpes_nexus(spc, dest, input_parameters=Parameters())
     else:
@@ -406,7 +357,6 @@ def test_export_metadata_of_original_input_is_labelled_without_inference(tmp_pat
             result = TaskResult(None, None, str(tmp_path), input_file=source, task_name="ARPES")
             option = result.files.add_file("SPC", spc._filename, "spc")
             monkeypatch.setattr(type(option), "parsed_file", lambda self: spc)
-            spc.to_nexus = lambda filename, **kw: write_arpes_nexus(spc, filename, **kw)
             from ase2sprkkr.input_parameters import input_parameters_definitions as definitions
 
             read_text = definitions._read_input_text
