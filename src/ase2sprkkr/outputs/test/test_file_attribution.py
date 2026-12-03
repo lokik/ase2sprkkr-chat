@@ -35,19 +35,26 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
         assert checks == [observed]
 
 
-@pytest.mark.parametrize("digest", (False, True))
-@pytest.mark.parametrize("registered", (False, True))
+@pytest.mark.parametrize("digest,registered", [(False, False), (False, True), (True, False),
+                                                  (True, True), (None, True), ("uncaptured", True)])
 def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
     path = tmp_path / "saved.dat"
     path.write_text("old")
-    version = FileVersion.capture(path, strict=digest, digest=digest)
+    version = FileVersion.capture(path, strict=digest, digest=digest) if isinstance(digest, bool) else None
     manifest = FileManifest(outputs=OutputFiles(
-        declarations=None, members=(FileEntry(path, version=version),),
+        declarations=None, members=(FileEntry(path, version=version),) if version else (),
         captured_at="2026-11-22T00:00:00+00:00",
-    ))
+    )) if digest != "uncaptured" else None
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     result.run_record = SimpleNamespace(files=manifest)
     option = result.files.add_file("saved", path) if registered else None
+    if version is None:
+        assert option.recorded_version is None
+        assert option.attribution_details() == (FileAttribution.UNKNOWN, "not_in_manifest")
+        assert not option.is_current()
+        with pytest.raises(OSError, match="Result file"):
+            option.require_current()
+        return
     assert result.file_is_current(path)
     result.require_current_file(path)
     if registered:
@@ -68,25 +75,6 @@ def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
         assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
         with pytest.raises(OSError, match="Result file"):
             option.require_current()
-
-
-@pytest.mark.parametrize("captured", [False, True])
-def test_unrecorded_historical_file_cannot_adopt_new_bytes(tmp_path, captured):
-    path = tmp_path / "unknown.dat"
-    path.write_text("fresh data")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    result.run_record = SimpleNamespace(
-        files=FileManifest(outputs=OutputFiles(declarations=None, captured_at="2026-11-22T00:00:00+00:00"))
-        if captured else None,
-    )
-    option = result.files.add_file("unknown", path)
-    assert option.recorded_version is None
-
-    assert option.attribution is FileAttribution.UNKNOWN
-    assert option.attribution_evidence == "not_in_manifest"
-    assert not option.is_current()
-    with pytest.raises(OSError, match="Result file"):
-        option.require_current()
 
 
 def test_unversioned_file_evidence_and_later_rewrites(tmp_path):

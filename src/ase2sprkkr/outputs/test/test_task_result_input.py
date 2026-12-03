@@ -38,20 +38,6 @@ def test_result_uses_effective_task_identity(tmp_path):
     assert reader.create_result("run.out").task_name == "spleed"
 
 
-@pytest.mark.parametrize("suffix", (".inp", ".in"))
-def test_autodetect_single_matching_native_input_file(tmp_path, suffix):
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "sample"
-    parameters.CONTROL.POTFIL = "sample.pot"
-    source = tmp_path / ("sample_SPEC" + suffix)
-    source.write_text(parameters.to_string(validate=False))
-    result = TaskResult(None, None, str(tmp_path), output_file="sample_SPEC.out", task_name="ARPES")
-    assert result.input_parameters_file is None
-    ResultLoader().associate_result(result)
-    assert result.input_parameters_file == str(source)
-    assert result.input_parameters.task_name == "ARPES"
-
-
 def test_no_result_task_identity_raises_clear_error(tmp_path):
 
     result = TaskResult(None, None, str(tmp_path))

@@ -231,6 +231,32 @@ def test_custom_member_validation_and_removal():
     definition = cd.InputParametersDefinition([section])
     parameters = definition.create_object()
 
+    original = parameters.CONTROL
+    with pytest.raises(TypeError, match="already in"):
+        parameters.set({"CONTROL": 2}, unknown="add")
+    assert parameters.CONTROL is original
+
+    # An unknown dotted member must not be installed inside a section.
+    with pytest.raises(KeyError, match="dotted path"):
+        parameters.CONTROL.set({"EXTRA.CHILD": 1}, unknown="add")
+    assert "EXTRA" not in parameters.CONTROL
+
+    # The same rule holds for unknown root paths.
+    with pytest.raises(KeyError, match="EXTRA.VALUE"):
+        parameters.get_member("EXTRA.VALUE")
+    assert list(parameters.get_members("EXTRA.VALUE")) == []
+    with pytest.raises(KeyError, match="dotted path"):
+        parameters.set("EXTRA.VALUE", 2, unknown="add")
+    assert "EXTRA" not in parameters
+
+    # A path beyond an existing option must not resolve or create a child.
+    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
+        parameters.get_member("CONTROL.KNOWN.CHILD")
+    assert list(parameters.get_members("CONTROL.KNOWN.CHILD")) == []
+    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
+        parameters.set("CONTROL.KNOWN.CHILD", 2, unknown="add")
+    assert parameters.CONTROL.KNOWN() == 1
+
     with pytest.raises(DataValidityError):
         parameters.CONTROL.set({"KNOWN": 2, "EXTRA": "not-an-integer"}, unknown="add")
     assert parameters.CONTROL.KNOWN() == 1
@@ -273,6 +299,6 @@ def test_custom_member_validation_and_removal():
         _ = parameters.CUSTOM
 
     parameters.CONTROL.add("EXTRA", 4)
-    parameters.add("CUSTOM", {"X": 5})
+    parameters.set({"CUSTOM": {"X": 5}}, unknown="add")
     assert parameters.CONTROL.EXTRA() == 4
     assert parameters.CUSTOM.X() == 5
