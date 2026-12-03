@@ -15,38 +15,6 @@ def test_missing_task_reader_uses_default_reader():
     )
 
 
-def test_reader_registry_detection_stays_lazy_until_class_lookup(
-    tmp_path, monkeypatch,
-):
-    package = _reader_package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_reader_registry_lazy",
-        {
-            "alpha": (
-                "from ase2sprkkr.outputs.task_result import KkrOutputReader\n"
-                "class AlphaOutputReader(KkrOutputReader):\n"
-                "    pass\n"
-            )
-        },
-    )
-    registry = OutputReaderRegistry(package)
-    module_name = f"{package.__name__}.alpha"
-    output = tmp_path / "explicit.out"
-    output.write_bytes(b" header\n TASK = ALPHA\n")
-
-    assert "ALPHA" in registry
-    assert module_name not in sys.modules
-
-    # Reading the explicit task selector must not import the reader module.
-    assert registry.detect(output) == "ALPHA"
-    assert module_name not in sys.modules
-
-    reader = registry["ALPHA"]
-    assert module_name in sys.modules
-    assert reader.__name__ == "AlphaOutputReader"
-
-
 def test_legacy_output_detection_confidence(tmp_path, monkeypatch):
     package = _reader_package(
         tmp_path, monkeypatch, "_ase2sprkkr_reader_confidence",
@@ -65,6 +33,14 @@ def test_legacy_output_detection_confidence(tmp_path, monkeypatch):
     )
     registry = OutputReaderRegistry(package)
     output = tmp_path / "legacy.out"
+    module_name = f"{package.__name__}.alpha"
+    assert "ALPHA" in registry and module_name not in sys.modules
+    output.write_bytes(b" header\n TASK = ALPHA\n")
+    assert registry.detect(output) == "ALPHA"
+    assert module_name not in sys.modules
+    assert registry["ALPHA"].__name__ == "AlphaOutputReader"
+    assert module_name in sys.modules
+
     for content, expected in (
         (b"alpha strong", "ALPHA"),
         (b"alpha weak", "ALPHA"),
@@ -86,7 +62,6 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
 
     output = tmp_path / "Fe2_SPLEED.out"
     inp = tmp_path / "Fe2_SPLEED.inp"
-    inp.write_text(InputParameters.create("SPLEED").to_string(validate=False))
     output.write_bytes(
         b"TASK = NONE\nFILES:\n\n potential : Fe2.pot\n"
         b" DOS : Fe2_SPLEED_SPLEED.dos\n\n"
@@ -95,6 +70,19 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
     from ..task_result import OutputMatch
     from ..readers.dos import DosOutputReader
     assert DosOutputReader.matches_output(output.read_bytes()) is OutputMatch.MAYBE
+    assert reader_registry.detect(output) == "DOS"
+    spleed_input = InputParameters.create("SPLEED").to_string(validate=False)
+    unrelated = tmp_path / "other.inp"
+    unrelated.write_text(spleed_input)
+    assert reader_registry.detect(output) == "DOS"
+    for content in ("CONTROL\n  DATASET = example\n", "not a valid SPR-KKR input"):
+        inp.write_text(content)
+        assert reader_registry.detect(output) == "DOS"
+    inp.write_text(spleed_input)
+    ambiguous = output.with_suffix(".in")
+    ambiguous.write_text(InputParameters.create("SCF").to_string(validate=False))
+    assert reader_registry.detect(output) == "DOS"
+    ambiguous.unlink()
     assert reader_registry.detect(output) == "SPLEED"
     # Historical reads may only use their selected original input.
     assert reader_registry.detect(output, input_candidates=()) == "DOS"
@@ -112,28 +100,6 @@ def test_tentative_dos_can_be_overridden_by_matching_native_inp(tmp_path):
     output.write_bytes(
         b"TASK = DOS\nFILES:\n\n DOS : x.dos\n\n"
     )
-    assert reader_registry.detect(output) == "DOS"
-
-
-def test_only_explicitly_task_marked_matching_input_is_considered(tmp_path):
-    from ase2sprkkr import InputParameters
-
-    output = tmp_path / "run.out"
-    output.write_bytes(b"TASK = NONE\nFILES:\n\n DOS : x.dos\n\n")
-    assert reader_registry.detect(output) == "DOS"
-    unrelated = tmp_path / "other.inp"
-    unrelated.write_text(InputParameters.create("SPLEED").to_string(validate=False))
-    assert reader_registry.detect(output) == "DOS"
-
-    # Invalid or task-less INP cannot silently become an SCF match.
-    matched = tmp_path / "run.inp"
-    for text in ("CONTROL\n  DATASET = example\n", "not a valid SPR-KKR input"):
-        matched.write_text(text)
-        assert reader_registry.detect(output) == "DOS"
-
-    # Both suffixes existing is ambiguous even when one looks plausible.
-    matched.write_text(InputParameters.create("SPLEED").to_string(validate=False))
-    (tmp_path / "run.in").write_text(InputParameters.create("SCF").to_string(validate=False))
     assert reader_registry.detect(output) == "DOS"
 
 
