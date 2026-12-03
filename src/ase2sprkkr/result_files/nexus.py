@@ -124,8 +124,8 @@ def _resolve_input(spc, input_parameters, input_file, *, discover_input=True):
     """Explicit filename > supplied parameters > optional companion discovery."""
     explicit = input_file is not None
     if explicit:
-        candidate = Path(input_file)
-        if not candidate.is_file():
+        candidate = Path(input_file.name if hasattr(input_file, "read") else input_file)
+        if not hasattr(input_file, "read") and not candidate.is_file():
             raise FileNotFoundError(f"SPR-KKR input file not found: {candidate}")
     elif input_parameters is not None:
         return input_parameters, None, input_parameters.to_string(validate=False)
@@ -141,8 +141,10 @@ def _resolve_input(spc, input_parameters, input_file, *, discover_input=True):
         return None, None, None
 
     from ..input_parameters.input_parameters import InputParameters
+    from ..input_parameters.input_parameters_definitions import _read_input_text, _snapshot_stream
     try:
-        parsed = InputParameters.from_file(candidate)
+        text = _read_input_text(input_file if explicit else candidate)
+        parsed = InputParameters.from_file(_snapshot_stream(text, str(candidate)))
     except Exception:
         if explicit:
             raise
@@ -152,7 +154,7 @@ def _resolve_input(spc, input_parameters, input_file, *, discover_input=True):
             UserWarning, stacklevel=3
         )
         return None, None, None
-    return parsed, candidate, candidate.read_text(encoding="utf-8", errors="replace")
+    return parsed, candidate, text
 
 
 def _dataset(group, name, value):
@@ -492,7 +494,7 @@ def write_arpes_nexus(spc, filename, *, input_parameters=None,
                       input_file=None, metadata=None, discover_input=True):
     """Export native SPC without inferring unavailable instrument metadata.
 
-    An explicit input_file takes precedence. Companion discovery can be
+    An explicit input_file (path or named snapshot stream) takes precedence. Companion discovery can be
     disabled when an owning TaskResult has no verified input.
     Write to a temporary path and replace the target only on success.
     """
