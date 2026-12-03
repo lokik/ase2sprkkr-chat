@@ -285,7 +285,9 @@ def test_imported_parameters_cache_lifetime_and_isolation(tmp_path, monkeypatch,
     matches = task != "SCF"
     assert result.input_parameters_file == (str(inp) if matches else None)
     assert result.task_name == (task if matches else native_task).lower()
-    if native_task != task:
+    if native_task != task or (task == "ARPES" and suffix == ".inp"):
+        # Both inferred suffixes exercise selection; only the .in variant
+        # repeats the subsequent cache lifecycle.
         return
     manifest = result.file_manifest
     assert result.files["input"].observed_version is None
