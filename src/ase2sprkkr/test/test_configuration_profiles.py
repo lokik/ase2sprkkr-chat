@@ -52,7 +52,7 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
     assert len(caught) == 1
     assert caught[0].filename == str(config_file) and caught[0].lineno == 1
     for fragment in ("config.executables.dir is deprecated", "config.running.mpi_warning",
-                     "ase2sprkkr config --migrate", "[sprkkr]", "command = /opt/sprkkr/kkrscf_v",
+                     "ase2sprkkr config --migrate", "[sprkkr]", "command = /opt/sprkkr/kkrscf_v8",
                      "mpi = 8", "ase2sprkkr config --set profiles.local",
                      "ase2sprkkr config --set default_profile local"):
         assert fragment in str(caught[0].message)
