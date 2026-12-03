@@ -65,7 +65,7 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
     seen = []
     generated = object()
     monkeypatch.setattr(Potential, "from_atoms", staticmethod(lambda value: seen.append(value) or generated))
-    calculator._potential = None
+    calculator.potential = None
     assert calculator.potential is generated
     resolved = preparation.resolve_potential_and_atoms(
         potential=None, atoms=atoms, potential_file=None,
