@@ -2,6 +2,7 @@
 
 import os
 from enum import Enum
+from pathlib import Path
 from ..common.decorators import cached_property, maybeclassmethod
 from ..common.file_utils import filename_from_file
 from kkrunner.files import FileVersion
@@ -225,11 +226,17 @@ class TaskResult:
         host = self.host_potential_filename if self.is_embedded else None
         fingerprints = (self.require_current_file(filename, original_input=original_input),
                         self.require_current_file(host, original_input=True) if host is not None else None)
+        # A previously selected host belongs to this result, even if a loader
+        # is supplied later for its output potential.
+        if self._host_potentials:
+            loader = None
         try:
             potential = (_read_potential(filename, host, fingerprints, self._host_potentials, shared=False)
                          if loader is None else loader.potential(filename, host=host, fingerprints=fingerprints))
         except PotentialFileChanged as exc:
             raise OSError(f"Result file changed during potential read: {exc}") from exc
+        if loader is not None and host is not None:
+            self._host_potentials[(Path(host).expanduser().resolve(), None)] = ((fingerprints[1], None), potential.host)
         return potential if original_input else self._interpret_potential(potential, shared=loader is not None)
 
     @cached_property
