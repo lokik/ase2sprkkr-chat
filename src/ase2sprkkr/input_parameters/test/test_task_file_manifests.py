@@ -75,7 +75,9 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
             assert not {entry.local_path for entry in manifest.outputs.uncollected} & {entry.local_path for entry in manifest.outputs.entries}
 
     check(("_data.spc",))
-    if adsi is not None and task != "ARPES":
+    # ADSI changes only the prefix. Exercise polarization with the default
+    # prefix and with a custom prefix for ARPES, not all three combinations.
+    if adsi is not None and (task != "ARPES" or adsi == ""):
         return
     if task in ("ARPES", "AIPES", "CLPES"):
         p.SPEC_PH.POL_P = "S"
