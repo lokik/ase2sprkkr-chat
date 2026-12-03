@@ -43,40 +43,29 @@ class RadialValue:
 
     @mesh.setter
     def mesh(self, mesh):
-        if mesh is self._mesh:
-            return
-        if not self._mesh:
-            self._mesh = mesh
-            return
+        if mesh is not self._mesh:
+            self._assign_mesh(mesh, self._values_for_mesh(mesh))
+
+    def _values_for_mesh(self, mesh):
+        if mesh is self._mesh or self._mesh is None or _equivalent_meshes(self._mesh, mesh):
+            return self._value
         if self.fullpot is not None or getattr(self._mesh, "fullpot", None) is not None:
-            if _equivalent_meshes(self._mesh, mesh):
-                self._mesh = mesh
-                return
             raise ValueError("FULLPOT data cannot be remeshed without native panel coordinates")
-        value = self.interpolate(mesh.coors)
-        self._mesh = mesh
-        self._value = value
+        return self.interpolate(mesh.coors)
+
+    def _assign_mesh(self, mesh, values):
+        self._mesh, self._value = mesh, values
         self.__dict__.pop("interpolator", None)
 
     def copy(self, mesh=None, *, shallow=False):
-        """Copy the radial container, optionally sharing its numerical values.
-
-        A different, non-equivalent mesh still requires interpolation and new
-        values, even for a shallow copy.
-        """
+        """Copy the radial container; interpolate only for a different mesh."""
+        mesh = self.mesh if mesh is None else mesh
+        values = self._values_for_mesh(mesh)
         out = copy.copy(self)
-        # Default copies own their values even on an equivalent mesh. Sharing
-        # is reserved for callers explicitly requesting a shallow copy.
-        out._value = self._value if shallow else np.copy(self._value)
+        out._assign_mesh(mesh, values.copy() if values is self._value and not shallow else values)
         if self.fullpot is not None:
             out.fullpot = {lm: data if shallow else data.copy()
                            for lm, data in self.fullpot.items()}
-        out.__dict__.pop("interpolator", None)
-        if mesh is not None and self._mesh is not mesh:
-            if _equivalent_meshes(self._mesh, mesh):
-                out._mesh = mesh
-            else:
-                out.mesh = mesh
         return out
 
     def for_mesh(self, mesh):

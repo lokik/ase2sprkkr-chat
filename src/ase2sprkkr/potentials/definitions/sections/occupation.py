@@ -3,7 +3,7 @@ from ...potential_sections import PotentialSection
 
 from ....common.grammar_types import Table, unsigned, Array, Sequence
 import numpy as np
-from ....sprkkr.sites import Site, Occupation
+from ....sprkkr.sites import Site
 from ....sprkkr.spacegroup_info import SpacegroupInfo
 
 
@@ -23,7 +23,7 @@ class OccupationSection(PotentialSection):
             mesh = (int(io_data["potential.host_mesh_ids"][i])
                     if cluster and not io_data["potential.write_radial"]
                     else meshes[site.site_type.mesh])
-            prefix = () if cluster else (refs[site.reference_system],)
+            prefix = () if cluster else (refs[site.site_type.reference_system],)
             rows.append((*prefix, mesh, len(components), components))
         self.DATA = rows
 
@@ -71,7 +71,7 @@ class OccupationSection(PotentialSection):
                     if not 1 <= number <= len(io_data["reference_systems"]):
                         raise ValueError(f"Unknown reference system {number}")
                     reference = io_data["reference_systems"][number - 1]
-                site = Site.create(atoms, Occupation(dict(values), mesh=mesh), reference, mesh)
+                site = Site.create(atoms, dict(values), reference, mesh)
                 tags[kind] = site
                 io_data.site_types.append(site.site_type)
             else:

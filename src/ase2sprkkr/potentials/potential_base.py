@@ -22,7 +22,6 @@ from ..common.warnings import DataValidityWarning, ValidationResult, catch_warni
 from ..common.temporary import temporary_option_value
 from ..sprkkr.io_data import ReadIoData, WriteIoData
 from ..sprkkr.configuration import ConfigurationFile
-from ..sprkkr.embedding import EMBEDDING_HOST
 from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 
 
@@ -258,8 +257,11 @@ class Potential(ConfigurationFile):
     def _finish_read(self, atoms, host):
         self._resolve_host(atoms, host)
         self.make_complete()
-        if atoms is not False and self._can_update_atoms():
-            self.update_atoms(atoms)
+        if atoms is not False:
+            if self._can_update_atoms():
+                self.update_atoms(atoms)
+            elif atoms is not None:
+                raise ValueError("An embedded potential needs its host to reconstruct atoms")
 
     def read_from_file(self, file, atoms=None, allow_dangerous=False,
                        allow_incomplete=False, report_invalid=None, *, host=None):
@@ -310,7 +312,7 @@ class Potential(ConfigurationFile):
     def _prepare_write_io(self, atoms, io_data):
         pass
 
-    def set_from_atoms(self, atoms=None, io_data=None):
+    def set_from_atoms(self, atoms=None, io_data=None, *, restart_scf=False):
         """Synchronize native sections with the authoritative atomic structure."""
         if atoms is None:
             atoms = self.atoms
@@ -320,6 +322,7 @@ class Potential(ConfigurationFile):
         atoms.update_sites_from_symbols()
         if io_data is None:
             io_data = WriteIoData(atoms)
+        io_data["potential.restart_scf"] = restart_scf
         io_data["potential.write_radial"] = io_data.has_converged_data()
         self._prepare_write_io(atoms, io_data)
         if not io_data["potential.write_radial"] and io_data.has_electronic_data:
@@ -343,10 +346,7 @@ class Potential(ConfigurationFile):
         status = "START" if restart_scf else scf_status
         if atoms is not False:
             if status == "START":
-                source = self.atoms if atoms is None else atoms
-                io_data = WriteIoData(SPRKKRAtoms.promote_ase_atoms(source))
-                io_data["potential.restart_scf"] = True
-                self.set_from_atoms(atoms, io_data)
+                self.set_from_atoms(atoms, restart_scf=True)
             else:
                 self.set_from_atoms(atoms)
         with ExitStack() as stack:
@@ -369,5 +369,3 @@ class Potential(ConfigurationFile):
         if atoms is not None:
             atoms._clear_sprkkr_potential_data()
             self.set_from_atoms(atoms)
-        elif self._atoms is not None:
-            self._atoms.sprkkr_scf["SCFSTATUS"] = "START"

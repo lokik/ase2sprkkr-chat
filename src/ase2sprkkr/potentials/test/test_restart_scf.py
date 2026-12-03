@@ -103,10 +103,15 @@ def test_fullpot_radial_blocks_survive_potential_save_and_copy():
     typ = original.atoms.sites[0].atomic_type(0)
     assert original.SCF_INFO.FULLPOT()
     assert original.SCF_INFO.SCFSTATUS() == "ITR-BULK"
+    assert original.atoms.sprkkr_has_converged_data()
+    assert not original.is_scf_converged()
     assert typ.nlmfpt == 25
     assert typ.mesh.jrws == 0
     assert (typ.mesh.fullpot.jrns, len(typ.mesh), typ.mesh.sphere_size) == (561, 730, 715)
     assert len(typ.mesh.sphere_coors) == 715
+    import pytest
+    with pytest.raises(ValueError, match="outer panel"):
+        _ = typ.mesh.coors
     np.testing.assert_allclose(typ.potential.raw_value[0, 0], -5.19998162787317e7)
     np.testing.assert_allclose(typ.potential.fullpot[7][0, 0], -2.86644536388379e-5, rtol=1e-14)
     assert typ.potential.raw_value.shape == typ.charge.raw_value.shape == (2, 730)

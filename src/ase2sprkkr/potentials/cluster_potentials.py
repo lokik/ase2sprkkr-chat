@@ -12,7 +12,6 @@ from ..common.decorators import class_property
 from .potentials import PeriodicPotential
 from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms, translation_basis
 from ..sprkkr.io_data import WriteIoData
-from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 
 
 def _host_potential(atoms):
@@ -172,6 +171,7 @@ class EmbeddedPotential(Potential):
             "potential.host_native_indices": native_indices,
             "potential.host_mesh_ids": host_mesh_ids,
             "potential.shifts": shifts,
+            "potential.shifted": bool(np.any(np.linalg.norm(shifts, axis=1) > 1e-10)),
             "potential.mesh_numbers": mesh_numbers,
             "potential.mesh_rows": mesh_rows,
         })

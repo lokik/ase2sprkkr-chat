@@ -9,7 +9,6 @@ from ase.build import bulk
 from kkrunner.files.fingerprints import file_fingerprint
 
 from ase2sprkkr.potentials import potential_base
-from ase2sprkkr.potentials import potentials as potentials_module
 from ase2sprkkr.potentials.potentials import PeriodicPotential, Potential, PotentialFileChanged
 from ase2sprkkr.sprkkr.configuration import ConfigurationFile
 
@@ -77,6 +76,8 @@ def test_empty_atoms_are_explicit_set_from_atoms_input(monkeypatch):
         lambda atoms: promoted.append(atoms) or atoms,
     )
     monkeypatch.setattr(Atoms, "update_sites_from_symbols", lambda self: None, raising=False)
+    monkeypatch.setattr(potential_base.WriteIoData, "has_converged_data", lambda self: False)
+    monkeypatch.setattr(potential_base.WriteIoData, "has_electronic_data", False)
     monkeypatch.setattr(ConfigurationFile, "set_from_atoms", lambda self, atoms, io_data: None)
 
     potential.set_from_atoms(empty)
@@ -130,3 +131,39 @@ def test_file_unchanged_check_contract(monkeypatch, tmp_path, check):
         return
     assert isinstance(potential, PeriodicPotential)
     assert potential.atoms is not None
+
+
+
+@pytest.mark.parametrize("embedded", (False, True))
+def test_common_potential_conversion_contract(embedded):
+    examples = _example_potential().parent
+    host = Potential.from_file(examples / "Fe3CoFe3.host.pot") if embedded else None
+    path = examples / "Fe3CoFe3.clu.iterating.pot" if embedded else _example_potential()
+    potential = Potential.from_file(path, host=host)
+    atoms = potential.atoms
+    assert type(potential).from_atoms(atoms) is potential is atoms.potential
+    assert potential.set_from_atoms().atoms is atoms
+    original = atoms.sites[0].atomic_type(0).potential.raw_value[0, 0]
+    atoms.sites[0].atomic_type(0).potential.raw_value[0, 0] += 1
+
+    other = type(potential).from_file(path, atoms=atoms, host=host)
+    assert other.atoms is atoms and atoms.potential is potential
+    assert atoms.sites[0].atomic_type(0).potential.raw_value[0, 0] == original
+    assert other.update_atoms() is atoms
+    other.read_from_file(path, atoms=atoms)
+    assert other.atoms is atoms and atoms.potential is potential
+
+    status = atoms.sprkkr_scf["SCFSTATUS"]
+    out = io.StringIO()
+    potential.save_to_file(out, restart_scf=True)
+    restarted = Potential.from_string(out.getvalue(), atoms=False, host=host)
+    assert restarted.SCF_INFO.SCFSTATUS() == "START"
+    assert bool(len(restarted.POTENTIAL)) is not embedded
+    assert potential.SCF_INFO.SCFSTATUS() == atoms.sprkkr_scf["SCFSTATUS"] == status
+    assert atoms.sites[0].atomic_type(0).potential.raw_value[0, 0] == original
+
+    potential.reset()
+    assert potential.atoms is atoms
+    assert atoms.sprkkr_scf["SCFSTATUS"] == "START"
+    assert not potential.is_scf_converged() and not atoms.sprkkr_has_converged_data()
+    assert len(potential.POTENTIAL) == 0

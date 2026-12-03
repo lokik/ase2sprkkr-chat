@@ -178,7 +178,7 @@ class ASEArraySection(PotentialSection):
         """
         data = self["DATA"]
         try:
-            value = atoms.get_array(self._definition.array_name)
+            value = atoms.get_array(self._definition.array_name, copy=False)
         except KeyError:
             if self._definition.is_optional:
                 value = None

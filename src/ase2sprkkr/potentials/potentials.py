@@ -1,6 +1,5 @@
 """Native periodic SPR-KKR potential."""
 
-from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 from .potential_base import Potential, PotentialFileChanged
 
 

@@ -39,8 +39,8 @@ def _has_table_rows(root, section_name):
     return data is not None and len(data) > 0
 
 
-def _write_electronic(root):
-    return root.SCF_INFO.SCFSTATUS() != "START"
+def _write_electronic(container):
+    return container._get_root_container().SCF_INFO.SCFSTATUS() != "START"
 
 
 class ClusterLatticeSection(PotentialSection):
@@ -93,7 +93,7 @@ class ClusterShiftsSection(PotentialSection):
 
     def _set_from_atoms(self, atoms, io_data):
         shifts = io_data["potential.shifts"]
-        self.SHIFT = bool(np.any(np.linalg.norm(shifts, axis=1) > 1e-10))
+        self.SHIFT = io_data["potential.shifted"]
         self.DATA = list(map(tuple, shifts / io_data["lattice.alat"]))
 
     def _update_atoms(self, atoms, io_data):

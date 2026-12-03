@@ -433,8 +433,14 @@ class SPRKKRAtoms(Atoms):
             self._clear_sprkkr_potential_data()
 
     def _clear_sprkkr_potential_data(self):
-        for site_type in {site.site_type for site in self.sites}:
-            site_type.reset()
+        from .radial_meshes import Mesh
+        site_types = {site.site_type for site in self.sites}
+        meshes = {mesh: Mesh.default() for mesh in {site.mesh for site in site_types}}
+        for typ in {typ for site in site_types for typ in site.occupation.atomic_types()}:
+            typ.reset()
+            typ.mesh = meshes[typ.mesh]
+        for site in site_types:
+            site.mesh = meshes[site.mesh]
         self.sprkkr_scf["SCFSTATUS"] = "START"
 
     def copy(self, *, shallow=False):

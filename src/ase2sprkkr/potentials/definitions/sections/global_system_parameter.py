@@ -28,8 +28,7 @@ class GlobalSystemParameter(PotentialSection):
         self["NT" + suffix].set(write_io_data.types.len_of_unique())
         nm = len(write_io_data.mesh_rows)
         if cluster and not write_io_data["potential.write_radial"]:
-            shifts = write_io_data["potential.shifts"]
-            nm = len(atoms) if (abs(shifts) > 1e-10).any() else 0
+            nm = len(atoms) if write_io_data["potential.shifted"] else 0
         self["NM" + suffix].set(nm)
 
 

@@ -424,11 +424,12 @@ class NumpyArray(RawData):
         if self.written_shape:
             value = value.reshape(self.written_shape)
         if self.items_per_line is not None:
-            rows = value.reshape(-1, value.shape[-1]) if self.separate_rows and value.ndim > 1 else (value.ravel(),)
+            rows = (value.reshape(math.prod(value.shape[:-1]), value.shape[-1])
+                    if self.separate_rows and value.ndim > 1 else (value.ravel(),))
             lines = [
                 self.written_delimiter.join(self.item_format % item for item in row[start:start + self.items_per_line])
                 for row in rows
-                for start in range(0, len(row), self.items_per_line)
+                for start in range(0, max(1, len(row)), self.items_per_line)
             ]
             output = "\n".join(lines)
             if lines and not self.no_newline_at_end:
