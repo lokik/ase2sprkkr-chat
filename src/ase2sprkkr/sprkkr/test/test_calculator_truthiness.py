@@ -63,7 +63,7 @@ def test_empty_atoms_are_explicit_through_calculation_preparation(monkeypatch, t
     calculator.potential = _PotentialLike(atoms)
     assert calculator.atoms is atoms
     seen = []
-    generated = object()
+    generated = _PotentialLike(atoms)
     monkeypatch.setattr(Potential, "from_atoms", staticmethod(lambda value: seen.append(value) or generated))
     calculator.potential = None
     assert calculator.potential is generated
