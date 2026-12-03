@@ -168,7 +168,7 @@ def test_user_presets_reuse_canonical_tasks_without_autodetection_ambiguity(tmp_
 
 
 @pytest.mark.smoke
-def test_legacy_user_factory_can_override_native_ipd(tmp_path):
+def test_legacy_factory_and_multi_selector_user_overrides(tmp_path):
     _run_with_modules(
         tmp_path,
         {
@@ -182,21 +182,6 @@ def test_legacy_user_factory_can_override_native_ipd(tmp_path):
                     result.task_selectors = ("DOS",)
                     return result
             ''',
-        },
-        f'''
-        from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
-
-        parsed = InputParametersDefinition.from_file({str(EXAMPLES / "dos.in")!r})
-        assert parsed.definition_name == "LEGACY_DOS"
-        ''',
-    )
-
-
-@pytest.mark.smoke
-def test_user_override_of_both_jxc_and_dmi_is_deduplicated(tmp_path):
-    _run_with_modules(
-        tmp_path,
-        {
             "myjxc.py": '''
                 from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
 
@@ -215,6 +200,9 @@ def test_user_override_of_both_jxc_and_dmi_is_deduplicated(tmp_path):
         f'''
         from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
         from ase2sprkkr.input_parameters.input_parameters import InputParameters
+
+        parsed = InputParametersDefinition.from_file({str(EXAMPLES / "dos.in")!r})
+        assert parsed.definition_name == "LEGACY_DOS"
 
         parsed = InputParametersDefinition.from_file({str(EXAMPLES / "jxc.in")!r})
         assert parsed.definition_name == "CUSTOM_JXC"
