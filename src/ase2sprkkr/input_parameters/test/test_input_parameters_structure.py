@@ -512,7 +512,7 @@ def test_strict_and_incomplete_grammars_can_be_reused_independently(force_order)
         assert parsed.to_dict() == {"CONTROL": {"MODE": 2}}
 
 
-def test_incomplete_parse_can_be_validated_later():
+def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("REQUIRED", int, is_optional=lambda _option: False), V("MODE", 1)]}
     )
@@ -534,11 +534,6 @@ def test_incomplete_parse_can_be_validated_later():
     assert parameters.CONTROL.MODE() == 3
     assert parameters.CONTROL._parsed_values is None
 
-
-def test_incomplete_read_does_not_relax_nested_strict_validation():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, is_optional=lambda _option: False), V("MODE", 1)]}
-    )
     strict = definition.create_object()
     validated = []
 

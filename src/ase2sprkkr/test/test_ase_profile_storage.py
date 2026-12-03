@@ -22,43 +22,41 @@ def _system_and_user_paths(tmp_path, monkeypatch):
     return system_file, user_file
 
 
-@pytest.mark.parametrize("only_system", [False, True])
-def test_linux_system_config_opt_in(tmp_path, monkeypatch, only_system):
+def test_linux_system_config_opt_in(tmp_path, monkeypatch):
     system_file, user_file = _system_and_user_paths(tmp_path, monkeypatch)
     original = "[sprkkr]\ncommand = /system/kkrscf\n"
     system_file.write_text(original)
-    if only_system:
-        monkeypatch.setenv("ASE_CONFIG_PATH", str(system_file))
-        with pytest.raises(PermissionError, match="system=True"):
-            storage.ase_config_target()
-        with pytest.raises(PermissionError, match="system=True"):
-            storage.write_ase_sprkkr({"command": "/unsafe/kkrscf"})
-        assert system_file.read_text() == original
-        assert not user_file.exists()
-    else:
-        assert storage.ase_config_target() == user_file
-        storage.write_ase_sprkkr({"command": "/user/kkrscf"})
-        assert system_file.read_text() == original
-        assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
-
+    monkeypatch.setenv("ASE_CONFIG_PATH", str(system_file))
+    with pytest.raises(PermissionError, match="system=True"):
+        storage.ase_config_target()
+    with pytest.raises(PermissionError, match="system=True"):
+        storage.write_ase_sprkkr({"command": "/unsafe/kkrscf"})
+    assert system_file.read_text() == original
     assert storage.ase_config_target(system=True) == system_file
     storage.write_ase_sprkkr({"command": "/updated/kkrscf"}, system=True)
-    assert "command = /updated/kkrscf" in system_file.read_text()
-    if only_system:
-        assert not user_file.exists()
-    else:
-        assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
-        updated = system_file.read_text()
-        monkeypatch.setenv("ASE_CONFIG_PATH", f"{user_file}:{system_file}")
-        with pytest.raises(PermissionError, match="higher-priority system"):
-            storage.ase_config_target()
-        assert storage.ase_config_target(system=True) == system_file
-        user_file.unlink()
-        user_file.symlink_to(system_file)
-        monkeypatch.setenv("ASE_CONFIG_PATH", f"{system_file}:{user_file}")
-        with pytest.raises(PermissionError, match="system=True"):
-            storage.ase_config_target()
-        assert system_file.read_text() == updated
+    updated = system_file.read_text()
+    assert "command = /updated/kkrscf" in updated
+    assert not user_file.exists()
+
+    monkeypatch.setenv("ASE_CONFIG_PATH", f"{system_file}:{user_file}")
+    assert storage.ase_config_target() == user_file
+    storage.write_ase_sprkkr({"command": "/user/kkrscf"})
+    assert system_file.read_text() == updated
+    assert storage.ase_config_target(system=True) == system_file
+    storage.write_ase_sprkkr({"command": "/system-again/kkrscf"}, system=True)
+    updated = system_file.read_text()
+    assert "command = /system-again/kkrscf" in updated
+    assert user_file.read_text() == "[sprkkr]\ncommand = /user/kkrscf\n"
+    monkeypatch.setenv("ASE_CONFIG_PATH", f"{user_file}:{system_file}")
+    with pytest.raises(PermissionError, match="higher-priority system"):
+        storage.ase_config_target()
+    assert storage.ase_config_target(system=True) == system_file
+    user_file.unlink()
+    user_file.symlink_to(system_file)
+    monkeypatch.setenv("ASE_CONFIG_PATH", f"{system_file}:{user_file}")
+    with pytest.raises(PermissionError, match="system=True"):
+        storage.ase_config_target()
+    assert system_file.read_text() == updated
 
 
 def test_windows_programdata_is_system_config_but_user_home_is_not(monkeypatch):

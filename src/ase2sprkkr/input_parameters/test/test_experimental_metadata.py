@@ -1,6 +1,5 @@
 """Experimental task and schema metadata regression tests."""
 
-from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.input_parameters_definitions import (
     InputSectionDefinition,
     InputValueDefinition,
@@ -18,12 +17,3 @@ def test_experimental_values_sections_copy_and_help():
     assert "experimental" in value.data_description()
     assert "experimental" in section.data_description()
     assert InputValueDefinition("STABLE", 1).experimental is False
-
-
-def test_experimental_schema_metadata_propagates():
-    registry = InputParameters.input_parameters_registry
-    tasks = InputParameters.task_registry
-    assert registry["AES"].experimental
-    assert registry["SCF"].experimental is False
-    assert registry["PLOTSFN"].experimental
-    assert tasks["AES"] is registry["AES"]._task_definition

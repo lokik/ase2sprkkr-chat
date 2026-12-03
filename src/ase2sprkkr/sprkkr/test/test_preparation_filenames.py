@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from ase.build import bulk
 
+from ...common.warnings import DataValidityError, DataValidityErrors
 from ...input_parameters.input_parameters import InputParameters
 from ..calculator import SPRKKR
 
@@ -211,6 +212,8 @@ def test_external_file_references_are_relative_to_run_directory(tmp_path, task):
     if task == "GILBERT":
         path = tmp_path / "shared" / "magnetization.dat"
         parameters.TASK.SETFLUCT = "M_T"
+        with pytest.raises((DataValidityError, DataValidityErrors), match="FLUCTFIL"):
+            parameters.validate("save")
         parameters.TASK.FLUCTFIL = str(path)
         select = lambda p: p.TASK.FLUCTFIL()
         declared = lambda p: p.input_files(work)
@@ -227,6 +230,10 @@ def test_external_file_references_are_relative_to_run_directory(tmp_path, task):
         assert select(saved) == os.path.relpath(path, work)
         assert tuple(map(str, declared(prepared.input_parameters))) == (expected,)
         assert select(parameters) == str(path)
+        if task == "GILBERT":
+            saved.TASK.NTMP = 4
+            with pytest.raises((DataValidityError, DataValidityErrors), match="temperature mesh"):
+                saved.validate("save")
     finally:
         prepared.close()
 

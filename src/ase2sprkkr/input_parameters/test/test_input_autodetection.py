@@ -41,6 +41,11 @@ def test_native_jxc_dmi_flags_roundtrip(
     assert params.TASK.JXC() == (requested == "JXC")
     assert params.TASK.DMI() == (requested == "DMI")
     if requested == "JXC":
+        for task in ("DMI", "JXC"):
+            params.change_task(task)
+            assert params.requested_task_name == params.task_name == task
+            assert params.TASK.DMI() == (task == "DMI")
+            assert params.TASK.JXC() == (task == "JXC")
         params.TASK.DMI = True
     elif include_secondary_jxc:
         params.TASK.JXC = True
@@ -66,15 +71,3 @@ def test_native_jxc_dmi_flags_roundtrip(
     other = "JXC" if expected_task == "DMI" else "DMI"
     with pytest.raises(TaskMismatchError):
         registry.read_for_task(InputParameters.task_registry[other], io.StringIO(text))
-
-
-def test_changing_between_jxc_and_dmi_switches_defaults():
-    params = InputParameters.create("JXC")
-    params.change_task("DMI")
-    assert params.requested_task_name == "DMI"
-    assert params.task_name == "DMI"
-    assert params.TASK.DMI() and not params.TASK.JXC()
-    params.change_task("JXC")
-    assert params.requested_task_name == "JXC"
-    assert params.task_name == "JXC"
-    assert params.TASK.JXC() and not params.TASK.DMI()

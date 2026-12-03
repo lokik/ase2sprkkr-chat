@@ -36,16 +36,3 @@ def test_mlin_spin():
     q = p._definition.read_from_string(p.to_string())
     assert q.TASK.DMAGDT() == 0.001
     assert q.TASK.TDEBYE() == 400.
-
-
-def test_m_t_file(tmp_path):
-    p = parameters()
-    p.TASK.SETFLUCT.set("M_T")
-    with pytest.raises(ERRORS, match="FLUCTFIL"):
-        p.validate("save")
-    p.TASK.FLUCTFIL.set("mag.dat")
-    p.validate("save")
-    assert p.input_files(str(tmp_path)) == (str(tmp_path / "mag.dat"),)
-    p.TASK.NTMP.set(4)
-    with pytest.raises(ERRORS, match="temperature mesh"):
-        p.validate("save")

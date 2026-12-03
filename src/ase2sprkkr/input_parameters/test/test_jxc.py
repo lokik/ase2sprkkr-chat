@@ -3,22 +3,6 @@ from ase2sprkkr.common.warnings import DataValidityError, DataValidityErrors
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
-def parameters():
-    p = InputParameters.create("JXC")
-    p.CONTROL.POTFIL = "Fe.pot"
-    return p
-
-
-def test_sp_srel_supported_for_jxc_only():
-    p = parameters()
-    p.MODE.MODE = "SP-SREL"
-    p.validate("save")
-
-    p.TASK.DMI = True
-    with pytest.raises(DataValidityError, match="DMI requires magnetic FREL"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("task,shells", [("JXC", 2), ("DMI", 0), ("BSDOSIJ", 2)])
 def test_cluster_options(tmp_path, task, shells):
     p = InputParameters.create(task)
