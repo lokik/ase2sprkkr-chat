@@ -5,16 +5,16 @@ from types import SimpleNamespace
 import pytest
 
 from ase2sprkkr.outputs.result_options import (
-    create_output_section, generated_output,
+    create_files_section, create_output_section, generated_output,
 )
 from ase2sprkkr.outputs.task_result import TaskResult
 
 
-def _file(tmp_path):
+def _file(tmp_path, associated=True):
     path = tmp_path / "result.dat"
     path.write_text("original", encoding="utf-8")
-    result = TaskResult(None, None, str(tmp_path), task_name="DOS")
-    option = result.files.add_file("extra", str(path))
+    files = TaskResult(None, None, str(tmp_path), task_name="DOS").files if associated else create_files_section()
+    option = files.add_file("extra", str(path))
     return option, path
 
 
@@ -68,23 +68,20 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
     assert option.actions() == ()
 
 
-def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch):
-    option, path = _file(tmp_path)
+@pytest.mark.parametrize("associated", [False, True])
+def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch, associated):
+    option, path = _file(tmp_path, associated)
     calls = []
-    parsed = SimpleNamespace(plot=lambda **kw: calls.append(kw) or "plot")
-    monkeypatch.setattr("ase2sprkkr.result_files.read_plottable_file",
-                        lambda *a, **k: parsed)
+    def read(*args, **kwargs):
+        assert kwargs["potential_source"] is option._container.result
+        if calls:
+            path.write_text("changed during parsing")
+        return SimpleNamespace(plot=lambda **kw: calls.append(kw) or "plot")
+    monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file", read)
     assert option.plot(show=False, color="black") == "plot"
-    assert calls == [{"show": False, "color": "black"}]
-
-    def overwrite(*args, **kwargs):
-        path.write_text("changed during parsing")
-        return parsed
-
-    monkeypatch.setattr("ase2sprkkr.result_files.read_plottable_file", overwrite)
     with pytest.raises(OSError, match="changed during parsing"):
         option.plot(show=False)
-    assert len(calls) == 1
+    assert calls == [{"show": False, "color": "black"}]
 
 
 @pytest.mark.parametrize("task,expected", [("ARPES", True), ("SPLEED", False),

@@ -364,14 +364,15 @@ class OutputFileOption(OutputOption):
 
     def parsed_file(self, potential=None):
         """Parse the file, using its task result as context when available."""
-        owner = self._container.result
-        if owner is not None:
-            return owner.parse_result_file(self, potential=potential)
-        return read_plottable_file(
-            self.require_current(),
-            try_only=self.file_type,
-            potential=potential,
+        path = self.path()
+        fingerprint = self._require_current_fingerprint()
+        parsed = read_plottable_file(
+            path, try_only=self.file_type, potential=potential,
+            potential_source=self._container.result if potential is None else None,
         )
+        if not FileVersion(fingerprint).is_current(path):
+            raise OSError(f"Result file changed during parsing: {path}")
+        return parsed
 
     def export_nexus(self, destination, **kwargs):
         """Export an ARPES spectrum to a caller-selected NeXus file.
