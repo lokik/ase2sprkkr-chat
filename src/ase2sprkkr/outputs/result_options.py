@@ -386,10 +386,12 @@ class OutputFileOption(OutputOption):
                 known_parameters = owner.known_input_parameters
                 if known_parameters is not None:
                     kwargs["input_parameters"] = known_parameters
-                else:
-                    recorded_input = owner.input_parameters_file
-                    if recorded_input is not None:
-                        kwargs["input_file"] = recorded_input
+                elif "input" in owner.files:
+                    from ..input_parameters.input_parameters_definitions import _read_input_text, _snapshot_stream
+
+                    with owner.files["input"]._verified_path(required=False) as source:
+                        if source is not None:
+                            kwargs["input_file"] = _snapshot_stream(_read_input_text(source), source)
         return exporter(destination, **kwargs)
 
     def plot(self, *args, **kwargs):
