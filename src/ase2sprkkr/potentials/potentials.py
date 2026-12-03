@@ -105,6 +105,8 @@ class PeriodicPotential(Potential):
             if not i._definition.mandatory:
                 i.reset()
         self.SCF_INFO.SCFSTATUS = "START"
+        if self._atoms is not None:
+            self._atoms.sprkkr_scf["SCFSTATUS"] = "START"
         if update_atoms:
             self.update_atoms()
 
@@ -121,6 +123,7 @@ class PeriodicPotential(Potential):
         *,
         validate: Union[str, bool] = "save",
         restart_scf: bool = False,
+        scf_status=None,
     ):
         """Save the potential, optionally restarting SCF only in serialized output.
 
@@ -132,8 +135,9 @@ class PeriodicPotential(Potential):
         """
         self.set_from_atoms(None if atoms is False else atoms)
 
-        if restart_scf:
-            with temporary_option_value(self.SCF_INFO.SCFSTATUS, "START"):
+        status = "START" if restart_scf else scf_status
+        if status is not None:
+            with temporary_option_value(self.SCF_INFO.SCFSTATUS, status):
                 return super().save_to_file(file, False, validate=validate)
         return super().save_to_file(file, False, validate=validate)
 
