@@ -92,5 +92,10 @@ def test_occupation_reader_uses_spacegroup_kind_not_atom_index():
 
     sites = atoms.sites
 
-    assert sites[0].occupation.as_dict == {"Na": 0.25, "K": 0.75}
-    assert sites[1].occupation.as_dict == {"Na": 0.25, "K": 0.75}
+    assert all(site.occupation.as_dict == {"Na": 0.25, "K": 0.75} for site in sites)
+    sites[1].site_type = sites[0].site_type
+    atoms.set_array("spacegroup_kinds", np.array([7, 7], dtype=int))
+    atoms.info["occupancy"] = {}
+    sites[0].site_type.occupation = {"Na": 0.75, "Cl": 0.25}
+    assert set(atoms.info["occupancy"]) == {"7"}
+    assert all(SiteType._ase_occupation(atoms, i) == atoms.info["occupancy"]["7"] for i in (0, 1))

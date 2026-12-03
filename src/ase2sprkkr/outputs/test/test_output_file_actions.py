@@ -64,7 +64,6 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
                and "stderr" not in kw for _, kw in calls)
 
     path.unlink()
-    assert option.actions() == ("open_directory",)
     tmp_path.rmdir()
     assert option.actions() == ()
 

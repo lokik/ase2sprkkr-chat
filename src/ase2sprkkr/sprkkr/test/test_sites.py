@@ -155,19 +155,6 @@ class TestSites:
         with pytest.raises(ValueError, match="equal to one"):
             invalid.check()
 
-    def test_occupancy_is_keyed_by_spacegroup_kind(self):
-        atoms = SPRKKRAtoms("Na2")
-        sites = atoms.sites
-        sites[1].site_type = sites[0].site_type
-        atoms.set_array("spacegroup_kinds", np.array([7, 7], dtype=int))
-        atoms.info["occupancy"] = {}
-
-        sites[0].site_type.occupation = {"Na": 0.75, "Cl": 0.25}
-
-        assert set(atoms.info["occupancy"]) == {"7"}
-        assert SiteType._ase_occupation(atoms, 0) == atoms.info["occupancy"]["7"]
-        assert SiteType._ase_occupation(atoms, 1) == atoms.info["occupancy"]["7"]
-
     def test_occupancy_and_spacegroup_kinds(self):
         atoms = ase.io.read(os.path.join(os.path.dirname(__file__), "test2.cif"))
         SPRKKRAtoms.promote_ase_atoms(atoms)

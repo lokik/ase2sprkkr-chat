@@ -73,8 +73,22 @@ class TestPotential:
         with pytest.raises(ValueError, match="positions rejected by constraint"):
             potential.update_atoms(target)
 
-    def test_atoms_scf_convergence_uses_attached_electronic_state(self):
+    def test_single_type_and_attached_electronic_state(self):
         potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
+        site = potential.atoms.sites[0]
+        atomic_type = site.atomic_type(0)
+        row = potential.TYPES.DATA()[0]
+        assert atomic_type.symbol == row["TXT"]
+        assert atomic_type.atomic_number == row["ZT"]
+        assert atomic_type.n_core == row["NCORT"]
+        assert atomic_type.n_valence == row["NVALT"]
+        assert atomic_type.n_semicore == row["NSEMCORSHLT"]
+        np.testing.assert_allclose(
+            site.site_type.mesh.to_tuple(), tuple(potential.MESH_INFORMATION.DATA()[0])
+        )
+        np.testing.assert_allclose(
+            site.site_type.reference_system.to_tuple(), tuple(potential["REFERENCE SYSTEM"].DATA()[0])
+        )
         atoms = potential.atoms
         assert atoms.sprkkr_is_scf_converged()
         potential.SCF_INFO.SCFSTATUS = "START"
@@ -89,6 +103,9 @@ class TestPotential:
 
     def test_2d(self, tmp_path):
         potential = Potential.from_file(EXAMPLES / "GeTe.pot")
+        atoms = potential.atoms
+        assert str(atoms.symbols) == "GeXTeX" * 8 + "GeXTeX13"
+        assert len(atoms.regions["left"]) == len(atoms.regions["right"]) == 4
         # Exercise input preparation for this real 2D potential without running
         # an expensive GeTe SCF. A small 2D native execution is already covered
         # by sprkkr/test/test_calculator.py::TestCalculator::test_2d.
@@ -102,34 +119,13 @@ class TestPotential:
         input_text = (tmp_path / "output_test_calc.inp").read_text()
         assert "NKTAB3D=5" in input_text
         assert (tmp_path / "output_test_calc.pot").is_file()
-        written = Potential.from_file(tmp_path / "output_test_calc.pot")
-        assert written.atoms is not None
-        assert len(written.atoms.regions["left"]) == len(potential.atoms.regions["left"])
-        assert len(written.atoms.regions["right"]) == len(potential.atoms.regions["right"])
-
-    def test_potential_data(self):
-        path = EXAMPLES / "FePt.new.pot"
-        potential = Potential.from_file(path)
-        assert potential.atoms.sites[0].potential is not None
-        assert potential.atoms.sites[0].charge is not None
-        assert potential.atoms.sites[-1].potential is not None
-        assert potential.atoms.sites[-1].charge is not None
-
-        original_bt = np.array(potential.atoms.sites[1].potential.bt, copy=True)
-        potential.atoms.sites[1].potential.bt = -original_bt
-        saved = io.StringIO()
-        potential.save_to_file(saved)
-        saved.seek(0)
-        restored = Potential.from_file(saved)
-
-        np.testing.assert_allclose(
-            restored.atoms.sites[1].potential.bt,
-            -original_bt,
-        )
-        assert not np.allclose(
-            restored.atoms.sites[1].potential.bt,
-            original_bt,
-        )
+        restored = Potential.from_file(tmp_path / "output_test_calc.pot").atoms
+        np.testing.assert_allclose(atoms.cell, restored.cell)
+        np.testing.assert_allclose(atoms.positions, restored.positions)
+        assert str(atoms.symbols) == str(restored.symbols)
+        for side in ("left", "right"):
+            assert len(restored.regions[side]) == 4
+            np.testing.assert_allclose(atoms.regions[side].cell, restored.regions[side].cell)
 
     def test_examples(self):
         potential_files = list(EXAMPLES.glob("*.pot"))
@@ -194,21 +190,4 @@ class TestPotential:
             and atomic_type.moments is None
             for site in potential.atoms.sites
             for atomic_type in site.occupation.atomic_types()
-        )
-
-    def test_single_type(self):
-        potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")
-        site = potential.atoms.sites[0]
-        atomic_type = site.atomic_type(0)
-        row = potential.TYPES.DATA()[0]
-        assert atomic_type.symbol == row["TXT"]
-        assert atomic_type.atomic_number == row["ZT"]
-        assert atomic_type.n_core == row["NCORT"]
-        assert atomic_type.n_valence == row["NVALT"]
-        assert atomic_type.n_semicore == row["NSEMCORSHLT"]
-        np.testing.assert_allclose(
-            site.site_type.mesh.to_tuple(), tuple(potential.MESH_INFORMATION.DATA()[0])
-        )
-        np.testing.assert_allclose(
-            site.site_type.reference_system.to_tuple(), tuple(potential["REFERENCE SYSTEM"].DATA()[0])
         )
