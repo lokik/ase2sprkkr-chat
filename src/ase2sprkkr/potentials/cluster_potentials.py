@@ -157,6 +157,22 @@ class EmbeddedPotential(Potential):
         In the absence of radial data the result is START. Complete radial
         data produce ITERATING, unless scf_status is explicitly specified.
         """
+        cluster = cls()
+        cluster._populate_from_atoms(atoms, title=title, scf_status=scf_status)
+        return cluster
+
+    def synchronize_start(self):
+        """Refresh START geometry and occupations without replacing the potential."""
+        if self.SCF_INFO.SCFSTATUS() != "START":
+            raise ValueError("Only START CLUPOT supports in-place structural synchronization")
+        if (self.MESH_INFORMATION.DATA() is not None or self.FORCES.DATA() is not None
+                or self.CORE_STATES.DATA() is not None
+                or any(len(self[name]) for name in ("POTENTIAL", "CHARGE", "MOMENTS",
+                                                    "VECTOR-POTENTIAL", "SELF-ENERGY"))):
+            raise ValueError("Cannot rebuild START CLUPOT with additional native data")
+        self._populate_from_atoms(self.atoms, scf_status="START")
+
+    def _populate_from_atoms(self, atoms, *, title=None, scf_status=None):
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
         SPRKKRAtoms.promote_ase_atoms(atoms)
         host = _host_potential(atoms)
@@ -254,43 +270,44 @@ class EmbeddedPotential(Potential):
         # Fill the same section definitions used by the CLUPOT parser.
         # Do not render native text and parse it back into a second object:
         # that would duplicate the grammar and hide formatting differences.
-        cluster = cls()
-        cluster.host = host
-        cluster.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
-        cluster.HEADER.TITLE = title
-        cluster.HEADER.SYSTEM = "Embedded cluster in a host potential"
-        cluster.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
-        cluster.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
-        cluster.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
+        self.host = host
+        if title is not None:
+            self.HEADER.HEADER = "SPR-KKR cluster dataset created by ASE2SPRKKR"
+            self.HEADER.TITLE = title
+            self.HEADER.SYSTEM = "Embedded cluster in a host potential"
+        self.GLOBAL_SYSTEM_PARAMETER.NQCLU = n
+        self.GLOBAL_SYSTEM_PARAMETER.NTCLU = len(types)
+        self.GLOBAL_SYSTEM_PARAMETER.NMCLU = nm
 
-        scf_values = {
-            "INFO": "Initial embedded cluster",
-            "SCFSTATUS": scf_status,
-            "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
-            "BREITINT": _host_value(host, "BREITINT", False),
-            "NONMAG": _host_value(host, "NONMAG", False),
-            "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
-            "EXTFIELD": _host_value(host, "EXTFIELD", False),
-            "BLCOUPL": _host_value(host, "BLCOUPL", False),
-            "BEXT": _host_value(host, "BEXT", 0.0),
-            "SEMICORE": _host_value(host, "SEMICORE", False),
-            "LLOYD": _host_value(host, "LLOYD", False),
-            "NE": _host_value(host, "NE", 32),
-            "IBZINT": _host_value(host, "IBZINT", 2),
-            "NKTAB": _host_value(host, "NKTAB", 100),
-            "XC-POT": _host_value(host, "XC-POT", "VWN"),
-            "SCF-ALG": _host_value(host, "SCF-ALG", "BROYDEN"),
-            "SCF-ITER": 0,
-            "SCF-MIX": _host_value(host, "SCF-MIX", 0.2),
-            "SCF-TOL": _host_value(host, "SCF-TOL", 1e-5),
-            "RMSAVV": 999999.0,
-            "RMSAVB": 999999.0,
-            "EF": _host_value(host, "EF", 0.0),
-            "VMTZ": _host_value(host, "VMTZ", 0.7),
-        }
-        cluster.SCF_INFO.set(scf_values)
-        cluster.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
-        cluster.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
+        if title is not None:
+            scf_values = {
+                "INFO": "Initial embedded cluster",
+                "SCFSTATUS": scf_status,
+                "FULLPOT": has_fullpot or _host_value(host, "FULLPOT", False),
+                "BREITINT": _host_value(host, "BREITINT", False),
+                "NONMAG": _host_value(host, "NONMAG", False),
+                "ORBPOL": _host_value(host, "ORBPOL", "NONE"),
+                "EXTFIELD": _host_value(host, "EXTFIELD", False),
+                "BLCOUPL": _host_value(host, "BLCOUPL", False),
+                "BEXT": _host_value(host, "BEXT", 0.0),
+                "SEMICORE": _host_value(host, "SEMICORE", False),
+                "LLOYD": _host_value(host, "LLOYD", False),
+                "NE": _host_value(host, "NE", 32),
+                "IBZINT": _host_value(host, "IBZINT", 2),
+                "NKTAB": _host_value(host, "NKTAB", 100),
+                "XC-POT": _host_value(host, "XC-POT", "VWN"),
+                "SCF-ALG": _host_value(host, "SCF-ALG", "BROYDEN"),
+                "SCF-ITER": 0,
+                "SCF-MIX": _host_value(host, "SCF-MIX", 0.2),
+                "SCF-TOL": _host_value(host, "SCF-TOL", 1e-5),
+                "RMSAVV": 999999.0,
+                "RMSAVB": 999999.0,
+                "EF": _host_value(host, "EF", 0.0),
+                "VMTZ": _host_value(host, "VMTZ", 0.7),
+            }
+            self.SCF_INFO.set(scf_values)
+        self.LATTICE.SYSDIM = host.LATTICE.SYSDIM()
+        self.LATTICE.SYSTYPE = host.LATTICE.SYSTYPE()
 
         site_rows = []
         shift_rows = []
@@ -314,19 +331,19 @@ class EmbeddedPotential(Potential):
             mesh = mesh_ids[i - 1] if with_radial else int(host_occupations[original]["IMQ"])
             occ_rows.append((mesh, len(components), tuple(components)))
 
-        cluster.SITES.DATA = site_rows
-        cluster.SHIFTS.SHIFT = shifted
-        cluster.SHIFTS.DATA = shift_rows
-        cluster.OCCUPATION.DATA = occ_rows
-        cluster.MAGNETISATION_DIRECTION.DATA = mag_rows
-        cluster.TYPES.DATA = [
+        self.SITES.DATA = site_rows
+        self.SHIFTS.SHIFT = shifted
+        self.SHIFTS.DATA = shift_rows
+        self.OCCUPATION.DATA = occ_rows
+        self.MAGNETISATION_DIRECTION.DATA = mag_rows
+        self.TYPES.DATA = [
             (at.symbol, at.atomic_number, at.n_core, at.n_valence, at.n_semicore)
             for at in types
         ]
 
         if with_radial:
             if cluster_meshes:
-                cluster.MESH_INFORMATION.DATA = [
+                self.MESH_INFORMATION.DATA = [
                     (number, *mesh.to_tuple())
                     for number, mesh in cluster_meshes
                 ]
@@ -337,7 +354,7 @@ class EmbeddedPotential(Potential):
                 if fullpot_meshes:
                     if len(fullpot_meshes) != len(cluster_meshes):
                         raise ValueError("Mixed FULLPOT/ordinary cluster mesh definitions")
-                    cluster.MESH_INFORMATION.FULLPOT = [
+                    self.MESH_INFORMATION.FULLPOT = [
                         (number, values[0], values[1], values[2], values[3])
                         for number, values in fullpot_meshes
                     ]
@@ -367,8 +384,7 @@ class EmbeddedPotential(Potential):
                             raise ValueError("Non-spherical radial data must contain an NFP header")
                         block.FULLPOT = fullpot_data
 
-        cluster._atoms = atoms
-        return cluster
+        self._atoms = atoms
 
     def to_atoms(self, host=None):
         """Convert cluster geometry, occupations and available radial data to atoms.
