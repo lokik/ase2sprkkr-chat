@@ -226,6 +226,13 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch):
         assert stream.calls == 1
         assert calls == [text]
 
+    # The same real input also exercises the explicit task entry point.
+    calls.clear()
+    task = InputParameters.task_registry["SCF"]
+    parsed = InputParameters.input_parameters_registry.read_for_task(task, source)
+    assert parsed.task_name == parsed.task_definition.name == parsed.requested_task_name == "SCF"
+    assert calls == []
+
     # An explicitly selected schema must not redispatch even on a different selector.
     from unittest.mock import Mock
     scf = InputParameters.definition("SCF")
@@ -241,6 +248,7 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch):
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
+@pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
 def test_incomplete_explicit_ipd_accepts_missing_required_selector():
     from ...common.warnings import DataValidityError, DataValidityWarning
     from ..task_definition import TaskMismatchError
@@ -296,10 +304,9 @@ def test_incomplete_explicit_ipd_accepts_missing_required_selector():
     assert not parsed.TASK.TASK.is_set()
 
     # An explicitly supplied, incompatible selector cannot be overridden.
-    with pytest.raises(TaskMismatchError):
-        registry.read_for_task(
-            spleed, io.StringIO(source), allow_incomplete=True
-        )
+    for allow_incomplete in (False, True):
+        with pytest.raises(TaskMismatchError, match="read for task 'SPLEED'.*task 'ARPES'"):
+            registry.read_for_task(spleed, io.StringIO(source), allow_incomplete=allow_incomplete)
 
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")

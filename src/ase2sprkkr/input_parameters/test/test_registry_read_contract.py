@@ -62,30 +62,11 @@ def test_read_for_task_uses_explicit_definition_without_expected_task_context(mo
     assert out.requested_task_name == name
 
 
-@pytest.mark.parametrize("requested, filename, actual", [
-    ("SPLEED", "arpes.in", "ARPES"),
-    ("BSFKK", "bsf.inp", "BSFEK"),
-    ("SCF", "scf.in", "SCF"),
-])
-@pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
-def test_read_for_task_checks_native_identity(requested, filename, actual):
-    registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry[requested]
-    if requested != actual:
-        with pytest.raises(TaskMismatchError, match=rf"read for task '{requested}'.*task '{actual}'"):
-            registry.read_for_task(task, EXAMPLES / filename)
-    else:
-        parameters = registry.read_for_task(task, EXAMPLES / filename)
-        assert parameters.task_name == parameters.task_definition.name == parameters.requested_task_name == requested
-
-
 def test_expected_task_does_not_supply_missing_bsf_mode():
-    text = (EXAMPLES / "bsf.inp").read_text().replace("\tNE={200}\n", "", 1)
+    text = (EXAMPLES / "bsf.inp").read_text()
     registry = InputParameters.input_parameters_registry
-    task = InputParameters.task_registry["BSFEK"]
-
+    tasks = InputParameters.task_registry
+    with pytest.raises(TaskMismatchError, match="read for task 'BSFKK'.*task 'BSFEK'"):
+        registry.read_for_task(tasks["BSFKK"], StringIO(text))
     with pytest.raises((pp.ParseBaseException, DataValidityError, TaskMismatchError)):
-        registry.read_for_task(task, StringIO(text))
+        registry.read_for_task(tasks["BSFEK"], StringIO(text.replace("\tNE={200}\n", "", 1)))
