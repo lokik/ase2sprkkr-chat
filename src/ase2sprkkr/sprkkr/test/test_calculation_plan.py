@@ -18,9 +18,11 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypat
     from ase2sprkkr.sprkkr import _preparation
     from ase2sprkkr.input_parameters.input_parameters import InputParameters
     from ase2sprkkr.sprkkr.sprkkr_atoms import SPRKKRAtoms
+    from ase2sprkkr.potentials.potentials import PeriodicPotential
 
     calls = []
     derived = []
+    synchronized = []
     derive = InputParameters.set_from_atoms
 
     def add(atoms, **kwargs):
@@ -31,8 +33,15 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypat
         derived.append(len(atoms))
         return derive(self, atoms, *args, **kwargs)
 
+    sync = PeriodicPotential.set_from_atoms
+
+    def synchronize(self, atoms=None, *args, **kwargs):
+        synchronized.append(len(self.atoms if atoms is None else atoms))
+        return sync(self, atoms, *args, **kwargs)
+
     monkeypatch.setattr(_preparation, "add_empty_spheres", add)
     monkeypatch.setattr(InputParameters, "set_from_atoms", track)
+    monkeypatch.setattr(PeriodicPotential, "set_from_atoms", synchronize)
     calculator = _calculator(tmp_path)
     if temporary:
         calculator.input_file = calculator.potential_file = calculator.output_file = True
@@ -56,10 +65,11 @@ def test_plan_resolves_paths_before_materializing(tmp_path, temporary, monkeypat
             plan.create_run(profile=calculator.profile).close()
             assert directory.is_dir()
             assert not any(Path(path).exists() for path in paths)
-        assert not calls
+        assert not calls and not synchronized
         prepared = plan.prepare()
         assert calls == [plan.resolved_potential.atoms]
         assert derived == [1, 2]
+        assert synchronized == [2]
         assert prepared.input_file.name == plan.input_file
         assert prepared.potential_file == plan.potential_file
         assert prepared.temporary_potential == temporary
