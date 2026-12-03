@@ -44,6 +44,8 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
         "\n"
         "# Please, DO NOT comment the following line.\n"
         "from ase2sprkkr.configuration import config\n"
+        "if enabled:\n"
+        "    config.running.mpi = 8\n"
         "from ase2sprkkr import InputParameters\n"
         "InputParameters.definitions['ARPES'].mpi = False\n"
         "\n"
@@ -79,6 +81,13 @@ def test_clean_legacy_configuration_removes_comments_and_extra_blank_lines(tmp_p
     )
 
     assert clean_legacy_configuration(path) == 5
+    dynamic = "if enabled:\n    config.running.mpi = 8\n"
+    text = path.read_text(encoding="utf8")
+    assert "from ase2sprkkr.configuration import config" in text
+    assert dynamic in text
+    assert "config.executables.dir" not in text
+    path.write_text(text.replace(dynamic, ""), encoding="utf8")
+    assert clean_legacy_configuration(path) == 0
     assert path.read_text(encoding="utf8") == (
         "# ASE2SRPKKR configuration file\n"
         "# -------------------------------\n"

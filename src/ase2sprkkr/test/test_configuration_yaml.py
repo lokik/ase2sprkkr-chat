@@ -2,7 +2,6 @@ import pytest
 
 import ase2sprkkr.configuration as configuration
 from ase2sprkkr.configuration import definition
-from ase2sprkkr.configuration_migration import clean_legacy_configuration
 from ase2sprkkr.configuration_yaml import (
     YamlConfigurationWarning,
     dump_yaml_document,
@@ -153,20 +152,3 @@ def test_legacy_python_generated_options_load_into_legacy_profile(tmp_path, monk
         configuration.load_user_preferences()
     assert "legacy-name" in config.profiles and "yaml" in config.profiles
     assert config.default_profile() == "yaml"
-
-
-def test_clean_legacy_configuration_keeps_dynamic_config_use(tmp_path):
-    path = tmp_path / "__init__.py"
-    path.write_text(
-        "from ase2sprkkr.configuration import config\n"
-        "config.executables.dir = '/opt/sprkkr'\n"
-        "if enabled:\n"
-        "    config.running.mpi = 8\n",
-        encoding="utf8",
-    )
-
-    assert clean_legacy_configuration(path) == 1
-    text = path.read_text(encoding="utf8")
-    assert "config.executables.dir" not in text
-    assert "from ase2sprkkr.configuration import config" in text
-    assert "config.running.mpi = 8" in text

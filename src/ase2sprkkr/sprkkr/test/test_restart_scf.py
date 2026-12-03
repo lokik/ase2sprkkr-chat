@@ -11,51 +11,32 @@ def _converged_potential():
     return Potential.from_file(path)
 
 
-def test_restart_scf_accepts_only_scf_and_preserves_canonical_potential(tmp_path):
-    potential = _converged_potential()
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
-
-    # An invalid restart must not alter the potential before a valid one.
-    with pytest.raises(ValueError, match="only valid for an SCF"):
-        SPRKKR().save_input(
-            potential=potential,
-            input_parameters="DOS",
-            directory=tmp_path,
-            restart_scf=True,
-            empty_spheres=False,
-        )
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
-
-    _, _, potential_file, _ = SPRKKR().save_input(
-        potential=potential,
-        input_parameters="SCF",
-        directory=tmp_path,
-        restart_scf=True,
-        empty_spheres=False,
-    )
-
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
-    saved = Potential.from_file(potential_file)
-    assert saved.SCF_INFO.SCFSTATUS() == "START"
-    assert len(saved.POTENTIAL) == len(potential.POTENTIAL)
-    assert len(saved.CHARGE) == len(potential.CHARGE)
-    assert len(saved.MOMENTS) == len(potential.MOMENTS)
-
-
-@pytest.mark.parametrize("task,override,status,expected", [
-    ("SCF", None, "START", "START"),
-    ("DOS", None, "START", "CONVERGED"),
-    ("SCF", "DOS", "START", "CONVERGED"),
-    ("DOS", None, "ITR-BULK", "ITR-BULK"),
+@pytest.mark.parametrize("task,override,status,expected,restart", [
+    ("SCF", None, "CONVERGED", "START", True),
+    ("SCF", None, "START", "START", False),
+    ("DOS", None, "START", "CONVERGED", False),
+    ("SCF", "DOS", "START", "CONVERGED", False),
+    ("DOS", None, "ITR-BULK", "ITR-BULK", False),
 ])
-def test_scf_status_serialization_follows_effective_task(tmp_path, task, override, status, expected):
+def test_scf_status_serialization_follows_effective_task(tmp_path, task, override, status, expected, restart):
     potential = _converged_potential()
-    potential.SCF_INFO.SCFSTATUS = status
-    parameters, _, filename, _ = SPRKKR().save_input(
-        potential=potential, input_parameters=task, task=override,
-        directory=tmp_path, input_file="task.inp", potential_file="task.pot",
-        output_file=False, empty_spheres=False,
-    )
+    if restart:
+        assert potential.SCF_INFO.SCFSTATUS() == status
+    else:
+        potential.SCF_INFO.SCFSTATUS = status
+    calculator = SPRKKR()
+    kwargs = dict(potential=potential, directory=tmp_path, restart_scf=restart,
+                  input_file="task.inp", potential_file="task.pot",
+                  output_file=False, empty_spheres=False)
+    if restart:
+        with pytest.raises(ValueError, match="only valid for an SCF"):
+            calculator.save_input(input_parameters="DOS", **kwargs)
+        assert potential.SCF_INFO.SCFSTATUS() == status
+    parameters, _, filename, _ = calculator.save_input(input_parameters=task, task=override, **kwargs)
     assert parameters.task_name.upper() == (override or task)
     assert potential.SCF_INFO.SCFSTATUS() == status
-    assert Potential.from_file(filename).SCF_INFO.SCFSTATUS() == expected
+    saved = Potential.from_file(filename)
+    assert saved.SCF_INFO.SCFSTATUS() == expected
+    if restart:
+        for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
+            assert len(getattr(saved, name)) == len(getattr(potential, name))
