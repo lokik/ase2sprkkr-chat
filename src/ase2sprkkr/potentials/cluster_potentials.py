@@ -177,8 +177,6 @@ class EmbeddedPotential(Potential):
 
     def set_from_atoms(self, atoms=None, io_data=None, *, scf_status=None):
         """Regenerate the native serialization state from the authoritative atoms."""
-        if self["CORE STATES"].DATA():
-            raise ValueError("Cannot regenerate CLUPOT with uninterpreted CORE STATES")
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
         atoms = SPRKKRAtoms.promote_ase_atoms(self.atoms if atoms is None else atoms)
         host = _host_potential(atoms)
@@ -208,7 +206,7 @@ class EmbeddedPotential(Potential):
             if scf_status not in ("START", "ITERATING", "CONVERGED"):
                 raise ValueError(f"Unsupported cluster SCFSTATUS {scf_status!r}")
         if scf_status == "START" and not explicit_start and any(
-            t.potential is not None or t.charge is not None or t.moments is not None
+            t.potential is not None or t.charge is not None or t.moments is not None or t.core_states is not None
             for t in types
         ):
             raise ValueError("START CLUPOT cannot implicitly discard radial data; request restart_scf")
@@ -216,7 +214,7 @@ class EmbeddedPotential(Potential):
             complete = all(t.has_converged_data() for t in types)
             if scf_status is None:
                 if not complete and any(
-                    t.potential is not None or t.charge is not None or t.moments is not None
+                    t.potential is not None or t.charge is not None or t.moments is not None or t.core_states is not None
                     for t in types
                 ):
                     raise ValueError(
@@ -346,6 +344,11 @@ class EmbeddedPotential(Potential):
             else:
                 self[name].clear()
 
+        if with_radial:
+            self["CORE STATES"].write_types(write_io_data.types, host_type_count)
+        else:
+            self["CORE STATES"].DATA = None
+
         self._atoms = atoms
 
     def to_atoms(self, host=None):
@@ -394,12 +397,14 @@ class EmbeddedPotential(Potential):
         radial_sections = [self[name] for name in (
             "POTENTIAL", "CHARGE", "MOMENTS", "VECTOR-POTENTIAL", "SELF-ENERGY"
         ) if len(self[name])]
-        if radial_sections:
+        core = self["CORE STATES"]
+        if radial_sections or core.DATA():
             host_types = host.TYPES.DATA()
             if host_types is None:
                 raise ValueError("Reading radial cluster data requires host TYPES")
             for section in radial_sections:
                 section.read_types(types, len(host_types))
+            core.read_types(types, len(host_types))
 
         # Build geometry without handing the canonical types to from_embedding:
         # that constructor initially allocates default meshes, and would

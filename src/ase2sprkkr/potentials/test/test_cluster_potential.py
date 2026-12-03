@@ -210,6 +210,8 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
 
     host = _radial_host()
     native = _sample(mesh=True).replace("ORBPOL    NONE", "ORBPOL    BROOKS")
+    native = native.replace(_section("CORE STATES"), _block("CORE STATES", 9,
+                            "NCORE 2", "L ECORE", "0 -5.0D+02", "1 -3.1E+00"))
     native = native.replace(_section("CORE STATES"), _block("VECTOR-POTENTIAL", 9,
                             "LOPT      2", " 1.0 2.0 3.0", " 4.0 5.0 6.0")
                             + "\n" + _section("CORE STATES"))
@@ -241,6 +243,7 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
                                [[1, 2, 3], [0, 0, 0]])
     assert atom_type.moments.as_tuple() == (1, 0, 2, 0, 0)
     assert atom_type.lopt == 2
+    assert atom_type.core_states == ((0, -500.0), (1, -3.1))
     np.testing.assert_array_equal(atom_type.vector_potential.raw_value, [[1, 2, 3], [4, 5, 6]])
     np.testing.assert_allclose(atoms.arrays["sprkkr_forces"], [[0.2, 0., 0.]])
     if fullpot:
@@ -250,6 +253,7 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
 
     from unittest.mock import patch
     atoms.sprkkr_scf["SCFSTATUS"] = "CONVERGED"
+    atom_type.core_states = ((0, -499.0), (1, -3.1))
     with patch.object(ClusterPotential, "from_string", side_effect=AssertionError("unexpected reparse")):
         written = ClusterPotential.from_atoms(atoms)
     output = StringIO()
@@ -274,6 +278,8 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
                                atom_type.charge.raw_value)
     assert restored_type.moments.as_tuple() == atom_type.moments.as_tuple()
     assert restored_type.lopt == atom_type.lopt
+    assert restored_type.core_states == atom_type.core_states
+    assert saved["CORE STATES"].DATA() == ((9, atom_type.core_states),)
     np.testing.assert_array_equal(restored_type.vector_potential.raw_value, atom_type.vector_potential.raw_value)
     np.testing.assert_array_equal(restored.arrays["sprkkr_forces"], atoms.arrays["sprkkr_forces"])
     if fullpot:

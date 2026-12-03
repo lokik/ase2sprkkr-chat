@@ -331,6 +331,23 @@ n_semicore: {n_semicore}""")
             value = Moments(*value)
         self._moments = value
 
+    @property
+    def core_states(self):
+        """Ordered (L, ECORE in Ry) pairs, or None when not supplied."""
+        return self._core_states
+
+    @core_states.setter
+    def core_states(self, values):
+        if values is None:
+            self._core_states = None
+            return
+        states = []
+        for l, energy in values:
+            if int(l) != l or l < 0 or not np.isfinite(energy):
+                raise ValueError("Invalid core state (L, ECORE)")
+            states.append((int(l), float(energy)))
+        self._core_states = tuple(states)
+
     def for_mesh(self, mesh):
         """Return copy for a given mesh"""
         if mesh is None:
@@ -352,6 +369,7 @@ n_semicore: {n_semicore}""")
             value = getattr(self, name)
             setattr(out, name, value.copy(target_mesh, shallow=shallow) if value is not None else None)
         out._moments = self.moments.copy() if self.moments is not None else None
+        # Core levels are immutable, so no additional copy is necessary.
         out.magnetisation = self.magnetisation.copy()
         return out
 
@@ -370,6 +388,9 @@ n_semicore: {n_semicore}""")
             setattr(self, name, None)
         self._moments = None
         self.lopt = None
+        # Ordered (orbital angular momentum L, energy in Ry) core levels.
+        # None means absent; () means a present block with NCORE = 0.
+        self.core_states = None
 
     def has_converged_data(self):
         return self.potential and self.charge and self.moments

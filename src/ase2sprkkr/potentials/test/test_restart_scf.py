@@ -20,6 +20,15 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
         assert site.potential is not None and site.charge is not None
     site = potential.atoms.sites[1]
     original_bt = site.potential.bt.copy()
+    typ = site.atomic_type(0)
+    assert len(typ.core_states) in (5, 12)
+    l, energy = typ.core_states[0]
+    typ.core_states = ((l, energy + 1), *typ.core_states[1:])
+    copied = potential.atoms.copy()
+    assert copied.sites[1].atomic_type(0).core_states == typ.core_states
+    copied.sites[1].atomic_type(0).reset()
+    assert copied.sites[1].atomic_type(0).core_states is None
+    assert typ.core_states is not None
     site.potential.bt = -original_bt
     counts = {
         name: len(getattr(potential, name))
@@ -35,6 +44,8 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
             assert len(getattr(potential, name)) == expected
             assert len(getattr(saved, name)) == expected
         np.testing.assert_allclose(saved.atoms.sites[1].potential.bt, -original_bt)
+        for before, after in zip(potential.atoms.sites, saved.atoms.sites):
+            assert after.atomic_type(0).core_states == before.atomic_type(0).core_states
         assert not np.allclose(saved.atoms.sites[1].potential.bt, original_bt)
         return saved.SCF_INFO.SCFSTATUS()
 

@@ -5,7 +5,7 @@ cluster site/type numbers and host site numbers are *different* namespaces.
 A cluster potential is not a periodic potential with extra atomic sites.
 """
 
-from ...common.grammar_types import Array, Keyword, RawData, Sequence, Table, line_string
+from ...common.grammar_types import Array, Keyword, Sequence, Table, line_string
 from ..potential_definitions import (
     PotSectionDefinition,
     PotValueDefinition as V,
@@ -15,6 +15,7 @@ from ..potential_definitions import (
 from ..cluster_potentials import EmbeddedPotential
 from .sections import ChargeSectionDefinition, PotentialSectionDefinition, TypesSectionDefinition, MomentsSectionDefinition
 from .sections.scf_info import ScfInfoSectionDefinition
+from .sections.core_states import CoreStatesSectionDefinition
 from .sections.orbital import OrbitalPotentialSectionDefinition
 from .sections.mesh_information import MeshInformationSectionDefinition
 from .sections.occupation import occupation_count_matches
@@ -204,11 +205,7 @@ def _definition():
     # CLUPOTWR emits optional Brooks orbital-polarization and DMFT blocks.
     for name in ("VECTOR-POTENTIAL", "SELF-ENERGY"):
         section(name, cls=OrbitalPotentialSectionDefinition)
-    section(
-        "CORE STATES",
-        [V("DATA", RawData(), name_in_grammar=False, is_required=False)],
-        is_optional=True,
-    )
+    section("CORE STATES", cls=CoreStatesSectionDefinition)
 
     return ClusterPotentialDefinition(sections)
 
