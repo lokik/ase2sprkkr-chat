@@ -293,11 +293,34 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
         assert restored_type.charge.fullpot_data.strip() == charge_payload
 
 
-def test_invalid_global_radial_type_is_rejected():
+def test_core_states_counts_and_explicit_empty_block():
+    from ...common.grammar import generate_grammar
+    from ..definitions.sections.core_states import CoreStatesData
+    from pyparsing import ParseBaseException
+
+    with generate_grammar():
+        grammar = CoreStatesData()
+        data = ((1, ()), (2, ((0, (-5.0, -4.0)), (1, (-3.0, -2.0)))))
+        assert grammar.parse(grammar.string(data)) == data
+        assert grammar.parse("") == ()
+        text = grammar.string(data)
+        for malformed in (text.replace("NCORE              2", "NCORE              3"),
+                          text.replace("TYPE               2", "TYPE               1")):
+            assert malformed != text
+            with pytest.raises(ParseBaseException):
+                grammar.parse(malformed)
+
+
+@pytest.mark.parametrize("section", ["POTENTIAL", "CORE STATES"])
+def test_invalid_global_radial_type_is_rejected(section):
     host = _radial_host()
-    source = _sample(mesh=True).replace("TYPE      9", "TYPE      1")
+    source = _sample(mesh=True)
+    if section == "CORE STATES":
+        source = source.replace(_section("CORE STATES"), _block("CORE STATES", 1, "NCORE 0"))
+    else:
+        source = source.replace("TYPE      9", "TYPE      1", 1)
     cluster = ClusterPotential.from_string(source)
-    with pytest.raises(ValueError, match="does not refer to a cluster type"):
+    with pytest.raises(ValueError, match=f"{section} TYPE 1 does not refer"):
         cluster.to_atoms(host)
 
 

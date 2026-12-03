@@ -344,7 +344,7 @@ n_semicore: {n_semicore}""")
         states = []
         for l, energies in values:
             energies = tuple(float(energy) for energy in energies)
-            if int(l) != l or l < 0 or not energies or not all(np.isfinite(energies)):
+            if int(l) != l or l < 0 or len(energies) not in (1, 2) or not all(np.isfinite(energies)):
                 raise ValueError("Invalid core state (L, ECORE)")
             if states and len(energies) != len(states[0][1]):
                 raise ValueError("Inconsistent number of core-state spin channels")

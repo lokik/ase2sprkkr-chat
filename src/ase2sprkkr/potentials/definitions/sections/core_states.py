@@ -58,30 +58,33 @@ class CoreStatesData(GrammarType):
         return SectionString._grammar.copy().add_parse_action(parse)
 
     def convert(self, value):
-        return tuple((int(number), tuple((int(l), tuple(energies)) for l, energies in states))
+        return tuple((number, tuple((l, tuple(energies)) for l, energies in states))
                      for number, states in value)
 
     def _validate(self, value, why="set"):
         numbers = set()
+        spin_count = None
         for number, states in value:
             if int(number) != number or number < 1 or number in numbers:
                 return "Invalid or duplicate CORE STATES TYPE"
             numbers.add(number)
             for l, energies in states:
-                if (int(l) != l or l < 0 or not energies
-                        or len(energies) != len(states[0][1])
+                if spin_count is None:
+                    spin_count = len(energies)
+                if (int(l) != l or l < 0 or spin_count not in (1, 2)
+                        or len(energies) != spin_count
                         or not all(math.isfinite(energy) for energy in energies)):
-                    return "Invalid core state (L, ECORE)"
+                    return "Invalid core state (L, ECORE) or spin channel count"
         return True
 
     def _string(self, value):
         lines = []
         for number, states in value:
-            lines.extend((f"TYPE        {number:>8d}", f"NCORE       {len(states):>8d}"))
+            lines.extend((f"TYPE        {int(number):>8d}", f"NCORE       {len(states):>8d}"))
             if states:
                 lines.append("    L     ECORE")
                 for spin in range(len(states[0][1])):
-                    lines.extend(f"{l:5d} {energies[spin]:22.14E}" for l, energies in states)
+                    lines.extend(f"{int(l):5d} {energies[spin]:22.14E}" for l, energies in states)
             lines.append("=" * 79)
         return "\n".join(lines)
 

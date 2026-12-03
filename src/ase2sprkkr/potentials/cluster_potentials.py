@@ -205,18 +205,16 @@ class EmbeddedPotential(Potential):
             scf_status = str(scf_status).upper()
             if scf_status not in ("START", "ITERATING", "CONVERGED"):
                 raise ValueError(f"Unsupported cluster SCFSTATUS {scf_status!r}")
-        if scf_status == "START" and not explicit_start and any(
-            t.potential is not None or t.charge is not None or t.moments is not None or t.core_states is not None
-            for t in types
-        ):
+        def has_electronic_data():
+            return any(t.potential is not None or t.charge is not None
+                       or t.moments is not None or t.core_states is not None for t in types)
+
+        if scf_status == "START" and not explicit_start and has_electronic_data():
             raise ValueError("START CLUPOT cannot implicitly discard radial data; request restart_scf")
         if scf_status != "START":
             complete = all(t.has_converged_data() for t in types)
             if scf_status is None:
-                if not complete and any(
-                    t.potential is not None or t.charge is not None or t.moments is not None or t.core_states is not None
-                    for t in types
-                ):
+                if not complete and has_electronic_data():
                     raise ValueError(
                         "Partial radial data cannot be serialized implicitly; "
                         "use scf_status='START' to intentionally discard them"
