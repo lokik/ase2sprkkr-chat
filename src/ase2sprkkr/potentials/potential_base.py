@@ -253,6 +253,7 @@ class Potential(PotentialScfState, ConfigurationFile):
                     )
                 return cluster
             atoms._potential = EmbeddedPotential.from_atoms(atoms)
+            atoms.info.pop("sprkkr_embedding_scf_status", None)
         elif not atoms.has_potential():
             atoms._potential = PeriodicPotential(atoms=atoms)
         return atoms.potential
