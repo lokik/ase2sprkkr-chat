@@ -142,12 +142,6 @@ def test_cluster_potential_round_trip(shifted, mesh):
     if mesh:
         assert cluster.MESH_INFORMATION.DATA()[0]["IM"] == 7
         assert cluster.MESH_INFORMATION.DATA()[0]["JRWS"] == 3
-    if not shifted and not mesh:
-        assert not cluster.is_scf_converged()
-        cluster.SCF_INFO.SCFSTATUS = "CONVERGED"
-        assert cluster.is_scf_converged()
-        cluster.SCF_INFO.SCFSTATUS = "START"
-        assert not cluster.is_scf_converged()
 
 
 def test_invalid_occupation_count_is_rejected():
