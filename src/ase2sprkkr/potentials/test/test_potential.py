@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 from ase import Atoms
+from ase.build import bulk
+from ...sprkkr.sprkkr_atoms import SPRKKRAtoms
 from ase.constraints import FixAtoms
 from ase.spacegroup import crystal
 
@@ -31,26 +33,40 @@ def _calculation_args(tmp_path, *, options):
 
 class TestPotential:
     @pytest.mark.smoke
-    def test_potential_round_trip(self):
-        a = 5.64
-        atoms = crystal(
-            ["Na", "Cl"],
-            [(0, 0, 0), (0.5, 0.5, 0.5)],
-            spacegroup=225,
-            cellpar=[a, a, a, 90, 90, 90],
-        )
+    @pytest.mark.parametrize("mixed", [False, True])
+    def test_potential_round_trip(self, tmp_path, mixed):
+        if mixed:
+            atoms = SPRKKRAtoms.promote_ase_atoms(bulk("Cu", a=3.6))
+            occupation = {"Cu": 0.75, "Ni": 0.25}
+            atoms.sites[0].occupation.set(occupation)
+            SPRKKR(atoms=atoms).save_input(
+                input_file="Cu.inp", potential_file="Cu.pot", directory=tmp_path,
+                options={"SITES.NL": 3, "TAU.BZINT": "POINTS", "TAU.NKTAB3D": 500,
+                         "SCF.VXC": "VWN", "SCF.NITER": 200, "SCF.MIX": 0.1,
+                         "SCF.MIXOP": 0.1, "SCF.TOL": 1e-5},
+            )
+            assert (tmp_path / "Cu.inp").is_file()
+            output = tmp_path / "Cu.pot"
+            assert output.is_file()
+        else:
+            atoms = crystal(
+                ["Na", "Cl"], [(0, 0, 0), (0.5, 0.5, 0.5)], spacegroup=225,
+                cellpar=[5.64, 5.64, 5.64, 90, 90, 90],
+            )
+            potential = Potential.from_atoms(atoms)
+            potential.atoms.symbols[0] = "K"
+            atoms = potential.atoms
+            output = io.StringIO()
+            potential.save_to_file(output)
+            output.seek(0)
 
-        potential = Potential.from_atoms(atoms)
-        potential.atoms.symbols[0] = "K"
-        output = io.StringIO()
-        potential.save_to_file(output)
-        output.seek(0)
-        restored = Potential.from_file(output)
-
-        assert restored.atoms is not None
-        np.testing.assert_allclose(restored.atoms.cell, potential.atoms.cell)
-        np.testing.assert_allclose(restored.atoms.positions, potential.atoms.positions)
-        assert str(restored.atoms.symbols) == str(potential.atoms.symbols)
+        restored = Potential.from_file(output).atoms
+        assert restored is not None
+        np.testing.assert_allclose(restored.cell, atoms.cell)
+        np.testing.assert_allclose(restored.positions, atoms.positions)
+        assert str(restored.symbols) == str(atoms.symbols)
+        if mixed:
+            assert {str(symbol): value for symbol, value in restored.sites[0].occupation.items()} == pytest.approx(occupation)
 
     def test_single_type_and_attached_electronic_state(self):
         potential = Potential.from_file(EXAMPLES / "Au_single_type.pot")

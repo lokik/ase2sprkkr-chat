@@ -2,6 +2,9 @@ import io
 import os
 
 import numpy as np
+import pytest
+
+from ...sprkkr.calculator import SPRKKR
 
 from ...common.temporary import temporary_option_value
 from ..potentials import Potential
@@ -12,7 +15,7 @@ def _converged_potential():
     return Potential.from_file(path)
 
 
-def test_restart_and_normal_save_preserve_status_and_electronic_data():
+def test_restart_and_normal_save_preserve_status_and_electronic_data(tmp_path):
     potential = _converged_potential()
     assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
 
@@ -26,10 +29,24 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
         for name in ("POTENTIAL", "CHARGE", "MOMENTS")
     }
 
-    def serialize(*, restart_scf):
-        output = io.StringIO()
-        potential.save_to_file(output, restart_scf=restart_scf)
-        output.seek(0)
+    def serialize(*, restart_scf, task=None, override=None):
+        before = potential.SCF_INFO.SCFSTATUS()
+        if task is None:
+            output = io.StringIO()
+            potential.save_to_file(output, restart_scf=restart_scf)
+            output.seek(0)
+        else:
+            kwargs = dict(potential=potential, directory=tmp_path, restart_scf=restart_scf,
+                          input_file="task.inp", potential_file="task.pot",
+                          output_file=False, empty_spheres=False)
+            calculator = SPRKKR()
+            if restart_scf:
+                with pytest.raises(ValueError, match="only valid for an SCF"):
+                    calculator.save_input(input_parameters="DOS", **kwargs)
+                assert potential.SCF_INFO.SCFSTATUS() == before
+            parameters, _, output, _ = calculator.save_input(input_parameters=task, task=override, **kwargs)
+            assert parameters.task_name.upper() == (override or task)
+        assert potential.SCF_INFO.SCFSTATUS() == before
         saved = Potential.from_file(output)
         for name, expected in counts.items():
             assert len(getattr(potential, name)) == expected
@@ -39,8 +56,7 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
         return saved.SCF_INFO.SCFSTATUS()
 
     # restart_scf affects only the written file, not the converged input.
-    assert serialize(restart_scf=True) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
+    assert serialize(restart_scf=True, task="SCF") == "START"
 
     # A temporary serialization override must also restore an existing result.
     status = potential.SCF_INFO.SCFSTATUS
@@ -55,19 +71,19 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data():
 
     # A normal write respects an explicit START state.
     potential.SCF_INFO.SCFSTATUS = "START"
-    assert serialize(restart_scf=False) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "START"
+    assert serialize(restart_scf=False, task="SCF") == "START"
+    assert serialize(restart_scf=False, task="DOS") == "CONVERGED"
+    assert serialize(restart_scf=False, task="SCF", override="DOS") == "CONVERGED"
+    potential.SCF_INFO.SCFSTATUS = "ITR-BULK"
+    assert serialize(restart_scf=False, task="DOS") == "ITR-BULK"
 
     # The same contract holds for a non-converged 2D intermediate state.
     potential.SCF_INFO.SCFSTATUS = "ITR-L-BULK"
     assert serialize(restart_scf=True) == "START"
-    assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
     assert serialize(restart_scf=False) == "ITR-L-BULK"
-    assert potential.SCF_INFO.SCFSTATUS() == "ITR-L-BULK"
 
 
 def test_fullpot_radial_blocks_survive_potential_save_and_copy():
-    import pytest
     original = _converged_potential()
     original.SCF_INFO.FULLPOT = True
     with pytest.raises(ValueError, match="FULLPOT"):
