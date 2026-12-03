@@ -21,13 +21,15 @@ _PLOT_SMOKE_EXAMPLES = {
     "SnTe_BLOCHSF.bsf",
     "SnTe_BLOCHSF_spol.bsf",
     "Cu_XAS_Cu_L23.rat",
+    "Mo2Se4_SCF_SCF_SCFSTART.dos",
+    "TaAs_DOS.dos",
 }
 
 
 class TestOutput:
 
     @pytest.mark.slow
-    def test_output(self):
+    def test_output(self, tmp_path):
         directory = path_join(dirname(dirname(__file__)), "examples")
         for filename in listdir(directory):
             path = path_join(directory, filename)
@@ -45,6 +47,9 @@ class TestOutput:
                 if filename == "WSe2_ARPES.spc":
                     assert output.ENERGY().shape == (200, 160)
             elif extension == "dos":
+                shapes = {"Mo2Se4_SCF_SCF_SCFSTART.dos": (65, 20), "TaAs_DOS.dos": (1200, 20)}
+                if filename in shapes:
+                    assert output.RAW_DATA().shape == shapes[filename]
                 if filename == "TaAs_DOS.dos":
                     assert output.n_orbitals(1) == 3
                     assert output.n_spins() == 2
@@ -85,14 +90,12 @@ class TestOutput:
             if filename in _PLOT_SMOKE_EXAMPLES and hasattr(output, "plot"):
                 if isinstance(output, JXCResultFile):
                     continue
-                with tempfile.NamedTemporaryFile() as target:
-                    # Smoke-test plotting at screen resolution. Using the
-                    # production default (600–800 DPI) rasterizes large BSF,
-                    # SPC and RAT figures at tens of millions of pixels.
-                    kwargs = {"filename": target, "dpi": 72}
-                    if "exclude_vc" in getattr(output, "plot_parameters", {}):
-                        kwargs["exclude_vc"] = False
-                    output.plot(**kwargs)
+                target = tmp_path / (filename + ".png")
+                kwargs = {"filename": str(target), "dpi": 72, "show": False}
+                if "exclude_vc" in getattr(output, "plot_parameters", {}):
+                    kwargs["exclude_vc"] = False
+                output.plot(**kwargs)
+                assert target.stat().st_size > 0
 
     def test_potential_property_accepts_filename_or_potential(self, tmp_path):
         from ase.build import bulk
