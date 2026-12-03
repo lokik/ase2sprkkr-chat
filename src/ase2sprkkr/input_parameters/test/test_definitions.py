@@ -393,6 +393,15 @@ class TestDefinitions:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
 
+            if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
+                from io import StringIO
+                ip.TASK.CRYS_VECS = True
+                text = ip.to_string(validate=True)
+                assert "CRYS_VECS" in text
+                ip.read_from_file(StringIO(text))
+                assert ip.TASK.CRYS_VECS() is True
+                assert ip.task_name == name
+
             if name == "SCF":
                 ip.MODE.MDIR[1] = 1.0, 1.0, 1.0
                 ip.MODE.MDIR[4] = 1.0, 1.0, 1.0

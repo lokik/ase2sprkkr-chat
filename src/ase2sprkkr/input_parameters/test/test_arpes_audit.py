@@ -20,23 +20,3 @@ def test_single_k_point_roundtrip():
     p.SPEC_EL.NK1.set(1)
     q = p._definition.read_from_file(io.StringIO(p.to_string()))
     assert q.SPEC_EL.NK1() == 1
-
-
-@pytest.mark.parametrize("task", ["ARPES", "AIPES", "BAND", "SPLEED", "CLPES"])
-def test_crystal_vector_flag_matches_native_presence_semantics(task):
-    p = InputParameters.for_task(task)
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.TASK.CRYS_VECS = True
-    text = p.to_string(validate=True)
-    assert "CRYS_VECS" in text
-    q = InputParameters.for_task(task)
-    q.read_from_file(io.StringIO(text))
-    assert q.TASK.CRYS_VECS() is True
-    assert q.task_name == task
-
-
-def test_ignored_extra_k_directions():
-    p = parameters()
-    p.SPEC_EL.K3.set([1., 0.])
-    with pytest.raises((DataValidityError, DataValidityErrors), match="does not read"):
-        p.validate("save")

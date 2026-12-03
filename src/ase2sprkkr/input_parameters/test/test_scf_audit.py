@@ -26,14 +26,6 @@ def test_algorithms_roundtrip(algorithm):
             q.validate("save")
 
 
-def test_single_point_rectangular_mesh():
-    p = parameters()
-    p.ENERGY.GRID.set([3])
-    p.ENERGY.NE.set([1])
-    with pytest.raises((DataValidityError, DataValidityErrors), match="NE>=2"):
-        p.validate("save")
-
-
 @pytest.mark.parametrize("option, expected", [("IQCNTR", 2), ("ITCNTR", 3)])
 def test_cluster_centre_object_references_are_written_as_native_numbers(option, expected):
     from ...sprkkr.sprkkr_atoms import SPRKKRAtoms

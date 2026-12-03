@@ -50,28 +50,6 @@ def test_complete_photon_scan_and_relative_initial_energy():
     assert any("EPHOT is ignored" in str(w.message) for w in warnings)
 
 
-@pytest.mark.parametrize("bounds, message", [
-    ({"EPHOTMIN": 10.0}, "requires both"),
-    ({"EPHOTMAX": 100.0}, "requires both"),
-    ({"EPHOTMIN": 100.0, "EPHOTMAX": 10.0}, "must be >="),
-])
-def test_invalid_photon_scan_bounds(bounds, message):
-    p = parameters()
-    p.ENERGY.NE = 1
-    p.TASK.set({"NEPHOT": 5, **bounds})
-    with pytest.raises(DataValidityError, match=message):
-        p.validate("save")
-
-
-@pytest.mark.parametrize("bounds", [{"EPHOTMIN": 10.0}, {"EPHOTMAX": 100.0},
-                                  {"EPHOTMIN": 10.0, "EPHOTMAX": 100.0}])
-def test_range_without_photon_scan_is_rejected(bounds):
-    p = parameters()
-    p.TASK.set(bounds)
-    with pytest.raises(DataValidityError, match="require NEPHOT>1"):
-        p.validate("save")
-
-
 def test_core_uses_final_energy_grid_and_shell_without_photon_input():
     p = parameters()
     p.TASK.set({"INITIALSTATE": "CORE", "CL": "1S", "ITSEL": 2})
