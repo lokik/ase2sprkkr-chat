@@ -30,12 +30,14 @@ def ase_config(command="kkrscf", **values):
     return SimpleNamespace(parser=parser)
 
 
-def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
+def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPRKKR_EXECUTABLE_SUFFIX", "_mpi")
     from ase2sprkkr.configuration_yaml import save_configuration_yaml, load_configuration_yaml, load_yaml_document
     config = fresh_config()
 
     assert config.running.mpi() == "auto"
     assert config.running.mpi_warning() is True
+    assert config.executables.suffix() == "_mpi"
     assert "legacy" not in config.profiles
 
     source = ("config.running.mpi.set(8)\n"
@@ -112,18 +114,7 @@ def test_legacy_profile_is_created_backed_and_removed_on_clear(tmp_path):
     config.executables.dir.set(None)
     assert "legacy" not in config.profiles
     assert "legacy" not in list(config.profiles)
-
-def test_suffix_environment_default_does_not_create_legacy(monkeypatch):
-    monkeypatch.setenv("SPRKKR_EXECUTABLE_SUFFIX", "_mpi")
-    config = fresh_config()
-
     assert config.executables.suffix() == "_mpi"
-    assert "legacy" not in config.profiles
-
-    with pytest.warns(FutureWarning):
-        config.executables.suffix.set("_custom")
-    assert config.profiles["legacy"].executable_suffix() == "_custom"
-
 
 def test_ase_profile_uses_common_profile_schema(monkeypatch):
     external = ase_config(
