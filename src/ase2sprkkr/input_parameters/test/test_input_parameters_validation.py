@@ -8,7 +8,8 @@ import pyparsing as pp
 import pytest
 
 from ...common.grammar import generate_grammar
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ...common.configuration_transaction import PostChangeHookError
 from .. import input_parameters as input_parameters
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import assert_equal, assert_not_valid, assert_parse, parse
@@ -173,6 +174,25 @@ def test_validators():
             with diagnostic(DataValidityError, match="set: VALUE must not be three"):
                 assign(3, retain_invalid=retain, report_invalid=report)
             assert parameters.CONTROL.VALUE() == expected
+
+    # A retained invalid value can be committed even when both its
+    # validation and its post-change hook raise.
+    option = parameters.CONTROL.VALUE
+    option.set(1)
+
+    def reject(_option):
+        raise RuntimeError("hook failed")
+
+    option.add_hook(reject)
+    with pytest.raises(DataValidityErrors) as caught:
+        option.set(3, retain_invalid="typed", report_invalid="raise")
+    validation_error, hook_error = caught.value.exceptions
+    assert isinstance(validation_error, DataValidityError)
+    assert isinstance(hook_error, PostChangeHookError)
+    assert isinstance(hook_error.exceptions[0], RuntimeError)
+    assert isinstance(caught.value.subgroup(DataValidityError), DataValidityErrors)
+    assert not isinstance(caught.value.subgroup(PostChangeHookError), DataValidityErrors)
+    assert option() == 3
 
     with pytest.warns(DataValidityWarning, match="parse: VALUE should not be two") as caught:
         parameters = root.read_from_string("CONTROL\n\tVALUE=2\n")

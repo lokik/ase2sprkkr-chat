@@ -8,9 +8,8 @@ from ...common.configuration_transaction import (
     PostChangeHookError,
 )
 from ...common.options import CustomOption
-from ...common.warnings import DataValidityError, DataValidityErrors
+from ...common.warnings import DataValidityError
 from .. import input_parameters_definitions as cd
-from ._test_callbacks import validator_error_if_three as _validator_error_if_three
 
 V = cd.InputValueDefinition
 
@@ -74,33 +73,6 @@ def test_post_change_hook_errors_are_aggregated_after_commit():
     parameters.CONTROL.FIRST.add_hook(None)
     parameters.CONTROL.FIRST.set(3)
     assert parameters.CONTROL.FIRST() == 3
-
-
-def test_validation_and_post_change_hook_errors_are_reported_together():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1, validators=_validator_error_if_three)]}
-    )
-    parameters = definition.create_object()
-
-    def reject(_option):
-        raise RuntimeError("hook failed")
-
-    parameters.CONTROL.VALUE.add_hook(reject)
-
-    with pytest.raises(DataValidityErrors) as caught:
-        parameters.CONTROL.VALUE.set(
-            3,
-            retain_invalid="typed",
-            report_invalid="raise",
-        )
-
-    validation_error, hook_error = caught.value.exceptions
-    assert isinstance(validation_error, DataValidityError)
-    assert isinstance(hook_error, PostChangeHookError)
-    assert isinstance(hook_error.exceptions[0], RuntimeError)
-    assert isinstance(caught.value.subgroup(DataValidityError), DataValidityErrors)
-    assert not isinstance(caught.value.subgroup(PostChangeHookError), DataValidityErrors)
-    assert parameters.CONTROL.VALUE() == 3
 
 
 def test_failed_indexed_array_hook_does_not_roll_back_value():

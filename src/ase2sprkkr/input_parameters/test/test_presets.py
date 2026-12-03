@@ -170,22 +170,15 @@ def test_structural_info_and_unrelated_values(tmp_path, clear_first, load_struct
     assert target.TAU.NKTAB() == 250
     if clear_first:
         assert not target.CONTROL.PRINT.is_set()
+        if not load_structural_info:
+            # Lowercase structural keys are filtered the same way.
+            path.write_text("version: 1\nparameters: {control: {dataset: other, NOSYM: false}}\n")
+            target.CONTROL.NOSYM = True
+            target.load_preset("with_paths", store=store)
+            assert target.CONTROL.DATASET() == target_values["DATASET"]
+            assert target.CONTROL.NOSYM() is False
     else:
         assert target.CONTROL.PRINT() == 3
-
-
-def test_structural_info_filter_handles_case_insensitive_yaml_keys(tmp_path):
-    store = PresetStore(tmp_path)
-    source = InputParameters.for_task("DOS")
-    path = source.save_preset("mesh", store=store)
-    path.write_text(
-        "version: 1\nparameters: {control: {dataset: other, NOSYM: false}}\n"
-    )
-    source.CONTROL.DATASET = "original"
-    source.CONTROL.NOSYM = True
-    source.load_preset("mesh", store=store)
-    assert source.CONTROL.DATASET() == "original"
-    assert source.CONTROL.NOSYM() is False
 
 
 @pytest.mark.parametrize(("document", "error_type", "message"), [
