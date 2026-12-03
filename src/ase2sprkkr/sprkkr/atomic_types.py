@@ -12,6 +12,19 @@ from ase.data import atomic_numbers, chemical_symbols
 _UNSET = object()
 
 
+def normalize_core_states(values):
+    """Validate and normalize ordered (L, spin energies in Ry) levels."""
+    states = []
+    for l, energies in values:
+        energies = tuple(float(energy) for energy in energies)
+        if int(l) != l or l < 0 or len(energies) not in (1, 2) or not all(np.isfinite(energies)):
+            raise ValueError("Invalid core state (L, ECORE)")
+        if states and len(energies) != len(states[0][1]):
+            raise ValueError("Inconsistent number of core-state spin channels")
+        states.append((int(l), energies))
+    return tuple(states)
+
+
 class AtomicType:
     """Atomic type represent a type of atom, that could be placed at the atomic site.
 
@@ -333,23 +346,12 @@ n_semicore: {n_semicore}""")
 
     @property
     def core_states(self):
-        """Ordered (L, energies per spin channel in Ry) pairs, or None."""
+        """Ordered (L, spin energies in Ry); None is absent, () is zero levels."""
         return self._core_states
 
     @core_states.setter
     def core_states(self, values):
-        if values is None:
-            self._core_states = None
-            return
-        states = []
-        for l, energies in values:
-            energies = tuple(float(energy) for energy in energies)
-            if int(l) != l or l < 0 or len(energies) not in (1, 2) or not all(np.isfinite(energies)):
-                raise ValueError("Invalid core state (L, ECORE)")
-            if states and len(energies) != len(states[0][1]):
-                raise ValueError("Inconsistent number of core-state spin channels")
-            states.append((int(l), energies))
-        self._core_states = tuple(states)
+        self._core_states = None if values is None else normalize_core_states(values)
 
     def for_mesh(self, mesh):
         """Return copy for a given mesh"""
@@ -372,7 +374,6 @@ n_semicore: {n_semicore}""")
             value = getattr(self, name)
             setattr(out, name, value.copy(target_mesh, shallow=shallow) if value is not None else None)
         out._moments = self.moments.copy() if self.moments is not None else None
-        # Core levels are immutable, so no additional copy is necessary.
         out.magnetisation = self.magnetisation.copy()
         return out
 
@@ -391,8 +392,6 @@ n_semicore: {n_semicore}""")
             setattr(self, name, None)
         self._moments = None
         self.lopt = None
-        # Ordered (L, energies per spin channel in Ry) core levels.
-        # None means absent; () means a present block with NCORE = 0.
         self.core_states = None
 
     def has_converged_data(self):

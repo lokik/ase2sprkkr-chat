@@ -1,12 +1,12 @@
 """Native CORE STATES blocks in POTFIL and CLUPOT."""
 
-import math
 import pyparsing as pp
 
 from ...custom_potential_section import SectionString
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
 from ...potential_sections import PotentialSection
 from ....common.grammar_types import GrammarType
+from ....sprkkr.atomic_types import normalize_core_states
 
 
 class CoreStatesData(GrammarType):
@@ -15,67 +15,52 @@ class CoreStatesData(GrammarType):
     def _grammar(self, param_name=False):
         def parse(s, loc, tokens):
             try:
-                lines = iter(line.split() for line in tokens[0].splitlines() if line.strip())
-                blocks = []
-                for header in lines:
-                    key, number = header
-                    if key.upper() != "TYPE":
-                        raise ValueError("Expected TYPE")
-                    key, count = next(lines)
-                    if key.upper() != "NCORE" or int(count) < 0:
-                        raise ValueError("Expected nonnegative NCORE")
-                    count = int(count)
-                    header = next(lines)
-                    if [word.upper() for word in header] != ["L", "ECORE"]:
-                        # A zero-level block can omit the column heading.
-                        if count or header != ["=" * 79]:
-                            raise ValueError("Expected L ECORE heading")
-                        blocks.append((int(number), ()))
-                        continue
-                    rows = []
-                    for row in lines:
-                        if row == ["=" * 79]:
-                            break
-                        l, energy = row
-                        rows.append((int(l), float(energy.upper().replace("D", "E"))))
-                    else:
-                        raise ValueError("Missing CORE STATES block separator")
-                    if (not count and rows) or (count and (not rows or len(rows) % count)):
-                        raise ValueError("NCORE does not match the number of core states")
-                    # The native writer loops over spin first, then over levels.
-                    channels = [rows[i:i + count] for i in range(0, len(rows), count)] if count else []
-                    states = []
-                    for level in zip(*channels):
-                        l = level[0][0]
-                        if any(other_l != l for other_l, _ in level):
-                            raise ValueError("Inconsistent L across spin channels")
-                        states.append((l, tuple(energy for _, energy in level)))
-                    blocks.append((int(number), tuple(states)))
-                return [tuple(blocks)]
-            except (ValueError, StopIteration) as exc:
+                blocks = tokens[0].split("=" * 79)
+                if blocks.pop().strip():
+                    raise ValueError("Missing CORE STATES block separator")
+                return [tuple(self._parse_block(block) for block in blocks)]
+            except ValueError as exc:
                 raise pp.ParseException(s, loc, f"Invalid CORE STATES: {exc}") from exc
 
         return SectionString._grammar.copy().add_parse_action(parse)
 
+    @staticmethod
+    def _parse_block(block):
+        (type_key, number), (count_key, count), *rows = [
+            line.split() for line in block.splitlines() if line.strip()
+        ]
+        count = int(count)
+        if type_key.upper() != "TYPE" or count_key.upper() != "NCORE" or count < 0:
+            raise ValueError("Expected TYPE and nonnegative NCORE")
+        if rows and [word.upper() for word in rows.pop(0)] != ["L", "ECORE"]:
+            raise ValueError("Expected L ECORE heading")
+        if len(rows) not in (count, 2 * count):
+            raise ValueError("NCORE does not match the number of core states")
+        # Native order is spin-major; transpose to (L, spin energies).
+        levels = [(int(l), float(energy.upper().replace("D", "E"))) for l, energy in rows]
+        channels = (levels[:count], levels[count:]) if len(rows) > count else (levels,)
+        states = []
+        for level in zip(*channels):
+            l = level[0][0]
+            if any(other_l != l for other_l, _ in level):
+                raise ValueError("Inconsistent L across spin channels")
+            states.append((l, tuple(energy for _, energy in level)))
+        return int(number), tuple(states)
+
     def convert(self, value):
-        return tuple((number, tuple((l, tuple(energies)) for l, energies in states))
-                     for number, states in value)
+        return tuple((number, normalize_core_states(states)) for number, states in value)
 
     def _validate(self, value, why="set"):
         numbers = set()
-        spin_count = None
+        spin_counts = set()
         for number, states in value:
             if int(number) != number or number < 1 or number in numbers:
                 return "Invalid or duplicate CORE STATES TYPE"
             numbers.add(number)
-            for l, energies in states:
-                if spin_count is None:
-                    spin_count = len(energies)
-                if (int(l) != l or l < 0 or spin_count not in (1, 2)
-                        or len(energies) != spin_count
-                        or not all(math.isfinite(energy) for energy in energies)):
-                    return "Invalid core state (L, ECORE) or spin channel count"
-        return True
+            states = normalize_core_states(states)
+            if states:
+                spin_counts.add(len(states[0][1]))
+        return len(spin_counts) <= 1 or "Inconsistent CORE STATES spin channel count"
 
     def _string(self, value):
         lines = []

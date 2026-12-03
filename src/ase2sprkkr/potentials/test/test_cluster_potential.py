@@ -305,7 +305,9 @@ def test_core_states_counts_and_explicit_empty_block():
         assert grammar.parse("") == ()
         text = grammar.string(data)
         for malformed in (text.replace("NCORE              2", "NCORE              3"),
-                          text.replace("TYPE               2", "TYPE               1")):
+                          text.replace("TYPE               2", "TYPE               1"),
+                          text.replace("    1 ", "    2 ", 1),
+                          text[:-79]):
             assert malformed != text
             with pytest.raises(ParseBaseException):
                 grammar.parse(malformed)
