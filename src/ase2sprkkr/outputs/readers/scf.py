@@ -19,7 +19,6 @@ from ..result_options import DataOutputOption, create_output_section, generated_
 from ...common.process_output_reader import LineProgressParser, ObservedLineStream, readline, readline_until
 from ..sprkkr_output_reader import SprKkrOutputParser
 from ...common.decorators import cached_property
-from ...sprkkr.calculator import SPRKKR
 from ...common.formats import fortran_format
 from ...common.grammar import replace_whitechars
 from ..task_result import KkrOutputReader
@@ -106,12 +105,8 @@ class ScfResult(TaskResult):
 
     @cached_property
     def calculator(self):
-        """The calculator that has the new (output) potential assigned - i.e. that
-        can be used for further calculations with the (hopefully) converged wavefunctions etc."""
-        potential = self._continuation_potential()
-        if self._calculator:
-            return self._calculator.copy_with_potential(potential)
-        return SPRKKR(potential=potential)
+        """Fresh SCF calculator using the detached result potential."""
+        return self.new_task("SCF")
 
     @cached_property
     def sfn_filename(self):
