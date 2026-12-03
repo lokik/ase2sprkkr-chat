@@ -221,9 +221,13 @@ class ResolvedPotential:
     POTFIL from the input parameters. Otherwise it selects the output file.
     """
 
-    potential: Potential | ClusterPotential | None
-    atoms: SPRKKRAtoms | None
+    potential: Potential | None
+    geometry: SPRKKRAtoms | None  # Only for a native file reference.
     filename: object
+
+    @property
+    def atoms(self):
+        return self.potential.atoms if self.potential is not None else self.geometry
 
 
 @dataclass(frozen=True)
@@ -277,12 +281,6 @@ def resolve_potential_and_atoms(
                 "potential_file therefore must not be specified."
             )
         potential = None
-    elif potential is None:
-        raise ValueError(
-            "No potential is available. Supply a Potential, atoms, potential=True "
-            "to generate one from atoms, or potential=False to use POTFIL from the "
-            "input parameters."
-        )
     elif isinstance(potential, (str, os.PathLike)):
         source = calculation_path(potential, directory)
         if potential_file is not None or restart_scf:
@@ -291,12 +289,8 @@ def resolve_potential_and_atoms(
             potential_file = source
             potential = None
 
-    if isinstance(potential, Potential):
-        atoms = potential.atoms
-    elif atoms is not None:
-        atoms = SPRKKRAtoms.promote_ase_atoms(atoms)
-
-    return ResolvedPotential(potential, atoms, potential_file)
+    geometry = SPRKKRAtoms.promote_ase_atoms(atoms) if potential is None else None
+    return ResolvedPotential(potential, geometry, potential_file)
 
 
 def potential_from_parameters(parameters, directory):
@@ -579,9 +573,9 @@ def validate_restart(potential, task_name, restart_scf):
         )
 
 
-def plan_potential(resolved, filename, files, *, default_filename):
+def plan_potential(potential, filename, files, *, default_filename):
     """Choose POTFIL without creating it, or reuse an existing potential."""
-    if resolved.potential is None:
+    if potential is None:
         return None
     if filename is None:
         filename = default_filename
@@ -590,24 +584,22 @@ def plan_potential(resolved, filename, files, *, default_filename):
     return files.plan(filename, "potential_file")
 
 
-def write_potential(resolved, planned, files, *, task_name, restart_scf):
+def write_potential(potential, planned, files, *, task_name, restart_scf):
     """Serialize a previously declared POTFIL, without changing SCF status."""
     if planned is None:
         return
-    potential = resolved.potential
     handle = files.open(planned)
     status_context = nullcontext()
     if (
-        isinstance(potential, Potential)
-        and task_name != "SCF"
+        task_name != "SCF"
         and potential.SCF_INFO.SCFSTATUS() == "START"
-        and potential.is_scf_converged(resolved.atoms)
+        and potential.is_scf_converged()
     ):
         status_context = temporary_option_value(
             potential.SCF_INFO.SCFSTATUS, "CONVERGED"
         )
     with status_context:
-        potential.save_to_file(handle, resolved.atoms, restart_scf=restart_scf)
+        potential.save_to_file(handle, restart_scf=restart_scf)
 
     if isinstance(handle, TemporaryNamedFile):
         handle.close_file()
@@ -616,14 +608,13 @@ def write_potential(resolved, planned, files, *, task_name, restart_scf):
 
 
 
-def plan_cluster_potentials(resolved, host_filename, files, *, default_filename, input_parameters):
+def plan_cluster_potentials(cluster, host_filename, files, *, default_filename, input_parameters):
     """Resolve both embedded potential paths before either file is opened."""
-    host = resolved.potential.host
+    host = cluster.host
     if not isinstance(host, Potential):
         raise ValueError("A ClusterPotential calculation requires a host Potential")
     host_plan = plan_potential(
-        ResolvedPotential(host, host.atoms, host_filename),
-        host_filename, files, default_filename=default_filename,
+        host, host_filename, files, default_filename=default_filename,
     )
     cluster_target = input_parameters.CONTROL.POTFIL_CLU.result
     if not cluster_target:
@@ -634,18 +625,16 @@ def plan_cluster_potentials(resolved, host_filename, files, *, default_filename,
     return host_plan, cluster_plan
 
 
-def write_cluster_potentials(resolved, host_plan, cluster_plan, files, *, task_name, restart_scf=False):
+def write_cluster_potentials(cluster, host_plan, cluster_plan, files, *, task_name, restart_scf=False):
     """Write the two already planned native POTFILs."""
-    cluster = resolved.potential
-    host = cluster.host
-    write_potential(ResolvedPotential(host, host.atoms, host_plan.path), host_plan, files,
+    write_potential(cluster.host, host_plan, files,
                     task_name=task_name, restart_scf=False)
     handle = files.open(cluster_plan)
     # Restart is a serialization intent; do not mutate the canonical
     # converged cluster potential retained by the calling Atoms.
     if restart_scf:
         cluster_to_write = ClusterPotential.from_atoms(
-            resolved.atoms, scf_status="START"
+            cluster.atoms, scf_status="START"
         )
     else:
         cluster_to_write = cluster
