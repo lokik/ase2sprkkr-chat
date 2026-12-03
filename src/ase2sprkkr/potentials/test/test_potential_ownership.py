@@ -29,15 +29,11 @@ def test_potential_attachment_sharing_and_reassignment():
     attached = Potential.from_file(_example_potential())
     atoms = attached.atoms
 
-    assert atoms is not None
-    assert atoms.has_potential()
-    assert atoms.potential is attached
+    assert atoms.has_potential() and atoms.potential is attached
 
     # A second potential may use these atoms without replacing their owner.
     second = Potential.from_file(_example_potential(), atoms=atoms)
-    assert second.atoms is atoms
-    assert attached.atoms is atoms
-    assert atoms.potential is attached
+    assert second.atoms is attached.atoms is atoms and atoms.potential is attached
 
     # Reassigning a separate potential must not detach the first one.
     new_atoms = atoms.copy()
@@ -47,15 +43,10 @@ def test_potential_attachment_sharing_and_reassignment():
     standalone.set_from_atoms(atoms)
     assert attached.SCF_INFO.SCFSTATUS() == "ITR"
     assert standalone.SCF_INFO.SCFSTATUS() == "START"
-    assert atoms.potential is attached
     standalone.atoms = new_atoms
-
-    assert standalone.atoms is new_atoms
-    assert attached.atoms is atoms
+    assert standalone.atoms is new_atoms and attached.atoms is atoms
     assert atoms.potential is attached
-    assert new_atoms.has_potential()
-    assert new_atoms.potential is not attached
-    assert new_atoms.potential.atoms is new_atoms
+    assert new_atoms.potential is not attached and new_atoms.potential.atoms is new_atoms
 
     first = SPRKKR(potential=attached)
     second = first.copy_with_potential(attached)
@@ -63,8 +54,15 @@ def test_potential_attachment_sharing_and_reassignment():
     assert second.potential is attached
     second.atoms = new_atoms
     assert second.potential is new_atoms.potential
-    assert first.potential is attached and attached.atoms is atoms
-    assert atoms.potential is attached
+    assert first.potential is attached and first.atoms is attached.atoms is atoms
+    first.potential = False
+    assert first.potential is False and first.atoms is atoms
+    first.potential = None
+    assert first.potential is attached
+    # The explicit potential is authoritative even when reassigned externally.
+    first.potential = standalone
+    standalone.atoms = atoms
+    assert first.atoms is atoms and first.potential is standalone
 
 
 def test_empty_atoms_are_explicit_set_from_atoms_input(monkeypatch):
