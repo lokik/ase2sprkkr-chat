@@ -59,14 +59,15 @@ def test_spectra_result_values(tmp_path, monkeypatch, specialized, polarized):
 
 
 @pytest.mark.parametrize("existing_output", (False, True))
-def test_spec_parser_keeps_exact_stream_snapshot(tmp_path, monkeypatch, existing_output):
+def test_spec_parser_keeps_exact_stream_snapshot(tmp_path, existing_output):
     output = tmp_path / "Fe_SPEC.out" if existing_output else None
     if output is not None:
+        output.with_suffix(".inp").write_text("unrelated input")
         output.write_text("# ibar: 99\n")
         assert SpecResult(None, None, tmp_path, output_file=output, task_name="BAND").potential_barrier == {"ibar": 99}
     result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
     parser = SpecOutputParser()
-    header = "# header: ž\n parameter for potential barrier:\n"
+    header = "# header: ž\nFILES:\n\n\n"
     body = """# ibar:  1
 # epsx: 0.5000000E-02
 # zparup: 0.0000000E+00 -0.1000000E+01 0.1000000E+01
@@ -89,11 +90,6 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
 1.9000E+00  -9.6825E-02  5.7837E-08 -4.2368E-04  2.8906E-08  2.8931E-08  
 """
 
-    async def read_commons(stream, _result):
-        assert await stream.readline() + await stream.readline() == header.encode()
-
-    monkeypatch.setattr(parser, "read_commons", read_commons)
-
     async def parse():
         stream = asyncio.StreamReader()
         stream.feed_data((header + body).encode())
@@ -103,6 +99,7 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
     asyncio.run(parse())
     if output is not None:
         output.unlink()
+    assert "input" not in result.files
     assert result._get_file_content() == header + body
     assert result.output_lines == [line.rstrip() for line in body.splitlines()]
     assert result.potential_barrier == {
@@ -122,25 +119,4 @@ stookes-vector    of the photonfield  0.10000E+01  100.000%    0.000%    0.000%
         [[1.35711, 0.78353], [0.0, 1.56706]],
     )
     assert result.spectral_data.size == 0  # Diagnostics after Stokes are not spectra.
-
-
-def test_spec_parser_does_not_infer_input_from_filesystem(tmp_path):
-    """The parser only registers paths explicitly named in the output."""
-    from ase2sprkkr.common.process_output_reader import AsyncioFileReader
-
-    output = tmp_path / "sample.out"
-    (tmp_path / "sample.inp").write_text("placeholder")
-    output.write_bytes(
-        b"SPRKKR VERSION 9.7 build\n"
-        b"FILES:\n"
-        b"\n"
-        b"\n"
-        b"# ibar: 2\n"
-    )
-    result = SpecResult(None, None, tmp_path, output_file=output, task_name="BAND")
-    with AsyncioFileReader(output) as stream:
-        asyncio.run(SpecOutputParser().read_output(stream, result))
-    assert "input" not in result.files
-    assert result.potential_barrier == {"ibar": 2}
-
 

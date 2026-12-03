@@ -49,14 +49,13 @@ def test_scriptable_file_actions_and_nonblocking_opener(tmp_path, monkeypatch):
         option.copy_to(path)
 
     copy = shutil.copyfileobj
-    with monkeypatch.context() as patch:
-        def rewrite(source, target):
-            copy(source, target)
-            path.write_text("changed during copying")
+    def rewrite(source, target):
+        copy(source, target)
+        path.write_text("changed during copying")
 
-        patch.setattr(shutil, "copyfileobj", rewrite)
-        with pytest.raises(OSError, match="Result file changed"):
-            option.copy_to(destination)
+    monkeypatch.setattr(shutil, "copyfileobj", rewrite)
+    with pytest.raises(OSError, match="Result file changed"):
+        option.copy_to(destination)
     assert destination.read_text() == "original"
     destination.unlink()
 

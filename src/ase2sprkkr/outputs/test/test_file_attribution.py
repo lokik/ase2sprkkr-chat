@@ -14,6 +14,7 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
     path.write_text("original")
     result = TaskResult(None, None, tmp_path, task_name="DOS")
     option = result.files.add_file("current", path)
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, None)
     observed = FileVersion.capture(path, digest=False)
     option.set_attribution(FileAttribution.LIKELY, observed_version=observed)
     actual_capture = FileVersion.capture
@@ -33,6 +34,18 @@ def test_registered_file_checked_once_for_each_public_operation(tmp_path, monkey
         checks.clear()
         assert operation() == expected
         assert checks == [observed]
+
+    for observed in (None, observed):
+        option.set_attribution(FileAttribution.VERIFIED, observed_version=observed)
+        assert option.attribution is FileAttribution.LIKELY
+    path.write_bytes(b"modified longer")
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
+    with pytest.raises(OSError, match="Result file"):
+        result.require_current_file(path)
+    option.clear_attribution()
+    path.unlink()
+    assert option.attribution_details() == (FileAttribution.UNKNOWN, "missing")
+    assert option.actions() == ("open_directory",)
 
 
 @pytest.mark.parametrize("digest,registered", [(False, False), (False, True), (True, False),
@@ -75,26 +88,6 @@ def test_historical_file_uses_manifest_proof(tmp_path, digest, registered):
         assert option.actions_with_reason() == (("open_directory",), "recorded_file_missing")
         with pytest.raises(OSError, match="Result file"):
             option.require_current()
-
-
-def test_unversioned_file_evidence_and_later_rewrites(tmp_path):
-    path = tmp_path / "unverified.dat"
-    path.write_bytes(b"bytes")
-    result = TaskResult(None, None, tmp_path, task_name="DOS")
-    option = result.files.add_file("auxiliary", path)
-    assert option.attribution_details() == (FileAttribution.UNKNOWN, None)
-    assert "open" in option.actions()
-    for observed in (None, FileVersion.capture(path, digest=False)):
-        option.set_attribution(FileAttribution.VERIFIED, observed_version=observed)
-        assert option.attribution is FileAttribution.LIKELY
-    path.write_bytes(b"modified longer")
-    assert option.attribution_details() == (FileAttribution.UNKNOWN, "observed_version_changed")
-    with pytest.raises(OSError, match="Result file"):
-        result.require_current_file(path)
-    option.clear_attribution()
-    path.unlink()
-    assert option.attribution_details() == (FileAttribution.UNKNOWN, "missing")
-    assert option.actions() == ("open_directory",)
 
 
 @pytest.mark.parametrize("attribution, evidence, owner", [
