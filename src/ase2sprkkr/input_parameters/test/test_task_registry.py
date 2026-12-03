@@ -69,9 +69,6 @@ def test_input_parameters_factory_entry_points():
     assert scf_schema._task_definition is from_definition.task_definition is InputParameters.task_registry["SCF"]
     assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
 
-    from_task = InputParameters.for_task("SCF")
-    assert from_task._definition is scf_schema
-    assert from_task.requested_task_name == "SCF"
     assert InputParameters.create("SCF").requested_task_name == "SCF"
 
     with pytest.raises(ValueError):

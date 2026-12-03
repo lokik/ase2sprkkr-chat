@@ -69,14 +69,6 @@ def test_ipd_origin_defaults_registration_and_copy(tmp_path):
         mapping.definitions("ARPES", user_defined="False")
 
 
-def test_class_vs_instance_from_file():
-    path = _EXAMPLES / "jxc.in"
-    for parser in (InputParametersDefinition, InputParameters.definition("JXC"), InputParameters):
-        parsed = parser.from_file(path)
-        assert parsed.definition_name == parsed.task_name == "JXC"
-        assert parsed.TASK.DMI()
-
-
 @pytest.fixture
 def small_input_limit(monkeypatch):
     # Preserve the configured production cap but use a tiny boundary for

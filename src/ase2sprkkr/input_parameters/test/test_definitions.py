@@ -531,6 +531,8 @@ class TestDefinitions:
                     )
                 )
 
+                if name == "jxc":
+                    assert parameters.TASK.DMI()
                 if name == "scf":
                     assert "MODE" not in parameters.to_string()
                 if name == "arpes":

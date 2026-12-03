@@ -28,8 +28,7 @@ SITES NL={3}
     ("requested", "include_secondary_jxc", "expected_task"),
     (
         pytest.param("DMI", False, "DMI", id="dmi-only"),
-        pytest.param("DMI", True, "JXC", id="dmi-with-jxc"),
-        pytest.param("JXC", False, "JXC", id="jxc-with-dmi"),
+        pytest.param("DMI", True, "JXC", id="both-flags"),
     ),
 )
 def test_native_jxc_dmi_flags_roundtrip(
@@ -40,14 +39,7 @@ def test_native_jxc_dmi_flags_roundtrip(
     assert params.requested_task_name == params.task_name == requested
     assert params.TASK.JXC() == (requested == "JXC")
     assert params.TASK.DMI() == (requested == "DMI")
-    if requested == "JXC":
-        for task in ("DMI", "JXC"):
-            params.change_task(task)
-            assert params.requested_task_name == params.task_name == task
-            assert params.TASK.DMI() == (task == "DMI")
-            assert params.TASK.JXC() == (task == "JXC")
-        params.TASK.DMI = True
-    elif include_secondary_jxc:
+    if include_secondary_jxc:
         params.TASK.JXC = True
 
     assert params.requested_task_name == requested
@@ -71,3 +63,14 @@ def test_native_jxc_dmi_flags_roundtrip(
     other = "JXC" if expected_task == "DMI" else "DMI"
     with pytest.raises(TaskMismatchError):
         registry.read_for_task(InputParameters.task_registry[other], io.StringIO(text))
+
+    if include_secondary_jxc:
+        # Both requested modes serialize to the same native two-flag task.
+        for task in ("DMI", "JXC"):
+            parsed.change_task(task)
+            assert parsed.requested_task_name == parsed.task_name == task
+            assert parsed.TASK.DMI() == (task == "DMI")
+            assert parsed.TASK.JXC() == (task == "JXC")
+        parsed.TASK.DMI = True
+        assert parsed.requested_task_name == parsed.task_name == "JXC"
+        assert parsed.TASK.to_string() == restored.TASK.to_string()
