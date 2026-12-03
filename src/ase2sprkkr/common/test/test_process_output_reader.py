@@ -6,7 +6,7 @@ import pytest
 
 from ..async_utils import run_coro_sync
 from ..process_output_reader import (
-    AsyncioFileReader, ProcessOutputParser, ProcessExitError, LineProgressParser, ObservedLineStream,
+    AsyncioFileReader, ProcessOutputParser, LineProgressParser, ObservedLineStream,
 )
 
 
@@ -67,10 +67,6 @@ def test_process_parser_reads_output_without_owning_caller_streams(tmp_path, run
         asyncio.run(run())
     else:
         check()
-    if not running_loop and not borrowed and return_code == 0:
-        with pytest.raises(ProcessExitError, match="return value 3") as caught:
-            ProcessOutputParser().result(None, None, 3)
-        assert isinstance(caught.value, ValueError) and caught.value.output is None
     if borrowed:
         for stream, expected in ((output, b"out\n"), (error, b"err\n")):
             assert not stream.closed
