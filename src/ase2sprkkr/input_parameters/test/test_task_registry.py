@@ -251,12 +251,12 @@ def test_definitions_mapping_does_not_load_unrelated_definitions(monkeypatch):
 def test_task_enumeration_ignores_invalid_entries_but_rejects_collisions(tmp_path, monkeypatch, collision):
     from ...common.module_registry import RegistryLoadWarning
 
-    definitions = _package(tmp_path, monkeypatch, "_enumerated_task_schemas", {
+    definitions = _package(tmp_path, monkeypatch, f"_enumerated_task_schemas_{collision}", {
         "good": _schema_source("good", task=True),
         **({} if collision else {"marpes": "input_parameters = object()\n",
                                  "shared": _schema_source("shared")}),
     })
-    tasks = _package(tmp_path, monkeypatch, "_enumerated_extra_tasks", {
+    tasks = _package(tmp_path, monkeypatch, f"_enumerated_extra_tasks_{collision}", {
         **({"good": _task_source("GOOD", "GOOD")} if collision else {
             "extra": _task_source("SHARED", "EXTRA"),
             "invalid": "task_definition = object()\n",

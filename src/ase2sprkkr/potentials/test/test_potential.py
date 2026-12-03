@@ -133,7 +133,9 @@ class TestPotential:
                    "Fe3CoFe3.host.pot", "Fe3CoFe3.clu.iterating.pot", "Fe3CoFe3.clu.pot"}
         for path in EXAMPLES.glob("*.pot"):
             if path.name not in covered:
-                potential = Potential.from_file(path)
+                host = (Potential.from_file(EXAMPLES / "Fe3CoFe3.host.pot")
+                        if Potential.is_cluster_file(path) else None)
+                potential = Potential.from_file(path, host=host) if host is not None else Potential.from_file(path)
                 assert isinstance(potential, Potential)
                 assert potential.atoms.positions.shape[0] > 0
 

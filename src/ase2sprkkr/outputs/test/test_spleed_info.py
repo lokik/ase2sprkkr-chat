@@ -73,11 +73,6 @@ def test_spleed_rejects_unformatted_numeric_tables_and_does_not_invent_finish():
     parser.finish()
     assert not any(e["kind"] in {"spleed_point", "spleed_diagram_complete", "spleed_finished"}
                    for e in events)
-    # TYP=3/4 emit no native SPLOUT records, but a regular stop still finishes.
-    events.clear()
-    parser = SpleedProgressParser(on_info=lambda **event: events.append(event))
-    parser.feed("other SPLEED task output\nprogram stopped regularly via STOP_REGULAR\n")
-    assert [e["kind"] for e in events] == ["spleed_started", "spleed_finished"]
 
 
 def test_native_rotation_diagram_first_column_is_energy():
@@ -124,3 +119,11 @@ def test_native_splout_branches_2_6_7_columns():
         assert point.diagram == "spectral output"
 
     assert SpecOutputParser.parse_spleed_diagram_row(" 2.0 3.0") is None
+
+
+def test_spleed_typ_3_and_4_produce_no_splout_points():
+    # SPLOUT has no WRITE branch for TYP=3/4.
+    events = []
+    parser = SpleedProgressParser(on_info=lambda **e: events.append(e))
+    parser.feed("other SPLEED task output\nprogram stopped regularly via STOP_REGULAR\n")
+    assert [e["kind"] for e in events] == ["spleed_started", "spleed_finished"]
