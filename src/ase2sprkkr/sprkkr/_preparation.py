@@ -418,9 +418,7 @@ def resolve_empty_spheres(*, input_parameters, atoms, empty_spheres):
         empty_spheres = (
             input_parameters.task_name == "SCF"
             and atoms is not None
-            and (
-                atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START"
-            )
+            and atoms.sprkkr_scf.get("SCFSTATUS", "START") == "START"
         )
         if empty_spheres:
             empty_spheres = not any(site.is_vacuum() for site in atoms.sites)
