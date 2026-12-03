@@ -91,27 +91,16 @@ class SpecResult(ArpesResult):
     @property
     def spectral_data(self) -> np.ndarray:
         """Convenience array from the unique spectrum or legacy text log."""
-        if self.output_file is None:
-            if self.task_name == "spleed":
-                spectrum = self.spleed_intensity
-                if spectrum is not None:
-                    return spectrum.RAW_DATA()
-            return SpecOutputParser.parse_inline_spectral_data(
-                self._get_file_content()
-            )
-        if self.task_name == "spleed":
-            spectrum = self.spleed_intensity
-            if spectrum is not None:
-                return spectrum.RAW_DATA()
+        if (spectrum := self.spleed_intensity) is not None:
+            return spectrum.RAW_DATA()
         spectra = self.spectra
         if len(spectra) > 1:
             raise ValueError("Multiple spectral files; select one from result.spectra")
         if spectra:
             return spectra[0].RAW_DATA()
-        if os.path.isfile(self.path_to("output")):
-            return SpecOutputParser.parse_inline_spectral_data(
-                self._get_file_content()
-            )
+        if self._file_content is not None or (
+                self.output_file is not None and os.path.isfile(self.path_to("output"))):
+            return SpecOutputParser.parse_inline_spectral_data(self._get_file_content())
         return np.array([])
 
     @cached_property
