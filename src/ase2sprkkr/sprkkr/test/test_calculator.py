@@ -91,7 +91,7 @@ class TestCalculator:
         assert len(output.iterations) == 1
 
     @pytest.mark.slow
-    def test_calculator(self, calc_args, tmp_path):
+    def test_calculator(self, calc_args):
         atoms = bulk("Li")
         calculator = SPRKKR(atoms=atoms, **calc_args())
         _fast_atoms(atoms)
