@@ -174,6 +174,7 @@ def test_embedded_atoms_to_start_cluster_potential_and_back():
     restored = ClusterPotential.from_string(native)
     alternative = native.replace("Initial cluster magnetisation directions", "initial directions")
     assert ClusterPotential.from_string(alternative).SCF_INFO.SCFSTATUS() == "START"
+    assert restored.MAGNETISATION_DIRECTION.DESCRIPTION() == "Initial cluster magnetisation directions"
     assert restored.SCF_INFO.SCFSTATUS() == "START"
     assert len(restored.POTENTIAL) == 0
     result = restored.to_atoms(host)

@@ -17,10 +17,12 @@ from ..dependencies import DependentValue
 from ..decorators import add_to_signature, cached_property
 from ..grammar import SkipToRegex, dependent_forward, register_grammar_reset
 
-def _shape_lines(shape, *, items_per_line):
+def _shape_lines(shape, *, items_per_line, separate_rows=False):
     size = math.prod(shape)
     if any(x < 0 for x in shape):
         raise ValueError("Invalid shape")
+    if separate_rows and len(shape) > 1:
+        return math.prod(shape[:-1]) * ((shape[-1] + items_per_line - 1) // items_per_line)
     return (size + items_per_line - 1) // items_per_line
 
 
@@ -255,6 +257,7 @@ class NumpyArray(RawData):
         shape=None,
         written_shape=None,
         items_per_line=None,
+        separate_rows=False,
         item_format="% .18e",
         dtypes=None,
         trivial_parsing=False,
@@ -285,6 +288,10 @@ class NumpyArray(RawData):
           If ``shape`` is dynamic, its value also determines the number of
           input lines.
 
+        separate_rows
+          Wrap each last-axis component separately rather than flattening all
+          components into one sequence.
+
         item_format
           Output format of the array (just for writing).
 
@@ -309,6 +316,7 @@ class NumpyArray(RawData):
         )
         self.written_shape = written_shape
         self.items_per_line = items_per_line
+        self.separate_rows = separate_rows
         self.item_format = item_format
         self.shape = shape
         self._shape_dependency = (
@@ -365,10 +373,10 @@ class NumpyArray(RawData):
             if lines is None:
                 if self._shape_dependency is not None:
                     lines = self._shape_dependency.mapped(
-                        partial(_shape_lines, items_per_line=items_per_line)
+                        partial(_shape_lines, items_per_line=items_per_line, separate_rows=separate_rows)
                     )
                 elif shape is not None and -1 not in shape:
-                    lines = _shape_lines(shape, items_per_line=items_per_line)
+                    lines = _shape_lines(shape, items_per_line=items_per_line, separate_rows=separate_rows)
         super().__init__(lines=lines, **kwargs)
 
     def _validate(self, value, why="set"):
@@ -416,15 +424,12 @@ class NumpyArray(RawData):
         if self.written_shape:
             value = value.reshape(self.written_shape)
         if self.items_per_line is not None:
-            values = value.reshape(-1)
-            lines = []
-            for start in range(0, len(values), self.items_per_line):
-                chunk = values[start : start + self.items_per_line]
-                lines.append(
-                    self.written_delimiter.join(
-                        self.item_format % item for item in chunk
-                    )
-                )
+            rows = value.reshape(-1, value.shape[-1]) if self.separate_rows and value.ndim > 1 else (value.ravel(),)
+            lines = [
+                self.written_delimiter.join(self.item_format % item for item in row[start:start + self.items_per_line])
+                for row in rows
+                for start in range(0, len(row), self.items_per_line)
+            ]
             output = "\n".join(lines)
             if lines and not self.no_newline_at_end:
                 output += "\n"

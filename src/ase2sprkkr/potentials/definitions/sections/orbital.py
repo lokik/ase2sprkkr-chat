@@ -1,51 +1,11 @@
 """Native orbital-polarization and Breit blocks shared by POTFIL and CLUPOT."""
 
 import re
-import numpy as np
 
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
 from ...potential_sections import RepeatedPotentialSection
 from ....common.configuration_definitions import BaseDefinition, SeparatorDefinition
 from ....common.grammar_types import NumpyArray
-
-
-class OrbitalRadialArray(NumpyArray):
-    """Fortran reads each radial component as a separate formatted record."""
-
-    def _string(self, value):
-        rows = np.asarray(value).reshape(-1, value.shape[-1])
-        write_row = super()._string
-        return "\n".join(write_row(row) for row in rows)
-
-
-def read_orbital_block(name, typ, block):
-    if name != "VECPOT-BREITINT":
-        typ.lopt = block.LOPT()
-    if name == "VECTOR-POTENTIAL":
-        data = block.DATA()
-        typ.vector_potential = data if data is not None and data.size else None
-        if typ.lopt > 0 and typ.vector_potential is None:
-            raise ValueError("Missing Brooks vector potential")
-    elif name == "VECPOT-BREITINT":
-        typ.breit_potential = block.DATA().reshape(3, -1, len(typ.mesh))
-
-
-def write_orbital_block(name, typ, block, index):
-    block.TYPE = index
-    if name == "VECPOT-BREITINT":
-        if typ.breit_potential is None:
-            raise ValueError("Missing Breit vector potential")
-        data = typ.breit_potential.raw_value
-        if data.ndim != 3 or data.shape[0] != 3 or data.shape[-1] != len(typ.mesh):
-            raise ValueError("Invalid Breit radial array shape")
-        block.DATA = data
-    else:
-        block.LOPT = typ.lopt if typ.lopt is not None else 0
-        if name == "VECTOR-POTENTIAL" and block.LOPT() > 0:
-            radial = typ.vector_potential
-            if radial is None or radial.raw_value.shape != (2, len(typ.mesh)):
-                raise ValueError("Missing or invalid Brooks vector potential")
-            block.DATA = radial.raw_value
 
 
 def orbital_section(scf, *, cluster=False):
@@ -64,10 +24,32 @@ class OrbitalPotentialSection(RepeatedPotentialSection):
         return ["TYPES", "OCCUPATION"]
 
     def read_data(self, typ, block):
-        read_orbital_block(self.name, typ, block)
+        if self.name != "VECPOT-BREITINT":
+            typ.lopt = block.LOPT()
+        if self.name == "VECTOR-POTENTIAL":
+            data = block.DATA()
+            typ.vector_potential = data if data is not None and data.size else None
+            if typ.lopt > 0 and typ.vector_potential is None:
+                raise ValueError("Missing Brooks vector potential")
+        elif self.name == "VECPOT-BREITINT":
+            typ.breit_potential = block.DATA().reshape(3, -1, len(typ.mesh))
 
-    def write_data(self, typ, block, number):
-        write_orbital_block(self.name, typ, block, number)
+    def write_data(self, typ, block, index):
+        block.TYPE = index
+        if self.name == "VECPOT-BREITINT":
+            if typ.breit_potential is None:
+                raise ValueError("Missing Breit vector potential")
+            data = typ.breit_potential.raw_value
+            if data.ndim != 3 or data.shape[0] != 3 or data.shape[-1] != len(typ.mesh):
+                raise ValueError("Invalid Breit radial array shape")
+            block.DATA = data
+        else:
+            block.LOPT = typ.lopt if typ.lopt is not None else 0
+            if self.name == "VECTOR-POTENTIAL" and block.LOPT() > 0:
+                radial = typ.vector_potential
+                if radial is None or radial.raw_value.shape != (2, len(typ.mesh)):
+                    raise ValueError("Missing or invalid Brooks vector potential")
+                block.DATA = radial.raw_value
 
     def _update_atoms(self, atoms, io_data):
         self.read_types(io_data["types"])
@@ -88,8 +70,8 @@ class OrbitalPotentialSectionDefinition(PotSectionDefinition):
         if name != "VECPOT-BREITINT":
             members.append(V("LOPT", int))
         if name != "SELF-ENERGY":
-            members.append(V("DATA", OrbitalRadialArray(
-                dtype=float, trivial_parsing=True, items_per_line=5,
+            members.append(V("DATA", NumpyArray(
+                dtype=float, trivial_parsing=True, items_per_line=5, separate_rows=True,
                 shape=(2, -1) if name == "VECTOR-POTENTIAL" else None,
                 ends_with=re.compile(r"\n?={79}"), item_format="%22.14E", written_delimiter="",
             ), name_in_grammar=False, is_optional=name == "VECTOR-POTENTIAL"))
@@ -97,3 +79,6 @@ class OrbitalPotentialSectionDefinition(PotSectionDefinition):
         super().__init__(name, members, has_hidden_members=True,
                          is_repeated=BaseDefinition.Repeated.LIST_SECTION,
                          is_optional=True, mandatory=False, **kwargs)
+
+
+section = OrbitalPotentialSectionDefinition

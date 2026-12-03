@@ -116,7 +116,7 @@ class Potential(PotentialScfState, ConfigurationFile):
         in check_file_unchanged reuses the caller's initial observation.
         """
         from .potentials import PeriodicPotential
-        from .cluster_potentials import EmbeddedPotential, _from_start_native
+        from .cluster_potentials import EmbeddedPotential
         from .definitions.potential import potential_definition
         from .definitions.cluster import cluster_definition
 
@@ -142,10 +142,6 @@ class Potential(PotentialScfState, ConfigurationFile):
                 contents = fd.read()
         if isinstance(contents, bytes):
             contents = contents.decode("utf-8")
-
-        # CLUPOT START has an extra descriptive header before its direction
-        # table. Normalize that unambiguous table layout before grammar choice.
-        contents = _from_start_native(contents)
 
         # Both full grammars are tried within a single pyparsing expression;
         # no retry and no separate, possibly fragile format discriminator.

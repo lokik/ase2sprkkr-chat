@@ -4,9 +4,6 @@ The host remains a separate POTFIL. START files contain the embedding, atomic
 occupations, and initial moment directions, but not converged radial data.
 """
 
-from io import StringIO
-import re
-
 import numpy as np
 from ase.units import Bohr
 
@@ -14,31 +11,6 @@ from .potential_base import Potential
 from .potentials import PeriodicPotential
 from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms
 from ..sprkkr.io_data import ReadIoData, WriteIoData
-
-
-def _from_start_native(text):
-    """Remove the extra native START direction heading, if present.
-
-    This transform is safe to apply before the root-level grammar choice:
-    it only recognizes CLUPOT's specific IQ/QMTET/QMPHI table header,
-    never the periodic potential's different magnetisation fields.
-    """
-    lines = text.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line.strip() != "MAGNETISATION DIRECTION" or i + 2 >= len(lines):
-            continue
-        if re.match(r"^\s*IQ\s+QMTET\s+QMPHI\s*$", lines[i + 2], re.IGNORECASE):
-            del lines[i + 1]
-            break
-    return "".join(lines)
-
-
-def _to_start_native(text):
-    if not re.search(r"(?m)^SCFSTATUS\s+START\b", text):
-        return text
-    return text.replace("MAGNETISATION DIRECTION\n",
-                        "MAGNETISATION DIRECTION\n"
-                        "Initial cluster magnetisation directions\n", 1)
 
 
 def _host_potential(atoms):
@@ -149,17 +121,7 @@ class EmbeddedPotential(Potential):
             return type(self).from_atoms(source, scf_status="START").save_to_file(
                 file, False, validate=validate
             )
-        if atoms is not False:
-            self.set_from_atoms(atoms)
-        out = StringIO()
-        super().save_to_file(out, atoms=False, validate=validate)
-        text = _to_start_native(out.getvalue())
-        if hasattr(file, "write"):
-            file.write(text)
-            file.flush()
-        else:
-            with open(file, "w", encoding="utf-8") as target:
-                target.write(text)
+        return super().save_to_file(file, atoms, validate=validate)
 
     @classmethod
     def from_atoms(cls, atoms, *, title="Embedded cluster", scf_status=None):

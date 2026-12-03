@@ -5,7 +5,7 @@ cluster site/type numbers and host site numbers are *different* namespaces.
 A cluster potential is not a periodic potential with extra atomic sites.
 """
 
-from ...common.grammar_types import Array, Keyword, Sequence, Table, line_string
+from ...common.grammar_types import Array, Keyword, LineString, Sequence, Table, line_string
 from ..potential_definitions import (
     PotSectionDefinition,
     PotValueDefinition as V,
@@ -174,11 +174,15 @@ def _definition():
     section(
         "MAGNETISATION DIRECTION",
         [
+            V("DESCRIPTION",
+              LineString(condition=lambda value: value.upper().split() != ["IQ", "QMTET", "QMPHI"]),
+              "Initial cluster magnetisation directions",
+              name_in_grammar=False, is_optional=True,
+              write_condition=lambda option: option._get_root_container().SCF_INFO.SCFSTATUS() == "START"),
             V(
                 "DATA",
                 Table(
                     {"IQ": int, "QMTET": float, "QMPHI": float},
-                    free_header=True,
                 ),
                 name_in_grammar=False,
             ),
