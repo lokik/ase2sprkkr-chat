@@ -221,7 +221,7 @@ class ResolvedPotential:
     POTFIL from the input parameters. Otherwise it selects the output file.
     """
 
-    potential: Potential | ClusterPotential | None
+    potential: Potential | None
     atoms: SPRKKRAtoms | None
     filename: object
 
@@ -269,7 +269,7 @@ def resolve_potential_and_atoms(
                 "Potential is True, which requests generation from atoms, but no "
                 "atoms object has been supplied."
             )
-        potential = Potential.from_atoms(atoms)
+        potential = Potential.from_atoms(atoms, set_from_atoms=False)
     elif potential is False:
         if potential_file is not None:
             raise ValueError(
