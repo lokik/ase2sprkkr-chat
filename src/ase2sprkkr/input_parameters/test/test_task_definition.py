@@ -37,19 +37,6 @@ def test_change_task_retargets_schema_and_preserves_explicit_values(initial, tar
         assert parameters.task_definition_required() is parameters.task_definition
 
 
-def test_direct_schema_objects_are_detached():
-    schema = InputParametersDefinition.definition_from_dict({"TEST": []})
-    parameters = schema.create_object()
-
-    assert parameters.task_definition is None
-    assert parameters.task_name is None
-    assert parameters.requested_task_name is None
-    with pytest.raises(RuntimeError, match="not associated with an SPR-KKR task"):
-        parameters.task_definition_required()
-    assert parameters.copy().task_name is None
-    assert parameters.copy().requested_task_name is None
-
-
 @pytest.mark.parametrize("schema,error,message", [
     (InputParametersDefinition.definition_from_dict({"TEST": []}), TypeError, "must be a string"),
     ("   ", ValueError, "must not be empty"),

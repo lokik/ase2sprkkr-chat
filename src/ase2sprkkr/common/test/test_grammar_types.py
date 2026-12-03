@@ -224,8 +224,9 @@ class TestGrammar:
             test_valid(v)
 
         type = gt.Array(int, min_length=3, as_list=True)
-        test("1 2 3 4", [1, 2, 3, 4])
-        assert isinstance(type.parse("1 2 3 4"), list)
+        parsed = type.parse("1 2 3 4")
+        assert isinstance(parsed, list) and parsed == [1, 2, 3, 4]
+        assert type.validate(parsed)
 
         type = gt.Sequence(int, str, float)
         for val, res in [("a{}", Error), ("{1 a 1.1}", Error), ("1 aaa 2.", (1, "aaa", 2.0))]:
@@ -322,13 +323,14 @@ def test_bracketed_string_sets_in_input_mixed():
     """Unknown input values may have string arrays without consuming scalars."""
     import pyparsing as pp
 
+    grammar = gt.mixed.grammar()
     for opener, closer in (("{", "}"), ("[", "]"), ("(", ")")):
-        result = gt.mixed.grammar().parse_string(f"{opener}Fe,Co{closer}", parse_all=True)
+        result = grammar.parse_string(f"{opener}Fe,Co{closer}", parse_all=True)
         _assert_equal(result[0], np.array(["Fe", "Co"]))
 
     for invalid in ("Fe,Co", "{ }", "{}", "[ ]", "( )"):
         try:
-            parsed = gt.mixed.grammar().parse_string(invalid, parse_all=True)[0]
+            parsed = grammar.parse_string(invalid, parse_all=True)[0]
         except pp.ParseBaseException:
             continue
         if invalid == "Fe,Co":

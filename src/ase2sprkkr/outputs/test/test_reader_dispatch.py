@@ -8,13 +8,6 @@ from ..reader_registry import OutputReaderRegistry, reader_registry
 from ..readers.default import DefaultOutputReader
 
 
-def test_missing_task_reader_uses_default_reader():
-    assert (
-        reader_registry.class_for_task_name("definitely_missing_reader")
-        is DefaultOutputReader
-    )
-
-
 def test_legacy_output_detection_confidence(tmp_path, monkeypatch):
     package = _reader_package(
         tmp_path, monkeypatch, "_ase2sprkkr_reader_confidence",
@@ -122,6 +115,7 @@ def test_builtin_legacy_output_fingerprints(tmp_path):
     unrelated = tmp_path / "unrelated.out"
     unrelated.write_bytes(b"DOS: not part of a FILES section\n")
     assert reader_registry.detect(unrelated) is None
+    assert reader_registry.class_for_task_name("definitely_missing_reader") is DefaultOutputReader
 
 
 def test_reader_registry_invalid_exports_and_dependencies(tmp_path, monkeypatch):

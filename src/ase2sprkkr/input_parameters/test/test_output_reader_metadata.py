@@ -94,7 +94,11 @@ def test_task_output_reader_accepts_matching_detached_or_missing_parameters(
     elif parameters_kind == "detached":
         schema = InputParametersDefinition.definition_from_dict({"TEST": []})
         parameters = schema.create_object()
-        assert parameters.task_definition is None
+        assert parameters.task_definition is parameters.task_name is parameters.requested_task_name is None
+        with pytest.raises(RuntimeError, match="not associated with an SPR-KKR task"):
+            parameters.task_definition_required()
+        copied = parameters.copy()
+        assert copied.task_name is copied.requested_task_name is None
         reader = task.output_reader(parameters)
     else:
         parameters = None
