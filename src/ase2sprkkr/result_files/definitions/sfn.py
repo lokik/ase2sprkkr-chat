@@ -1423,12 +1423,16 @@ def create_definition():
     header = V(
         "HEADER",
         NumpyArray(
-            delimiter=5,
-            shape=(3,),
+            lines=1,
+            shape=(-1,),
             items_per_line=3,
             item_format="%5d",
             written_delimiter="",
             dtype=int,
+            trivial_parsing=True,
+            condition=lambda value: (
+                len(value) in (2, 3) and int(value[0]) > 0
+            ) or "SFN header requires NM > 0 and two or three integers",
         ),
         name_in_grammar=False,
     )
@@ -1592,7 +1596,9 @@ def create_definition():
             header,
             GV("NM", lambda section: int(section.HEADER()[0])),
             GV("IFMTSFN", lambda section: int(section.HEADER()[1])),
-            GV("NL", lambda section: int(section.HEADER()[2])),
+            GV("NL", lambda section: (
+                int(section.HEADER()[2]) if len(section.HEADER()) == 3 else None
+            )),
             radial_mesh,
             voronoi_mesh,
         ],
