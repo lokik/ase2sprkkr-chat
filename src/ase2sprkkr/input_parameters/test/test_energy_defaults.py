@@ -69,34 +69,28 @@ def test_spectroscopy_defaults_follow_reader(task, theta, phi, spol):
     assert p.SPEC_EL.SPOL() == spol
 
 
-@pytest.mark.parametrize("task", ("DOS", "XAS"))
+@pytest.mark.parametrize("task", ("DOS", "XAS", "WFPLOT"))
 def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "Fe.pot"
     original = p.to_string()
+    omitted = ("EMAX=",) if task == "WFPLOT" else ("EMIN=", "EMAX=")
     lines = original.splitlines()
     missing_bounds = "\n".join(
-        line for line in lines if not line.strip().startswith(("EMIN=", "EMAX="))
+        line for line in lines if not line.strip().startswith(omitted)
     ) + "\n"
-    assert missing_bounds != original
+    if task != "WFPLOT":
+        assert missing_bounds != original
     restored = p._definition.read_from_string(missing_bounds)
 
     # Omitting a keyword must not change the Python task defaults or their
     # serialization policy; SPRKKR's native omitted-value behavior is separate.
     for name in ("EMIN", "EMAX"):
         assert restored.ENERGY[name]() == p.ENERGY[name]()
-    assert restored.to_string() == original
-
-
-def test_derived_upper_bound_is_optional_too():
-    p = InputParameters.create("WFPLOT")
-    p.CONTROL.POTFIL = "Fe.pot"
-    without_upper = "\n".join(
-        line for line in p.to_string().splitlines()
-        if not line.strip().startswith("EMAX=")
-    ) + "\n"
-    restored = p._definition.read_from_string(without_upper)
-    assert restored.ENERGY["EMAX"]() == restored.ENERGY.EMIN()
+    if task == "WFPLOT":
+        assert restored.ENERGY.EMAX() == restored.ENERGY.EMIN()
+    else:
+        assert restored.to_string() == original
 
 
 def test_optional_absolute_bounds_do_not_disable_relative_pair_validation():

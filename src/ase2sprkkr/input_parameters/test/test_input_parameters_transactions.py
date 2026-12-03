@@ -170,8 +170,7 @@ def test_transaction_mutation_requires_context():
     assert parameters.CONTROL.VALUE() == 3
 
 
-@pytest.mark.parametrize("caught", [False, True])
-def test_nested_set_rollback(caught):
+def test_nested_set_rollback():
     def reject_two(option, values, _why):
         if option() == 2:
             return DataValidityError("two rejected")
@@ -179,20 +178,17 @@ def test_nested_set_rollback(caught):
     parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("FIRST", 1), V("SECOND", 1, validators=reject_two)]}
     ).create_object()
-
-    if caught:
+    first, second = parameters.CONTROL.FIRST, parameters.CONTROL.SECOND
+    with pytest.raises(DataValidityError, match="two rejected"):
         with ConfigurationTransaction(parameters):
-            parameters.CONTROL.FIRST.set(2)
-            with pytest.raises(DataValidityError, match="two rejected"):
-                parameters.CONTROL.SECOND.set(2)
-    else:
+            first.set(2)
+            second.set(2)
+    assert (first(), second()) == (1, 1)
+    with ConfigurationTransaction(parameters):
+        first.set(2)
         with pytest.raises(DataValidityError, match="two rejected"):
-            with ConfigurationTransaction(parameters):
-                parameters.CONTROL.FIRST.set(2)
-                parameters.CONTROL.SECOND.set(2)
-
-    assert parameters.CONTROL.FIRST() == (2 if caught else 1)
-    assert parameters.CONTROL.SECOND() == 1
+            second.set(2)
+    assert (first(), second()) == (2, 1)
 
 
 def test_savepoint_rollback_and_coalesced_hooks():

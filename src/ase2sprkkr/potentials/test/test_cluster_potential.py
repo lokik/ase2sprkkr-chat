@@ -280,14 +280,10 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
             assert potential.MESH_INFORMATION.FULLPOT() is not None
         assert restored_type.potential.fullpot_data.strip() == potential_payload
         assert restored_type.charge.fullpot_data.strip() == charge_payload
-
-
-def test_invalid_global_radial_type_is_rejected():
-    host = _radial_host()
-    source = _sample(mesh=True).replace("TYPE      9", "TYPE      1")
-    cluster = ClusterPotential.from_string(source)
-    with pytest.raises(ValueError, match="does not refer to a cluster type"):
-        cluster.to_atoms(host)
+    else:
+        invalid = ClusterPotential.from_string(native.replace("TYPE      9", "TYPE      1"))
+        with pytest.raises(ValueError, match="does not refer to a cluster type"):
+            invalid.to_atoms(host)
 
 
 def test_shared_cluster_type_remains_shared_across_start_round_trip():
