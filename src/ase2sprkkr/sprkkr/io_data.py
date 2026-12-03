@@ -56,11 +56,20 @@ class WriteIoData(BaseIoData):
         """One-based native site number, not a SiteType number."""
         if site.atoms is not self.atoms:
             raise ValueError("Site reference does not belong to the supplied atoms")
-        index = site.index
+        return self.site_index_to_number(site.index)
+
+    def site_index_to_number(self, index):
+        """One-based native number for a zero-based ASE index."""
+        return int(self.site_numbers[index])
+
+    @cached_property
+    def site_numbers(self):
+        return np.argsort(np.arange(len(self.atoms))[self.sites_order]) + 1
+
+    def site_number_to_index(self, number):
+        """Zero-based ASE index for a native site number."""
         order = self.sites_order
-        if isinstance(order, slice):
-            return index + 1
-        return int(np.flatnonzero(order == index)[0]) + 1
+        return number - 1 if isinstance(order, slice) else int(order[number - 1])
 
     @unique_mapping
     def site_types(self):

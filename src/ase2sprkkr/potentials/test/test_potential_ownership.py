@@ -100,10 +100,10 @@ def test_save_to_file_synchronizes_atoms_once(monkeypatch):
         lambda self, file, atoms=None, *, validate="save": file,
     )
 
-    for kwargs, expected in (({}, None), ({"atoms": empty}, empty), ({"atoms": False}, None)):
+    for kwargs, expected in (({}, None), ({"atoms": empty}, empty), ({"atoms": False}, False)):
         calls.clear()
         potential.save_to_file(io.StringIO(), **kwargs)
-        assert calls == [expected]
+        assert calls == ([] if expected is False else [expected])
 
 
 @pytest.mark.parametrize("check", ("none", "observed", "during_read"))

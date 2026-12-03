@@ -16,7 +16,7 @@ from ..cluster_potentials import EmbeddedPotential
 from .sections import ChargeSectionDefinition, PotentialSectionDefinition, TypesSectionDefinition, MomentsSectionDefinition
 from .sections.scf_info import ScfInfoSectionDefinition
 from .sections.orbital import OrbitalPotentialSectionDefinition
-from .sections.mesh_information import mesh_information_members
+from .sections.mesh_information import MeshInformationSectionDefinition
 from .sections.occupation import occupation_count_matches
 
 
@@ -188,8 +188,8 @@ def _definition():
     # Native global mesh IDs, including possible references to host meshes.
     section(
         "MESH INFORMATION",
-        mesh_information_members(cluster=True),
-        has_hidden_members=True,
+        cls=MeshInformationSectionDefinition,
+        cluster=True,
         is_optional=True,
         write_condition=lambda root: _has_table_rows(root, "MESH_INFORMATION"),
     )

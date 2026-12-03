@@ -133,7 +133,8 @@ class PeriodicPotential(Potential):
         ``START`` without changing the canonical status or discarding converged
         electronic data.
         """
-        self.set_from_atoms(None if atoms is False else atoms)
+        if atoms is not False:
+            self.set_from_atoms(atoms)
 
         status = "START" if restart_scf else scf_status
         if status is not None:

@@ -52,6 +52,13 @@ def _host_value(host, name, default):
     return host.atoms.info.get("sprkkr_scf", {}).get(name, default)
 
 
+def _mesh_signature(mesh):
+    extra = mesh.fullpot_tuple()
+    if extra is not None:
+        extra = (*extra[:3], tuple(extra[3]))
+    return (*mesh.to_tuple(), extra)
+
+
 class EmbeddedPotential(Potential):
     """A native POTFIL_CLU and its mapping to an external host potential."""
 
@@ -114,12 +121,13 @@ class EmbeddedPotential(Potential):
             )
         alat = float(self.host.LATTICE.ALAT()) * Bohr
         errors = []
+        host_io = WriteIoData(self.host.atoms)
         try:
             rows = self.SITES.DATA()
             shifts = self.SHIFTS.DATA()
             for row, shift in zip(rows, shifts):
                 point = HostSite(
-                    int(row["IQ"]) - 1,
+                    host_io.site_number_to_index(int(row["IQ"])),
                     tuple(int(row[f"N5VEC{i}"]) for i in range(1, 6)),
                 ).position(self.host)
                 point += np.array([shift["DQX"], shift["DQY"], shift["DQZ"]]) * alat
@@ -230,21 +238,12 @@ class EmbeddedPotential(Potential):
             if host_types is None or host_mesh_data is None:
                 raise ValueError("Writing radial cluster data requires host TYPES and MESH INFORMATION")
             host_type_count = len(host_types)
-            # Only match ordinary host meshes. FULLPOT host meshes may have
-            # different radial panel information not present in DATA().
-            host_mesh_fullpot = host.MESH_INFORMATION.FULLPOT()
-            mesh_lookup = {} if host_mesh_fullpot is not None else {
-                tuple(row[name] for name in ("R(1)", "DX", "JRMT", "RMT", "JRWS", "RWS")) + (None,): i
-                for i, row in enumerate(host_mesh_data, 1)
+            mesh_lookup = {
+                _mesh_signature(mesh): number
+                for number, mesh in host.MESH_INFORMATION.read_meshes().items()
             }
             for mesh in write_io_data.meshes.iter_unique():
-                # Distinguish independent FULLPOT meshes even when their
-                # spherical part is numerically identical.
-                extra = mesh.fullpot_tuple()
-                extra = None if extra is None else (
-                    extra[0], extra[1], extra[2], tuple(extra[3])
-                )
-                signature = tuple(mesh.to_tuple()) + (extra,)
+                signature = _mesh_signature(mesh)
                 number = mesh_lookup.get(signature)
                 if number is None:
                     number = len(host_mesh_data) + len(cluster_meshes) + 1
@@ -308,21 +307,23 @@ class EmbeddedPotential(Potential):
         mag_rows = []
         occ_rows = []
         host_occupations = host.OCCUPATION.DATA()
+        host_io = WriteIoData(reference)
         for i, (site, row) in enumerate(zip(atoms.sites, rows), 1):
             original = int(row[0])
             if not 0 <= original < len(reference):
                 raise ValueError(f"Host-site index {original} is invalid")
+            native_index = host_io.site_index_to_number(original) - 1
             if host.LATTICE.SYSDIM() == "2D":
                 n_left = int(host.LATTICE.NQ_L())
                 n_right = int(host.LATTICE.NQ_R())
-                if original < n_left or original >= len(reference) - n_right:
+                if native_index < n_left or native_index >= len(reference) - n_right:
                     raise ValueError("CLUPOT cannot embed a site in the semi-infinite bulk")
             x, y, z = atoms.positions[i - 1] / alat
-            site_rows.append((*map(int, row[1:6]), original + 1, x, y, z))
+            site_rows.append((*map(int, row[1:6]), native_index + 1, x, y, z))
             shift_rows.append(tuple(site.embedding.displacement / alat))
             theta, phi = site.magnetisation
             mag_rows.append((len(reference) + i, float(theta), float(phi)))
-            mesh = mesh_ids[site.mesh] if with_radial else int(host_occupations[original]["IMQ"])
+            mesh = mesh_ids[site.mesh] if with_radial else int(host_occupations[native_index]["IMQ"])
             components = tuple((types[t], float(fraction)) for t, fraction in site.occupation.items())
             occ_rows.append((mesh, len(components), components))
 
@@ -335,25 +336,7 @@ class EmbeddedPotential(Potential):
         self.MAGNETISATION_DIRECTION.DATA = mag_rows
         self.TYPES._set_from_atoms(atoms, write_io_data)
 
-        self.MESH_INFORMATION.DATA = None
-        self.MESH_INFORMATION.FULLPOT = None
-        if with_radial:
-            if cluster_meshes:
-                self.MESH_INFORMATION.DATA = [
-                    (number, *mesh.to_tuple())
-                    for number, mesh in cluster_meshes
-                ]
-                fullpot_meshes = [
-                    (number, mesh.fullpot_tuple())
-                    for number, mesh in cluster_meshes if mesh.fullpot is not None
-                ]
-                if fullpot_meshes:
-                    if len(fullpot_meshes) != len(cluster_meshes):
-                        raise ValueError("Mixed FULLPOT/ordinary cluster mesh definitions")
-                    self.MESH_INFORMATION.FULLPOT = [
-                        (number, values[0], values[1], values[2], values[3])
-                        for number, values in fullpot_meshes
-                    ]
+        self.MESH_INFORMATION.write_meshes(cluster_meshes, cluster=True)
         # The block conversion is identical to POTFIL; only numbering differs.
         from .definitions.sections.orbital import orbital_section
         orbital = orbital_section(self.SCF_INFO, cluster=True)
@@ -372,7 +355,7 @@ class EmbeddedPotential(Potential):
         records use the native global host-plus-cluster numbering; occupation
         TYPE references are local ITCLU values.
         """
-        from ..sprkkr.radial_meshes import ExponentialMesh, Mesh
+        from ..sprkkr.radial_meshes import Mesh
         from ..sprkkr.sprkkr_atoms import SPRKKRAtoms
 
         if host is None:
@@ -400,31 +383,11 @@ class EmbeddedPotential(Potential):
 
         # Collect all meshes by their *native global* identifiers. A cluster
         # can reuse a host mesh, or define a new one in MESH INFORMATION.
-        meshes = {}
-        host_mesh_data = host.MESH_INFORMATION.DATA()
-        if host_mesh_data is not None:
-            for number, row in enumerate(host_mesh_data, 1):
-                meshes[number] = ExponentialMesh(
-                    *(row[name] for name in ("R(1)", "DX", "JRMT", "RMT", "JRWS", "RWS"))
-                )
-        if self.MESH_INFORMATION.DATA() is not None:
-            for row in self.MESH_INFORMATION.DATA():
-                index = int(row["IM"])
-                if index in meshes:
-                    raise ValueError(f"Cluster mesh {index} conflicts with a host mesh")
-                meshes[index] = ExponentialMesh(
-                    *(row[name] for name in ("R(1)", "DX", "JRMT", "RMT", "JRWS", "RWS"))
-                )
-            fullpot = self.MESH_INFORMATION.FULLPOT()
-            if fullpot is not None:
-                for row in fullpot:
-                    index = int(row["IM"])
-                    if index not in meshes:
-                        raise ValueError(f"FULLPOT refers to unknown mesh {index}")
-                    meshes[index].set_fullpot((
-                        int(row["JRNS1"]), int(row["JRCRI"]),
-                        int(row["NPAN"]), row["JRCUT"],
-                    ))
+        meshes = host.MESH_INFORMATION.read_meshes()
+        cluster_meshes = self.MESH_INFORMATION.read_meshes(cluster=True)
+        if meshes.keys() & cluster_meshes.keys():
+            raise ValueError("Cluster mesh conflicts with a host mesh")
+        meshes.update(cluster_meshes)
 
         # These sections use global TYPE = NTHOST + ITCLU, unlike the local
         # ITCLU indices used by the OCCUPATION table.
@@ -443,10 +406,12 @@ class EmbeddedPotential(Potential):
         # remesh (copy/interpolate) the radial data before we assign the
         # correct cluster mesh.
         entries = []
+        host_io = WriteIoData(reference)
         for row, occ in zip(site_rows, occ_rows):
-            original = int(row["IQ"]) - 1
-            if not 0 <= original < len(reference):
-                raise ValueError(f"Invalid host-site index {original + 1}")
+            number = int(row["IQ"])
+            if not 1 <= number <= len(reference):
+                raise ValueError(f"Invalid host-site index {number}")
+            original = host_io.site_number_to_index(number)
             indices = tuple(int(row[f"N5VEC{i}"]) for i in range(1, 6))
             components = occ["ITCLU CONC"]
             if not components:

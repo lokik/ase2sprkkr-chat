@@ -216,6 +216,9 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     native = native.replace("FQZ\n         1   0.0  0.0  0.0",
                             "FQZ\n         1   0.2  0.0  0.0")
     if fullpot:
+        # A FULLPOT host mesh with matching data is reused by CLUPOT.
+        host.MESH_INFORMATION.DATA = [(1e-6, 0.02, 2, 2.5, 3, 3.0)] * 6
+        host.MESH_INFORMATION.FULLPOT = [(1, 2, 1, [3])] * 6
         native = native.replace("FULLPOT   F", "FULLPOT   T")
         native = native.replace(
             "  7   0.000001   0.02       2       2.5      3      3.0",
@@ -256,9 +259,12 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
     saved = ClusterPotential.from_string(output.getvalue(), host=host)
     assert saved.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert saved.TYPES.DATA()[0]["TXT"] == "Fe"
-    assert saved.MESH_INFORMATION.DATA()[0]["IM"] == 7
-    assert saved.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 1
-    assert saved.OCCUPATION.DATA()[0]["IMQCLU"] == 7
+    assert saved.GLOBAL_SYSTEM_PARAMETER.NMCLU() == (0 if fullpot else 1)
+    assert saved.OCCUPATION.DATA()[0]["IMQCLU"] == (6 if fullpot else 7)
+    if fullpot:
+        assert saved.MESH_INFORMATION.DATA() is None
+    else:
+        assert saved.MESH_INFORMATION.DATA()[0]["IM"] == 7
     assert saved.POTENTIAL[0].TYPE() == saved.MOMENTS[0].TYPE() == 9
     restored = saved.to_atoms()
     restored_type = next(iter(restored.sites[0].occupation.items()))[0]
@@ -274,7 +280,8 @@ def test_iterating_radial_data_map_to_atomic_type_and_round_trip(fullpot):
         assert saved.SCF_INFO.FULLPOT()
         assert saved.POTENTIAL[0].FULLPOT().strip() == potential_payload
         assert saved.CHARGE[0].FULLPOT().strip() == charge_payload
-        assert saved.MESH_INFORMATION.FULLPOT() is not None
+        assert saved.MESH_INFORMATION.FULLPOT() is None
+        assert tuple(restored_type.mesh.fullpot.jrcut) == (3,)
         assert restored_type.potential.fullpot_data.strip() == potential_payload
         assert restored_type.charge.fullpot_data.strip() == charge_payload
 
