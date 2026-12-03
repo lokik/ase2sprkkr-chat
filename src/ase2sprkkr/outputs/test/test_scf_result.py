@@ -115,7 +115,7 @@ def test_new_task_continuation_is_independent_of_original_calculator(
     assert calculator.input_parameters.task_definition.name == "JXC"
 
 
-def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embedded_scf_result):
+def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embedded_scf_result, monkeypatch):
     """SCF output must not replace CLUPOT by the unchanged periodic host."""
     from ...potentials.cluster_potentials import ClusterPotential
     from ...sprkkr.calculator import SPRKKR
@@ -138,8 +138,17 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.start_potential_filename == str(start)
     assert result.potential_filename == str(converged)
     assert result.is_embedded
+    parsed = []
+    read = ClusterPotential.from_file
+
+    def remember(cls, *args, **kwargs):
+        potential = read(*args, **kwargs)
+        parsed.append(potential)
+        return potential
+
+    monkeypatch.setattr(ClusterPotential, "from_file", classmethod(remember))
     assert isinstance(result.start_potential, ClusterPotential)
-    assert isinstance(result.potential, ClusterPotential)
+    assert result.potential is parsed[-1]
     assert result.potential.host is result.start_potential.host
     assert result.start_potential.SCF_INFO.SCFSTATUS() == "START"
     assert result.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
@@ -291,7 +300,8 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
-    assert result.atoms.potential.SCF_INFO.SCFSTATUS() == expected
+    assert result.potential is selected.potential
+    assert result.atoms is selected and result.get_atoms(loader=loader) is selected
     if expected == "CONVERGED":
         assert selected is not cached_atoms
         assert selected.potential is not raw
@@ -338,9 +348,12 @@ def test_periodic_result_atoms_work_with_or_without_shared_loader(tmp_path):
     assert result.calculator.potential is result.potential
     assert result.calculator.atoms is standalone
     loader = ResultLoader()
-    cached = result.get_atoms(loader=loader)
+    assert result.get_atoms(loader=loader) is standalone
+    other = ScfResult(None, None, tmp_path)
+    other.files.add_file("converged", potential)
+    cached = other.get_atoms(loader=loader)
     assert str(cached.symbols) == str(standalone.symbols)
-    assert result.get_atoms(loader=loader) is cached
+    assert other.atoms is cached and other.get_atoms(loader=loader) is cached
 
 
 @pytest.mark.parametrize("changed", ("potential", "host", "host_before", "direct"))
@@ -370,19 +383,15 @@ def test_embedded_structure_requires_recorded_sources(embedded_scf_result, monke
             (host if changed == "host" else primary).write_text("changed")
             return SimpleNamespace()
 
-    def parse(filename, *, host, fingerprints):
+    def parse(cls, filename, **kwargs):
         if changed == "host_before":
             pytest.fail("Changed host was accepted")
-        assert fingerprints == (outputs[0].version.fingerprint, original.fingerprint)
+        assert Path(filename) == primary
         return Parsed()
 
-    loader = ResultLoader()
-    if changed == "direct":
-        from ...potentials.cluster_potentials import ClusterPotential
-        monkeypatch.setattr(ClusterPotential, "from_file", classmethod(lambda cls, *args, **kwargs: Parsed()))
-        loader = None
-    else:
-        monkeypatch.setattr(loader, "potential", parse)
+    from ...potentials.cluster_potentials import ClusterPotential
+    monkeypatch.setattr(ClusterPotential, "from_file", classmethod(parse))
+    loader = None if changed == "direct" else ResultLoader()
     with pytest.raises(OSError, match="Result file"):
         result.get_atoms(loader=loader)
     if changed == "host_before":
