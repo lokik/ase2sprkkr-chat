@@ -144,7 +144,7 @@ class SPRKKR(BaseCalculator):
     def potential(self) -> Potential:
         """Potential associated with the calculator, generated lazily from atoms."""
         if self._potential is None and self._atoms is not None:
-            return self._atoms.potential
+            return Potential.from_atoms(self._atoms)
         return self._potential
 
     @potential.setter
