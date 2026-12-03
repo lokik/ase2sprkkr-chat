@@ -269,24 +269,47 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     ("ARPES", 1, "P", "spc"), ("ARPES", 1, "S", "spc"),
     ("CLPES", 1, "P", "spc"), ("CLPES", 1, "S", "spc"),
     ("ARPES", 3, "S", "spc"), ("BAND", None, None, "band_spc"),
+    pytest.param("ARPES", 1, None, "spc", id="inferred-single"),
+    pytest.param("ARPES", 3, None, "spc", id="inferred-polarized"),
 ])
-def test_spectra_are_registered_during_import(tmp_path, task, npol, polarization, file_type):
-    parameters = _parameters(task)
-    if npol is not None:
+def test_spectra_are_registered_during_import(tmp_path, monkeypatch, task, npol, polarization, file_type):
+    inferred = task == "ARPES" and polarization is None
+    parameters = None if inferred else _parameters(task)
+    if parameters is not None and npol is not None:
         parameters.SPEC_PH.NPOL = npol
         parameters.SPEC_PH.POL_P = polarization
+    prefix = "Fe" if inferred else f"Fe_{task}"
     suffixes = ("_data_pol1.spc", "_data_pol2.spc") if npol == 3 else ("_data.spc",)
-    paths = tuple(tmp_path / (f"Fe_{task}" + suffix) for suffix in suffixes)
+    paths = tuple(tmp_path / (prefix + suffix) for suffix in suffixes)
     for path in paths:
         path.write_bytes(b"SPC result")
-    result = parameters.output_reader(directory=str(tmp_path)).create_result(None, None)
-    with pytest.warns(RuntimeWarning, match="Required output file is missing"):
-        result.complete(None, 0)
-        ResultLoader().associate_result(result)
+    if inferred:
+        output = tmp_path / "Fe_SPEC.out"
+        output.write_text("SPEC output")
+        cls = ArpesResult if npol == 3 else SpecResult
+        result = ResultLoader().associate_result(
+            cls(None, None, tmp_path, output_file=output, task_name=task))
+        assert {entry.local_path for entry in result.file_manifest.outputs.entries if entry.version} == {
+            str(output), *map(str, paths),
+        }
+        late = "Fe_data.spc" if npol == 3 else "Fe_data_pol2.spc"
+        (tmp_path / late).write_text("unrelated late spectrum")
+        monkeypatch.setattr("ase2sprkkr.outputs.result_options.read_plottable_file", lambda path, **kw: path)
+        assert result.spectra == tuple(map(str, paths))
+        assert result.spectra is result.spectra
+        monkeypatch.setattr("os.path.isfile", lambda *_: pytest.fail("Presentation must not discover spectra"))
+    else:
+        result = parameters.output_reader(directory=str(tmp_path)).create_result(None, None)
+        with pytest.warns(RuntimeWarning, match="Required output file is missing"):
+            result.complete(None, 0)
+            ResultLoader().associate_result(result)
     assert result.spc_filenames == tuple(map(str, paths))
     assert result.spc_filename == result.path_to("SPC") == str(paths[0])
     assert result.output_values["SPC"].file_type == file_type
-    for path in paths:
+    keys = ("SPC", "SPC_2") if npol == 3 else ("SPC",)
+    assert tuple(k for k in result.output_values if k.startswith("SPC")) == keys
+    for key, path in zip(keys, paths):
+        assert result.path_to(key) == result.output_values[key].path() == str(path)
         assert path.name not in result.files
         assert sum(x.path() == str(path) for x in result.files.items().values()) == 1
 
