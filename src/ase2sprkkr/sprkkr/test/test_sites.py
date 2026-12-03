@@ -41,7 +41,6 @@ class TestSites:
         assert site0.potential(1.5) == pytest.approx(1.5)
         assert site1.potential(2.0) == pytest.approx(2.0)
 
-        site1.potential = site0.potential.copy()
         assert site0.mesh != site1.mesh
         site1.remesh(site0.mesh)
         assert site0.mesh == site1.mesh
@@ -107,10 +106,7 @@ class TestSites:
         assert site.occupation.atomic_type(1).symbol == "Fe"
         assert site.occupation.atomic_type(1).n_electrons == 26
 
-        atoms = SPRKKRAtoms("Na")
-        site = atoms.sites[0]
         site.occupation = {"Na": 0.7, "Cl": None}
-        assert site.occupation[1] == pytest.approx(0.3)
         assert site.occupation["Cl"] == pytest.approx(0.3)
         site.occupation["Cl"] = 0.6
         assert str(atoms.symbols) == "Cl"

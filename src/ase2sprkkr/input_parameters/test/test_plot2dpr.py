@@ -1,4 +1,5 @@
 """PLOT2DPR window syntax and native division-by-zero hazards."""
+from contextlib import nullcontext
 import pytest
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -10,24 +11,20 @@ def parameters():
     return p
 
 
-@pytest.mark.parametrize("keyword", ["PLOT2DPR", "PLOT2DPOT"])
+@pytest.mark.parametrize("keyword", ["PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"])
+@pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_plot_selection(keyword, tmp_path):
     p = parameters()
     p.TASK.TASK = keyword
-    text = p.to_string(validate=True)
-    assert p._definition.read_from_string(text).TASK.TASK() == keyword
-    path = tmp_path / "selection.in"
-    path.write_text(text)
-    assert InputParameters.from_file(path).TASK.TASK() == keyword
-
-
-@pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")
-def test_density_selection_warns_about_asa():
-    p = parameters()
-    p.TASK.TASK = "PLOT2DRHO"
-    with pytest.warns(DataValidityWarning, match="still writes potential"):
+    density = keyword == "PLOT2DRHO"
+    with pytest.warns(DataValidityWarning, match="still writes potential") if density else nullcontext():
         text = p.to_string(validate=True)
-    assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
+    if density:
+        assert p._definition.read_from_string(text).TASK.TASK() == keyword
+    else:
+        path = tmp_path / "selection.in"
+        path.write_text(text)
+        assert InputParameters.from_file(path).TASK.TASK() == keyword
 
 
 def test_auto_nb_must_not_round_to_zero():

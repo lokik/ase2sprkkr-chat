@@ -19,8 +19,9 @@ from ..grammar import generate_grammar
 def test_keyword_trim_before_case_conversion(transform, value, expected):
     keyword = gt.Keyword(expected, transform=transform, trim=True)
     for restored in (keyword, pickle.loads(pickle.dumps(keyword))):
-        assert restored.convert(value) == expected
-        assert restored.validate(restored.convert(value))
+        converted = restored.convert(value)
+        assert converted == expected
+        assert restored.validate(converted)
         assert restored.parse("'" + value + "'") == expected
     untrimmed = gt.Keyword(expected, transform=transform)
     with pytest.raises(ValueError):

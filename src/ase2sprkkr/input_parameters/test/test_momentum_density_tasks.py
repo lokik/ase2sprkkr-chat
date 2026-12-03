@@ -42,6 +42,10 @@ def test_defaults_and_discovery(p, tmp_path):
     assert q.TASK.PNVEC().tolist() == [0., 0., 1.]
     assert q.TAU.TAUPATH() == "cache"
     assert q.CONTROL.NONMAG()
+    # The alternative native basis is a transverse pair with no PNVEC.
+    q.TASK.PNVEC.clear()
+    q.TASK.PPVEC2.set([0., 1., 0.])
+    q.validate("save")
 
 
 def test_default_zero_warning(p):
@@ -49,12 +53,6 @@ def test_default_zero_warning(p):
     with pytest.warns(DataValidityWarning, match="one point"):
         p.validate("save")
 
-
-
-def test_transverse_pair(p):
-    p.TASK.PPVEC1.set([1.,0.,0.])
-    p.TASK.PPVEC2.set([0.,1.,0.])
-    p.validate("save")
 
 
 def test_shifted_grid(p):
