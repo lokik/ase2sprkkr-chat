@@ -21,8 +21,15 @@ class ScfInfoSection(PotentialSection):
         state.update(self.as_dict(only_changed=False, copy=True))
 
     def _set_from_atoms(self, atoms, write_io_data):
-        state = atoms.sprkkr_scf
-        self.set({name: state[name] for name in self.items() if name in state})
+        self.set_from_state(atoms.sprkkr_scf)
+
+    def set_from_state(self, state, *, defaults=None):
+        values = dict.fromkeys(self.items())
+        if defaults:
+            values.update(defaults)
+        values.update({name: value for name, value in state.items()
+                       if name not in ("IREL", "NSPIN")})
+        self.set(values, unknown="add")
 
 
 def scf_info_members(*, cluster=False):
