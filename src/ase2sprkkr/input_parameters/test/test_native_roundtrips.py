@@ -19,8 +19,9 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
     ("AIPES", {"ENERGY.EWORK_EV": 5., "SPEC_PH.EPHOT": 1253.6}),
     ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
     ("T1", {"ENERGY.ImE": .01}),
-    ("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
-                  "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1}),
+    pytest.param("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
+                             "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1},
+                 marks=pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")),
     ("CLXPS", {"ANGRES": True, "ANGQ0": [0., 0.], "ANGE0": [90., 0.],
                "ANGK0": [45., 0.], "CL": "4F", "ENERGY.NE": 18}),
     ("EKREL", {"NKDIR": 1, "KA1": [0., 0., 0.], "KE1": [1., 0., 0.]}),
@@ -75,33 +76,40 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         if not split:
             assert "\tRDTAU\n" in defaults
         assert "EMAX=" not in defaults and "ImE=0.01" in defaults
-    p.set(values)
-    if momentum:
-        text = p.to_string()
-        path = tmp_path / "momentum.in"
-        path.write_text(text)
-        parsed = InputParameters.from_file(path)
-        assert parsed.task_name == task and parsed.TASK.TASK() == task
-        assert parsed.task_definition.mpi and parsed.TASK.NPMAX() == 250
-        assert pickle.loads(pickle.dumps(parsed)).to_string() == text
-    elif task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
-        path = tmp_path / "options.in"
-        if task == "PLOT2DPR":
+    path = tmp_path / "options.in"
+    if task == "PLOT2DPR":
+        p.TASK.TASK = "PLOT2DPOT"
+        path.write_text(p.to_string(validate=True))
+        assert InputParameters.from_file(path).TASK.TASK() == "PLOT2DPOT"
+        p.TASK.TASK = "PLOT2DRHO"
+        with pytest.warns(DataValidityWarning, match="still writes potential"):
             text = p.to_string(validate=True)
-            path.write_text(text)
-        else:
-            p.save_to_file(path, atoms=False)
+        assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
+        p.TASK.TASK = "PLOT2DPR"
+    p.set(values)
+    strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
+                      "FSCAT", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
+                      "STONER", "MEPLOT", "MECHECK", "WFPLOT")
+    if task in ("TORQUE", "XAS", "XES", "XRS"):
+        p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
         assert parsed.task_name == task
     else:
-        strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
-                          "FSCAT", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
-                          "STONER", "MEPLOT", "MECHECK", "WFPLOT")
         text = p.to_string(validate=True) if strict else p.to_string()
-        parsed = p._definition.read_from_string(text)
-    if task in ("AES", "APS", "NRAES", "PLOT2DPR"):
+        if momentum or task == "PLOT2DPR":
+            path.write_text(text)
+            parsed = InputParameters.from_file(path)
+            assert parsed.task_name == task
+        else:
+            parsed = p._definition.read_from_string(text)
+    if momentum:
+        assert parsed.TASK.TASK() == task
+        assert parsed.task_definition.mpi and parsed.TASK.NPMAX() == 250
+        assert pickle.loads(pickle.dumps(parsed)).to_string() == text
+    if task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
+                "CLXPS", "EKREL", "VBPES", "MECHECK"):
         assert parsed.to_string() == text
-    else:
+    if task not in ("AES", "APS", "NRAES", "PLOT2DPR"):
         checked = {
             "OPTABS": ("TASK.NEB", "TASK.FRAMEGAM"),
             "SIGMA": ("ENERGY.NE", "TASK.SIGSPROJ", "TASK.FRAMEGAM", "TASK.SP_NO_ALPHA"),
@@ -112,7 +120,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     if task in ("FSCAT", "PSHIFT", "SOCPAR"):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
-        assert parsed.to_string() == text
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
             parsed.ENERGY.set({"GRID": [5, 3], "NE": [20, 30], "SPLITSS": True, "ImE": .01})
             with pytest.warns(DataValidityWarning) as records:
@@ -161,8 +168,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=1" in text
-    if task in ("CLXPS", "EKREL", "VBPES", "MECHECK"):
-        assert parsed.to_string() == text
     if task == "CLXPS":
         assert "ANGQ0=" in text and "ANGK0=" in text
     if task == "EKREL":

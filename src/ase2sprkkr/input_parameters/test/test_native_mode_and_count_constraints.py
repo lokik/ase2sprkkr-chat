@@ -314,10 +314,17 @@ def test_native_save_diagnostic(task, section, option, value, message):
                                *(("NMEFORM",v,"overwrites") for v in (1,2,3))]),
     pytest.param("MECHECK","ENERGY","NE",10,"ENERGY does not select",
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
+    ("XAS", None, None, {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
+    ("T1", None, None, {"ENERGY.GRID": 1, "ENERGY.NE": 20}, "overwritten"),
+    ("VBPES", None, None, {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
+    ("PSHIFT", None, None, {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
 ])
 def test_native_save_warning(task, section, option, value, message):
     p = _parameters(task)
-    p[section][option].set(value)
+    if section is None:
+        p.set(value)
+    else:
+        p[section][option].set(value)
     with pytest.warns(DataValidityWarning, match=message):
         p.validate("save")
 
@@ -335,20 +342,6 @@ def test_native_accepted_options(task, values):
     p = _parameters(task)
     p.set(values)
     p.validate("save")
-
-
-@pytest.mark.parametrize("task, values, message", [
-    ("XAS", {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
-    ("T1", {"ENERGY.GRID": 1, "ENERGY.NE": 20}, "overwritten"),
-    ("VBPES", {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
-    ("PSHIFT", {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
-])
-def test_native_option_combination_warning(task, values, message):
-    p = _parameters(task)
-    p.set(values)
-    with pytest.warns(DataValidityWarning, match=message):
-        p.validate("save")
-
 
 
 @pytest.mark.parametrize("task,values,message", [
