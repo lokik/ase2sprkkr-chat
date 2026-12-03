@@ -9,6 +9,7 @@ import os
 import stat
 
 from kkrunner.files import FileManifest, FileSpec, FileVersion, FileVersionCaptureError
+from kkrunner.files.paths import FileReference, normalized_local_path
 
 if TYPE_CHECKING:
     from .task_result import TaskResult
@@ -39,7 +40,7 @@ def manifest_file_version(files, path, *, original_input=False) -> FileVersion |
     """Select a recorded identity by pathname and role without filesystem I/O."""
     if files is None or files.outputs.captured_at is None:
         return None
-    path = os.path.abspath(os.fspath(path))
+    path = normalized_local_path(path)
     return next((entry.version for entry in files.versioned_entries(original_input=original_input)
                  if entry.local_path == path), None)
 
@@ -105,15 +106,13 @@ def _result_task(result):
 
 def match_result_declarations(directory, declarations, paths):
     """Match scientific metadata to already selected paths, without discovery."""
-    from kkrunner.files.paths import FileReference
-
     # Manifest paths are already absolute and normalized. Preserve their order
     # and lexical spelling, including on case-insensitive filesystems.
     paths = {os.fspath(path): path for path in paths}
     for declaration in declarations:
         if not declaration.collect:
             continue
-        declared = os.path.abspath(directory / Path(declaration.pathname).expanduser())
+        declared = normalized_local_path(declaration.pathname, directory)
         if declaration.kind == "file":
             if declared in paths:
                 yield paths[declared], declaration
@@ -159,7 +158,7 @@ def register_declared_result_files(result, declarations, manifest):
             # Preserve a more specific type supplied by the native parser.
             if file_type and (current := option.file_type) != file_type and (
                     not current or current == path.suffix[1:].lower()):
-                result.files.set_file_type(option.name, file_type)
+                option.file_type = file_type
             option.scientific |= declaration.scientific
             continue
         key = declaration.result_name or path.name
@@ -176,12 +175,7 @@ def register_declared_result_files(result, declarations, manifest):
 
 def import_declarations(result, parameters, declarations):
     """Translate scientific roles into KKRunner declarations, without filesystem I/O."""
-    from kkrunner.files.paths import FileReference
-
-    directory = Path(result.directory).expanduser().absolute()
-
-    def absolute(value):
-        return os.path.abspath(directory / Path(os.fspath(value)).expanduser())
+    directory = normalized_local_path(result.directory)
 
     output = os.fspath(result.output_file) if result.output_file is not None else None
     from ..input_parameters.task_file import as_file_spec
@@ -190,7 +184,7 @@ def import_declarations(result, parameters, declarations):
     # KKRunner still owns duplicate and role validation.
     def file_spec(declaration):
         spec = as_file_spec(declaration)
-        path = absolute(spec.pathname)
+        path = normalized_local_path(spec.pathname, directory)
         return spec if path == spec.pathname else replace(spec, pathname=path)
 
     specs = {role: list(map(file_spec, declarations.get(role, ())))
@@ -209,12 +203,12 @@ def import_declarations(result, parameters, declarations):
 
     if parameters is not None:
         if potential := parameters.CONTROL.POTFIL():
-            add_reference(absolute(potential), "input", explicit=True)
+            add_reference(normalized_local_path(potential, directory), "input", explicit=True)
     else:
         task = _result_task(result)
         if task is not None and task.infer_output_files is not None:
             for filename in task.infer_output_files(result):
-                add_reference(absolute(filename), "output", optional=True)
+                add_reference(normalized_local_path(filename, directory), "output", optional=True)
 
     primary = None if result.input_file is None else os.fspath(result.input_file)
     input_roles = {"input", "potential", "start_potential", "cluster_potential"}
