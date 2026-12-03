@@ -82,3 +82,37 @@ def test_fullpot_payload_survives_equivalent_mesh_copy_and_refuses_remesh(shallo
             radial.copy(different, shallow=shallow)
         assert radial.mesh is mesh
         assert radial.fullpot_data == payload
+
+
+@pytest.mark.parametrize("shallow", [False, True])
+def test_atomic_type_radial_fields_share_mesh_and_copy_policy(shallow):
+    from ase2sprkkr.sprkkr.atomic_types import AtomicType
+    from ase2sprkkr.sprkkr.radial_meshes import ExponentialMesh
+
+    mesh = ExponentialMesh(1e-6, 0.02, 2, 1.0, 4, 1.5)
+    atomic_type = AtomicType("Fe_3", mesh=mesh)
+    atomic_type.potential = np.ones((2, 4))
+    atomic_type.charge = np.ones((2, 4))
+    atomic_type.vector_potential = np.arange(8.).reshape(2, 4)
+    atomic_type.breit_potential = np.arange(24.).reshape(3, 2, 4)
+    atomic_type.lopt = 2
+    assert atomic_type.symbol == "Fe" and atomic_type.to_tuple()[0] == "Fe_3"
+
+    target = mesh.copy()
+    clone = atomic_type.copy(target, shallow=shallow)
+    assert clone.lopt == 2 and clone.label == "Fe_3"
+    for name in ("potential", "charge", "vector_potential", "breit_potential"):
+        source, copied = getattr(atomic_type, name), getattr(clone, name)
+        assert copied.mesh is target
+        assert np.shares_memory(source.raw_value, copied.raw_value) == shallow
+        np.testing.assert_allclose(copied(target.coors), source.raw_value)
+
+    target = ExponentialMesh(1e-6, 0.015, 2, 1.0, 5, 1.5)
+    expected = clone.breit_potential(target.coors)
+    clone.mesh = target
+    assert clone.breit_potential.mesh is target
+    np.testing.assert_allclose(clone.breit_potential(target.coors), expected)
+    clone.reset()
+    assert all(getattr(clone, name) is None for name in
+               ("potential", "charge", "vector_potential", "breit_potential", "lopt"))
+    assert atomic_type.breit_potential is not None
