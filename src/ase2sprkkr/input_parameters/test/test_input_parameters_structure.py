@@ -105,7 +105,8 @@ def generate_grammar_context():
 @pytest.mark.parametrize("remove_replaced", [False, True])
 def test_copy_skips_discarded_members(monkeypatch, remove_replaced):
     section = cd.InputSectionDefinition(
-        "CONTROL", [V("KEPT", 1), V("REPLACED", 2), V("LAST", 3), V("REMOVED", 4)]
+        "CONTROL", [V("KEPT", 1, experimental=True), V("REPLACED", 2),
+                    V("LAST", 3), V("REMOVED", 4)], experimental=True,
     )
 
     def discarded_copy(**kwargs):
@@ -120,6 +121,11 @@ def test_copy_skips_discarded_members(monkeypatch, remove_replaced):
     expected = ["KEPT", "LAST", "REPLACED", "NEW"] if remove_replaced else ["KEPT", "REPLACED", "LAST", "NEW"]
     assert list(copied.names()) == expected
     assert copied["KEPT"] is not section["KEPT"]
+    assert copied.experimental is section.experimental is True
+    assert copied["KEPT"].experimental is section["KEPT"].experimental is True
+    assert copied["LAST"].experimental is False
+    assert "experimental" in section.data_description()
+    assert "experimental" in section["KEPT"].data_description()
     assert copied["REPLACED"] is replacement
     copied["KEPT"].default_value = 7
     assert section["KEPT"].default_value == 1

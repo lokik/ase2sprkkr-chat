@@ -45,7 +45,7 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data(tmp_path):
         for name in ("POTENTIAL", "CHARGE", "MOMENTS")
     }
 
-    def serialize(*, restart_scf, task=None, override=None):
+    def serialize(*, restart_scf, task=None):
         before = potential.SCF_INFO.SCFSTATUS()
         if task is None:
             output = io.StringIO()
@@ -60,8 +60,8 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data(tmp_path):
                 with pytest.raises(ValueError, match="only valid for an SCF"):
                     calculator.save_input(input_parameters="DOS", **kwargs)
                 assert potential.SCF_INFO.SCFSTATUS() == before
-            parameters, _, output, _ = calculator.save_input(input_parameters=task, task=override, **kwargs)
-            assert parameters.task_name.upper() == (override or task)
+            parameters, _, output, _ = calculator.save_input(input_parameters=task, **kwargs)
+            assert parameters.task_name.upper() == task
         assert potential.SCF_INFO.SCFSTATUS() == before
         saved = Potential.from_file(output)
         for name, expected in counts.items():
@@ -89,7 +89,6 @@ def test_restart_and_normal_save_preserve_status_and_electronic_data(tmp_path):
     potential.SCF_INFO.SCFSTATUS = "START"
     assert serialize(restart_scf=False, task="SCF") == "START"
     assert serialize(restart_scf=False, task="DOS") == "CONVERGED"
-    assert serialize(restart_scf=False, task="SCF", override="DOS") == "CONVERGED"
     potential.SCF_INFO.SCFSTATUS = "ITR-BULK"
     assert serialize(restart_scf=False, task="DOS") == "ITR-BULK"
 

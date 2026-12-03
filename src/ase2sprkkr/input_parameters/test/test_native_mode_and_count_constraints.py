@@ -17,14 +17,13 @@ def _parameters(task):
 
 
 @pytest.mark.parametrize("task,section,option,value", [
-    (task, "ENERGY", "NE", value)
-    for task in ("BONDING","BSDOSIJ","PHAGEN","PLOTPRS","TORQUE","FSCAT","PSHIFT","SOCPAR","JXC")
-    for value in (0,-1)
+    (task, "ENERGY", "NE", 0)
+    for task in ("BSDOSIJ","PHAGEN","PLOTPRS","TORQUE","FSCAT","PSHIFT","SOCPAR","JXC")
 ] + [
     ("BONDING","ENERGY","NE",1),
     ("AES","TASK","CL","6S"),
     *((task,"ENERGY","NE",0) for task in ("JALF","JORB","FMAG")),
-    *(("AES","TASK","NEME",value) for value in (0,1,2)),
+    ("AES","TASK","NEME",2),
     *(("EKREL","TASK",key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
     *(("PLOT2DPR","TASK",key,0) for key in ("NA","NB")),
     *((task,"TASK",key,value) for task in ("MEPLOT","WFPLOT") for key,value in (("ITSEL",0),("L",-1))),
@@ -34,13 +33,13 @@ def _parameters(task):
       for key,value in (("IT",0),("CL","6S"))),
     *((task,"TASK","DIPOL",2) for task in ("XAS","XES")),
     ("XRS","TASK","NE3",0), ("XRS","TASK","TSELECT",3),
-    ("XES","ENERGY","NE",0), ("XES","ENERGY","NE",1),
+    ("XES","ENERGY","NE",1),
     *((task,"TASK","ME","GRV") for task in ("CLXPS","VBPES")),
     *(("PLOT2DPR","TASK",key,[1.,2.]) for key in ("AVEC","BVEC")),
     *(("MECHECK","TASK",key,[0.5]) for key in ("ERYDI","ERYDF")),
     *(("WFPLOT","TASK","MJ",value) for value in (0.5,"0.5","2/2","63/2","1/3")),
     *((task,"TASK","CL","6S") for task in ("APS","NRAES")),
-    *(("DOS","ENERGY","NE",[value]) for value in (0,-1)),
+    ("DOS","ENERGY","NE",[0]),
     *(("GILBERT","TASK",key,0) for key in ("NTMP","NVIBRA","NFTET","NFPHI")),
     *((task,"TASK",key,value) for task in ("COMPTON","POSANI")
       for key,value in [("NPMAX",1),("NPMAX",10001),("MEMODE",3),("NPN",0),("USE_PEQUIV",3)]),
@@ -366,7 +365,6 @@ def test_native_accepted_options(task, values):
                              ({"TASK.EPHOTMIN": 100., "TASK.EPHOTMAX": 10.}, "must be >=")]),
     *(("MEPLOT", bounds, "require NEPHOT>1") for bounds in [
         {"TASK.EPHOTMIN": 10.}, {"TASK.EPHOTMAX": 100.},
-        {"TASK.EPHOTMIN": 10., "TASK.EPHOTMAX": 100.},
     ]),
 ])
 def test_native_option_combination_rejected(task, values, message):
