@@ -85,19 +85,14 @@ def test_bsf_arithmetic_preserves_source_and_checks_energy_grid(bsf_result):
     file = bsf_result
     original = file.RAW_DATA().copy()
 
-    scaled = 2 * file
-    np.testing.assert_allclose(scaled.RAW_DATA(), original * 2)
-    np.testing.assert_array_equal(file.RAW_DATA(), original)
-
-    repeated = file + file
-    np.testing.assert_allclose(repeated.RAW_DATA(), original * 2)
-    np.testing.assert_array_equal(file.RAW_DATA(), original)
+    for operation in (lambda: 2 * file, lambda: file + file):
+        np.testing.assert_allclose(operation().RAW_DATA(), original * 2)
+        np.testing.assert_array_equal(file.RAW_DATA(), original)
 
     shifted = file.copy(copy_values=True)
-    before = shifted.E().copy()
-    shifted["EMIN"].set(file.EMIN() + 0.01)
-    assert shifted.E[0] != before[0]
-    assert not shifted.E.is_set()
+    before = shifted.E()
+    shifted.EMIN.set(file.EMIN() + 0.01)
+    assert shifted.E[0] != before[0] and not shifted.E.is_set()
     np.testing.assert_array_equal(file.E(), before)
     with pytest.raises(ValueError, match="BSF E grids"):
         file * shifted
