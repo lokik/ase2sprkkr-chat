@@ -22,7 +22,7 @@ def spectrum(mode="energy", np_=1):
                 else:
                     rows.append([.5 + jt, -1. + .5*jp, 1+jt+3*jp, 1., 2., -.333, 3.])
     return definition.read_from_dict({
-        "NT": nt, "NP": np_, "NE": ne, "RAW_DATA": np.asarray(rows, float),
+        "KEYWORD": "ARPES", "NT": nt, "NP": np_, "NE": ne, "RAW_DATA": np.asarray(rows, float),
         "COMMENT": "synthetic native spectrum", "TITLE": "SPR-KKR ARPES example",
         "SYSTEM": "Test material", "NQ_EFF": 2, "NT_EFF": 1,
         "IREL": 3, "EFERMI": .47291, "INFO": "FP-SPR-KKR",
