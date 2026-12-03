@@ -9,8 +9,7 @@ from ....common.grammar_types import DefKeyword, Array, line_string
 
 
 class ScfInfoSection(PotentialSection):
-    """This section retrieves the atomic positions and
-    it creates (during reading) the ASE Atoms object"""
+    """Native serialization of the structure's global SCF information."""
 
     def _depends_on(self):
         return ["SITES"]
@@ -38,8 +37,9 @@ def scf_info_members(*, cluster=False):
          ))),
         V("FULLPOT", False),
     ]
-    if cluster:
-        fields.append(V("SPHERCELL", False, is_optional=True))
+    fields.append(V("SPHERCELL", False, is_optional=True))
+    if not cluster:
+        fields.append(V("FINNUC", False, is_optional=True))
     fields.extend([
         V("BREITINT", False),
         V("NONMAG" if cluster else ("NONMAG", "NOMAG"), False),
