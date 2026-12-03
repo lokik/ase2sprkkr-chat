@@ -200,22 +200,11 @@ class DosResult(TaskResult):
     @cached_property
     def dos(self):
         """The computed density of states."""
-        return self._dos_file.parsed_file()
-
-    @cached_property
-    def _dos_file(self):
         try:
-            return self.files.set_file_type("DOS", "dos")
+            option = self.files["DOS"]
         except KeyError as exc:
             raise FileNotFoundError("DOS result file is not listed in the SPR-KKR output.") from exc
-
-    @property
-    def output_values(self):
-        # The file may be absent in an incomplete or imported calculation.
-        # Do not hide the whole result summary when the DOS file is missing.
-        if "DOS" in self.files:
-            self._dos_file
-        return super().output_values
+        return option.parsed_file()
 
 
 class DosOutputReader(KkrOutputReader):

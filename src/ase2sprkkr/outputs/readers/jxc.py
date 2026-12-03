@@ -74,14 +74,6 @@ class JxcResult(TaskResult):
         """Exchange couplings."""
         return self.output_values["jxc"].parsed_file()
 
-    @property
-    def output_values(self):
-        files = {"jxc": "Exchange couplings", "dij": "Exchange tensors", "dmi": "Dzyaloshinski-Moriya vectors"}
-        for key in files:
-            if key in self.files:
-                self.files.set_file_type(key, "jxc")
-        return super().output_values
-
     def write_uppasd_files(
         self,
         directory=None,
