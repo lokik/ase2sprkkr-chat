@@ -273,6 +273,7 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     assert ip.TASK.NK1() == 211
     assert ip.CONTROL.POTFIL() == "keep.pot"
 
+    ek = InputParameters.for_task("BSFEK")
     ek.ENERGY.NE.set([3])
     ek.CONTROL.POTFIL.set("keep.pot")
     before = ek.requested_task_name
