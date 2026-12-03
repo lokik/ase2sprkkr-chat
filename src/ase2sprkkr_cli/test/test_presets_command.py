@@ -28,21 +28,22 @@ def _run_args(*argv):
     return args
 
 
-@pytest.mark.parametrize("task, name, scope, owner, mesh", [
-    ("DOS", "dos.my_mesh", "input_parameters", "dos", 417),
-    ("BSFKK", "task:bsfkk.fermi", "task", "bsfkk", 1),
-])
-def test_preset_cli_roundtrip(tmp_path, capsys, task, name, scope, owner, mesh):
-    source = InputParameters.for_task(task)
-    source.ENERGY.NE.set([mesh])
-    input_file = tmp_path / "source.inp"
-    source.save_to_file(input_file, validate=False)
-    bare = name.split(".")[-1]
+@pytest.mark.parametrize("task_scoped", [False, True])
+def test_preset_cli_lifecycle_and_run_option_precedence(tmp_path, monkeypatch, capsys, task_scoped):
+    import ase2sprkkr as package
+
+    task, mesh = ("BSFKK", 1) if task_scoped else ("DOS", 415)
+    scope, owner, bare = ("task", "bsfkk", "fermi") if task_scoped else ("input_parameters", "dos", "fine")
+    name = f"task:{owner}.{bare}" if task_scoped else f"{owner}.{bare}"
     qualified = f"{scope}:{owner}.{bare}"
+    preset = InputParameters.for_task(task)
+    preset.ENERGY.NE.set([mesh])
+    input_file = tmp_path / "source.inp"
+    preset.save_to_file(input_file, validate=False)
     destination = tmp_path / "presets" / scope / owner / f"{bare}.yaml"
     presets.run(_args("create", name, str(input_file)), None)
     assert destination.is_file()
-    if task == "BSFKK":
+    if task_scoped:
         presets.run(_args("list", "input_parameters:bsf"), None)
         assert qualified in capsys.readouterr().out
         presets.run(_args("list", "task:bsfek"), None)
@@ -54,17 +55,6 @@ def test_preset_cli_roundtrip(tmp_path, capsys, task, name, scope, owner, mesh):
     assert qualified in capsys.readouterr().out
     presets.run(_args("show", bare), None)
     assert str(mesh) in capsys.readouterr().out
-    presets.run(_args("delete", name), None)
-    assert not destination.exists()
-
-
-@pytest.mark.parametrize("task_scoped", [False, True])
-def test_run_preset_is_passed_before_cli_options(tmp_path, monkeypatch, task_scoped):
-    import ase2sprkkr as package
-
-    preset = InputParameters.for_task("BSFKK" if task_scoped else "DOS")
-    preset.ENERGY.NE.set([1] if task_scoped else 415)
-    preset.save_preset("task:bsfkk.fermi" if task_scoped else "dos.fine")
     observed = {}
 
     class FakeCalculator:
@@ -98,6 +88,15 @@ def test_run_preset_is_passed_before_cli_options(tmp_path, monkeypatch, task_sco
         assert int(parameters.ENERGY.NE()[0]) == 415
         assert observed["options"] == {"NE": 521}
 
+    if task_scoped:
+        with pytest.raises(CLIUsageError, match="explicitly requested"):
+            run.run(_run_args("sample.pot", "--task", "BSFEK", "--preset", name), None)
+    presets.run(_args("delete", name), None)
+    assert not destination.exists()
+    if not task_scoped:
+        with pytest.raises(CLIUsageError, match="Cannot load preset"):
+            run.run(_run_args("sample.pot", "--task", "DOS", "--preset", bare), None)
+
 
 @pytest.mark.parametrize("action", ("create", "show"))
 def test_invalid_preset_cli_usage(tmp_path, action):
@@ -108,23 +107,11 @@ def test_invalid_preset_cli_usage(tmp_path, action):
         presets.run(_args(action, *argv), None)
 
 
-@pytest.mark.parametrize("case, message", [
-    ("missing", "Cannot load preset"),
-    ("conflict", "explicitly requested"),
-    ("neutral", "select --task"),
-])
-def test_run_rejects_unusable_preset(monkeypatch, case, message):
+def test_run_requires_task_for_neutral_shared_schema_preset(monkeypatch):
     import ase2sprkkr as package
     monkeypatch.setattr(package.Potential, "from_file", lambda *args, **kwargs: object())
-    if case == "conflict":
-        InputParameters.for_task("BSFKK").save_preset("task:bsfkk.fermi")
-        argv = ["--task", "BSFEK", "--preset", "task:bsfkk.fermi"]
-    elif case == "neutral":
-        common = InputParameters.for_task("BSFEK")
-        common.TAU.NKTAB.set(523)
-        common.save_preset("input_parameters:bsf.common")
-        argv = ["--preset", "input_parameters:bsf.common"]
-    else:
-        argv = ["--task", "dos", "--preset", "missing"]
-    with pytest.raises(CLIUsageError, match=message):
-        run.run(_run_args("sample.pot", *argv), None)
+    common = InputParameters.for_task("BSFEK")
+    common.TAU.NKTAB.set(523)
+    common.save_preset("input_parameters:bsf.common")
+    with pytest.raises(CLIUsageError, match="select --task"):
+        run.run(_run_args("sample.pot", "--preset", "input_parameters:bsf.common"), None)

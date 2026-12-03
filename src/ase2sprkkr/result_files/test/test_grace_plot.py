@@ -77,7 +77,13 @@ def test_plot_dataset_filter_and_errors(tmp_path, monkeypatch, capsys):
         '@target G0.S1\n@type xy\n0 2\n&\n'
         '@target G1.S0\n@type xy\n0 3\n&\n'
     )
-    document = GraceFile.from_file(source)
+    from ase2sprkkr.outputs.task_result import TaskResult
+    result = TaskResult(None, None, tmp_path)
+    option = result.files.add_file("spectrum", source.name, "jxc")
+    assert option.file_type == "agr" and option.display_name == "Grace plot (AGR)"
+    assert "plot" in option.actions()
+    document = option.parsed_file()
+    assert isinstance(document, GraceFile)
     assert set(document.datasets) == {"G0.S0", "G0.S1", "G1.S0"}
     monkeypatch.setattr(result_files, "read_plottable_file", lambda *a, **kw: document)
     parser = argparse.ArgumentParser()
@@ -111,6 +117,6 @@ def test_plot_dataset_filter_and_errors(tmp_path, monkeypatch, capsys):
     fig, ax = plt.subplots()
     try:
         with pytest.raises(ValueError, match="one selected Grace graph"):
-            document.plot(axis=ax)
+            option.plot(axis=ax)
     finally:
         plt.close(fig)
