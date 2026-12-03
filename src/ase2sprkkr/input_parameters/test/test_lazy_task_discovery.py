@@ -9,9 +9,9 @@ import textwrap
 import pytest
 
 
-def _cold_run(tmp_path, code):
+def _cold_run(config_root, code):
     env = os.environ.copy()
-    env["XDG_CONFIG_HOME"] = str(tmp_path / "isolated-config")
+    env["XDG_CONFIG_HOME"] = str(config_root)
     result = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(code)],
         env=env, capture_output=True, text=True, timeout=90,
@@ -21,7 +21,7 @@ def _cold_run(tmp_path, code):
 
 @pytest.mark.smoke
 def test_task_names_are_cached_without_materializing_ipds(tmp_path):
-    _cold_run(tmp_path, """
+    _cold_run(tmp_path / "isolated-config", """
         from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
         from ase2sprkkr.input_parameters.input_parameters_definitions import (
@@ -119,9 +119,7 @@ def test_custom_task_is_declared_on_class_without_building_schema(tmp_path):
         definition = UserDefinition
     """))
 
-    env = os.environ.copy()
-    env["XDG_CONFIG_HOME"] = str(config_root)
-    code = textwrap.dedent("""
+    _cold_run(config_root, """
         from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
         schemas = InputParameters.input_parameters_registry
@@ -130,11 +128,6 @@ def test_custom_task_is_declared_on_class_without_building_schema(tmp_path):
         assert tasks["CUSTOM"] is schemas.definition_class("CUSTOM")._task_definition
         assert schemas._values == {}
     """)
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        env=env, capture_output=True, text=True, timeout=90,
-    )
-    assert result.returncode == 0, result.stdout + "\n" + result.stderr
 
 
 @pytest.mark.smoke
