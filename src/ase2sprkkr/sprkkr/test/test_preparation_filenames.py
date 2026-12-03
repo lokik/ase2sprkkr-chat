@@ -264,9 +264,10 @@ def test_embedded_preparation_writes_both_potentials_and_selects_cluster_executa
 
     host = Potential.from_atoms(bulk("Cu"))
     embedded = SPRKKRAtoms.from_embedding(host, [(0, (0, 0, 0), "Fe")])
-    cluster = ClusterPotential.from_atoms(embedded)
-    assert cluster.host is host
-    assert cluster.atoms is embedded
+    cluster = Potential.from_atoms(embedded)
+    embedded.sites[0].occupation.set({"Ni": 1.0})
+    embedded.sites[0].embedding.displacement = (0.1, 0.0, 0.0)
+    cluster.HEADER.TITLE = "Edited cluster"
 
     calculator = SPRKKR(
         potential=cluster, directory=tmp_path, mpi=False, empty_spheres=False
@@ -278,7 +279,6 @@ def test_embedded_preparation_writes_both_potentials_and_selects_cluster_executa
         assert Path(prepared.potential_file) == tmp_path / "host.pot"
         assert Path(prepared.cluster_potential_file) == tmp_path / "host.clu.pot"
         assert Path(prepared.potential_file).is_file()
-        assert Path(prepared.cluster_potential_file).is_file()
         assert prepared.input_parameters.CONTROL.CLUTYPE() == "embedded"
         assert Path(prepared.input_parameters.CONTROL.POTFIL_CLU()) == tmp_path / "host.clu.pot"
         assert calculator.input_parameters.CONTROL.CLUTYPE() is None
@@ -295,8 +295,10 @@ def test_embedded_preparation_writes_both_potentials_and_selects_cluster_executa
         reloaded = ClusterPotential.from_file(
             prepared.cluster_potential_file, host=host
         )
-        assert reloaded.host is host
-        assert len(reloaded.atoms) == 1
+        assert calculator.potential is embedded.potential is cluster
+        assert reloaded.HEADER.TITLE() == "Edited cluster"
+        assert reloaded.atoms.sites[0].occupation.as_dict == {"Ni": 1.0}
+        assert reloaded.atoms.sites[0].embedding.displacement == pytest.approx((0.1, 0.0, 0.0))
     finally:
         prepared.close()
 
