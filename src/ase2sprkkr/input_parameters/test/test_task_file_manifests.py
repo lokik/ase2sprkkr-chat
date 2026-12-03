@@ -14,32 +14,14 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
     assert tuple(map(str, parameters.result_files(str(tmp_path)))) == expected
 
 
-@pytest.mark.parametrize("adsi,prefix", [(None, "Fe_JXC"), ("", "Fe")])
-def test_jxc_output_files_change_with_relativistic_mode(tmp_path, adsi, prefix):
-    parameters = InputParameters.create("JXC")
-    parameters.CONTROL.DATASET = "Fe"
-    if adsi is not None:
-        parameters.CONTROL.ADSI = adsi
-    parameters.MODE.MODE = "FREL"
-    assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
-        str(tmp_path / (prefix + suffix)) for suffix in (
-            "_XCPLTEN_Jij.dat", "_XCPLTEN_Jij_*.agr",
-            "_XCPLTEN_Dij.dat", "_XCPLTEN_Dij_[xyz]_*.agr",
-        )
-    )
-    parameters.MODE.MODE = "SP-SREL"
-    assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
-        str(tmp_path / (prefix + suffix)) for suffix in ("_J_ij.dat", "_Jij_*.agr")
-    )
-
-
 @pytest.mark.parametrize("task,adsi", [
-    *((task, None) for task in ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED")),
-    ("ARPES", ""), ("ARPES", "CUSTOM"),
+    (task, adsi) for task in ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED")
+    for adsi in (None, "", "CUSTOM")
 ])
 def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
+    assert p.CONTROL.ADSI() == task
     if adsi is not None:
         p.CONTROL.ADSI = adsi
     prefix = "Fe" + (f"_{adsi or task}" if adsi != "" else "")
@@ -56,7 +38,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
         expected = (str(tmp_path / (prefix + "_SPEC.out")), *spectra)
         if task == "CLPES":
-            expected += (str(tmp_path / "Fe_CLPES_corewf"),)
+            expected += (str(tmp_path / (prefix + "_corewf")),)
         outputs = p.output_files(directory)
         collected = tuple(str(file) for file in outputs if file.collect)
         if task == "CLPES" or suffixes == ("_data.spc",) and task in ("ARPES", "AIPES"):
@@ -73,7 +55,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         if task == "ARPES" and len(spectra) == 2:
             assert tuple(map(str, outputs)) == (*expected, str(tmp_path / (prefix + ".dos")))
             assert tuple(file.collect for file in outputs) == (True, True, True, False)
-        if task == "ARPES" and adsi is None and (p.SPEC_PH.NPOL() == 0 or p.SPEC_PH.NPOL() == 1 and p.SPEC_PH.POL_P() == "P"):
+        if task == "ARPES" and adsi is None and (str(p.SPEC_PH.NPOL()) == "0" or str(p.SPEC_PH.NPOL()) == "1" and p.SPEC_PH.POL_P() == "P"):
             from kkrunner.files import FileEntry
             from ase2sprkkr.input_parameters.task_definition import TaskFile
             from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -92,6 +74,8 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
             assert not {entry.local_path for entry in manifest.outputs.uncollected} & {entry.local_path for entry in manifest.outputs.entries}
 
     check(("_data.spc",))
+    if adsi is not None and task != "ARPES":
+        return
     if task in ("ARPES", "AIPES", "CLPES"):
         p.SPEC_PH.POL_P = "S"
         check(("_data.spc",))

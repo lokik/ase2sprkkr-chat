@@ -135,6 +135,21 @@ def _check_native_defaults(name, ip, text):
         assert re.search(r"\tNE=\{?1\}?\n", text)
 
 
+def _check_empty_adsi_roundtrip(ip):
+    from io import StringIO
+
+    ip.CONTROL.ADSI = ""
+    text = ip.to_string()
+    assert "ADSI" not in text
+    parsed = ip._definition.read_from_string(text)
+    assert parsed.CONTROL.ADSI() == ""
+    assert "ADSI" not in parsed.to_string()
+    assert pickle.loads(pickle.dumps(parsed)).CONTROL.ADSI() == ""
+    ip.CONTROL.ADSI = "OLD"
+    ip.read_from_file(StringIO(text))
+    assert ip.CONTROL.ADSI() == ""
+
+
 def _check_absolute_energy_precedence(ip, emin):
     assert ip.ENERGY.EMIN() == emin
     ip.ENERGY.EMINEV = -2.
@@ -303,6 +318,8 @@ class TestDefinitions:
             member = "KE" if key == "KE1" else key
             with pytest.raises(pp.ParseBaseException, match=f"Missing non-optional input item TASK.{member}"):
                 definition.read_from_string(omitted)
+        if ek:
+            _check_empty_adsi_roundtrip(ip)
 
     def test_bsf_mode_is_selected_by_ne(self):
         bsfkk = InputParameters.create("BSFKK")
@@ -477,6 +494,9 @@ class TestDefinitions:
                 ip.MODE.MDIR[4] = 1.0, 1.0, 1.0
                 ip2 = definition.read_from_string(ip.to_string())
                 np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
+
+            if name in {"SCF", "DOS", "TDOBS", "ARPES"}:
+                _check_empty_adsi_roundtrip(ip)
 
     @pytest.mark.slow
     def test_definitions(self):
