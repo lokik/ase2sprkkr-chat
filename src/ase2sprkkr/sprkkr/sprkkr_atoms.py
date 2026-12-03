@@ -417,21 +417,21 @@ class SPRKKRAtoms(Atoms):
             for atomic_type in site.occupation.atomic_types()
         )
 
-    def sprkkr_is_scf_converged(self):
-        """Return whether the SPR-KKR SCF state represented by these atoms is converged.
+    @property
+    def sprkkr_scf(self):
+        """Authoritative SCF information, using native field names."""
+        return self.info.setdefault("sprkkr_scf", {})
 
-        If a Potential is attached, its SCF status is authoritative. Without an
-        attached Potential, convergence is inferred from restartable data stored
-        in the atomic types. The check does not create a Potential as a side effect.
-        """
-        if self._potential is not None:
-            return self._potential.is_scf_converged(self)
-        return self.sprkkr_has_converged_data()
+    def sprkkr_is_scf_converged(self):
+        """Check the physical SCF status without creating a native potential."""
+        status = self.sprkkr_scf.get("SCFSTATUS", "START")
+        return status == "CONVERGED" or (status == "START" and self.sprkkr_has_converged_data())
 
     def sprkkr_reset_potential(self):
         """Reset all SPR-KKR potential data stored in the atoms."""
         for i in self.sites:
             i.reset()
+        self.sprkkr_scf["SCFSTATUS"] = "START"
         if self._potential:
             self._potential.reset(update_atoms=False)
             self._potential.set_from_atoms()
@@ -453,6 +453,9 @@ class SPRKKRAtoms(Atoms):
         if host is not None:
             out.info[EMBEDDING_HOST] = host
         SPRKKRAtoms.promote_ase_atoms(out)
+        if "sprkkr_scf" in self.info:
+            from copy import deepcopy
+            out.info["sprkkr_scf"] = deepcopy(self.sprkkr_scf)
         spacegroup_info = self.spacegroup_info.copy_for(out)
         out.info["spacegroup_info"] = spacegroup_info
         if self.are_sites_inited():
