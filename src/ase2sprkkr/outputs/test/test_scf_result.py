@@ -149,7 +149,7 @@ def test_embedded_scf_result_reads_clupot_and_continues_with_dos(tmp_path, embed
     assert result.potential is parsed[-1]
     assert result.potential.host is result.start_potential.host
     assert result.start_potential.SCF_INFO.SCFSTATUS() == "START"
-    assert result.potential.SCF_INFO.SCFSTATUS() == "CONVERGED"
+    assert result.atoms.sprkkr_scf["SCFSTATUS"] == "CONVERGED"
     assert str(result.atoms.symbols) == "Fe3CoFe3"
     assert result.atoms.sites[0].embedding.cell_index == (-1, 0, 0)
     assert result.calculator.potential is result.potential
@@ -303,9 +303,8 @@ def test_result_loader_embedded_interpretation_does_not_mutate_shared_clupot(
     assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
 
     selected = result.get_atoms(loader=loader)
-    assert selected.potential.SCF_INFO.SCFSTATUS() == expected
-    assert "sprkkr_embedding_scf_status" not in selected.info
-    assert raw.SCF_INFO.SCFSTATUS() == "ITERATING"
+    assert selected.sprkkr_scf["SCFSTATUS"] == expected
+    assert raw.atoms.sprkkr_scf["SCFSTATUS"] == "ITERATING"
     assert raw.atoms is cached_atoms
     assert raw.host.SCF_INFO.SCFSTATUS() == "CONVERGED"
     assert result.potential is selected.potential
