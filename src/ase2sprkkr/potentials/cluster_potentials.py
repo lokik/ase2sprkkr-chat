@@ -13,6 +13,7 @@ from ase.units import Bohr
 from .potential_base import Potential
 from .potentials import PeriodicPotential
 from ..sprkkr.embedding import EMBEDDING_HOST, embedding_data, host_atoms
+from ..sprkkr.io_data import WriteIoData
 
 
 def _from_start_native(text):
@@ -184,20 +185,10 @@ class EmbeddedPotential(Potential):
             raise ValueError("Invalid host ALAT")
 
         # A native ITCLU identifies an AtomicType, independently of SiteType.
-        known_types = {}
-        types = []
-        occupations = []
-        for site in atoms.sites:
-            components = []
-            for atom_type, fraction in site.occupation.items():
-                key = id(atom_type)
-                if key not in known_types:
-                    known_types[key] = len(types) + 1
-                    types.append(atom_type)
-                components.append((known_types[key], float(fraction)))
-            if not components:
-                raise ValueError("Each embedded site needs at least one atomic type")
-            occupations.append(components)
+        write_io_data = WriteIoData(atoms)
+        types = write_io_data.types.value_to_class_id
+        if any(not len(site.occupation) for site in atoms.sites):
+            raise ValueError("Each embedded site needs at least one atomic type")
 
         if scf_status is None:
             scf_status = atoms.sprkkr_scf.get("SCFSTATUS")
@@ -222,7 +213,7 @@ class EmbeddedPotential(Potential):
         with_radial = scf_status != "START"
 
         shifted = any(np.linalg.norm(site.embedding.displacement) > 1e-10 for site in atoms.sites)
-        mesh_ids = []
+        mesh_ids = {}
         cluster_meshes = []
         host_type_count = 0
         if with_radial:
@@ -238,8 +229,7 @@ class EmbeddedPotential(Potential):
                 tuple(row[name] for name in ("R(1)", "DX", "JRMT", "RMT", "JRWS", "RWS")) + (None,): i
                 for i, row in enumerate(host_mesh_data, 1)
             }
-            for site in atoms.sites:
-                mesh = site.site_type.mesh
+            for mesh in write_io_data.meshes.iter_unique():
                 # Distinguish independent FULLPOT meshes even when their
                 # spherical part is numerically identical.
                 extra = mesh.fullpot_tuple()
@@ -252,7 +242,7 @@ class EmbeddedPotential(Potential):
                     number = len(host_mesh_data) + len(cluster_meshes) + 1
                     cluster_meshes.append((number, mesh))
                     mesh_lookup[signature] = number
-                mesh_ids.append(number)
+                mesh_ids[mesh] = number
         # CLUSYMMETRY assigns displaced meshes when reading START.
         nm = len(cluster_meshes) if with_radial else (n if shifted else 0)
         has_fullpot = with_radial and any(
@@ -312,7 +302,7 @@ class EmbeddedPotential(Potential):
         mag_rows = []
         occ_rows = []
         host_occupations = host.OCCUPATION.DATA()
-        for i, (site, row, components) in enumerate(zip(atoms.sites, rows, occupations), 1):
+        for i, (site, row) in enumerate(zip(atoms.sites, rows), 1):
             original = int(row[0])
             if not 0 <= original < len(reference):
                 raise ValueError(f"Host-site index {original} is invalid")
@@ -326,8 +316,9 @@ class EmbeddedPotential(Potential):
             shift_rows.append(tuple(site.embedding.displacement / alat))
             theta, phi = site.magnetisation
             mag_rows.append((len(reference) + i, float(theta), float(phi)))
-            mesh = mesh_ids[i - 1] if with_radial else int(host_occupations[original]["IMQ"])
-            occ_rows.append((mesh, len(components), tuple(components)))
+            mesh = mesh_ids[site.mesh] if with_radial else int(host_occupations[original]["IMQ"])
+            components = tuple((types[t], float(fraction)) for t, fraction in site.occupation.items())
+            occ_rows.append((mesh, len(components), components))
 
         self.SITES.DATA = site_rows
         forces = atoms.arrays.get("sprkkr_forces")
@@ -361,7 +352,7 @@ class EmbeddedPotential(Potential):
             # Native radial blocks have GLOBAL type numbers, while TYPES and
             # OCCUPATION use ITCLU = 1..NTCLU.  Preserve that distinction.
             for name in ("POTENTIAL", "CHARGE", "MOMENTS"):
-                for i, atom_type in enumerate(types, 1):
+                for atom_type, i in types.items():
                     global_type = host_type_count + i
                     fullpot_data = None
                     if name == "MOMENTS":
@@ -388,7 +379,7 @@ class EmbeddedPotential(Potential):
             name = orbital_section(self.SCF_INFO, cluster=True)
             if name is not None:
                 section = self[name]
-                for i, atom_type in enumerate(types, 1):
+                for atom_type, i in types.items():
                     write_orbital_block(name, atom_type, section.add(), host_type_count + i)
 
         self._atoms = atoms
