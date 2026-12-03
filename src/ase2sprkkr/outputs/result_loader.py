@@ -84,9 +84,8 @@ class ResultLoader:
         self._scf_probes = {}
         self._potentials = {}
 
-    def _parse_input(self, filename):
-        path = os.path.realpath(os.fspath(filename))
-        identity = self.file_operations.fingerprint(path)
+    def _parse_input(self, filename, identity):
+        path = os.fspath(filename)
         entry = self._inputs.get(path)
         if entry is None or entry[0] != identity:
             try:
@@ -94,7 +93,7 @@ class ResultLoader:
                 # A native input is shared between results.  Do not cache a
                 # partial or mixed parse if its contents changed in the middle
                 # of reading, even if a later output load is otherwise valid.
-                if self.file_operations.fingerprint(path, refresh=True) != identity:
+                if not FileVersion(identity).is_current(path):
                     raise _FileChangedDuringReadError(f"Native input changed during parsing: {path}")
             except _INPUT_DISCOVERY_ERRORS as exc:
                 self._inputs[path] = (identity, exc)
@@ -105,7 +104,7 @@ class ResultLoader:
             if isinstance(parameters, Exception):
                 raise parameters
         # Parameters are mutable; every result receives its own detached copy.
-        return parameters.copy(copy_values=True), identity
+        return parameters.copy(copy_values=True)
 
     @contextmanager
     def _filesystem_batch(self):
@@ -173,7 +172,7 @@ class ResultLoader:
                 if not FileVersion(version).is_current(output):
                     raise _FileChangedDuringReadError(f"SCF output changed during discovery: {output}")
                 self._scf_probes[output] = entry
-            if entry[1] == expected:
+            if entry[1] is not None and entry[1].resolve() == expected:
                 found.append(output)
         return tuple(found)
 
@@ -214,8 +213,7 @@ class ResultLoader:
         explicit = "input" in result.files
         if explicit:
             item = result.files["input"]
-            if not item.is_current():
-                return
+            identity = item._require_current_fingerprint(required=False)
             filename = item.path()
         else:
             if result.output_file is None:
@@ -233,10 +231,11 @@ class ResultLoader:
                 if len(candidates) != 1:
                     return
                 filename = candidates[0]
-            if not result.file_is_current(filename):
-                return
+            identity = result._observe_file(filename)
+        if identity is None:
+            return
         try:
-            parameters, identity = self._parse_input(filename)
+            parameters = self._parse_input(filename, identity)
         except _INPUT_DISCOVERY_ERRORS:
             # An explicitly named input remains registered for inspection.
             return

@@ -414,11 +414,10 @@ def test_native_input_changed_during_parse_is_not_cached(tmp_path, monkeypatch):
         return module.input_parameters.InputParameters.create("SCF")
 
     monkeypatch.setattr(module.input_parameters.InputParameters, "from_file", classmethod(mutate))
+    identity = FileVersion.capture(native_input, digest=False).fingerprint
     with pytest.raises(RuntimeError, match="Native input changed during parsing"):
-        loader._parse_input(native_input)
-
-    # The old fingerprint's failed parse must not conceal a repaired input.
-    assert loader._parse_input(native_input)[0].task_name == "SCF"
+        loader._parse_input(native_input, identity)
+    assert loader._parse_input(native_input, FileVersion.capture(native_input).fingerprint).task_name == "SCF"
 
 
 def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
@@ -440,6 +439,13 @@ def test_file_index_refreshes_symlink_target_without_parent_change(tmp_path):
     assert loader.find_outputs(root) == (link,)
     new = _output(root / "new.out", scf=False)
     assert loader.find_outputs(root) == (link, new)
+    pot = root / "Fe.pot_new"
+    pot.symlink_to(target / "first.pot")
+    _output(new)
+    assert loader.scf_claims(root, target / "first.pot") == (new,)
+    pot.unlink()
+    pot.symlink_to(target / "second.pot")
+    assert loader.scf_claims(root, target / "second.pot") == (new,)
 
 
 @pytest.mark.parametrize("changed", ("stdout", "explicit_input", "inferred_input"))
