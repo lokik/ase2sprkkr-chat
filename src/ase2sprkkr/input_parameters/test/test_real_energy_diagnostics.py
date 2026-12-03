@@ -31,7 +31,10 @@ def test_native_defaults_and_relative_window(p):
     assert p._definition.read_from_string(text).to_string() == text
 
 
-@pytest.mark.parametrize("mode", ["NREL", "SREL", "SP-SREL"])
+@pytest.mark.parametrize("p,mode", [
+    *((task, mode) for task in ("FSCAT", "PSHIFT", "SOCPAR") for mode in ("NREL", "SREL", "SP-SREL")),
+    ("PSHIFT", "FREL"),
+], indirect=["p"])
 def test_relativistic_modes(p, mode):
     p.MODE.MODE = mode
     if p.task_name == "PSHIFT":
@@ -41,12 +44,6 @@ def test_relativistic_modes(p, mode):
         message = "kappa/spin" if p.task_name == "FSCAT" else "relativistic wave-function"
         with pytest.warns(DataValidityWarning, match=message):
             p.validate("save")
-
-
-@pytest.mark.parametrize("p", ["PSHIFT"], indirect=True)
-def test_fully_relativistic_roundtrip(p):
-    p.MODE.MODE = "FREL"
-    assert p._definition.read_from_string(p.to_string(validate=True)).MODE.MODE() == p.MODE.MODE()
 
 
 def test_overwritten_energy_settings(p):

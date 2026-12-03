@@ -35,7 +35,10 @@ def test_complex_energies_and_print():
 
 def test_core_scan_and_ignored_energies():
     p = parameters()
-    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1S"})
+    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1P"})
+    with pytest.raises(DataValidityError, match="l < n"):
+        p.validate("save")
+    p.TASK.CL = "1S"
     p.ENERGY.set({"NE": 20, "EMINEV": 0.0, "EMAXEV": 100.0})
     text = p.to_string(validate=True)
     parsed = p._definition.read_from_string(text)
@@ -45,13 +48,7 @@ def test_core_scan_and_ignored_energies():
     p.TASK.ERYDF = [0.9, 0.02]
     with pytest.warns(DataValidityWarning, match="ERYDF is ignored"):
         p.validate("save")
-
-
-def test_core_shell_validation():
-    p = parameters()
-    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1P"})
-    with pytest.raises(DataValidityError, match="l < n"):
-        p.validate("save")
+    p.TASK.ERYDF.clear()
     p.TASK.CL = "4F"
     p.SITES.NL = 3
     with pytest.raises(DataValidityError, match="SITES.NL"):

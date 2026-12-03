@@ -105,29 +105,6 @@ def test_limit_from_path_and_binary_and_text_stream(tmp_path, small_input_limit)
             _read_input_text(source)
 
 
-def test_selected_parser_failure_never_falls_back(monkeypatch):
-    from unittest.mock import Mock
-    from .. import input_parameters_definitions as mod
-
-    selected = InputParameters.definition("ARPES")
-    fallback = InputParameters.definition("SCF")
-    error = pp.ParseException("invalid ARPES input")
-    chosen_reader = Mock(side_effect=error)
-    unrelated_reader = Mock(return_value=object())
-
-    monkeypatch.setattr(selected, "read_from_file", chosen_reader)
-    monkeypatch.setattr(fallback, "read_from_file", unrelated_reader)
-    monkeypatch.setattr(mod, "_task_selector_map", lambda: {
-        "ARPES": (selected,),
-        "SCF": (fallback,),
-    })
-
-    with pytest.raises(pp.ParseException, match="invalid ARPES"):
-        InputParametersDefinition.from_file(io.StringIO("TASK ARPES"))
-
-    chosen_reader.assert_called_once()
-    unrelated_reader.assert_not_called()
-
 @pytest.mark.parametrize(("source", "expected"), (
     ("TASK ARPES", ("ARPES",)),
     ("TASK DMI JXC", ("DMI", "JXC")),
@@ -181,6 +158,11 @@ def test_autodetection_candidate_outcomes(monkeypatch):
     monkeypatch.setattr(mod, "_task_selector_map", lambda: {
         "DMI": (first,), "JXC": (second,), "SCF": (unrelated,),
     })
+    with pytest.raises(pp.ParseException, match="missing parameter DMI"):
+        InputParametersDefinition.from_file(io.StringIO("TASK DMI"))
+    assert first.calls == ["TASK DMI"] and not second.calls and not unrelated.calls
+    first.calls.clear()
+
     source = "TASK DMI CLURAD=4.0 JXC"
 
     def read():

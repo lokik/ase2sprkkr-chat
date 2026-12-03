@@ -52,7 +52,10 @@ def test_complete_photon_scan_and_relative_initial_energy():
 
 def test_core_uses_final_energy_grid_and_shell_without_photon_input():
     p = parameters()
-    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1S", "ITSEL": 2})
+    p.TASK.set({"INITIALSTATE": "CORE", "CL": "1F"})
+    with pytest.raises(DataValidityError, match="l < n"):
+        p.validate("save")
+    p.TASK.set({"CL": "1S", "ITSEL": 2})
     p.ENERGY.set({"EMINEV": 0.0, "EMAXEV": 100.0})
     text = p.to_string(validate=True)
     assert "INITIALSTATE=CORE" in text and "CL=1S" in text and "ITSEL=2" in text
@@ -60,14 +63,7 @@ def test_core_uses_final_energy_grid_and_shell_without_photon_input():
     p.TASK.EPHOT = 200.0
     with pytest.warns(DataValidityWarning, match="ignores TASK.EPHOT"):
         p.validate("save")
-
-
-def test_core_shell_and_explicit_angular_cutoff_are_checked():
-    p = parameters()
-    p.TASK.INITIALSTATE = "CORE"
-    p.TASK.CL = "1F"
-    with pytest.raises(DataValidityError, match="l < n"):
-        p.validate("save")
+    p.TASK.EPHOT.clear()
     p.TASK.CL = "4F"
     p.SITES.NL = 3
     with pytest.raises(DataValidityError, match="SITES.NL > l"):
