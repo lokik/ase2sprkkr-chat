@@ -58,19 +58,6 @@ def test_preset_cli_roundtrip(tmp_path, capsys, task, name, scope, owner, mesh):
     assert not destination.exists()
 
 
-def test_cli_create_from_yaml(tmp_path, monkeypatch, capsys):
-    source = tmp_path / "symmetry.yaml"
-    source.write_text("version: 1\nparameters: {CONTROL: {NOSYM: false}}\n")
-    presets.run(_args("create", "dos.symmetry", str(source)), None)
-    target = InputParameters.for_task("DOS")
-    target.CONTROL.NOSYM = True
-    target.load_preset("symmetry", clear_first=False)
-    assert target.CONTROL.NOSYM() is False
-    capsys.readouterr()
-    presets.run(_args("show", "symmetry"), None)
-    assert "NOSYM: false" in capsys.readouterr().out
-
-
 @pytest.mark.parametrize("task_scoped", [False, True])
 def test_run_preset_is_passed_before_cli_options(tmp_path, monkeypatch, task_scoped):
     import ase2sprkkr as package

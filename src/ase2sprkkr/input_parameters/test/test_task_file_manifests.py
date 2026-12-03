@@ -73,6 +73,23 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         if task == "ARPES" and len(spectra) == 2:
             assert tuple(map(str, outputs)) == (*expected, str(tmp_path / (prefix + ".dos")))
             assert tuple(file.collect for file in outputs) == (True, True, True, False)
+        if task == "ARPES" and adsi is None and p.SPEC_PH.NPOL() in (0, 1):
+            from kkrunner.files import FileEntry
+            from ase2sprkkr.input_parameters.task_definition import TaskFile
+            from ase2sprkkr.sprkkr.profile import SPRKKRProfile
+
+            manifest = SPRKKRProfile(mpi=False).create_execution(
+                "true", tmp_path / "run.inp", tmp_path / "run.out", directory,
+                input_files=(*p.input_files(directory), TaskFile("generated.dat", write=True)),
+                output_files=outputs, cache_files=(TaskFile("cache", type="TAU", info="Internal cache",
+                                                          kind="directory", optional=True),),
+            ).files
+            assert tuple(item.local_path for item in manifest.outputs.entries if item.local_path.endswith(".spc")) == spectra
+            assert manifest.outputs.caches == (FileEntry(tmp_path / "cache", kind="tree", optional=True),)
+            assert manifest.input.local_path == str(tmp_path / "run.inp")
+            assert any(item.local_path == str(tmp_path / "generated.dat") and item.write for item in manifest.inputs)
+            assert tuple(entry.local_path for entry in manifest.outputs.uncollected) == (str(tmp_path / (prefix + ".dos")),)
+            assert not {entry.local_path for entry in manifest.outputs.uncollected} & {entry.local_path for entry in manifest.outputs.entries}
 
     check(("_data.spc",))
     if task in ("ARPES", "AIPES", "CLPES"):
@@ -168,41 +185,6 @@ def test_task_definition_keeps_explicit_roles_and_resolves_full_output_contract(
     assert dos.output_files == ()
     assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
     assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
-
-
-@pytest.mark.parametrize("polarizations, expected", [
-    (1, ("Fe_ARPES_data.spc",)),
-    (0, ("Fe_ARPES_data_pol1.spc", "Fe_ARPES_data_pol2.spc")),
-])
-def test_execution_receives_concrete_file_specs_after_task_resolution(tmp_path, polarizations, expected):
-    from kkrunner.files import FileEntry
-    from ase2sprkkr.input_parameters.task_definition import TaskFile
-    from ase2sprkkr.sprkkr.profile import SPRKKRProfile
-
-    parameters = InputParameters.create("ARPES")
-    parameters.CONTROL.DATASET = "Fe"
-    parameters.TASK.INPVER = 0
-    parameters.SPEC_PH.NPOL = polarizations
-    declarations = parameters.output_files(str(tmp_path))
-    spec = SPRKKRProfile(mpi=False).create_execution(
-        "true", tmp_path / "run.inp", tmp_path / "run.out", str(tmp_path),
-        input_files=(*parameters.input_files(str(tmp_path)),
-                     TaskFile("generated.dat", write=True)),
-        output_files=declarations,
-        cache_files=(TaskFile("cache", type="TAU", info="Internal cache",
-                              kind="directory", optional=True),),
-    )
-    manifest = spec.files
-    assert tuple(item.local_path for item in manifest.outputs.entries if item.local_path.endswith(".spc")) == tuple(
-        str(tmp_path / name) for name in expected
-    )
-    assert manifest.outputs.caches == (FileEntry(tmp_path / "cache", kind="tree", optional=True),)
-    assert manifest.input.local_path == str(tmp_path / "run.inp")
-    assert any(item.local_path == str(tmp_path / "generated.dat") and item.write
-               for item in manifest.inputs)
-    collision = str(tmp_path / "Fe_ARPES.dos")
-    assert tuple(entry.local_path for entry in manifest.outputs.uncollected) == (collision,)
-    assert collision not in {entry.local_path for entry in manifest.outputs.entries}
 
 
 def test_task_file_is_not_implicitly_a_path():

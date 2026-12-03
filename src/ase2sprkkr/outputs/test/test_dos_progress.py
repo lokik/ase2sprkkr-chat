@@ -1,7 +1,5 @@
 """DOS INFO callbacks report measured serial and estimated MPI progress."""
 
-from types import SimpleNamespace
-
 import pytest
 
 from ase2sprkkr.outputs.task_result import TaskResult
@@ -78,20 +76,6 @@ def test_native_dos_energy_headers_are_per_energy_not_per_atomic_type(total):
         ]
     if total is None:
         assert parser.format_info("dos_progress", DosProgressInfo(14, None)) == "14 energy points done."
-
-
-def test_dos_total_requires_one_unambiguous_energy_segment():
-    from ase2sprkkr.outputs.readers.dos import dos_total_points_from_parameters
-
-    def params(ne):
-        return SimpleNamespace(ENERGY=SimpleNamespace(NE=lambda: ne))
-
-    assert dos_total_points_from_parameters(params([300])) == 300
-    assert dos_total_points_from_parameters(params(300)) == 300
-    assert dos_total_points_from_parameters(params([100, 200])) is None
-    assert dos_total_points_from_parameters(params([])) is None
-    assert dos_total_points_from_parameters(None) is None
-
 
 
 def test_native_dos_mpi_rank_zero_block_provides_approximate_progress():

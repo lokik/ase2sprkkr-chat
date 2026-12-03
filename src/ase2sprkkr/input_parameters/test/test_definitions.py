@@ -18,11 +18,11 @@ from ..task_definition import TaskDefinition
 # input roundtrip rather than serializing each task again in a separate test.
 # (MPI, option values, omitted TASK keys, absent input fragments, present fragments)
 _NATIVE_DEFAULTS = {
-    "SCF": (True, {"SCF.NITER": 200, "SCF.MIX": .2, "SCF.TOL": 1e-5,
+    "SCF": (True, {"ENERGY.EMIN": -.2, "SCF.NITER": 200, "SCF.MIX": .2, "SCF.TOL": 1e-5,
                    "SCF.ITDEPT": 40, "SCF.ALG": "BROYDEN2", "ENERGY.GRID": ["5"]}, "", (), ()),
     "ARPES": (False, {"ENERGY.EWORK_EV": 4.2, "SPEC_STR.N_LAYDBL": [10, 10],
                       "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", (), ()),
-    "DOS": (True, {"ENERGY.GRID": ["3"], "ENERGY.NE": [300]}, "", (),
+    "DOS": (True, {"ENERGY.EMIN": -.2, "ENERGY.EMAX": 1., "ENERGY.GRID": ["3"], "ENERGY.NE": [300]}, "", (),
             ("GRID={3}", "NE={300}", "EMAX=1.0", "ImE=0.01")),
     "GILBERT": (True, {}, "SETFLUCT", ("EMIN=", "EMAX=", "SETFLUCT"),
                 ("GRID={0}", "NE={1}", "GILBERT")),
@@ -135,6 +135,14 @@ def _check_native_defaults(name, ip, text):
         assert re.search(r"\tNE=\{?1\}?\n", text)
 
 
+def _check_absolute_energy_precedence(ip, emin):
+    assert ip.ENERGY.EMIN() == emin
+    ip.ENERGY.EMINEV = -2.
+    assert ip.ENERGY.EMIN() is None
+    ip.ENERGY.EMINEV.clear()
+    assert ip.ENERGY.EMIN() == emin
+
+
 class TestDefinitions:
     @staticmethod
     def set_bsfkk_grid(ip):
@@ -215,6 +223,10 @@ class TestDefinitions:
         assert ip.input_parameters_registry.definition_for_task(ip.task_definition) is definition
         assert ip.ENERGY.NE()[0] == (200 if ek else 1)
         assert not ip.ENERGY.NE.is_set()
+        assert ip.ENERGY.EMAX() == (-1. if ek else .7)
+        if ek:
+            assert ip.ENERGY.GRID().tolist() == ["3"]
+        _check_absolute_energy_precedence(ip, -.2 if ek else .7)
         for copy_values in (False, True):
             copied = ip.copy(copy_values=copy_values)
             assert copied.task_definition is ip.task_definition
@@ -434,6 +446,8 @@ class TestDefinitions:
             if name in _NATIVE_DEFAULTS:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
+            if name in {"SCF", "DOS"}:
+                _check_absolute_energy_precedence(ip, -.2)
 
             if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
                 from io import StringIO
