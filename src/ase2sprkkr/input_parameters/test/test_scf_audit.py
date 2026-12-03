@@ -3,7 +3,6 @@ import io
 import numpy as np
 import pytest
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError
 
 
 def parameters():

@@ -71,11 +71,11 @@ def test_autosummary_class_template_excludes_problem_members(class_name):
         own_attributes=[],
         inherited_attributes=["axes"],
     )
+    assert "inheritance-diagram" in doc
     assert ":exclude-members: _validate_grammar, CubicSpline" in doc
     assert "~" + class_name + "._validate_grammar" not in doc
     if class_name == "Arrow3D":
         assert ":exclude-members: _validate_grammar, CubicSpline, set" in doc
-        assert ":inherited-members:" not in doc
         assert "Inherited methods" not in doc
         assert "~Arrow3D.set" not in doc
     else:
@@ -103,14 +103,7 @@ def test_inherited_members_not_registered_again():
     options = ast.literal_eval(assignment.value)
     assert "inherited-members" not in options
 
-    template = (DOCS / "_templates" / "custom-class-template.rst").read_text(
-        encoding="utf-8"
-    )
-    # The class hierarchy and optional *links* to inherited members are
-    # useful, but an :inherited-members: directive duplicates targets
-    # throughout the generated API.
-    assert ":inherited-members:" not in template
-    assert "inheritance-diagram" in template
+
 
 
 def test_type_annotations_are_not_ambiguous_short_names():

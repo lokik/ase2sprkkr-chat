@@ -56,6 +56,9 @@ class TestGrammar:
         assert not gt.Array.is_the_same_value(np.array([1, 2, 3]), np.array([1, 2, 4]))
         assert gt.Array.is_the_same_value([1, 2, 3], [1, 2, 3])
         assert not gt.Array.is_the_same_value([1, 2, 3], [1, 2, 4])
+        range_type = gt.Range(float)
+        assert range_type.is_the_same_value(np.array([45., 45.]), np.array([45., 45.]))
+        assert not range_type.is_the_same_value(np.array([45., 45.]), np.array([0., 0.]))
 
     def test_types(self):
         with generate_grammar():

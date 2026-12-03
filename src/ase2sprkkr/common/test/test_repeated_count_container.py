@@ -23,14 +23,31 @@ class TestRepeatedCountParsing:
     def test_copy_retains_empty_occurrences(self, repeated, keys):
         definition = IP([S("ITEM", members=[V("VAL", int, 42)], is_repeated=repeated)])
         source = definition.create_object()
+        assert (0 if repeated == Repeated.LIST_SECTION else keys[0]) not in source.ITEM
         for key in keys:
             source.ITEM.add(key)
         indices = range(len(keys)) if keys[0] is None else keys
+        if repeated == Repeated.LIST_SECTION:
+            assert 0 in source.ITEM and -1 in source.ITEM
+            assert 3 not in source.ITEM and -4 not in source.ITEM
+        empty = source.copy()
+        assert list(empty.ITEM) == list(indices)
+        assert [item.VAL() for item in empty.ITEM.values()] == [42, 42, 42]
+        item = source.ITEM[indices[0]]
+        item.VAL.set_default(2)
         source.ITEM[indices[1]].VAL = 10
 
         copied = source.copy()
         assert list(copied.ITEM) == list(indices)
-        assert [item.VAL() for item in copied.ITEM.values()] == [42, 10, 42]
+        assert [item.VAL() for item in copied.ITEM.values()] == [2, 10, 42]
+        defaulted = copied.ITEM[indices[0]].VAL
+        assert defaulted.default_value == 2 and not defaulted.is_set()
+        item.VAL.set_default(None)
+        cleared = source.copy().ITEM[indices[0]].VAL
+        assert cleared.default_value is None and cleared() is None and not cleared.is_set()
+        item.VAL.clear_default()
+        assert source.copy().ITEM[indices[0]].VAL() == 42
+        assert defaulted() == 2 and cleared() is None
         for index in indices:
             assert copied.ITEM.get_member(index) is copied.ITEM[index]
             assert copied.ITEM.get_member(f"{index}.VAL") is copied.ITEM[index]["VAL"]

@@ -45,9 +45,13 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
     p.set(values)
-    if task in ("TORQUE", "XAS", "XES", "XRS"):
+    if task in ("TORQUE", "XAS", "XES", "XRS", "PLOT2DPR"):
         path = tmp_path / "options.in"
-        p.save_to_file(path, atoms=False)
+        if task == "PLOT2DPR":
+            text = p.to_string(validate=True)
+            path.write_text(text)
+        else:
+            p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
         assert parsed.task_name == task
     else:
@@ -80,6 +84,8 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert "EMIN=" not in text and "EMAX=" not in text
         parsed.validate("save")
         if values["MODE.MODE"] == "NREL":
+            parsed.ENERGY.EMINEV.clear()
+            parsed.ENERGY.EMAXEV.clear()
             parsed.ENERGY.NE = 1
             for grid in (2, 3):
                 parsed.ENERGY.GRID = grid

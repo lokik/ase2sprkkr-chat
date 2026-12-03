@@ -175,6 +175,14 @@ class TestDefinitions:
         ip.CONTROL.SFNFIL = "custom.sfn"
         assert "SFNFIL=custom.sfn" in ip.CONTROL.to_string()
 
+        option = ip.MODE.SOC
+        assert option() == option.default_value
+        assert "def" not in option and 2 not in option
+        option.set({"def": option.default_value, 2: 0.4})
+        assert "def" in option and 2 in option and 3 not in option
+        option[2] = None
+        assert "def" in option and 2 not in option
+
     def test_task_files_and_schema_overrides(self, tmp_path):
         parameters = InputParameters.create("BSFEK")
         parameters.CONTROL.DATASET = "Fe"
@@ -422,6 +430,10 @@ class TestDefinitions:
                 ip2.read_from_file(StringIO(text))
                 assert ip2.TASK.CRYS_VECS() is True
                 assert ip2.task_name == name
+                if name in {"ARPES", "SPLEED"}:
+                    ip.SPEC_EL.THETA = [45., 45.]
+                    np.testing.assert_array_equal(ip.copy(copy_values=True).SPEC_EL.THETA(), [45., 45.])
+                    ip.SPEC_EL.THETA.clear()
 
             if name == "ARPES":
                 ip.SPEC_EL.K1.set([1., 0.])

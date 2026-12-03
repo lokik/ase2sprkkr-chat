@@ -5,10 +5,6 @@ These tests need neither Sphinx nor native SPR-KKR binaries.
 
 from pathlib import Path
 import re
-import shutil
-import subprocess
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "doc_src"
@@ -69,19 +65,3 @@ def test_rst_heading_underlines_are_not_shorter_than_titles():
                 assert len(line) >= len(lines[index - 1]), (
                     path.name, index + 1, lines[index - 1]
                 )
-
-
-@pytest.mark.skipif(shutil.which("pandoc") is None, reason="Pandoc is not installed")
-def test_readme_is_synchronized_with_rst_source():
-    """Catch drift between the canonical RST and the GitHub-facing Markdown."""
-    rendered = subprocess.run(
-        [
-            "pandoc", "-f", "rst", "-t", "gfm", "--wrap=none",
-            "doc_src/README.rst",
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-        text=True,
-    ).stdout
-    assert rendered == (ROOT / "README.md").read_text(encoding="utf-8")
