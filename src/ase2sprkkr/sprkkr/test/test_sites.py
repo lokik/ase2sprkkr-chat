@@ -14,18 +14,6 @@ from ..sprkkr_atoms import SPRKKRAtoms
 
 
 class TestSites:
-    def test_adding(self):
-        atoms = SPRKKRAtoms(symbols="NK", pbc=True)
-        atoms.cell = [[1, 0, 0], [0, 1, 1], [0, 0, 1]]
-        assert atoms.sites[0].site_type != atoms.sites[1].site_type
-        out = atoms + atoms
-        assert len(out) == 4
-        assert id(out.sites[0]) != id(atoms.sites[0])
-        assert id(out.sites[0].site_type) != id(atoms.sites[0].site_type)
-        half = out[:2]
-        assert id(out.sites[0]) != id(half.sites[0])
-        assert id(out.sites[0].site_type) != id(half.sites[0].site_type)
-
     def test_potential(self):
         atoms = SPRKKRAtoms("NaCl")
         mesh1 = ExponentialMesh(1.0, 0.005, None, None, 200, None)

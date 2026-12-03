@@ -32,6 +32,11 @@ def test_builtin_task_metadata_and_reader_coverage():
     # sides of the reader mapping in the same traversal.
     for task in InputParameters.task_registry.values():
         assert task.executable in executables
+        if task.name in {"AES", "SCF", "PLOTSFN"}:
+            schema = InputParameters.input_parameters_registry[task.name]
+            assert schema.experimental is (task.name != "SCF")
+            if task.name == "AES":
+                assert schema._task_definition is task
         (experimental if task.experimental else stable).add(task.name)
         assert isinstance(task.supports, frozenset)
         assert ("embedded" in task.supports) == (task.name in {"SCF", "DOS", "JXC", "DMI"})

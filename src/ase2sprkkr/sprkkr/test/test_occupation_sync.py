@@ -17,7 +17,7 @@ def assert_canonical_occupation(atoms, expected, symbol):
     assert reconstructed.occupation.primary_atomic_number == atoms.numbers[0]
 
 
-def test_occupation_mutations_keep_ase_state_synchronized():
+def test_occupation_mutations_keep_ase_state_synchronized(monkeypatch):
     atoms = SPRKKRAtoms("Na", symmetry=False)
     site = atoms.sites[0]
     site.occupation = {"Na": 0.6, "K": 0.4}
@@ -34,6 +34,24 @@ def test_occupation_mutations_keep_ase_state_synchronized():
     assert_canonical_occupation(atoms, {"K": 0.75, "Na": 0.25}, "K")
     del site.occupation["K"]
     assert_canonical_occupation(atoms, {"Na": 0.25, "X": 0.75}, "Na")
+
+    site.occupation = {"Na": 1.0}
+    site_type = site.site_type
+    del atoms.arrays["spacegroup_kinds"]
+
+    called = []
+    original = atoms.spacegroup_info.update_spacegroup_kinds
+
+    def record_rebuild(*args, **kwargs):
+        called.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(atoms.spacegroup_info, "update_spacegroup_kinds", record_rebuild)
+
+    site_type.occupation.replace_type("Na", "Cl")
+
+    assert called == [{"if_required": True}]
+    assert_canonical_occupation(atoms, {"Cl": 1.0}, "Cl")
 
 
 def test_site_type_occupation_update_is_incremental(monkeypatch):
@@ -57,26 +75,6 @@ def test_site_type_occupation_update_is_incremental(monkeypatch):
     np.testing.assert_array_equal(atoms.arrays["spacegroup_kinds"], kinds_before)
     assert np.all(atoms.numbers[indexes] == 53)
     assert atoms.info["occupancy"][str(kind)] == {"I": 1.0}
-
-
-def test_site_type_update_rebuilds_missing_kind_mapping(monkeypatch):
-    atoms = SPRKKRAtoms("Na")
-    site_type = atoms.sites[0].site_type
-    del atoms.arrays["spacegroup_kinds"]
-
-    called = []
-    original = atoms.spacegroup_info.update_spacegroup_kinds
-
-    def record_rebuild(*args, **kwargs):
-        called.append(kwargs)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(atoms.spacegroup_info, "update_spacegroup_kinds", record_rebuild)
-
-    site_type.occupation.replace_type("Na", "Cl")
-
-    assert called == [{"if_required": True}]
-    assert_canonical_occupation(atoms, {"Cl": 1.0}, "Cl")
 
 
 def test_occupation_reader_uses_spacegroup_kind_not_atom_index():

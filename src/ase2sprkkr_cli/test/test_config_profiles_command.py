@@ -38,7 +38,7 @@ def _run_with_config(monkeypatch, config, *argv):
     return saved
 
 
-def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
+def test_config_profile_lifecycle_and_atomicity(monkeypatch, capsys):
     config = definition.create_object()
     saved = _run_with_config(monkeypatch, config, "--set", "profiles.cluster.mpi_warning", "false")
     profile = config.profiles["cluster"]
@@ -74,10 +74,6 @@ def test_config_set_profile_creation_updates_and_atomicity(monkeypatch, capsys):
         assert _run_with_config(monkeypatch, config, "--set", field, value) == []
         assert "reserved profile name" in capsys.readouterr().out
 
-
-def test_config_default_profile_lifecycle(monkeypatch, capsys):
-    config = definition.create_object()
-    config.profiles.set({"cluster": {"mpi": 8}, "local": {"mpi": 4}}, unknown="fail")
     config.default_profile.set("cluster")
     saved = _run_with_config(monkeypatch, config, "--set", "profiles.default.executable_suffix", "_v8")
     assert config.default_profile() == "cluster"
@@ -88,7 +84,7 @@ def test_config_default_profile_lifecycle(monkeypatch, capsys):
     assert _run_with_config(monkeypatch, config, "--list-profiles") == []
     output = capsys.readouterr().out.splitlines()
     assert "cluster (default)" in output
-    assert "local" in output
+    assert "other" in output
 
     assert _run_with_config(monkeypatch, config, "--unset", "profiles.cluster") == []
     assert "default execution profile" in capsys.readouterr().out
@@ -97,15 +93,17 @@ def test_config_default_profile_lifecycle(monkeypatch, capsys):
 
     saved = _run_with_config(monkeypatch, config, "--unset", "profiles.cluster.mpi")
     assert config.profiles["cluster"].mpi() == "auto"
-    assert saved == [{"default_profile": "cluster", "profiles": {"cluster": {}, "local": {"mpi": 4}}}]
+    assert saved == [{"default_profile": "cluster", "profiles": {
+        "cluster": {"executable_dir": "/opt/sprkkr", "mpi_warning": False},
+        "other": {"mpi": 8, "executable_dir": "/blablabla"}}}]
 
     saved = _run_with_config(monkeypatch, config, "--unset", "default_profile")
     assert len(saved) == 1
     assert config.default_profile() is None
     saved = _run_with_config(monkeypatch, config, "--unset", "profiles.cluster")
     assert "cluster" not in config.profiles
-    assert config.profiles["local"].mpi() == 4
-    assert saved == [{"profiles": {"local": {"mpi": 4}}}]
+    assert config.profiles["other"].mpi() == 8
+    assert saved == [{"profiles": {"other": {"mpi": 8, "executable_dir": "/blablabla"}}}]
 
 
 @pytest.mark.parametrize("system", [False, True])

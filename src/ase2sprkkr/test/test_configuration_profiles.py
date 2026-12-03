@@ -141,6 +141,11 @@ def test_ase_profile_uses_common_profile_schema(monkeypatch):
     )
 
     config = fresh_config()
+    complete = dict(external.parser["sprkkr"])
+    external.parser["sprkkr"] = {"other": "value"}
+    assert "ase" not in config.profiles
+    assert config.profiles["ase"].command() is None
+    external.parser["sprkkr"] = complete
     profile = config.profiles["ase"]
 
     assert profile.command() == "/opt/sprkkr/kkrscf.mpi"
@@ -185,23 +190,6 @@ def test_ase_profile_rejects_noncanonical_command(monkeypatch, command):
 
     with pytest.raises(ValueError, match="kkrscf|prefixes|wrappers"):
         config.profiles["ase"].configuration_profile()
-
-
-def test_incomplete_ase_section_is_not_an_available_profile(monkeypatch):
-    parser = configparser.ConfigParser()
-    parser["sprkkr"] = {"other": "value"}
-    monkeypatch.setattr(
-        ProfilesConfigurationContainer,
-        "_ase_config",
-        staticmethod(lambda: SimpleNamespace(parser=parser)),
-    )
-
-    config = fresh_config()
-
-    assert "ase" not in config.profiles
-    # The incomplete configuration is not selectable for execution, but
-    # the virtual ASE view remains available so it can be configured.
-    assert config.profiles["ase"].command() is None
 
 
 def test_profile_resolution_precedence_and_removal(monkeypatch):

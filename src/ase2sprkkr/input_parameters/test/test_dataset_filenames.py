@@ -2,6 +2,8 @@
 
 import pytest
 
+from ...common.warnings import DataValidityError
+
 from ..input_parameters import InputParameters
 from ..task_definition import InputParametersRegistry, TaskFile
 
@@ -101,5 +103,12 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
             assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
     if task == "JXC":
         parameters.MODE.MODE = "SP-SREL"
+        if adsi is None:
+            parameters.CONTROL.POTFIL = "Fe.pot"
+            parameters.validate("save")
         assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
             str(tmp_path / (prefix + s)) for s in ("_J_ij.dat", "_Jij_*.agr"))
+        if adsi is None:
+            parameters.TASK.DMI = True
+            with pytest.raises(DataValidityError, match="DMI requires magnetic FREL"):
+                parameters.validate("save")

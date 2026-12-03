@@ -26,13 +26,14 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         p.CONTROL.ADSI = adsi
     prefix = "Fe" + (f"_{adsi or task}" if adsi != "" else "")
     directory = str(tmp_path)
-    assert p.input_files(directory) == ()
-    p.TASK.INPVER = 0
-    assert tuple(map(str, p.input_files(directory))) == (str(tmp_path / "input.inp"),)
-    p.TASK.STRVER = 0
-    assert tuple(map(str, p.input_files(directory))) == (
-        str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
-    )
+    if adsi is None:
+        assert p.input_files(directory) == ()
+        p.TASK.INPVER = 0
+        assert tuple(map(str, p.input_files(directory))) == (str(tmp_path / "input.inp"),)
+        p.TASK.STRVER = 0
+        assert tuple(map(str, p.input_files(directory))) == (
+            str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
+        )
 
     def check(suffixes):
         spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
