@@ -2,10 +2,16 @@
 
 import re
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
-from ...potential_sections import AtomicTypePotentialSection
+from ...potential_sections import AtomicTypePotentialSection, PotentialSection
 from ....common.configuration_definitions import SeparatorDefinition, BaseDefinition
 from ....common.grammar import line_end
 from ....common.grammar_types import Integer, NumpyArray
+
+
+class FullpotSection(PotentialSection):
+    def _validate(self, why):
+        if self.has_any_value():
+            super()._validate(why)
 
 
 class RadialBlockDefinition(PotSectionDefinition):
@@ -116,7 +122,7 @@ class PotentialSectionDefinition(RadialBlockDefinition):
                     repeated_delimiter=line_end,
                 ),
             ],
-            name_in_grammar=False, is_optional=True,
+            name_in_grammar=False, is_optional=True, result_class=FullpotSection,
         )
         super().__init__(name, [
             V("TYPE", Integer(min=1)),
