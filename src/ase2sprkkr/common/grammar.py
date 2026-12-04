@@ -12,6 +12,10 @@ import pyparsing as pp
 
 from .decorators import cache
 
+# Register parse actions with (string, location, tokens). Shorter signatures
+# trigger pyparsing's mutable first-call arity discovery, which can race when
+# a grammar or its copied actions are first used by concurrent parsers.
+
 
 _grammar_lock = Lock()
 _grammar_users = 0
@@ -276,7 +280,7 @@ class Suppress(Transparent):
 
     def __init__(self, expr):
         super().__init__(expr)
-        self.add_parse_action(lambda _s, _loc, x:[])
+        self.add_parse_action(lambda _s, _loc, _tokens: [])
         self.set_name('Suppress')
 
 class TokenConverter(Transparent):

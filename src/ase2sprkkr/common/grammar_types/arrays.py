@@ -333,7 +333,7 @@ class SetOf(Array):
             else f"[{{([]]?{g}[}}])]?"
         )
         return out
-        #out | self.type.grammar(param_name).copy().add_parse_action(lambda _s, _loc, x: np.atleast_1d(x.asList()))
+        #out | self.type.grammar(param_name).copy().add_parse_action(lambda x: np.atleast_1d(x.asList()))
 
     def _string(self, val):
         return '{' + super()._string(val) + '}'
