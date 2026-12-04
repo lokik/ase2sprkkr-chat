@@ -474,7 +474,7 @@ class InputParametersDefinition(ConfigurationFileDefinition):
         value = cls.child_class.custom_member_grammar()
         delim = cls.child_class.delimiter
         return delimitedList(value, delim).set_parse_action(
-            lambda x: dict_from_parsed(x.asList())
+            lambda _s, _loc, x: dict_from_parsed(x.asList())
         )
 
     @cached_class_property

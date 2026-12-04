@@ -57,7 +57,7 @@ def plot_iterations(
 class RealOrStars(Real):
     """A real value, where ``****`` means ``NaN``"""
 
-    _grammar = Real._grammar | replace_whitechars(pp.Word("*")).set_parse_action(lambda x: float("NaN"))
+    _grammar = Real._grammar | replace_whitechars(pp.Word("*")).set_parse_action(lambda _s, _loc, x: float("NaN"))
 
 
 class ScfResult(TaskResult):
