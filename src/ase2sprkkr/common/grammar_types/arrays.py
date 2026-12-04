@@ -125,7 +125,7 @@ class Array(GrammarType):
 
         grammar = self.type.grammar()
         if self.write_length:
-            grammar = pp.Word(pp.nums).set_parse_action(lambda t: int(t[0])) + pp.ZeroOrMore(delimiter + grammar)
+            grammar = pp.Word(pp.nums).set_parse_action(lambda _s, _loc, t: int(t[0])) + pp.ZeroOrMore(delimiter + grammar)
 
             def check(s, loc, x):
                 if len(x) != x[0] + 1:
@@ -158,11 +158,11 @@ class Array(GrammarType):
     def _set_convert_action(self, grammar):
         if self.as_list:
             if callable(self.as_list):
-                grammar = grammar.add_parse_action(lambda x: self.as_list(x.asList()))
+                grammar = grammar.add_parse_action(lambda _s, _loc, x: self.as_list(x.asList()))
             else:
-                grammar = grammar.add_parse_action(lambda x: [x.asList()])
+                grammar = grammar.add_parse_action(lambda _s, _loc, x: [x.asList()])
         else:
-            grammar.add_parse_action(lambda x: self.convert(x.asList()))
+            grammar.add_parse_action(lambda _s, _loc, x: self.convert(x.asList()))
 
     def __str__(self):
         if self.min_length == self.max_length:
@@ -296,7 +296,7 @@ class SetOf(Array):
         self.require_brackets = require_brackets
         super().__init__(type, *args, **kwargs)
 
-    def _suppress(x):
+    def _suppress(_s, _loc, x):
         return []
 
     with generate_grammar():
@@ -333,7 +333,7 @@ class SetOf(Array):
             else f"[{{([]]?{g}[}}])]?"
         )
         return out
-        #out | self.type.grammar(param_name).copy().add_parse_action(lambda x: np.atleast_1d(x.asList()))
+        #out | self.type.grammar(param_name).copy().add_parse_action(lambda _s, _loc, x: np.atleast_1d(x.asList()))
 
     def _string(self, val):
         return '{' + super()._string(val) + '}'
@@ -354,7 +354,7 @@ class Complex(TypedGrammarType):
     def _build_grammar(self):
         self._grammar = self.data.grammar().set_parse_action(self._parse_complex_tokens)
 
-    def _parse_complex_tokens(self, tokens):
+    def _parse_complex_tokens(self, _s, _loc, tokens):
         return complex(*tokens[0])
 
     def __getstate__(self):
@@ -435,11 +435,11 @@ class Sequence(GrammarType):
         def grm(type):
             g = type.grammar(param_name)
             if self.default_values and type.default_value is not None:
-                g = g | pp.Empty().set_parse_action(lambda x: type.default_value)
+                g = g | pp.Empty().set_parse_action(lambda _s, _loc, x: type.default_value)
             return g
 
         grammars = [grm(i) for i in self.types]
-        grammar = pp.And(grammars).set_parse_action(lambda x: [self.value_constructor(*x)])
+        grammar = pp.And(grammars).set_parse_action(lambda _s, _loc, x: [self.value_constructor(*x)])
         if self.allowed_values is not None:
             grammar.add_condition_ex(
                 lambda x: x[0] in self.allowed_values, lambda x: f"{x[0]} is not in the list of allowed values"
@@ -705,7 +705,7 @@ class Table(GrammarType):
             # Keep the header value in this parse's tokens, not on a shared
             # grammar element. The grouping action consumes it below.
             grp_size = Unsigned.I.grammar().copy().add_condition(
-                lambda x: x[0] > 0, message="Group size must be positive"
+                lambda _s, _loc, x: x[0] > 0, message="Group size must be positive"
             )
             grammar = pp.Suppress(pp.CaselessKeyword(self.group_size)) + grp_size + pp.Suppress("\n") + grammar
 
@@ -857,7 +857,7 @@ class Table(GrammarType):
         elif self.grouping:
             grammar.add_parse_action(data_grouping)
         else:
-            grammar.add_parse_action(tabelize)
+            grammar.add_parse_action(lambda _s, _loc, x: tabelize(x))
         return grammar
 
     def _string(self, data):

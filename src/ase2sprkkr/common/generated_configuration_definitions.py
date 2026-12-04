@@ -225,7 +225,7 @@ class Length(InheritingValueModifier):
     def _create_grammar(self, allow_dangerous, *, allow_incomplete=False):
         """Add check for the length"""
 
-        def mark_for_validation(tokens: Any) -> tuple:
+        def mark_for_validation(_s, _loc, tokens: Any) -> tuple:
             """Mark parsed length ``tokens`` for deferred validation."""
             return ValidateKey(tokens[0]), tokens[1]
 
