@@ -800,10 +800,15 @@ def test_switch_transformed_optional_selector(absent_branch):
     grammar = definition.grammar(allow_incomplete=not absent_branch)
     for _ in range(2):
         assert_parse("ENERGY MODE=1 9 B=7 TAIL=4",
-                     {"ENERGY": {"MODE": as_array(1, 9), "B": 7, "TAIL": 4}}, grammar)
+                     {"ENERGY": {"MODE": as_array([1, 9]), "B": 7, "TAIL": 4}}, grammar)
         assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, grammar)
     section.set({"MODE": [1, 9], "B": 7, "TAIL": 4})
     assert section["B"].is_allowed()
+    definition["ENERGY"]["MODE"].default_value = as_array([2, 9])
+    definition.clear_grammar_cache()
+    assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, definition.grammar())
+    section["MODE"].clear()
+    assert not section["B"].is_allowed()
 
 
 def test_switch_gathered_selector():

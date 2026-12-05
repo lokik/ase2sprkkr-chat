@@ -379,27 +379,25 @@ class ContainerDefinition(RealItemDefinition):
         delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
-        compiled = {}
-
-        def grammar_for(member):
-            if member.name not in compiled:
-                g = member._grammar and member._grammar(
-                    allow_dangerous, allow_incomplete=allow_incomplete
+        @cache
+        def grammar_for(name):
+            member = self._members[name]
+            g = member._grammar and member._grammar(
+                allow_dangerous, allow_incomplete=allow_incomplete
+            )
+            if g is not None and member.is_repeated and member.repeated_with_name:
+                g = member.repeated_count.grammar(
+                    g, deepcopy(member.repeated_delimiter) if member.repeated_delimiter is not None else delimiter
                 )
-                if g is not None and member.is_repeated and member.repeated_with_name:
-                    g = member.repeated_count.grammar(
-                        g, deepcopy(member.repeated_delimiter) if member.repeated_delimiter is not None else delimiter
-                    )
-                    if not self.force_order:
-                        upper_bound = member.repeated_count.parsed_upper_bound()
-                        if upper_bound is not None:
-                            repeated_limits[member.name] = upper_bound
-                compiled[member.name] = g
-            return compiled[member.name]
+                if not self.force_order:
+                    upper_bound = member.repeated_count.parsed_upper_bound()
+                    if upper_bound is not None:
+                        repeated_limits[name] = upper_bound
+            return g
 
         def repeated_grammars():
             for member in self._members.values():
-                grammar = grammar_for(member)
+                grammar = grammar_for(member.name)
                 if grammar is not None:
                     yield member, grammar
 
@@ -425,6 +423,7 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
+
             def set_loc(_s, loc, toks):
                 init.location = loc
 
@@ -441,7 +440,7 @@ class ContainerDefinition(RealItemDefinition):
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
             def item_grammar(member):
-                grammar = grammar_for(member)
+                grammar = grammar_for(member.name)
                 if grammar is None:
                     return None
                 delim = inter_cvs if member.is_independent_on_the_predecessor else inter
