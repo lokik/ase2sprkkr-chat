@@ -156,7 +156,6 @@ class ValueDefinition(RealItemDefinition):
         name,
         type=None,
         default_value=None,
-        default_value_from_container=None,
         written_name=None,
         fixed_value=None,
         result_is_visible=False,
@@ -318,12 +317,6 @@ class ValueDefinition(RealItemDefinition):
         """
         if value_mapping:
             self.value_mapping = value_mapping
-        if callable(default_value_from_container):
-            default_value = default_value_from_container
-            default_value_from_container = True
-        else:
-            default_value_from_container = default_value_from_container
-        self.default_value_from_container = default_value_from_container
         self.result_is_visible = result_is_visible
 
         if expert is not None:
@@ -427,8 +420,6 @@ class ValueDefinition(RealItemDefinition):
     @property
     def default_value(self):
         defval = self._default_value
-        if self.default_value_from_container:
-            defval = (lambda d: lambda o: d(o._container))(defval)
         if self.result_is_visible:
             return lambda o: o._result if o._result is not _OptionState.MISSING else defval
         return defval
