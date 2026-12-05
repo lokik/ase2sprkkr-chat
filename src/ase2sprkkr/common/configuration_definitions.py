@@ -1102,7 +1102,7 @@ class Switch(ControlDefinition):
                 raise ValueError(f"Conflicting structural ownership of {member.name}")
         for member in members:
             member._structural_owner = self
-        if (any(member.has_grammar() and member.output_definition.has_grammar()
+        if (any(member.has_grammar() and member.output_definition._grammar
                 for member in members)
                 and self.item_hook not in selector.grammar_hooks):
             selector.add_grammar_hook(self.item_hook)
