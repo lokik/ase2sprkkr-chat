@@ -163,6 +163,12 @@ class BaseDefinition:
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
 
+    @property
+    def deferred_presence(self):
+        """Whether required presence depends on the staged configuration."""
+        return (self.structural_owner is not None or self.condition is not None
+                or callable(self.is_optional))
+
     def is_optional_for(self, item):
         """Evaluate whether the runtime item may be omitted from input."""
         optional = self.is_optional

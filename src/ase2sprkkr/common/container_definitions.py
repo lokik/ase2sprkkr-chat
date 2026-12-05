@@ -507,8 +507,7 @@ class ContainerDefinition(RealItemDefinition):
                     if (
                         member.is_stored
                         and not member.is_optional
-                        and member.condition is None
-                        and member.structural_owner is None
+                        and not member.deferred_presence
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
@@ -525,7 +524,6 @@ class ContainerDefinition(RealItemDefinition):
             values = values + pp.Optional(delimiter)
         if self.is_repeated and not self.repeated_with_name:
             values = self.repeated_count.grammar(values, deepcopy(self.repeated_delimiter))
-            #values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
             values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
         return values
 
