@@ -59,7 +59,7 @@ def test_grammar_pool_reuses_and_resets_parsers(tmp_path):
     def factory():
         assert parser_defaults()[0] == " \t\r"
         forward = dependent_forward()
-        def set_value(tokens):
+        def set_value(_s, _loc, tokens):
             forward << pp.Literal(tokens[0])
         grammar = pp.Optional((pp.Word(pp.nums) + ":").set_parse_action(set_value)) + forward
         built.append(grammar)
@@ -105,7 +105,7 @@ def test_pooled_parse_survives_restored_defaults_when_another_builder_exits():
         builder_exited.set()
 
     def factory():
-        def check_during_parse():
+        def check_during_parse(_s, _loc, _tokens):
             assert builder_entered.is_set()
             parsing.set()
             assert builder_exited.wait(5)

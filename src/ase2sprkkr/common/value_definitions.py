@@ -648,7 +648,7 @@ class ValueDefinition(RealItemDefinition):
         if allow_dangerous and self.type_of_dangerous is not None:
             danger = pp.Forward()
             danger << self.type_of_dangerous.grammar(self.name + "_dangerous")
-            danger.add_parse_action(lambda x: DangerousValue(x[0], self.type_of_dangerous, False))
+            danger.add_parse_action(lambda _s, _loc, x: DangerousValue(x[0], self.type_of_dangerous, False))
             body = body ^ danger
 
         if delimiter:
@@ -656,7 +656,7 @@ class ValueDefinition(RealItemDefinition):
 
         optional, df, _ = type.missing_value()
         if optional:
-            body = pp.Optional(body).set_parse_action(lambda x: x or df)
+            body = pp.Optional(body).set_parse_action(lambda _s, _loc, x: x or df)
         return body
 
     @property

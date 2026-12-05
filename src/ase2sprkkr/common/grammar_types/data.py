@@ -32,7 +32,7 @@ class RestOfTheFile(GrammarType):
     datatype = str
     datatype_name = "string"
 
-    _grammar = pp.Regex(".*$", re.M | re.S).set_parse_action(lambda x: x[0])
+    _grammar = pp.Regex(".*$", re.M | re.S).set_parse_action(lambda _s, _loc, x: x[0])
     _grammar.skipWhitespace = False
 
     def grammar_name(self):
@@ -139,7 +139,7 @@ class RawData(GrammarType):
         if lines < 0:
             raise ValueError("The number of lines cannot be negative")
         if lines == 0:
-            return pp.Empty().set_parse_action(lambda: [""])
+            return pp.Empty().set_parse_action(lambda _s, _loc, _tokens: [""])
         out = pp.Regex(f"([^\n]*\n){{{lines - 1}}}[^\n]*(?=\n|$)", re.S)
         out.leave_whitespace()
         return out
@@ -163,11 +163,11 @@ class RawData(GrammarType):
                 out = SkipToRegex(self.ends_with, include_pattern=self.include_ends_with)
             else:
                 out = pp.SkipTo(pp.Suppress(self.ends_with), include=self.include_ends_with)
-                out.set_parse_action(lambda x: x[0])
+                out.set_parse_action(lambda _s, _loc, x: x[0])
         else:
             out = RestOfTheFile._grammar.copy()
 
-        def parse(v):
+        def parse(_s, _loc, v):
             v = v[0]
             if self.indented:
                 if isinstance(self.indented, tuple):
@@ -461,7 +461,7 @@ class NumpyArray(RawData):
         if shape_state is not None:
             register_grammar_reset(lambda: shape_state.pop("shape", None))
 
-        def parse(v):
+        def parse(_s, _loc, v):
             v = v[0]
             if self.dtypes == "line":
                 v = np.array([i.rstrip() for i in v.split("\n")], dtype=object)
