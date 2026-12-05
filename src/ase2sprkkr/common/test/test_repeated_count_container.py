@@ -148,6 +148,15 @@ class TestRepeatedCountParsing:
         assert parsed.PARENT.CHILD.ITEM.get_member("0.VAL") is parsed.PARENT.CHILD.ITEM[0]["VAL"]
         assert [instance["VAL"]() for instance in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
 
+        duplicate = root.copy()
+        root.clear_grammar_cache()
+        for schema in (duplicate, root):
+            parsed = schema.read_from_string(
+                "PARENT\n\tN=2\n\tCHILD\n\t\tN=4\n"
+                "\t\tITEM\n\t\t\t10\n\t\tITEM\n\t\t\t20\n"
+            )
+            assert [row.VAL() for row in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
+
 def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local

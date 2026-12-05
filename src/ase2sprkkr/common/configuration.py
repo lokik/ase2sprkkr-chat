@@ -4,6 +4,8 @@ and configuration containers - :class:`Sections<ase2sprkkr.common.configuration_
 
 from contextlib import contextmanager
 from typing import Generator, List, Literal, Optional, Tuple, Union
+from pyparsing import ParseException
+from .native_preset_io import reading_preset
 from .configuration_transaction import (
     ConfigurationTransaction,
     PostChangeHookError,
@@ -60,12 +62,30 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def is_structurally_allowed(self):
+        owner = self._definition.structural_owner
+        return owner is None or owner.allows(self)
+
     def is_allowed(self):
-        """Return the local condition result for this runtime occurrence."""
-        condition = self._definition.condition
-        if not condition:
-            return True
-        return condition(self)
+        """Return the semantic condition result within the selected structure."""
+        return self.is_structurally_allowed() and (
+            self._definition.condition(self) if self._definition.condition is not None else True
+        )
+
+    def _validate_parsed_presence(self):
+        """Check an allowed item's presence after staging the parsed configuration."""
+        parsed = self._container._parsed_values if self._container is not None else None
+        d = self._definition
+        if (parsed is None or not d.is_stored or d.is_optional_for(self)
+                or self.name in parsed or self.name in parsed.checks):
+            return False
+        message = f"Missing non-optional input item {self._get_path()}"
+        if not parsed.allow_incomplete:
+            raise ParseException(message)
+        # The grammar has already reported unconditional omissions.
+        if d.deferred_presence and not reading_preset():
+            DataValidityError.warn(message)
+        return True
 
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.

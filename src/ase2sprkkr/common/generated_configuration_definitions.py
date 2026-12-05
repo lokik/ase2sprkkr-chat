@@ -79,7 +79,6 @@ class BaseGeneratedValueDefinition(RealItemDefinition):
         self,
         file,
         value,
-        always=False,
         name_in_grammar=None,
         delimiter="",
     ):
@@ -271,6 +270,8 @@ class NumpyViewDefinition(BaseGeneratedValueDefinition):
     plot
      PlotInfo object that defines how the results are plotted
     """
+
+    _copy_excluded_args = BaseGeneratedValueDefinition._copy_excluded_args + ["transpose"]
 
     def data_description(self, verbose: Union[bool, str] = False, show_hidden=False, prefix: str = ""):
         if self.shape:

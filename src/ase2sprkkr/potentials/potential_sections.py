@@ -156,9 +156,9 @@ class ASEArraySection(PotentialSection):
     The name of the array is given by the section definition in the property array_name
     """
 
-    def has_any_value(self):
+    def has_any_value(self, *, structural=False):
         """Are there data in the section?"""
-        return self["DATA"]() is not None
+        return (not structural or self.is_structurally_allowed()) and self["DATA"]() is not None
 
     def _depends_on(self):
         """These sections can be processed after that the Atoms object
