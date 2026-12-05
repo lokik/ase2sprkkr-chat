@@ -814,6 +814,10 @@ class ControlDefinition(VirtualDefinition):
     create_object = None
     _grammar = None
 
+    def member_names(self):
+        """Names of definitions controlled by this structure."""
+        raise NotImplementedError
+
     def bind_members(self, container):
         """Bind the controlled members before attaching the definitions."""
         raise NotImplementedError

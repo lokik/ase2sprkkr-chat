@@ -353,8 +353,10 @@ class ContainerDefinition(RealItemDefinition):
         added = self._dict_from_named_values(add)
         for name, member in members.items():
             owner = member._structural_owner
-            if name not in added and owner is not None and owner.name not in members and owner.name not in added:
-                raise ValueError(f"Copy would leave {name} without its structural owner")
+            if owner is not None and name not in added:
+                replacement = added.get(owner.name, members.get(owner.name))
+                if not isinstance(replacement, ControlDefinition) or name not in replacement.member_names():
+                    raise ValueError(f"Copy would leave {name} without its structural owner")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {

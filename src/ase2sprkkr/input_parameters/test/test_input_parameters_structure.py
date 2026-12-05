@@ -818,6 +818,8 @@ def test_composite_switch_native_names_and_runtime_copy():
         original.copy_member("A_text", is_optional=False)
     with pytest.raises(ValueError, match="without its structural owner"):
         original.copy(remove=["_SWITCH_MODE"])
+    with pytest.raises(ValueError, match="without its structural owner"):
+        original.copy(add=[original["_SWITCH_MODE"].copy(branches={1: (), 2: ()})])
     derived = original.copy(add=[original["A_text"].copy(is_optional=False)])
     assert derived.create_object().definition["A_text"]._structural_owner is derived["_SWITCH_MODE"]
     for schema_to_read in (definition, schema):
@@ -946,24 +948,25 @@ def test_switch_selector_transform_errors_are_not_hidden():
 
 
 @pytest.mark.parametrize("ordered", (False, True))
-def test_switch_named_section_presence(ordered):
+@pytest.mark.parametrize("structural", (False, True))
+def test_conditional_section_presence(ordered, structural):
     inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
                                      condition=lambda item: item._container["MODE"]() == 1)
-    outer = cd.InputSectionDefinition("OUTER", [
-        V("MODE", int),
-        *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
-    ], force_order=ordered)
+    members = switch("MODE", {1: inner, 2: [], 3: ["INNER"]}) if structural else (inner,)
+    outer = cd.InputSectionDefinition("OUTER", [V("MODE", int), *members], force_order=ordered)
     schema = cd.InputParametersDefinition("TEST", [outer])
-    schema.custom_class = outer.custom_class = inner.custom_class = None
-    assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
-    for mode in (2, 3):
-        section = schema.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
-        assert not section.is_allowed()
-        assert section.is_structurally_allowed() == (mode == 3)
-    with pytest.raises(pp.ParseBaseException):
-        schema.read_from_string("OUTER MODE=1")
-    with pytest.raises(pp.ParseBaseException):
-        schema.read_from_string("OUTER MODE=2 INNER X=7")
+    for definition in (schema, schema.copy()):
+        definition.custom_class = definition["OUTER"].custom_class = definition["OUTER"]["INNER"].custom_class = None
+        assert definition.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+        for mode in (2, 3):
+            section = definition.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+            assert not section.is_allowed()
+            assert section.is_structurally_allowed() == (not structural or mode == 3)
+        with pytest.raises(pp.ParseBaseException):
+            definition.read_from_string("OUTER MODE=1")
+        if structural:
+            with pytest.raises(pp.ParseBaseException):
+                definition.read_from_string("OUTER MODE=2 INNER X=7")
 
 
 @pytest.mark.parametrize("kind,raw,first,selected,dangerous", [
