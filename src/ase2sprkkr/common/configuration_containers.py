@@ -65,19 +65,25 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def has_any_value(self) -> bool:
-        """
-        Return True if any member of the section has value.
-
-        Return
-        ------
-          has_any_value: bool
-              True, if no value in the container is set, False otherwise
-        """
-        for i in self.values():
-            if i.has_any_value():
+    def _any_member(self, method, structural):
+        for item in self.values():
+            if structural and not item.is_structurally_allowed():
+                continue
+            check = getattr(item, method)
+            if structural and isinstance(item, BaseConfigurationContainer):
+                if check(structural=True):
+                    return True
+            elif check():
                 return True
         return False
+
+    def has_any_value(self, *, structural=False) -> bool:
+        """Whether any member has a value, optionally within the active structure."""
+        return self._any_member("has_any_value", structural)
+
+    def is_changed(self, *, structural=False):
+        """Whether any member has changed, optionally within the active structure."""
+        return self._any_member("is_changed", structural)
 
     def get_members(
         self,
@@ -659,7 +665,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 f"Can not add custom members to a configuration class "
                 f"{self._definition}"
             )
-        if name in self._members:
+        if (name in self._members or any(native.lower() == name.lower()
+                for native in self._definition.all_member_names())):
             raise TypeError(
                 f"Section member {name} is already in the section "
                 f"{self._definition}"
@@ -714,11 +721,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
+        if not explicit and not self.is_structurally_allowed():
+            return None
         out = {}
         for i in self._values():
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
-                out[i._definition.real_name] = value
+                out[i.name] = value
         return out or None
 
     def _find_members(self, name: str, is_option=None, lower: bool = False):
@@ -767,13 +776,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
 
-    def is_changed(self):
-        for i in self._values():
-            if i.is_changed():
-                return True
-        return False
-
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -781,15 +784,12 @@ class ConfigurationContainer(BaseConfigurationContainer):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        return self._definition._save_to_file(file, self, always, name_in_grammar, delimiter)
+        return self._definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def __setattr__(self, name, value):
         """Setting the (unknown) attribute of a section sets the value of the member

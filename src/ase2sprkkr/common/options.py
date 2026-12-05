@@ -38,10 +38,10 @@ class BaseOption(Configuration):
     dummy ones (Dummy)
     """
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, name_in_grammar=None, delimiter=""):
         """Write the name-value pair to the given file, if the value
         is set."""
-        return self._definition.output_definition._save_to_file(file, self, always, name_in_grammar, delimiter)
+        return self._definition.output_definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def _find_members(self, name, is_option=None, lower_case=True):
         if self._definition.has_name(name, lower_case) and is_option is not False:
@@ -71,14 +71,6 @@ class Dummy(BaseOption):
 
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
-
-
-class DummyStub(Dummy):
-    def _as_dict(self, get, *, explicit=False):
-        # Explicit state is exported by the real option, not its aliases.
-        if explicit or not self.is_allowed():
-            return None
-        return get(self._container[self._definition.item])
 
 
 class Option(BaseOption):
@@ -618,13 +610,8 @@ class Option(BaseOption):
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
 
-    def _written_value(self, always=False):
+    def _written_value(self):
         """
-        Parameters
-        ----------
-        always:
-          Skip all condition checking
-
         Returns
         -------
         write value: Any
@@ -636,9 +623,8 @@ class Option(BaseOption):
         if not d.is_stored:
             return None, False
 
-        if not always:
-            if not self.is_allowed():
-                return None, False
+        if not self.is_allowed():
+            return None, False
         if not d.write_condition(self):
             return None, False
 
@@ -690,7 +676,7 @@ class Option(BaseOption):
                     raise pp.ParseException(message)
                 # The grammar already reported unconditional omissions.
                 # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
+                if (d.condition is not None or d._structural_owner is not None or callable(d.is_optional)) and not reading_preset():
                     DataValidityError.warn(message)
         if not self.is_allowed():
             return
