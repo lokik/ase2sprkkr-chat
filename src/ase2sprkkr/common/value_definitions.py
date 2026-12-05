@@ -299,8 +299,7 @@ class ValueDefinition(RealItemDefinition):
            If defined, write the value, only if write_condition(the option) is True.
 
         condition
-           Optional runtime predicate ``condition(option)``; structural conditions
-           can additionally provide ``prepare_grammar(definition, grammar)``.
+           Optional runtime predicate ``condition(option)``.
 
         result_class
            Redefine the class that holds data for this option/section

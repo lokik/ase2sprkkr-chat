@@ -81,6 +81,7 @@ class ContainerDefinition(RealItemDefinition):
         write_condition=None,
         warning_condition=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
+        condition=None,
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -117,6 +118,7 @@ class ContainerDefinition(RealItemDefinition):
             write_condition=write_condition,
             warning_condition=warning_condition,
             validators=validators,
+            condition=condition,
         )
 
         if not isinstance(members, dict):
@@ -349,6 +351,10 @@ class ContainerDefinition(RealItemDefinition):
         for i in remove:
             del members[i]
         added = self._dict_from_named_values(add)
+        for name, member in members.items():
+            owner = member._structural_owner
+            if name not in added and owner is not None and owner.name not in members and owner.name not in added:
+                raise ValueError(f"Copy would leave {name} without its structural owner")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {

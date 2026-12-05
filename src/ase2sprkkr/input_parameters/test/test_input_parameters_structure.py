@@ -816,6 +816,8 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert renamed.all_names == ("A_text", "TEXT_ALIAS", "NEW_NATIVE")
     with pytest.raises(ValueError, match="Copy the schema"):
         original.copy_member("A_text", is_optional=False)
+    with pytest.raises(ValueError, match="without its structural owner"):
+        original.copy(remove=["_SWITCH_MODE"])
     derived = original.copy(add=[original["A_text"].copy(is_optional=False)])
     assert derived.create_object().definition["A_text"]._structural_owner is derived["_SWITCH_MODE"]
     for schema_to_read in (definition, schema):
@@ -945,8 +947,8 @@ def test_switch_selector_transform_errors_are_not_hidden():
 
 @pytest.mark.parametrize("ordered", (False, True))
 def test_switch_named_section_presence(ordered):
-    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
-    inner.condition = lambda item: item._container["MODE"]() == 1
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
+                                     condition=lambda item: item._container["MODE"]() == 1)
     outer = cd.InputSectionDefinition("OUTER", [
         V("MODE", int),
         *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
