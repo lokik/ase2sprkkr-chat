@@ -661,11 +661,11 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
         for _name, profile in self.items():
             yield profile
 
-    def _as_dict(self, get):
+    def _as_dict(self, get, *, explicit=False):
         """Serialize stored profiles while preserving empty named profiles."""
         out = {}
         for name, profile in self._raw_items():
-            value = profile._as_dict(get)
+            value = profile._as_dict(get, explicit=explicit)
             if value is not None:
                 out[name] = value
             elif name not in self.reserved_names:

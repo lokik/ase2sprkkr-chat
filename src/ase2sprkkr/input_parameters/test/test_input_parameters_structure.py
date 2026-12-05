@@ -586,6 +586,52 @@ def test_local_condition_result():
     assert seen == [option, option]
 
 
+@pytest.mark.parametrize("repeated", [False, True])
+def test_explicit_state_preserves_inactive_options(repeated):
+    def active(option):
+        return option._container["MODE"]() == 1
+
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition(
+            "CONTROL", [
+                V("MODE", 1),
+                V("VALUE", 5, condition=active),
+                V("SAME", 3, condition=active),
+                V("UNSET", 9, condition=active),
+            ], is_repeated=repeated,
+        ),
+    ])
+    parameters = definition.create_object()
+    values = {"VALUE": 7, "SAME": 3}
+    parameters.set({"CONTROL": [values] if repeated else values})
+    section = parameters["CONTROL"][0] if repeated else parameters["CONTROL"]
+    section.MODE = 2
+
+    explicit = {"MODE": 2, **values}
+    effective = {"MODE": 2}
+    assert parameters.as_dict(only_changed="explicit") == {
+        "CONTROL": [explicit] if repeated else explicit
+    }
+    assert parameters.as_dict(only_changed=False) == {
+        "CONTROL": [effective] if repeated else effective
+    }
+    native = parameters.to_string(validate=False)
+    assert all(f"{name}=" not in native for name in ("VALUE", "SAME", "UNSET"))
+
+    copied = parameters.copy(copy_values=True)
+    assert copied.as_dict(only_changed="explicit") == parameters.as_dict(only_changed="explicit")
+    assert copied.to_string(validate=False) == native
+    copied_section = copied["CONTROL"][0] if repeated else copied["CONTROL"]
+    if not repeated:
+        assert section.copy().as_dict(only_changed="explicit") == explicit
+
+    copied_section.MODE = 1
+    assert copied_section.VALUE() == 7
+    assert copied_section.SAME.is_set()
+    assert not copied_section.UNSET.is_set()
+    assert section.MODE() == 2
+
+
 def test_repeated_section_condition_context():
     seen = []
 
@@ -666,12 +712,24 @@ def test_switch():
     for source, expected in (cases[0], cases[1], cases[5]):
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
+        assert section.to_dict(only_changed="explicit") == expected
         stub = next(item for item in section.values()
                     if item._definition.real_name == "B" and item is not section["B"])
         assert section["B"].is_allowed() is (expected["A"] == 1)
         assert stub.is_allowed() is (expected["A"] == 2)
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
+
+    section = definition.read_from_string("ENERGY " + cases[1][0])["ENERGY"]
+    section.A = 3
+    section.F = 4
+    explicit = {**cases[1][1], "A": 3, "F": 4}
+    assert section.to_dict() == {"A": 3, "F": 4}
+    assert section.to_dict(only_changed="explicit") == explicit
+    copied = section.copy()
+    assert copied.to_dict(only_changed="explicit") == explicit
+    copied.A = 2
+    assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))

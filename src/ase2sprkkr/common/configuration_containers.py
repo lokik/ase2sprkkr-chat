@@ -51,7 +51,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
           (e.g. for numpy arrays)
         """
         d = self._definition
-        values = self.as_dict(copy=copy_values, only_changed=True)
+        values = self.as_dict(copy=copy_values, only_changed="explicit")
         out = d.result_class(definition=d)
         out.set(
             values,
@@ -703,7 +703,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Iterate over all members of the container"""
         yield from self.values()
 
-    def _as_dict(self, get):
+    def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
         Nested containers will be transformed to dictionaries as well.
@@ -716,7 +716,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         out = {}
         for i in self._values():
-            value = i._as_dict(get)
+            value = i._as_dict(get, explicit=explicit)
             if value is not None:
                 out[i._definition.real_name] = value
         return out or None

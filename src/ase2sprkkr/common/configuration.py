@@ -102,7 +102,7 @@ class Configuration:
         """
         return self._definition.name
 
-    def _as_dict(self, get):
+    def _as_dict(self, get, *, explicit=False):
         raise NotImplementedError()
 
     @staticmethod
@@ -156,12 +156,12 @@ class Configuration:
           If False, return all the values.
           The default value ``basic`` means, return all non-expert values
           and all the changed expert values.
-          ``explicit`` means just the values, that were explicitly set (even
-          if they are the same as the default value)
+          ``explicit`` means all explicitly set values, including inactive
+          options and values equal to their defaults.
         """
         if not getter:
             getter = self.as_dict_getter(only_changed, generated, copy)
-        return self._as_dict(getter)
+        return self._as_dict(getter, explicit=only_changed == "explicit")
 
     to_dict = as_dict
 
