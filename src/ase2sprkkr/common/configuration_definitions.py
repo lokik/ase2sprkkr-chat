@@ -118,7 +118,6 @@ class BaseDefinition:
         self.is_optional = self._resolve_is_optional(is_optional)
         self.condition = condition
         self.grammar_hooks = []
-        self.condition = condition
         self.container = None
         self._tree_state = _TreeState.UNFINALIZED
 
