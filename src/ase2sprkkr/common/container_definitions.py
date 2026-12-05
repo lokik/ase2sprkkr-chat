@@ -490,7 +490,7 @@ class ContainerDefinition(RealItemDefinition):
                 if first is not None:
                     values = first + pp.Optional(delimiter + values)
             else:
-                values = first if first is not None else pp.Empty()
+                values = pp.And([first]) if first is not None else pp.Empty()
 
         def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
