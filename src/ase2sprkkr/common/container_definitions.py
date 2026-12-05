@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Switch, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -147,6 +147,10 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
+        # Bind every branch before any selector is validated, regardless of declaration order.
+        for member in self._members.values():
+            if isinstance(member, Switch):
+                member.bind_members(self)
         for member in self._members.values():
             member.added_to_container(self)
 
@@ -692,10 +696,10 @@ class ContainerDefinition(RealItemDefinition):
             return
 
         if self.is_expert:
-            if not value.is_changed(structural=True):
+            if not value.is_changed():
                 return False
         else:
-            if not value.has_any_value(structural=True):
+            if not value.has_any_value():
                 return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar

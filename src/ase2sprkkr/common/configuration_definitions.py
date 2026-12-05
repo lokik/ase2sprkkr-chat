@@ -925,8 +925,7 @@ def switch(item, values, condition=_identity, name=None):
             if isinstance(member, str):
                 names.append(member)
                 continue
-            if (member.name in definitions or member._structural_owner is not None
-                    or not member.create_object):
+            if member.name in definitions or not member.create_object:
                 raise ValueError(f"Invalid or duplicate switch definition {member.name}")
             definitions[member.name] = member
             names.append(member.name)
@@ -951,10 +950,7 @@ def switch(item, values, condition=_identity, name=None):
             if member not in definitions:
                 raise ValueError(f"Unknown switch member {member}")
 
-    control = Switch(item, branches, condition, name)
-    for member in definitions.values():
-        member._structural_owner = control
-    return (control, *definitions.values())
+    return (Switch(item, branches, condition, name), *definitions.values())
 
 
 def _if_defined_helper(value):
@@ -1073,9 +1069,16 @@ class Switch(ControlDefinition):
                 f"Unknown variant of {self.name}: {value!r}", path=selector._get_path()
             )
 
-    def added_to_container(self, container):
+    def bind_members(self, container):
         if self.container is not None and self.container is not container:
             raise ValueError(f"Switch {self.name} is already owned by another schema")
+        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
+            member = container[name]
+            if not member.create_object or member._structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
+            member._structural_owner = self
+
+    def added_to_container(self, container):
         super().added_to_container(container)
         if container is None:
             return
@@ -1085,11 +1088,6 @@ class Switch(ControlDefinition):
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
-        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            member = container[name]
-            if not member.create_object or member._structural_owner not in (None, self):
-                raise ValueError(f"Conflicting structural owner of {name}")
-            member._structural_owner = self
 
 
 class SeparatorDefinition(VirtualDefinition):

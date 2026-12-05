@@ -68,19 +68,13 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def _structural_values(self):
         return self.values() if self.is_structurally_allowed() else ()
 
-    def has_any_value(self, *, structural=False) -> bool:
-        """Whether any member has a value, optionally within the active structure."""
-        members = self._structural_values() if structural else self.values()
-        return any(item.has_any_value(structural=True)
-                   if structural and isinstance(item, BaseConfigurationContainer)
-                   else item.has_any_value() for item in members)
+    def has_any_value(self) -> bool:
+        """Whether any member of the active structure has a value."""
+        return any(item.has_any_value() for item in self._structural_values())
 
-    def is_changed(self, *, structural=False):
-        """Whether any member has changed, optionally within the active structure."""
-        members = self._structural_values() if structural else self.values()
-        return any(item.is_changed(structural=True)
-                   if structural and isinstance(item, BaseConfigurationContainer)
-                   else item.is_changed() for item in members)
+    def is_changed(self):
+        """Whether any member of the active structure has changed."""
+        return any(item.is_changed() for item in self._structural_values())
 
     def get_members(
         self,
@@ -811,7 +805,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
           ``set`` - Validation on user input. Allow required values not to be set.
           ``parse`` - Validation during parsing - some check, that are enforced by the parser, can be skipped.
         """
-        if why == "save" and not self._definition.is_optional and not self.has_any_value(structural=True):
+        if why == "save" and not self._definition.is_optional and not self.has_any_value():
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
         for item in self._values():
             d = item._definition

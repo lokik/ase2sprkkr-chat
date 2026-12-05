@@ -342,7 +342,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
 
     def _validate(self, why: str):
         """Validate the configuration data."""
-        if why == "save" and not self._definition.is_optional and not self.has_any_value(structural=True):
+        if why == "save" and not self._definition.is_optional and not self.has_any_value():
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
 
         values = self._raw_values()

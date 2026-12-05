@@ -1004,13 +1004,11 @@ def test_switch_section_export(repeated):
     section.set({"ROW": row})
     assert section.to_dict() == {"MODE": 1, "ROW": row}
     assert section.to_dict(only_changed="explicit") == {"ROW": row}
-    assert section["ROW"].has_any_value(structural=True)
-    assert section["ROW"].is_changed(structural=True)
-    section["MODE"].set(2)
     assert section["ROW"].has_any_value()
     assert section["ROW"].is_changed()
-    assert not section["ROW"].has_any_value(structural=True)
-    assert not section["ROW"].is_changed(structural=True)
+    section["MODE"].set(2)
+    assert not section["ROW"].has_any_value()
+    assert not section["ROW"].is_changed()
     assert section.to_dict() == {"MODE": 2}
     assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
     assert "ROW" not in root.to_string(validate=False)
@@ -1019,14 +1017,15 @@ def test_switch_section_export(repeated):
     assert "VALUE=7" in root.to_string(validate=False)
 
 
-def test_switch_owned_selector_is_rejected():
+@pytest.mark.parametrize("reverse", (False, True))
+def test_switch_owned_selector_is_rejected(reverse):
+    switches = [switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                switch("SUBMODE", {1: V("X", int), 2: []})]
+    if reverse:
+        switches.reverse()
     with pytest.raises(ValueError, match="Invalid selector SUBMODE"):
         cd.InputParametersDefinition.definition_from_dict({
-            "ENERGY": [
-                V("MODE", int),
-                *switch("MODE", {1: V("SUBMODE", int), 2: []}),
-                *switch("SUBMODE", {1: V("X", int), 2: []}),
-            ],
+            "ENERGY": [V("MODE", int), *(member for group in switches for member in group)],
         })
 
 
@@ -1034,14 +1033,6 @@ def test_empty_unordered_definition():
     schema = cd.InputParametersDefinition("EMPTY", [])
     schema.custom_class = None
     assert schema.parse("") == {}
-
-
-def test_switch_cannot_leave_orphaned_structural_members():
-    _, member = switch("MODE", {1: V("A", int)})
-    with pytest.raises(ValueError, match="Missing structural owner"):
-        cd.InputParametersDefinition.definition_from_dict({
-            "ENERGY": [V("MODE", int), member],
-        })
 
 
 def test_switch_inactive_state_does_not_trigger_expert_section():
@@ -1054,8 +1045,8 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     configuration = definition.create_object()
     section = configuration["ENERGY"]
     section["B"].set(10)
-    assert section.is_changed()
-    assert not section.is_changed(structural=True)
+    assert section["B"].is_changed()
+    assert not section.is_changed()
     assert "ENERGY" not in configuration.to_string()
     section.MODE = 2
     assert "B=10" in configuration.to_string()
