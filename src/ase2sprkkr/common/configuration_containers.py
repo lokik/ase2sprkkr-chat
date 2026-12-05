@@ -69,22 +69,19 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         # Repeated containers contain occurrences of a single definition.
         return self.values() if self.is_structurally_allowed() else ()
 
-    def _any_member(self, method, structural):
-        members = self._structural_values() if structural else self.values()
-        for item in members:
-            check = getattr(item, method)
-            if (check(structural=True) if structural and isinstance(item, BaseConfigurationContainer)
-                    else check()):
-                return True
-        return False
-
     def has_any_value(self, *, structural=False) -> bool:
         """Whether any member has a value, optionally within the active structure."""
-        return self._any_member("has_any_value", structural)
+        members = self._structural_values() if structural else self.values()
+        return any(item.has_any_value(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.has_any_value() for item in members)
 
     def is_changed(self, *, structural=False):
         """Whether any member has changed, optionally within the active structure."""
-        return self._any_member("is_changed", structural)
+        members = self._structural_values() if structural else self.values()
+        return any(item.is_changed(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.is_changed() for item in members)
 
     def get_members(
         self,

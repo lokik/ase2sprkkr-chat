@@ -22,7 +22,7 @@ import re
 from .options import Dummy
 from .decorators import cached_class_property, cached_property
 from .grammar import as_delimiter, Suppress, TokenConverter, GrammarPool
-from .parsing_results import Key
+from .parsing_results import Key, dict_from_parsed
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityError, DataValidityWarning, ValidationResult
@@ -140,8 +140,8 @@ class BaseDefinition:
 
     _structural_owner = None
 
-    def append_grammar(self, parts, sequence, allow_incomplete):
-        grammar = sequence((self,))
+    def append_grammar(self, parts, occurrence, allow_incomplete):
+        grammar = occurrence(self)
         if grammar is not None:
             parts.append(grammar)
 
@@ -1005,12 +1005,10 @@ class Switch(ControlDefinition):
             for name in branch:
                 yield container[name]
 
-    def append_grammar(self, parts, sequence, allow_incomplete):
-        branches = {
-            branch: sequence(self.container[name] for name in branch)
-            for branch in dict.fromkeys(self.values.values())
-        }
-        if all(grammar is None for grammar in branches.values()):
+    def append_grammar(self, parts, occurrence, allow_incomplete):
+        members = {name: occurrence(self.container[name])
+                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
+        if all(grammar is None for grammar in members.values()):
             return
         selector = self.container[self.item]
         names = tuple(self.container.names())
@@ -1025,16 +1023,23 @@ class Switch(ControlDefinition):
 
         def choose(_s, _loc, tokens):
             nonlocal selected, explicit
-            for key, value in reversed(tokens):
-                if (key.key if isinstance(key, Key) else key) == self.item:
-                    selected, explicit = self.select_branch(value), True
-                    return
-            explicit = False
-            if selector.is_generated:
+            pairs = [(key, value) for key, value in tokens
+                     if (key.key if isinstance(key, Key) else key) == self.item]
+            explicit = bool(pairs)
+            if explicit:
+                parsed = dict_from_parsed(pairs)
+                value = parsed.get(self.item, parsed.checks.get(self.item))
+            elif selector.is_generated:
                 selected = None
+                return
             else:
-                default = selector.default_value
-                selected = None if callable(default) else self.select_branch(default)
+                value = selector.default_value
+                if callable(value):
+                    selected = None
+                    return
+                if value is not None and selector.is_repeated.is_dict:
+                    value = {"def": value}
+            selected = self.select_branch(value)
 
         prefix = pp.And(parts).add_parse_action(choose)
 
@@ -1047,14 +1052,14 @@ class Switch(ControlDefinition):
         # Every alternative starts with a zero-width guard. The branch itself
         # is the ordinary ordered-container sequence in the same position context.
         alternatives = [
-            guard(branch) + grammar if grammar is not None else guard(branch)
-            for branch, grammar in branches.items()
+            pp.And([guard(branch), *(members[name] for name in branch if members[name] is not None)])
+            for branch in dict.fromkeys(self.values.values())
         ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
                 lambda _s, _loc, _tokens: not explicit and selected is None
             ))
-        parts[:] = [prefix, pp.MatchFirst(alternatives)]
+        parts[:] = [prefix, pp.MatchFirst(alternatives).set_name(f"<variant of {self.item}>")]
 
     def validate_selector(self, selector, why):
         value = selector(all_values=True)
@@ -1076,7 +1081,10 @@ class Switch(ControlDefinition):
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
         for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            container[name]._structural_owner = self
+            member = container[name]
+            if not member.create_object or member._structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
+            member._structural_owner = self
 
     @property
     def condition_name(self):

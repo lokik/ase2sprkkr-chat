@@ -915,6 +915,24 @@ def test_switch_transformed_optional_selector(absent_branch):
     assert not section["B"].is_allowed()
 
 
+def test_switch_repeated_selector():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, is_repeated="REPEATED"),
+            *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active, inactive in (
+        ("MODE=1 MODE=2 A=7", "A", "B"),
+        ("MODE=2 MODE=3 B=7", "B", "A"),
+    ):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+        assert not section[inactive].is_allowed()
+
+
 def test_switch_gathered_selector():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [

@@ -451,9 +451,7 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            @cache
-            def occurrence(name):
-                head = self._members[name]
+            def occurrence(head):
                 grammar = member_grammar(head)
                 if grammar is None:
                     return None
@@ -470,15 +468,9 @@ class ContainerDefinition(RealItemDefinition):
                     grammar = pp.Optional(grammar)
                 return grammar
 
-            def sequence(members):
-                parts = [g for member in members if (g := occurrence(member.name)) is not None]
-                if not parts:
-                    return None
-                return parts[0] if len(parts) == 1 else pp.And(parts)
-
             parts = []
             for member in self.structural_members():
-                member.append_grammar(parts, sequence, allow_incomplete)
+                member.append_grammar(parts, occurrence, allow_incomplete)
             values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
