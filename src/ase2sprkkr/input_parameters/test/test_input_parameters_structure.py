@@ -932,13 +932,12 @@ def test_switch_selector_transform_errors_are_not_hidden():
 
 
 @pytest.mark.parametrize("ordered", (False, True))
-def test_switch_named_section_presence(ordered):
+@pytest.mark.parametrize("structural", (False, True))
+def test_conditional_section_presence(ordered, structural):
     inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
                                      condition=lambda item: item._container["MODE"]() == 1)
-    outer = cd.InputSectionDefinition("OUTER", [
-        V("MODE", int),
-        *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
-    ], force_order=ordered)
+    members = switch("MODE", {1: inner, 2: [], 3: ["INNER"]}) if structural else (inner,)
+    outer = cd.InputSectionDefinition("OUTER", [V("MODE", int), *members], force_order=ordered)
     schema = cd.InputParametersDefinition("TEST", [outer])
     schema.custom_class = outer.custom_class = inner.custom_class = None
     copied = schema.copy()
@@ -948,7 +947,7 @@ def test_switch_named_section_presence(ordered):
         for mode in (2, 3):
             section = definition.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
             assert not section.is_allowed()
-            assert section.is_structurally_allowed() == (mode == 3)
+            assert section.is_structurally_allowed() == (not structural or mode == 3)
         with pytest.raises(pp.ParseBaseException):
             definition.read_from_string("OUTER MODE=1")
 
