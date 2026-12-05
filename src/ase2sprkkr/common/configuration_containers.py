@@ -15,6 +15,7 @@ from .file_utils import filename_from_file
 import copy
 import itertools
 from typing import Callable, Iterator, Mapping, Optional, Union, Any
+from pyparsing import ParseException
 from .configuration_transaction import ConfigurationTransaction
 from .parsing_results import Values
 from .warnings import (
@@ -773,7 +774,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                         self._lowercase_members[iname] = member
 
     def _structural_values(self):
-        return self._definition._runtime_structure(self)
+        return self._definition._runtime_structure(self) if self.is_structurally_allowed() else ()
 
     def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
@@ -810,14 +811,24 @@ class ConfigurationContainer(BaseConfigurationContainer):
           ``set`` - Validation on user input. Allow required values not to be set.
           ``parse`` - Validation during parsing - some check, that are enforced by the parser, can be skipped.
         """
-        if why == "save" and not self._definition.is_optional and not self.has_any_value():
+        if why == "save" and not self._definition.is_optional and not self.has_any_value(structural=True):
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
         for item in self._values():
-            if (
-                not item._definition.is_option
-                and not item.is_allowed()
-            ):
-                continue
+            definition = item._definition
+            if not definition.is_option:
+                if not item.is_allowed():
+                    continue
+                parsed = self._parsed_values
+                if (why == "parse" and parsed is not None
+                        and definition.structural_owner is not None
+                        and definition.is_stored and item.name not in parsed
+                        and not definition.is_optional_for(item)):
+                    message = f"Missing non-optional input item {item._get_path()}"
+                    if not parsed.allow_incomplete:
+                        raise ParseException(message)
+                    if not reading_preset():
+                        DataValidityError.warn(message)
+                    continue
             item._validate(why)
         self._definition.run_validators(self, why)
 

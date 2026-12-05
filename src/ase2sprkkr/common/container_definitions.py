@@ -448,6 +448,8 @@ class ContainerDefinition(RealItemDefinition):
                 grammar = grammar_for(member)
                 if grammar is None:
                     return None
+                if member.condition is not None and not member.is_independent_on_the_predecessor:
+                    raise ValueError(f"Conditional positional member {member.name} needs a structural variant")
                 delim = inter_cvs if member.is_independent_on_the_predecessor else inter
                 grammar = delim + grammar
                 if allow_incomplete or member.is_optional or member.condition is not None:
@@ -474,8 +476,10 @@ class ContainerDefinition(RealItemDefinition):
         else:
             names = {}
             for member in self._members.values():
-                if not member.is_stored:
+                if not member.has_grammar():
                     continue
+                if member.structural_owner is not None and not member.is_independent_on_the_predecessor:
+                    raise ValueError(f"Unordered switch member {member.name} must be named")
                 for name in member.all_names_in_grammar():
                     previous = names.setdefault(name.lower(), member)
                     if previous is not member and (previous.structural_owner or member.structural_owner):

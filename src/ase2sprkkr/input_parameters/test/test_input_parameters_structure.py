@@ -828,6 +828,51 @@ def test_switch_repeated_selector():
         assert not section[inactive].is_allowed()
 
 
+def test_switch_repeated_dict_default():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, default_value=2, is_repeated="DEFAULTDICT", is_optional=True),
+            *switch("MODE", {2: V("A", int), 5: V("B", int)},
+                    lambda value: sum(value.values())),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active in (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B")):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+
+
+@pytest.mark.parametrize("ordered", (False, True))
+def test_switch_named_section_presence(ordered):
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
+    inner.condition = lambda item: item._container["MODE"]() == 1
+    outer = cd.InputSectionDefinition("OUTER", [
+        V("MODE", int),
+        *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
+    ], force_order=ordered)
+    schema = cd.InputParametersDefinition("TEST", [outer])
+    schema.custom_class = outer.custom_class = inner.custom_class = None
+    assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+    for mode in (2, 3):
+        section = schema.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+        assert not section.is_allowed()
+        assert section.is_structurally_allowed() == (mode == 3)
+    with pytest.raises(pp.ParseBaseException):
+        schema.read_from_string("OUTER MODE=1")
+
+
+def test_switch_owned_selector_is_rejected():
+    with pytest.raises(ValueError, match="Invalid Switch selector"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [
+                V("MODE", int),
+                *switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                *switch("SUBMODE", {1: V("X", int), 2: []}),
+            ],
+        })
+
+
 def test_switch_copy_and_owner_invariant():
     owner, member = switch("MODE", {1: V("X", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):
@@ -921,7 +966,13 @@ def test_switch_section_export(repeated):
     row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
     section.set({"ROW": row})
     assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert section["ROW"].has_any_value(structural=True)
+    assert section["ROW"].is_changed(structural=True)
     section["MODE"].set(2)
+    assert section["ROW"].has_any_value()
+    assert section["ROW"].is_changed()
+    assert not section["ROW"].has_any_value(structural=True)
+    assert not section["ROW"].is_changed(structural=True)
     assert section.to_dict() == {"MODE": 2}
     assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
     assert "ROW" not in root.to_string(validate=False)

@@ -1013,7 +1013,7 @@ class Switch(ControlDefinition):
         if container is None:
             return
         selector = container[self.item]
-        if not selector.is_option or not selector.create_object or selector.structural_owner is self:
+        if not selector.is_option or not selector.create_object or selector.structural_owner is not None:
             raise ValueError(f"Invalid Switch selector {self.item}")
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
