@@ -407,9 +407,8 @@ class ContainerDefinition(RealItemDefinition):
             for member in self:
                 if not member.has_grammar():
                     continue
-                if (member._structural_owner is not None
-                        and (not member.is_option or not member.is_independent_on_the_predecessor)):
-                    raise ValueError(f"Unordered switch member {member.name} must be a named value")
+                if member._structural_owner is not None and not member.is_independent_on_the_predecessor:
+                    raise ValueError(f"Unordered switch member {member.name} must be named")
                 for name in member.all_names_in_grammar():
                     old = names.setdefault(name.lower(), member)
                     if old is not member and (old._structural_owner is not None
@@ -457,9 +456,6 @@ class ContainerDefinition(RealItemDefinition):
                     return None
                 if head.condition is not None and not head.is_independent_on_the_predecessor:
                     raise ValueError(f"Conditional positional member {head.name} needs a structural variant")
-                if (head._structural_owner is not None and not head.is_option
-                        and (head.condition is not None or callable(head.is_optional))):
-                    raise ValueError(f"Runtime-dependent presence of switch section {head.name} is unsupported")
                 delim = inter_cvs if head.is_independent_on_the_predecessor else inter
                 grammar = delim + grammar
                 # A semantic condition and callable optionality are checked

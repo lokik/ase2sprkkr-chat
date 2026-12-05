@@ -915,6 +915,37 @@ def test_switch_transformed_optional_selector(absent_branch):
     assert not section["B"].is_allowed()
 
 
+def test_switch_selector_transform_errors_are_not_hidden():
+    def transform(value):
+        if value is None:
+            raise AttributeError("no supplied value")
+        if value == 0:
+            raise ValueError("broken transform")
+        return value
+
+    control, _ = switch("MODE", {1: V("A", int)}, transform)
+    assert control.select_branch(None) is None
+    assert control.select_branch(1) == ("A",)
+    assert control.select_branch(2) is None
+    with pytest.raises(ValueError, match="broken transform"):
+        control.select_branch(0)
+
+
+@pytest.mark.parametrize("ordered", (False, True))
+def test_switch_named_section_presence(ordered):
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
+    outer = cd.InputSectionDefinition("OUTER", [
+        V("MODE", int),
+        *switch("MODE", {1: inner, 2: []}),
+    ], force_order=ordered)
+    schema = cd.InputParametersDefinition("TEST", [outer])
+    schema.custom_class = outer.custom_class = inner.custom_class = None
+    assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+    assert not schema.read_from_string("OUTER MODE=2")["OUTER"]["INNER"].is_allowed()
+    with pytest.raises(pp.ParseBaseException):
+        schema.read_from_string("OUTER MODE=1")
+
+
 def test_switch_repeated_selector():
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [

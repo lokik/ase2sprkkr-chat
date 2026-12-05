@@ -986,7 +986,10 @@ class Switch(ControlDefinition):
         """Apply the selector transformation once; None is not an empty branch."""
         try:
             return self.values.get(self.fn(value))
-        except (TypeError, ValueError, IndexError, KeyError):
+        except (TypeError, AttributeError, ValueError, IndexError, KeyError):
+            if value is not None:
+                raise
+            # A transform may only be defined for a supplied value.
             return None
 
     def selected_branch(self, container):
