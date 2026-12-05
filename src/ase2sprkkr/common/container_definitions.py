@@ -50,6 +50,12 @@ class ContainerDefinition(RealItemDefinition):
         """auxiliary method that creates dictionary from the arguments"""
         items = items or {}
         for value in args:
+            previous = items.get(value.name)
+            if previous is not None and (
+                previous._structural_owner is not None or value._structural_owner is not None
+                or not previous.create_object or not value.create_object
+            ):
+                raise ValueError(f"Duplicate structural member {value.name}")
             items[value.name] = value
         return items
 
@@ -274,6 +280,17 @@ class ContainerDefinition(RealItemDefinition):
     def names(self):
         return self._members.keys()
 
+    def structural_members(self):
+        return (member for member in self._members.values()
+                if member._structural_owner is None)
+
+    def iter_output_members(self, container):
+        for member in self.structural_members():
+            yield from member.output_members(container)
+        for member in container:
+            if member._definition.removable:
+                yield member
+
     def __getitem__(self, key):
         return self._members[key]
 
@@ -383,8 +400,6 @@ class ContainerDefinition(RealItemDefinition):
                     head_item, grammar_chain = item, grammar
                 else:
                     add = delimiter + grammar
-                    if item.condition and self.force_order:
-                        add = item.condition.prepare_grammar(item, add)
                     # Conditional optionality is checked on the runtime tree.
                     if allow_incomplete or item.is_optional:
                         add = pp.Optional(add)
@@ -394,8 +409,12 @@ class ContainerDefinition(RealItemDefinition):
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
 
+            resets = []
+
             def set_loc(loc, toks):
                 init.location = loc
+                for reset in resets:
+                    reset()
 
             init.set_parse_action(set_loc)
 
@@ -409,21 +428,24 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda loc, toks: loc != init.location)
 
-            def sequence():
-                for head, g in repeated_grammars():
-                    if head.is_independent_on_the_predecessor:
-                        delim = inter_cvs
-                    else:
-                        delim = inter
-                    g = delim + g
-                    if head.condition:
-                        g = head.condition.prepare_grammar(head, g)
-                    # A callback cannot be resolved during grammar construction.
-                    if allow_incomplete or head.is_optional:
-                        g = pp.Optional(g)
-                    yield g
+            grammars_by_name = {item.name: grammar for item, grammar in repeated_grammars()}
 
-            values = pp.And([i for i in sequence()])
+            def occurrence(name):
+                g = grammars_by_name.get(name)
+                if g is None:
+                    return None
+                head = self[name]
+                delim = inter_cvs if head.is_independent_on_the_predecessor else inter
+                g = delim + g
+                # Runtime-dependent optionality is checked after parsing.
+                if allow_incomplete or head.is_optional:
+                    g = pp.Optional(g)
+                return g
+
+            values = pp.And([
+                g for member in self.structural_members()
+                if (g := member.ordered_grammar(occurrence, resets)) is not None
+            ])
 
             if custom_value:
                 if not self._first_section_has_to_be_first():
@@ -461,7 +483,7 @@ class ContainerDefinition(RealItemDefinition):
                     if (
                         member.is_stored
                         and not member.is_optional
-                        and member.condition is None
+                        and not member.has_conditional_presence
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
@@ -661,12 +683,12 @@ class ContainerDefinition(RealItemDefinition):
             file.write(str(self.delimiter))
 
         if self.write_last_delimiter:
-            for o in value:
+            for o in self.iter_output_members(value):
                 if o._save_to_file(file, always):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
-            for o in value:
+            for o in self.iter_output_members(value):
                 if o._save_to_file(file, always, delimiter=delimiter):
                     delimiter = self.delimiter
 
