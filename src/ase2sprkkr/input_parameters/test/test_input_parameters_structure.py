@@ -586,6 +586,30 @@ def test_local_condition_result():
     assert seen == [option, option]
 
 
+@pytest.mark.parametrize("repeated", [False, True])
+def test_section_callable_optionality_on_save(repeated):
+    seen = []
+    optional = True
+
+    def is_optional(section):
+        seen.append(section)
+        return optional
+
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition(
+            "ROWS", [V("VALUE", int, is_optional=True)],
+            is_optional=is_optional, is_repeated=repeated,
+        ),
+    ])
+    section = definition.create_object()["ROWS"]
+    message = "Non-optional section ROWS has no value to save"
+    for optional in (True, False):
+        seen.clear()
+        issues = section.validate("save", report_invalid="ignore")
+        assert any(message in str(issue) for issue in issues) is not optional
+        assert seen and all(item is section for item in seen)
+
+
 def test_repeated_section_condition_context():
     seen = []
 
