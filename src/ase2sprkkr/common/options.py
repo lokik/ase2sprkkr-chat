@@ -676,7 +676,7 @@ class Option(BaseOption):
                     raise pp.ParseException(message)
                 # The grammar already reported unconditional omissions.
                 # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or d._structural_owner is not None or callable(d.is_optional)) and not reading_preset():
+                if (d.condition is not None or d.structural_owner is not None or callable(d.is_optional)) and not reading_preset():
                     DataValidityError.warn(message)
         if not self.is_allowed():
             return

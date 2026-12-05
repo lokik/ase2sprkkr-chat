@@ -124,7 +124,7 @@ class ContainerDefinition(RealItemDefinition):
         elif any(name != member.name for name, member in members.items()):
             raise ValueError("Definition keys must match internal identities")
         for member in members.values():
-            owner = member._structural_owner
+            owner = member.structural_owner
             if owner is not None and members.get(owner.name) is not owner:
                 raise ValueError(f"Missing structural owner of {member.name}")
 
@@ -280,7 +280,7 @@ class ContainerDefinition(RealItemDefinition):
         return self._members.values()
 
     def structural_members(self):
-        return (member for member in self._members.values() if member._structural_owner is None)
+        return (member for member in self._members.values() if member.structural_owner is None)
 
     def _structural_values(self, container):
         for member in self.structural_members():
@@ -402,23 +402,26 @@ class ContainerDefinition(RealItemDefinition):
                 if g is not None:
                     yield i, g
 
-        if not self.force_order and any(i._structural_owner is not None for i in self):
+        if not self.force_order and any(i.structural_owner is not None for i in self):
             names = {}
             for member in self:
                 if not member.has_grammar():
                     continue
-                if member._structural_owner is not None and not member.is_independent_on_the_predecessor:
+                if member.structural_owner is not None and not member.is_independent_on_the_predecessor:
                     raise ValueError(f"Unordered switch member {member.name} must be named")
                 for name in member.all_names_in_grammar():
                     old = names.setdefault(name.lower(), member)
-                    if old is not member and (old._structural_owner is not None
-                                               or member._structural_owner is not None):
+                    if old is not member and (old.structural_owner is not None
+                                               or member.structural_owner is not None):
                         raise ValueError(f"Ambiguous unordered switch member {name}")
 
         def grammars():
             """This function iterates over the items of the container, joining all the without name_in_grammar with the previous ones."""
             it = iter(repeated_grammars())
-            head_item, grammar_chain = next(it)
+            first = next(it, None)
+            if first is None:
+                return
+            head_item, grammar_chain = first
 
             for item, grammar in it:
                 if item.is_independent_on_the_predecessor:
@@ -478,7 +481,9 @@ class ContainerDefinition(RealItemDefinition):
         else:
             it = grammars()
             # store the first fixed "chain of sections"
-            first = self._first_section_has_to_be_first() and next(it)[1]
+            first = None
+            if self._members and self._first_section_has_to_be_first():
+                first = next((grammar for _, grammar in it), None)
             # the rest has any order
             values = pp.MatchFirst([i for head, i in it])
             if custom_value:
@@ -506,7 +511,7 @@ class ContainerDefinition(RealItemDefinition):
                         member.is_stored
                         and not member.is_optional
                         and member.condition is None
-                        and member._structural_owner is None
+                        and member.structural_owner is None
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):

@@ -138,7 +138,7 @@ class BaseDefinition:
     is_repeated = Repeated.NO
     """ By default, the configuration items are not repeated """
 
-    _structural_owner = None
+    structural_owner = None
 
     def append_grammar(self, parts, occurrence, allow_incomplete):
         grammar = occurrence(self)
@@ -916,7 +916,7 @@ def switch(item, values, condition=_identity, name=None):
             if isinstance(member, str):
                 names.append(member)
                 continue
-            if (member.name in definitions or member._structural_owner is not None
+            if (member.name in definitions or member.structural_owner is not None
                     or not member.create_object):
                 raise ValueError(f"Invalid or duplicate switch definition {member.name}")
             definitions[member.name] = member
@@ -944,7 +944,7 @@ def switch(item, values, condition=_identity, name=None):
 
     control = Switch(item, branches, condition, name)
     for member in definitions.values():
-        member._structural_owner = control
+        member.structural_owner = control
     return (control, *definitions.values())
 
 
@@ -999,14 +999,11 @@ class Switch(ControlDefinition):
         container = item._container
         if container._definition is item._definition:
             container = container._container  # occurrence of a repeated section
-        branch = self.selected_branch(container)
-        return branch is not None and item.name in branch
+        return item.name in (self.selected_branch(container) or ())
 
     def structural_values(self, container):
-        branch = self.selected_branch(container)
-        if branch is not None:
-            for name in branch:
-                yield container[name]
+        for name in self.selected_branch(container) or ():
+            yield container[name]
 
     def append_grammar(self, parts, occurrence, allow_incomplete):
         members = {name: occurrence(self.container[name])
@@ -1078,16 +1075,16 @@ class Switch(ControlDefinition):
         if container is None:
             return
         selector = container[self.item]
-        if selector._structural_owner is not None or not selector.is_option or not selector.create_object:
+        if selector.structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
         for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
             member = container[name]
-            if not member.create_object or member._structural_owner not in (None, self):
+            if not member.create_object or member.structural_owner not in (None, self):
                 raise ValueError(f"Conflicting structural owner of {name}")
-            member._structural_owner = self
+            member.structural_owner = self
 
     @property
     def condition_name(self):

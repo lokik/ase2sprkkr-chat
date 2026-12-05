@@ -807,9 +807,9 @@ def test_composite_switch_native_names_and_runtime_copy():
     schema.custom_class = schema["ENERGY"].custom_class = None
     original = definition["ENERGY"]
     duplicate = schema["ENERGY"]
-    assert duplicate["A_text"]._structural_owner is duplicate["_SWITCH_MODE"]
+    assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
     assert duplicate["_SWITCH_MODE"] is not original["_SWITCH_MODE"]
-    assert original["A_text"]._structural_owner is original["_SWITCH_MODE"]
+    assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
     assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
     assert definition.read_from_string("ENERGY MODE=1 A=hello").ENERGY.A_text() == "hello"
 
@@ -968,6 +968,46 @@ def test_switch_repeated_selector():
         assert not section[inactive].is_allowed()
 
 
+def test_switch_repeated_dict_default():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, default_value=2, is_repeated="DEFAULTDICT", is_optional=True),
+            *switch("MODE", {2: V("A", int), 5: V("B", int)},
+                    lambda value: sum(value.values())),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active in (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B")):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+
+
+@pytest.mark.parametrize("repeated", (False, True))
+def test_switch_section_export(repeated):
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [
+            V("MODE", 1),
+            *switch("MODE", {
+                1: cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated),
+                2: [],
+            }),
+        ]),
+    ])
+    root = definition.create_object()
+    section = root["CONTROL"]
+    row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
+    section.set({"ROW": row})
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    section["MODE"].set(2)
+    assert section.to_dict() == {"MODE": 2}
+    assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
+    assert "ROW" not in root.to_string(validate=False)
+    section["MODE"].set(1)
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert "VALUE=7" in root.to_string(validate=False)
+
+
 def test_switch_gathered_selector():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
@@ -985,6 +1025,9 @@ def test_switch_gathered_selector():
         ("HEAD MODE=9 2 TAIL=4", {"HEAD": 9, "MODE": 2, "TAIL": 4}),
     ):
         assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
+        section = definition.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section.to_dict() == expected
+        assert definition.read_from_string(section.to_string())["ENERGY"].to_dict() == expected
 
 
 def test_switch_cannot_leave_orphaned_structural_members():
@@ -1010,18 +1053,3 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     assert "ENERGY" not in configuration.to_string()
     section.MODE = 2
     assert "B=10" in configuration.to_string()
-
-    # Structural availability also gates the effective export of entire sections.
-    nested = cd.InputParametersDefinition("TEST", [
-        cd.InputSectionDefinition("OUTER", [
-            V("MODE", 1), *switch("MODE", {
-                1: [], 2: cd.InputSectionDefinition("INNER", [V("X", int)]),
-            }),
-        ]),
-    ]).create_object()
-    outer = nested["OUTER"]
-    outer["INNER"]["X"].set(10)
-    assert outer.to_dict() == {"MODE": 1}
-    assert outer.to_dict(only_changed="explicit") == {"INNER": {"X": 10}}
-    outer.MODE = 2
-    assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}

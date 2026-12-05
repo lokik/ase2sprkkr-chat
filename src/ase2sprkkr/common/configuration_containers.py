@@ -822,7 +822,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     continue
                 parsed = self._parsed_values
                 if (why == "parse" and parsed is not None
-                        and definition._structural_owner is not None
+                        and definition.structural_owner is not None
                         and definition.is_stored and item.name not in parsed
                         and not definition.is_optional_for(item)):
                     message = f"Missing non-optional input item {item._get_path()}"

@@ -61,7 +61,7 @@ class Configuration:
       """
 
     def is_structurally_allowed(self):
-        owner = self._definition._structural_owner
+        owner = self._definition.structural_owner
         return owner is None or owner.member_allowed(self)
 
     def is_allowed(self):
