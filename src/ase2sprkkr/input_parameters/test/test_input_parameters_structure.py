@@ -882,6 +882,97 @@ def test_switch_absent_selector_and_forward_alias():
         assert section["A"].is_allowed() and section["A"]() == 4
 
 
+@pytest.mark.parametrize("absent_branch", (False, True))
+def test_switch_transformed_optional_selector(absent_branch):
+    def transform(value):
+        if absent_branch and value is None:
+            return 2
+        return int(value[0])
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", gt.Array(int, length=2), is_optional=True),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}, transform),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.create_object()["ENERGY"]
+    assert not section["B"].is_allowed()
+    grammar = definition.grammar(allow_incomplete=not absent_branch)
+    for _ in range(2):
+        assert_parse("ENERGY MODE=1 9 B=7 TAIL=4",
+                     {"ENERGY": {"MODE": as_array([1, 9]), "B": 7, "TAIL": 4}}, grammar)
+        assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, grammar)
+    section.set({"MODE": [1, 9], "B": 7, "TAIL": 4})
+    assert section["B"].is_allowed()
+    definition["ENERGY"]["MODE"].default_value = as_array([2, 9])
+    definition.clear_grammar_cache()
+    assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, definition.grammar())
+    section["MODE"].clear()
+    assert not section["B"].is_allowed()
+
+
+def test_switch_repeated_selector():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, is_repeated="REPEATED"),
+            *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active, inactive in (
+        ("MODE=1 MODE=2 A=7", "A", "B"),
+        ("MODE=2 MODE=3 B=7", "B", "A"),
+    ):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+        assert not section[inactive].is_allowed()
+
+
+def test_switch_repeated_dict_default():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, default_value=2, is_repeated="DEFAULTDICT", is_optional=True),
+            *switch("MODE", {2: V("A", int), 5: V("B", int)},
+                    lambda value: sum(value.values())),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active in (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B")):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+
+
+@pytest.mark.parametrize("repeated", (False, True))
+def test_switch_section_export(repeated):
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [
+            V("MODE", 1),
+            *switch("MODE", {
+                1: cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated),
+                2: [],
+            }),
+        ]),
+    ])
+    root = definition.create_object()
+    section = root["CONTROL"]
+    row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
+    section.set({"ROW": row})
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    section["MODE"].set(2)
+    assert section.to_dict() == {"MODE": 2}
+    assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
+    assert "ROW" not in root.to_string(validate=False)
+    section["MODE"].set(1)
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert "VALUE=7" in root.to_string(validate=False)
+
+
 def test_switch_cannot_leave_orphaned_structural_members():
     _, member = switch("MODE", {1: V("A", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):

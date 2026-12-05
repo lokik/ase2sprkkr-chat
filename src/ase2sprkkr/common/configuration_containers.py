@@ -65,25 +65,22 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def _any_member(self, method, structural):
-        for item in self.values():
-            if structural and not item.is_structurally_allowed():
-                continue
-            check = getattr(item, method)
-            if structural and isinstance(item, BaseConfigurationContainer):
-                if check(structural=True):
-                    return True
-            elif check():
-                return True
-        return False
+    def _structural_values(self):
+        return self.values() if self.is_structurally_allowed() else ()
 
     def has_any_value(self, *, structural=False) -> bool:
         """Whether any member has a value, optionally within the active structure."""
-        return self._any_member("has_any_value", structural)
+        members = self._structural_values() if structural else self.values()
+        return any(item.has_any_value(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.has_any_value() for item in members)
 
     def is_changed(self, *, structural=False):
         """Whether any member has changed, optionally within the active structure."""
-        return self._any_member("is_changed", structural)
+        members = self._structural_values() if structural else self.values()
+        return any(item.is_changed(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.is_changed() for item in members)
 
     def get_members(
         self,
@@ -705,6 +702,9 @@ class ConfigurationContainer(BaseConfigurationContainer):
     def values(self):
         """Return the contained configuration values."""
         return self._members.values()
+
+    def _structural_values(self):
+        return self._definition._structural_values(self) if self.is_structurally_allowed() else ()
 
     def _values(self):
         """Iterate over all members of the container"""

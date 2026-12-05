@@ -985,8 +985,10 @@ class Switch(ControlDefinition):
         """Apply the selector transformation once; None is not an empty branch."""
         try:
             return self.values.get(self.fn(value))
-        except (TypeError, ValueError, IndexError, KeyError):
-            return None
+        except (TypeError, AttributeError, IndexError, KeyError, ValueError):
+            if value is not None:
+                raise
+            return None  # The transform may require an actual selector value.
 
     def selected_branch(self, container):
         return self.select_branch(container[self.item](all_values=True))
@@ -995,14 +997,11 @@ class Switch(ControlDefinition):
         container = item._container
         if container._definition is item._definition:
             container = container._container  # occurrence of a repeated section
-        branch = self.selected_branch(container)
-        return branch is not None and item.name in branch
+        return item.name in (self.selected_branch(container) or ())
 
     def structural_values(self, container):
-        branch = self.selected_branch(container)
-        if branch is not None:
-            for name in branch:
-                yield container[name]
+        for name in self.selected_branch(container) or ():
+            yield container[name]
 
     def append_grammar(self, parts, occurrence, allow_incomplete):
         # Compile each real definition once in the surrounding position context.
@@ -1029,11 +1028,16 @@ class Switch(ControlDefinition):
             if explicit:
                 parsed = dict_from_parsed(pairs)
                 value = parsed.get(self.item, parsed.checks.get(self.item))
+            elif selector.is_generated:
+                selected = None
+                return
             else:
-                value = None if selector.is_generated else selector.default_value
+                value = selector.default_value
                 if callable(value):
                     selected = None
                     return
+                if value is not None and selector.is_repeated.is_dict:
+                    value = {"def": value}
             selected = self.select_branch(value)
 
         prefix = pp.And(parts).add_parse_action(choose)
@@ -1044,10 +1048,10 @@ class Switch(ControlDefinition):
                 message=f"No matching branch of {self.name}",
             )
 
-        alternatives = []
-        for names in dict.fromkeys(self.values.values()):
-            sequence = [members[name] for name in names if members[name] is not None]
-            alternatives.append(pp.And([guard(names), *sequence]))
+        alternatives = [
+            pp.And([guard(branch), *(members[name] for name in branch if members[name] is not None)])
+            for branch in dict.fromkeys(self.values.values())
+        ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
                 lambda _s, _loc, _tokens: not explicit and selected is None
@@ -1073,15 +1077,11 @@ class Switch(ControlDefinition):
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
-        members = [container[name] for name in dict.fromkeys(
-            itertools.chain.from_iterable(self.values.values())
-        )]
-        for member in members:
+        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
+            member = container[name]
+            if not member.create_object or member._structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
             member._structural_owner = self
-
-    @property
-    def condition_name(self):
-        return self.item
 
 
 class SeparatorDefinition(VirtualDefinition):
