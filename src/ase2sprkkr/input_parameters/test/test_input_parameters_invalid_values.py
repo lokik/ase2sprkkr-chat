@@ -111,7 +111,7 @@ def test_repeated_values_use_invalid_value_policy():
 
 
 def test_clear_is_validated_and_rolled_back():
-    def reject_missing(option, values, _why):
+    def reject_missing(option, _why):
         if option() is None:
             return DataValidityError("missing value rejected")
 
@@ -141,7 +141,7 @@ def test_clear_is_validated_and_rolled_back():
 
     # A required value is checked on save, not on unrelated assignments.
     disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
-    disabled.condition = lambda _definition, _container: False
+    disabled.condition = lambda _item: False
     required = cd.InputParametersDefinition([
         cd.InputSectionDefinition("CONTROL", [V("REQUIRED", int, None, is_required=True), V("OTHER", 1)]),
         disabled,
@@ -247,8 +247,8 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
     rows.set(values(update), merge=True, **({} if dictionary else {"validation_reason": "parse"}))
     assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
     if not dictionary:
-        def reject_empty(_root, values, _why):
-            if len(values["ROWS"]) == 0:
+        def reject_empty(root, _why):
+            if len(root["ROWS"]) == 0:
                 return DataValidityError("empty rows rejected")
 
         parameters._definition.validators = (reject_empty,)
