@@ -79,7 +79,6 @@ class BaseGeneratedValueDefinition(RealItemDefinition):
         self,
         file,
         value,
-        always=False,
         name_in_grammar=None,
         delimiter="",
     ):

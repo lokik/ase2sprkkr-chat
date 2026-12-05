@@ -329,12 +329,12 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
     def __repr__(self):
         return super().__repr__() + "[]"
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)."""
         out = False
         for i in self._raw_values():
             d = self._definition
-            if d._save_to_file(file, i, always, name_in_grammar, delimiter=delimiter):
+            if d._save_to_file(file, i, name_in_grammar, delimiter=delimiter):
                 name_in_grammar = False
                 delimiter = d.repeated_delimiter
                 out = True

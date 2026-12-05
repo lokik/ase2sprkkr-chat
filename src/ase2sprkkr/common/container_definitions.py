@@ -442,7 +442,9 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            def item_grammar(member):
+            @cache
+            def item_grammar(name):
+                member = self._members[name]
                 grammar = grammar_for(member)
                 if grammar is None:
                     return None
@@ -452,9 +454,15 @@ class ContainerDefinition(RealItemDefinition):
                     grammar = pp.Optional(grammar)
                 return grammar
 
+            def sequence(members):
+                grammars = [g for member in members if (g := item_grammar(member.name)) is not None]
+                if not grammars:
+                    return None
+                return grammars[0] if len(grammars) == 1 else pp.And(grammars)
+
             parts = []
             for member in self.structural_members():
-                member.append_grammar(parts, item_grammar, allow_incomplete)
+                member.append_grammar(parts, sequence, allow_incomplete)
             values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
@@ -666,7 +674,7 @@ class ContainerDefinition(RealItemDefinition):
             return self.repeated_class(self, container)
         return super().create_object(container)
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -674,17 +682,13 @@ class ContainerDefinition(RealItemDefinition):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        if not always:
-            if not self.write_condition(value) or not value.is_allowed():
-                return
+        if not self.write_condition(value) or not value.is_allowed():
+            return False
 
         if self.is_expert:
             if not value.is_changed(structural=True):
@@ -702,13 +706,13 @@ class ContainerDefinition(RealItemDefinition):
             file.write(str(self.delimiter))
 
         if self.write_last_delimiter:
-            for o in self._runtime_structure(value):
-                if o._save_to_file(file, always):
+            for o in value._structural_values():
+                if o._save_to_file(file):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
-            for o in self._runtime_structure(value):
-                if o._save_to_file(file, always, delimiter=delimiter):
+            for o in value._structural_values():
+                if o._save_to_file(file, delimiter=delimiter):
                     delimiter = self.delimiter
 
         return True

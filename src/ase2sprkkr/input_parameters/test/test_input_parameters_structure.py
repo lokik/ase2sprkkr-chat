@@ -813,7 +813,7 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
 def test_switch_repeated_selector():
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", int, is_repeated="REPEATED", repeated_with_name=True),
+            V("MODE", int, is_repeated="REPEATED"),
             *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
         ],
     })

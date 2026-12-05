@@ -153,8 +153,8 @@ class BaseDefinition:
     structural_owner = None
     """A variant structure containing this definition, if any."""
 
-    def append_grammar(self, parts, occurrence, allow_incomplete):
-        grammar = occurrence(self)
+    def append_grammar(self, parts, sequence, allow_incomplete):
+        grammar = sequence((self,))
         if grammar is not None:
             parts.append(grammar)
 
@@ -815,7 +815,7 @@ class Ignored:
     def has_grammar(self):
         return False
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         return False
 
 
@@ -857,7 +857,7 @@ class Gather:
         out.set_parse_action(discard_names)
         return out
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         if name_in_grammar is not False:
             names = self.name_delimiter.join(i.formated_name for i in self.items if i.name_in_grammar)
         else:
@@ -1023,10 +1023,12 @@ class Switch(ControlDefinition):
                 raise ValueError(f"Conflicting structural owner of {name}")
             member.structural_owner = self
 
-    def append_grammar(self, parts, occurrence, allow_incomplete):
-        members = {name: occurrence(self.container[name])
-                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
-        if all(grammar is None for grammar in members.values()):
+    def append_grammar(self, parts, sequence, allow_incomplete):
+        branches = {
+            branch: sequence(self.container[name] for name in branch)
+            for branch in dict.fromkeys(self.values.values())
+        }
+        if all(grammar is None for grammar in branches.values()):
             return
         selector = self.container[self.item]
         names = tuple(self.container.names())
@@ -1070,8 +1072,8 @@ class Switch(ControlDefinition):
         # Every alternative starts with a zero-width guard. The branch itself
         # is the ordinary ordered-container sequence in the same position context.
         alternatives = [
-            pp.And([guard(branch), *(members[name] for name in branch if members[name] is not None)])
-            for branch in dict.fromkeys(self.values.values())
+            guard(branch) + grammar if grammar is not None else guard(branch)
+            for branch, grammar in branches.items()
         ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
@@ -1101,10 +1103,10 @@ class SeparatorDefinition(VirtualDefinition):
     def _create_grammar(self, allow_dangerous=False, *, allow_incomplete=False):
         return pp.Suppress(self.separator_type.grammar())
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         if self.write_condition and not self.write_condition(value):
             return False
-        if not always and not value.is_allowed():
+        if not value.is_allowed():
             return False
         if delimiter:
             file.write(str(delimiter))
