@@ -833,6 +833,16 @@ class Gather:
         self.value_delimiter = value_delimiter
         self.value_delimiter_grammar = value_delimiter_grammar
 
+    def rebind(self, members):
+        """Rebuild this output group over copied definitions."""
+        group = type(self)(*(members[item.name] for item in self.items),
+                           name_delimiter=self.name_delimiter,
+                           value_delimiter=self.value_delimiter,
+                           value_delimiter_grammar=self.value_delimiter_grammar)
+        group.items[0].output_definition = group
+        for item in group.items[1:]:
+            item.output_definition = Ignored.singleton
+
     def _grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
         names = [i._grammar_of_name() for i in self.items if i.name_in_grammar]
         ln = len(names)
@@ -916,9 +926,8 @@ def switch(item, values, condition=_identity, name=None):
             if isinstance(member, str):
                 names.append(member)
                 continue
-            if (member.name in definitions or member.structural_owner is not None
-                    or not member.create_object):
-                raise ValueError(f"Invalid or duplicate switch definition {member.name}")
+            if member.name in definitions:
+                raise ValueError(f"Duplicate switch definition {member.name}")
             definitions[member.name] = member
             names.append(member.name)
         if len(set(names)) != len(names):
@@ -937,14 +946,8 @@ def switch(item, values, condition=_identity, name=None):
 
     if item in definitions:
         raise ValueError("A switch cannot own its selector")
-    for names in branches.values():
-        for member in names:
-            if member not in definitions:
-                raise ValueError(f"Unknown switch member {member}")
-
     control = Switch(item, branches, condition, name)
-    for member in definitions.values():
-        member.structural_owner = control
+    control.bind_members(definitions)
     return (control, *definitions.values())
 
 
@@ -980,6 +983,22 @@ class Switch(ControlDefinition):
         arguments.update(kwargs)
         return type(self)(**arguments)
 
+    def member_names(self):
+        return dict.fromkeys(itertools.chain.from_iterable(self.values.values()))
+
+    def bind_members(self, members):
+        """Derive member ownership from the declared branches."""
+        definitions = []
+        for name in self.member_names():
+            if name not in members:
+                raise ValueError(f"Unknown switch member {name}")
+            member = members[name]
+            if not member.create_object or member.structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
+            definitions.append(member)
+        for member in definitions:
+            member.structural_owner = self
+
     def select_branch(self, value):
         """Apply the selector transformation once; None is not an empty branch."""
         try:
@@ -1005,7 +1024,7 @@ class Switch(ControlDefinition):
 
     def append_grammar(self, parts, occurrence, allow_incomplete):
         members = {name: occurrence(self.container[name])
-                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
+                   for name in self.member_names()}
         if all(grammar is None for grammar in members.values()):
             return
         selector = self.container[self.item]
@@ -1075,14 +1094,10 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector.structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
+        self.bind_members(container)
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
-        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            member = container[name]
-            if not member.create_object or member.structural_owner not in (None, self):
-                raise ValueError(f"Conflicting structural owner of {name}")
-            member.structural_owner = self
 
 class SeparatorDefinition(VirtualDefinition):
     """Basic class for separators"""

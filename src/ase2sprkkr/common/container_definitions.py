@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -81,6 +81,7 @@ class ContainerDefinition(RealItemDefinition):
         write_condition=None,
         warning_condition=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
+        condition=None,
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -117,6 +118,7 @@ class ContainerDefinition(RealItemDefinition):
             write_condition=write_condition,
             warning_condition=warning_condition,
             validators=validators,
+            condition=condition,
         )
 
         if not isinstance(members, dict):
@@ -345,13 +347,7 @@ class ContainerDefinition(RealItemDefinition):
         for name, member in self._members.items():
             output = member.output_definition
             if name in members and name not in added and isinstance(output, Gather):
-                group = Gather(*(members[item.name] for item in output.items),
-                               name_delimiter=output.name_delimiter,
-                               value_delimiter=output.value_delimiter,
-                               value_delimiter_grammar=output.value_delimiter_grammar)
-                members[name].output_definition = group
-                for item in group.items[1:]:
-                    item.output_definition = Ignored.singleton
+                output.rebind(members)
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 
@@ -481,16 +477,17 @@ class ContainerDefinition(RealItemDefinition):
         else:
             it = grammars()
             # store the first fixed "chain of sections"
-            first = None
-            if self._members and self._first_section_has_to_be_first():
-                first = next((grammar for _, grammar in it), None)
-            # the rest has any order
-            values = pp.MatchFirst([i for head, i in it])
+            first = next(it, (None, None))[1] if self._first_section_has_to_be_first() else None
+            alternatives = [grammar for _, grammar in it]
             if custom_value:
-                values |= custom_value
-            values = delimitedList(values, delimiter)
-            if first:
-                values = first + pp.Optional(delimiter + values)
+                alternatives.append(custom_value)
+            if alternatives:
+                values = delimitedList(pp.MatchFirst(alternatives), delimiter)
+                if first is not None:
+                    values = first + pp.Optional(delimiter + values)
+            else:
+                # The container owns its parse action, even with one child.
+                values = pp.And([first]) if first is not None else pp.Empty()
 
         def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
@@ -588,7 +585,7 @@ class ContainerDefinition(RealItemDefinition):
 
     def _first_section_has_to_be_first(self):
         """Has/ve the first child(s) in an unordered sequence fixed position?"""
-        return not dict_first_item(self._members).is_independent_on_the_predecessor
+        return bool(self._members) and not dict_first_item(self._members).is_independent_on_the_predecessor
 
     def parse_file(self, file, return_value_only=True, allow_dangerous=False,
                    allow_incomplete=False):

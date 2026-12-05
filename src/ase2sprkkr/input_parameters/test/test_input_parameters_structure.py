@@ -933,39 +933,46 @@ def test_switch_selector_transform_errors_are_not_hidden():
 
 @pytest.mark.parametrize("ordered", (False, True))
 def test_switch_named_section_presence(ordered):
-    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
-    inner.condition = lambda item: item._container["MODE"]() == 1
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
+                                     condition=lambda item: item._container["MODE"]() == 1)
     outer = cd.InputSectionDefinition("OUTER", [
         V("MODE", int),
         *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
     ], force_order=ordered)
     schema = cd.InputParametersDefinition("TEST", [outer])
     schema.custom_class = outer.custom_class = inner.custom_class = None
-    assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
-    for mode in (2, 3):
-        section = schema.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
-        assert not section.is_allowed()
-        assert section.is_structurally_allowed() == (mode == 3)
-    with pytest.raises(pp.ParseBaseException):
-        schema.read_from_string("OUTER MODE=1")
+    copied = schema.copy()
+    copied.custom_class = copied["OUTER"].custom_class = copied["OUTER"]["INNER"].custom_class = None
+    for definition in (schema, copied):
+        assert definition.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+        for mode in (2, 3):
+            section = definition.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+            assert not section.is_allowed()
+            assert section.is_structurally_allowed() == (mode == 3)
+        with pytest.raises(pp.ParseBaseException):
+            definition.read_from_string("OUTER MODE=1")
 
 
-def test_switch_repeated_selector():
+@pytest.mark.parametrize("repeated,default,transform,cases", [
+    ("REPEATED", None, lambda value: int(value.sum()),
+     (("MODE=1 MODE=2 A=7", "A"), ("MODE=2 MODE=3 B=7", "B"))),
+    ("DEFAULTDICT", 2, lambda value: sum(value.values()),
+     (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B"))),
+])
+def test_switch_repeated_selector(repeated, default, transform, cases):
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", int, is_repeated="REPEATED"),
-            *switch("MODE", {3: V("A", int), 5: V("B", int)}, lambda value: int(value.sum())),
+            V("MODE", int, is_repeated=repeated, default_value=default,
+              is_optional=default is not None),
+            *switch("MODE", {2 if default is not None else 3: V("A", int), 5: V("B", int)}, transform),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None
     schema["ENERGY"].force_order = True
-    for source, active, inactive in (
-        ("MODE=1 MODE=2 A=7", "A", "B"),
-        ("MODE=2 MODE=3 B=7", "B", "A"),
-    ):
+    for source, active in cases:
         section = schema.read_from_string("ENERGY " + source)["ENERGY"]
         assert section[active].is_allowed() and section[active]() == 7
-        assert not section[inactive].is_allowed()
+        assert not section["B" if active == "A" else "A"].is_allowed()
 
 
 def test_switch_dangerous_selector():
@@ -980,21 +987,6 @@ def test_switch_dangerous_selector():
     section = schema.read_from_string("ENERGY MODE=TEXT B=7", allow_dangerous=True)["ENERGY"]
     assert section["MODE"].is_dangerous() and section["MODE"]() == "TEXT"
     assert section["B"].is_allowed() and section["B"]() == 7
-
-
-def test_switch_repeated_dict_default():
-    schema = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [
-            V("MODE", int, default_value=2, is_repeated="DEFAULTDICT", is_optional=True),
-            *switch("MODE", {2: V("A", int), 5: V("B", int)},
-                    lambda value: sum(value.values())),
-        ],
-    })
-    schema.custom_class = schema["ENERGY"].custom_class = None
-    schema["ENERGY"].force_order = True
-    for source, active in (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B")):
-        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
-        assert section[active].is_allowed() and section[active]() == 7
 
 
 @pytest.mark.parametrize("repeated", (False, True))
