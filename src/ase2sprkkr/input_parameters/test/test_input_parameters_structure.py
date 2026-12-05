@@ -765,7 +765,7 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
         assert second.result(timeout=15).to_dict() == {"ENERGY": {"A": 2, "C": 20}}
 
 
-def test_composite_switch_native_names_and_schema_copy():
+def test_composite_switch_native_names_and_runtime_copy():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [V("MODE", int), *switch("MODE", {
             1: V("A_text", str, written_name="A"),
@@ -776,28 +776,28 @@ def test_composite_switch_native_names_and_schema_copy():
     definition.custom_class = None
     definition["ENERGY"].custom_class = None
     definition["ENERGY"].force_order = True
-    copy = definition.copy()
-    copy.custom_class = None
-    copy["ENERGY"].custom_class = None
-    for schema in (definition, copy):
-        section = schema.read_from_string("ENERGY MODE=1 A=hello")["ENERGY"]
-        text = section["A_text"]
-        assert text() == "hello"
-        assert not section["A_int"].is_allowed()
-        with pytest.raises(KeyError):
-            section.get_member("A", unknown=None)
-        section.MODE = 2
-        section.A_int = 42
-        assert section.to_dict(only_changed="explicit") == {
-            "MODE": 2, "A_text": "hello", "A_int": 42,
-        }
-        assert "A=42" in section.to_string()
-        section.MODE = 1
-        assert section["A_text"] is text and text() == "hello"
-        section.MODE = 3
-        assert not text.is_allowed()
-        assert "A=" not in section.to_string()
-        assert_not_valid("ENERGY MODE=4", schema.grammar())
+    configuration = definition.read_from_string("ENERGY MODE=1 A=hello")
+    section = configuration["ENERGY"]
+    text = section["A_text"]
+    assert text() == "hello"
+    assert not section["A_int"].is_allowed()
+    with pytest.raises(KeyError):
+        section.get_member("A", unknown=None)
+    section.MODE = 2
+    section.A_int = 42
+    expected = {"MODE": 2, "A_text": "hello", "A_int": 42}
+    assert section.to_dict(only_changed="explicit") == expected
+    assert "A=42" in section.to_string()
+    copied = configuration.copy()["ENERGY"]
+    assert copied.to_dict(only_changed="explicit") == expected
+    copied.MODE = 1
+    assert copied["A_text"]() == "hello"
+    section.MODE = 1
+    assert section["A_text"] is text and text() == "hello"
+    section.MODE = 3
+    assert not text.is_allowed()
+    assert "A=" not in section.to_string()
+    assert_not_valid("ENERGY MODE=4", definition.grammar())
 
 
 @pytest.mark.parametrize("ordered", (True, False))
@@ -874,3 +874,20 @@ def test_switch_cannot_leave_orphaned_structural_members():
         cd.InputParametersDefinition.definition_from_dict({
             "ENERGY": [V("MODE", int), member],
         })
+
+
+def test_switch_inactive_state_does_not_trigger_expert_section():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", 1), *switch("MODE", {
+            1: [], 2: V("B", int),
+        })],
+    })
+    definition["ENERGY"].is_expert = True
+    configuration = definition.create_object()
+    section = configuration["ENERGY"]
+    section["B"].set(10)
+    assert section.is_changed()
+    assert not section.is_changed(effective=True)
+    assert "ENERGY" not in configuration.to_string()
+    section.MODE = 2
+    assert "B=10" in configuration.to_string()

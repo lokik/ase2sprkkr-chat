@@ -299,16 +299,7 @@ class ContainerDefinition(RealItemDefinition):
     def __getitem__(self, key):
         return self._members[key]
 
-    def _check_structural_edit(self, name):
-        for member in self._members.values():
-            dependencies = member.structural_dependencies
-            if dependencies and (name == member.name or name in dependencies):
-                raise ValueError(f"Cannot change structural member {name} in place")
-
     def __setitem__(self, key, value):
-        self._check_structural_edit(key)
-        if value.structural_dependencies or value._structural_owner is not None:
-            raise ValueError("Declare structural members together when building a schema")
         self._members[key] = value
 
     def __contains__(self, key):
@@ -330,7 +321,6 @@ class ContainerDefinition(RealItemDefinition):
         return self._members[name]
 
     def remove(self, name):
-        self._check_structural_edit(name)
         del self._members[name]
         return self
 
@@ -348,16 +338,8 @@ class ContainerDefinition(RealItemDefinition):
         """Get the args to copy the container."""
         members = dict(self._members)
         for i in remove:
-            self._check_structural_edit(i)
             del members[i]
         added = self._dict_from_named_values(add)
-        for name in added:
-            self._check_structural_edit(name)
-        # Copying a gathered output group requires remapping its own references.
-        # Such copies were not supported by the old Switch either.
-        if any(member._structural_owner is not None and member.output_definition is not member
-               for member in members.values()):
-            raise NotImplementedError("Copying switch members with a custom output definition")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {
@@ -380,7 +362,6 @@ class ContainerDefinition(RealItemDefinition):
         new_member: BaseDefinition
           The newly created member
         """
-        self._check_structural_edit(name)
         out = self._members[name].copy(**kwargs)
         self._members[name] = out
         return out
@@ -712,10 +693,10 @@ class ContainerDefinition(RealItemDefinition):
                 return
 
         if self.is_expert:
-            if not value.is_changed():
+            if not value.is_changed(effective=not always):
                 return False
         else:
-            if not value.has_any_value():
+            if not value.has_any_value(effective=not always):
                 return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar

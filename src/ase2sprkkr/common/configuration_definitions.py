@@ -140,10 +140,6 @@ class BaseDefinition:
 
     _structural_owner = None
 
-    @property
-    def structural_dependencies(self):
-        return ()
-
     def ordered_grammar(self, occurrence, resets, allow_incomplete):
         return occurrence(self)
 
@@ -987,14 +983,8 @@ class Switch(ControlDefinition):
             name = f"_SWITCH_{item}"
         super().__init__(name, template)
 
-    @property
-    def structural_dependencies(self):
-        return (self.item, *dict.fromkeys(itertools.chain.from_iterable(self.values.values())))
-
     def copy(self, **kwargs):
-        arguments = dict(item=self.item, branches=self.values, condition=self.fn, name=self.name)
-        arguments.update(kwargs)
-        return type(self)(**arguments)
+        raise NotImplementedError("Copying definitions containing Switch")
 
     def select_branch(self, value):
         """Apply the selector transformation once; None is not an empty branch."""
@@ -1021,15 +1011,15 @@ class Switch(ControlDefinition):
 
     def ordered_grammar(self, occurrence, resets, allow_incomplete):
         # Identical branch layouts (including aliases) share one compiled alternative.
-        branches = {}
-        has_grammar = False
-        for names in dict.fromkeys(self.values.values()):
-            parts = [part for name in names
-                     if (part := occurrence(self.container[name])) is not None]
-            has_grammar |= bool(parts)
-            branches[names] = pp.And(parts) if parts else pp.Empty()
-        if not has_grammar:
+        members = {name: occurrence(self.container[name])
+                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
+        if all(grammar is None for grammar in members.values()):
             return None
+
+        branches = {}
+        for names in dict.fromkeys(self.values.values()):
+            parts = [members[name] for name in names if members[name] is not None]
+            branches[names] = pp.And(parts) if parts else pp.Empty()
 
         # The selector hook captures a fresh slot for this compiled occurrence.
         # Neither the definition nor the grammar expression is mutated by parsing.
@@ -1092,16 +1082,9 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector._structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
-        members = [container[name] for name in dict.fromkeys(
+        members = (container[name] for name in dict.fromkeys(
             itertools.chain.from_iterable(self.values.values())
-        )]
-        for member in members:
-            if (not member.create_object
-                    or member._structural_owner not in (None, self)
-                    or member.container not in (None, container)):
-                raise ValueError(f"Conflicting structural ownership of {member.name}")
-        for member in members:
-            member._structural_owner = self
+        ))
         if (any(member.has_grammar() and member.output_definition._grammar
                 for member in members)
                 and self.item_hook not in selector.grammar_hooks):

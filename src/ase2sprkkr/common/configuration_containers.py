@@ -65,19 +65,24 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def has_any_value(self) -> bool:
-        """
-        Return True if any member of the section has value.
-
-        Return
-        ------
-          has_any_value: bool
-              True, if no value in the container is set, False otherwise
-        """
-        for i in self.values():
-            if i.has_any_value():
+    def _any_member(self, method, effective):
+        for item in self.values():
+            if effective and not item.is_allowed():
+                continue
+            if isinstance(item, BaseConfigurationContainer):
+                if item._any_member(method, effective):
+                    return True
+            elif getattr(item, method)():
                 return True
         return False
+
+    def has_any_value(self, *, effective=False) -> bool:
+        """Whether any member has a value, optionally only available members."""
+        return self._any_member("has_any_value", effective)
+
+    def is_changed(self, *, effective=False):
+        """Whether any member has changed, optionally only available members."""
+        return self._any_member("is_changed", effective)
 
     def get_members(
         self,
@@ -715,6 +720,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
+        if not explicit and not self.is_allowed():
+            return None
         out = {}
         for i in self._values():
             value = i._as_dict(get, explicit=explicit)
@@ -767,12 +774,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     iname = iname.lower()
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
-
-    def is_changed(self):
-        for i in self._values():
-            if i.is_changed():
-                return True
-        return False
 
     def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
