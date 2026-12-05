@@ -814,7 +814,7 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert duplicate["A_text"].all_names == original["A_text"].all_names
     for schema_to_read in (definition, schema):
         section = schema_to_read.read_from_string("ENERGY MODE=1 TEXT_ALIAS=hello").ENERGY
-        assert section["A_text"]() == section["TEXT_ALIAS"]() == "hello"
+        assert section["A_text"]() == section.get_member("TEXT_ALIAS", unknown=None)() == "hello"
         assert "A=hello" in section.to_string()
 
 
