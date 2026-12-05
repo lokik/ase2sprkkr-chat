@@ -60,7 +60,7 @@ def _print_default(option):
     return option._container._get_root_container().CONTROL.PRINT()
 
 
-def _validate_mecheck(parameters, _values, why):
+def _validate_mecheck(parameters, why):
     if why == "set":
         return None
     issues = []

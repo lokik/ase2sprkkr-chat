@@ -28,7 +28,7 @@ from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityWarning, ValidationResult
 
 
-Validator = Callable[[Any, Any, str], Any]
+Validator = Callable[[Any, str], Any]
 _NO_GENERATED_KEY = object()
 _definition_lock = RLock()
 
@@ -43,7 +43,7 @@ def _definition_write_condition_always_true(_):
     return True
 
 
-def _validate_warning_condition(item: Any, _container: Any, _why: str) -> Any:
+def _validate_warning_condition(item: Any, _why: str) -> Any:
     """Run the legacy one-value warning condition as an ordinary validator."""
     condition = item._definition.warning_condition
     if condition is None:
@@ -85,11 +85,9 @@ class BaseDefinition:
         accepts the runtime item and is evaluated after parsing.
 
     condition
-       If defined, the condition
-        - the condition.parse_condition() is invoked, when given grammar element
-          should be parsed. If it is False, the element is skipped
-        - the condition() is invoked, when the elements of the container is listed
-          to hide the inactive members
+       Optional runtime predicate ``condition(item)``. Its result is returned by
+       ``item.is_allowed()``. A structural condition can additionally provide
+       ``prepare_grammar(definition, grammar)`` for ordered parsing.
     """
 
     validate_parsed = None
@@ -155,11 +153,6 @@ class BaseDefinition:
 
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
-
-    def allowed(self, container):
-        if not self.condition:
-            return True
-        return self.condition(self, container)
 
     def is_optional_for(self, item):
         """Evaluate whether the runtime item may be omitted from input."""
@@ -457,11 +450,8 @@ class RealItemDefinition(BaseDefinition):
             If defined, write the value, only if write_condition(the option) is True.
 
          condition
-            If defined, the condition
-             - the condition.parse_condition() is invoked, when a given grammar element
-               should be parsed. If it is False, the element is skipped
-             - the condition() is invoked, when the elements of the container is listed
-               to hide the inactive members
+            Optional runtime predicate ``condition(item)``; structural conditions
+            can additionally provide ``prepare_grammar(definition, grammar)``.
 
          result_class
             Redefine the class that holds data for this option/section.
@@ -486,9 +476,8 @@ class RealItemDefinition(BaseDefinition):
             pipeline.
 
          validators
-            A callable or an iterable of callables accepting the runtime item,
-            its containing runtime section, and the validation reason (``set``,
-            ``parse`` or ``save``). Validators return a
+            A callable or an iterable of callables accepting the runtime item
+            and the validation reason (``set``, ``parse``, ``setup`` or ``save``). Validators return a
             :class:`DataValidityWarning`, :class:`DataValidityError`, an
             iterable of such issues, or None.
 
@@ -594,10 +583,10 @@ class RealItemDefinition(BaseDefinition):
     def has_name(self, name, lower_case=False):
         return name in (self.lower_case_names if lower_case else self.all_names)
 
-    def run_validators(self, item: Any, container: Any, why: str) -> None:
-        """Run validators for runtime ``item`` in ``container`` during ``why``."""
+    def run_validators(self, item: Any, why: str) -> None:
+        """Run validators for runtime ``item`` during ``why``."""
         for validator in itertools.chain(self.intrinsic_validators, self.validators):
-            ValidationResult.emit(validator(item, container, why))
+            ValidationResult.emit(validator(item, why))
 
     def get_generated(self, option: Any, key: Any = _NO_GENERATED_KEY) -> Any:
         """Invoke a generated getter using its section-oriented API."""
@@ -801,7 +790,7 @@ class Stub(VirtualDefinition):
 
     def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
         item = value._container[self.item]
-        if not always and not self.allowed(value._container):
+        if not always and not value.is_allowed():
             return False
         return item._save_to_file(file, always=True, name_in_grammar=name_in_grammar, delimiter=delimiter)
 
@@ -1008,8 +997,8 @@ class Switch(ControlDefinition):
     def copy(self):
         raise NotImplementedError
 
-    def __call__(self, definition, data):
-        return definition in self.items_for(self.switch_value(data))
+    def __call__(self, item):
+        return item._definition in self.items_for(self.switch_value(item._container))
 
     def items_for(self, value):
         return self.values[value].values()

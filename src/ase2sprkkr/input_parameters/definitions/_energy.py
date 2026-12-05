@@ -7,7 +7,7 @@ from ..input_parameters_definitions import InputValueDefinition as V
 from ...common.warnings import DataValidityError, DataValidityWarning
 
 
-def validate_dos_energy(p, _values, why):
+def validate_dos_energy(p, why):
     """Validate the shared DOS/TDOBS energy-grid requirements."""
     if why == "set":
         return None

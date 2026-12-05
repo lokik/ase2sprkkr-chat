@@ -46,7 +46,7 @@ class PosaniInputParametersDefinition(RequiredTauInputParametersDefinition):
         tau = TAU.copy(
             add=[
                 V("TAUDIR", _FilenameString(), is_optional=True, value_mapping=_map_tau_filename,
-                  default_value_from_container=_tau_directory_default,
+                  default_value=_tau_directory_default,
                   info="Existing DATASET.tau.dir directory by default."),
                 V("TAUPATH", _FilenameString(), is_optional=True, value_mapping=_map_filename,
                   info="Parent of TAUDIR; native default is current directory."),
@@ -78,7 +78,7 @@ class PosaniInputParametersDefinition(RequiredTauInputParametersDefinition):
         )
         return schema
 
-def _validate_posani(p, _values, why):
+def _validate_posani(p, why):
     if why == "set":
         return None
     issues = []

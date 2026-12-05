@@ -6,7 +6,7 @@ from ..input_parameters_definitions import InputParametersDefinition as InputPar
 from ..task_definition import TaskDefinition
 
 
-def _validate_chi(p, _values, why):
+def _validate_chi(p, why):
     if why == "set":
         return None
     errors = []

@@ -16,9 +16,9 @@ import pyparsing as pp
 
 
 def _validate_required(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> Optional[DataValidityError]:
-    """Validate requiredness of ``option`` in ``container`` for phase ``why``."""
+    """Validate requiredness of ``option`` for phase ``why``."""
     requirement = option._definition.is_required
     if why == "set" and not callable(requirement):
         return None
@@ -36,7 +36,7 @@ def _validate_required(
 
 
 def _validate_numbering(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> Optional[DataValidityError]:
     """Validate conditional numbering of ``option`` for phase ``why``."""
     if option._definition.is_repeated.numbering_condition is None:
@@ -156,7 +156,6 @@ class ValueDefinition(RealItemDefinition):
         name,
         type=None,
         default_value=None,
-        default_value_from_container=None,
         written_name=None,
         fixed_value=None,
         result_is_visible=False,
@@ -301,11 +300,8 @@ class ValueDefinition(RealItemDefinition):
            If defined, write the value, only if write_condition(the option) is True.
 
         condition
-           If defined, the condition
-            - the condition.parse_condition() is invoked, when given grammar element
-              should be parsed. If it is False, the element is skipped
-            - the condition() is invoked, when the elements of the container is listed
-              to hide the inactive members
+           Optional runtime predicate ``condition(option)``; structural conditions
+           can additionally provide ``prepare_grammar(definition, grammar)``.
 
         result_class
            Redefine the class that holds data for this option/section
@@ -318,12 +314,6 @@ class ValueDefinition(RealItemDefinition):
         """
         if value_mapping:
             self.value_mapping = value_mapping
-        if callable(default_value_from_container):
-            default_value = default_value_from_container
-            default_value_from_container = True
-        else:
-            default_value_from_container = default_value_from_container
-        self.default_value_from_container = default_value_from_container
         self.result_is_visible = result_is_visible
 
         if expert is not None:
@@ -427,8 +417,6 @@ class ValueDefinition(RealItemDefinition):
     @property
     def default_value(self):
         defval = self._default_value
-        if self.default_value_from_container:
-            defval = (lambda d: lambda o: d(o._container))(defval)
         if self.result_is_visible:
             return lambda o: o._result if o._result is not _OptionState.MISSING else defval
         return defval

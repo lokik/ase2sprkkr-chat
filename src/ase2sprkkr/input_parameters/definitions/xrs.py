@@ -8,7 +8,7 @@ from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, TASK, TAU
 
 
-def _validate(parameters, _values, why):
+def _validate(parameters, why):
     if why == "set":
         return None
     issues = []

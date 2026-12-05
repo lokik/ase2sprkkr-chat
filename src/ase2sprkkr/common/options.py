@@ -77,7 +77,7 @@ class Dummy(BaseOption):
 
 class DummyStub(Dummy):
     def _as_dict(self, get):
-        if not self._definition.allowed(self._container):
+        if not self.is_allowed():
             return None
         return get(self._container[self._definition.item])
 
@@ -658,7 +658,7 @@ class Option(BaseOption):
             return None, False
 
         if not always:
-            if not d.allowed(self._container):
+            if not self.is_allowed():
                 return None, False
         if not d.write_condition(self):
             return None, False
@@ -698,7 +698,7 @@ class Option(BaseOption):
             if (
                 parsed is not None
                 and d.is_stored
-                and d.allowed(container)
+                and self.is_allowed()
                 and not d.is_optional_for(self)
                 and self.name not in parsed
                 and self.name not in parsed.checks
@@ -713,7 +713,7 @@ class Option(BaseOption):
                 # Runtime-dependent presence is resolved only at this stage.
                 if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
                     DataValidityError.warn(message)
-        if not d.allowed(container):
+        if not self.is_allowed():
             return
 
         has_stored_value = (
@@ -759,14 +759,14 @@ class Option(BaseOption):
                 d.repeated_count.validate(self, len(value), why)
             )
 
-        d.run_validators(self, container, why)
+        d.run_validators(self, why)
 
     @property
     def name(self):
         return self._definition.name
 
     def _as_dict(self, get):
-        if not self._definition.allowed(self._container):
+        if not self.is_allowed():
             return None
         return get(self)
 

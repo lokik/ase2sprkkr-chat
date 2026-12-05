@@ -66,7 +66,7 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         )
         return schema
 
-def _validate_scf(p, _values, why):
+def _validate_scf(p, why):
     if why == "set":
         return None
     errors = []

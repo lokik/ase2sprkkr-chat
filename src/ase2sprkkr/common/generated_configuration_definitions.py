@@ -44,9 +44,10 @@ def _validate_length_values(
 
 
 def _validate_length(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> List[DataValidityError]:
     """Validate the generated length ``option`` for phase ``why``."""
+    container = option._container
     length = False
     if why == "parse":
         parsed = container._parsed_values
@@ -218,7 +219,7 @@ class Length(InheritingValueModifier):
         if parsed is None:
             return
         present = self.name in parsed or self.name in parsed.checks
-        allowed = self.allowed(section)
+        allowed = option.is_allowed()
         if present and not allowed:
             raise pp.ParseException(f"Option {self.get_path()} is not allowed for the current configuration")
 

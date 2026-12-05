@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.options import DangerousValue
@@ -25,7 +25,7 @@ def compact(value):
     return re.sub(r"\s+", " ", value).strip()
 
 
-def _copy_validator(_item, _values, _why):
+def _copy_validator(_item, _why):
     return None
 
 
@@ -243,8 +243,8 @@ def test_length():
     for name, old in old_values.items():
         np.testing.assert_array_equal(section[name](), old)
 
-    def reject_growth(_root, values, _why):
-        if len(values["ENERGY"]["K1"]()) > 2:
+    def reject_growth(root, _why):
+        if len(root["ENERGY"]["K1"]()) > 2:
             return DataValidityError("generated setter produced too many values")
 
     restored.validators = (reject_growth,)
@@ -323,7 +323,7 @@ def test_option_result_state_survives_rollback_and_pickle():
 
 
 def test_parse_validation_sees_keyword_assignments():
-    def parsed_keywords(section, _values, why):
+    def parsed_keywords(section, why):
         if why == "parse":
             assert "MODE" in section._parsed_values
             assert section._parsed_values.checks == {}
@@ -494,7 +494,7 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     strict = definition.create_object()
     validated = []
 
-    def validate_nested(_section, _values, why):
+    def validate_nested(_section, why):
         if why == "parse":
             with pytest.raises(pp.ParseBaseException, match="CONTROL.REQUIRED"):
                 strict.CONTROL.set(MODE=9, validation_reason="parse")
@@ -517,7 +517,8 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
 
 @pytest.mark.parametrize("cross_section", [False, True])
 def test_conditional_length(cross_section):
-    def mode_is_one(_definition, section):
+    def mode_is_one(option):
+        section = option._container
         source = section._get_root_container()["SECTION_B"] if cross_section else section
         return source["MODE"]() == 1
 
@@ -563,6 +564,47 @@ def test_conditional_length(cross_section):
             assert absent["NVALUES"]() is None and absent._parsed_values is None
         inactive = read("VALUES=1 2 3", 2)
     assert inactive["NVALUES"]() == 3 and "NVALUES" not in inactive.to_string()
+
+
+def test_local_condition_result():
+    reason = NotAllowed("inactive here")
+    seen = []
+
+    def condition(item):
+        seen.append(item)
+        return reason
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("A", 1, condition=condition), V("B", 2)],
+    })
+    section = definition.create_object()["ENERGY"]
+    option = section["A"]
+    assert section["B"].is_allowed() is True
+    assert option.is_allowed() is reason
+    with pytest.raises(AttributeError, match="inactive here"):
+        section.A
+    assert seen == [option, option]
+
+
+def test_repeated_section_condition_context():
+    seen = []
+
+    def condition(item):
+        seen.append((item, item._container))
+        return True
+
+    section = cd.InputSectionDefinition("ROWS", [V("VALUE", 1)], is_repeated=True)
+    section.condition = condition
+    definition = cd.InputParametersDefinition([section])
+    parameters = definition.create_object()
+    rows = parameters["ROWS"]
+    rows.set([{"VALUE": 2}, {"VALUE": 3}])
+    seen.clear()
+    assert parameters.ROWS is rows
+    assert seen == [(rows, parameters)]
+    seen.clear()
+    parameters.to_string(validate=False)
+    assert seen == [(rows[0], rows), (rows[1], rows)]
 
 
 def test_switch():
@@ -624,6 +666,10 @@ def test_switch():
     for source, expected in (cases[0], cases[1], cases[5]):
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
+        stub = next(item for item in section.values()
+                    if item._definition.real_name == "B" and item is not section["B"])
+        assert section["B"].is_allowed() is (expected["A"] == 1)
+        assert stub.is_allowed() is (expected["A"] == 2)
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
 

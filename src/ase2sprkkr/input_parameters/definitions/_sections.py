@@ -19,7 +19,7 @@ def relative_energy_supported(section):
     return all(name in section for name in ('EMIN', 'EMAX', 'EMINEV', 'EMAXEV'))
 
 
-def _validate_energy_reference(section, _container, why):
+def _validate_energy_reference(section, why):
     """Reject energy references silently ignored by INIT_MOD_ENERGY."""
     if why == 'set':
         return
@@ -35,7 +35,7 @@ def _validate_energy_reference(section, _container, why):
         )
 
 
-def _validate_single_site_contour(section, _container, why):
+def _validate_single_site_contour(section, why):
     if why not in ('setup', 'save') or not section._container.uses_separate_single_site_contour():
         return
     for name in ("GRID", "NE"):
@@ -51,8 +51,8 @@ def _sections_tau_bzint_default_value(option):
     return None if option._container.CLUSTER() or option._container.MOL() else "POINTS"
 
 
-def _sections_sfnfil_default_value(control):
-    return control.DATASET() + ".sfn"
+def _sections_sfnfil_default_value(option):
+    return option._container.DATASET() + ".sfn"
 
 
 def _sections_tau_bzint_weyl_write_condition(option):
@@ -103,18 +103,18 @@ def _map_filename(option, value):
     return os.path.relpath(value, option._get_root_container().directory)
 
 
-def _tau_directory_default(section):
+def _tau_directory_default(option):
     """Make an absolute DATASET's implicit TAUDIR available for path mapping.
 
     Relative datasets keep SPR-KKR's ordinary omitted default. For an absolute
     prefix, writing TAUDIR explicitly prevents TAUPATH from being prepended to
     the newly relative DATASET prefix a second time.
     """
-    control = section._get_root_container().CONTROL
+    control = option._container._get_root_container().CONTROL
     dataset = control.DATASET()
     if not dataset or not os.path.isabs(dataset):
         return None
-    return dataset_adsi(section._get_root_container()) + ".tau.dir"
+    return dataset_adsi(option._container._get_root_container()) + ".tau.dir"
 
 
 def _map_tau_filename(option, value):
@@ -168,7 +168,7 @@ def CONTROL(ADSI):
             V(
                 "SFNFIL",
                 _FilenameString(),
-                default_value_from_container=_sections_sfnfil_default_value,
+                default_value=_sections_sfnfil_default_value,
                 is_always_added=False,
                 value_mapping = _map_filename,
                 info="Shape-function file used for full-potential calculations.",

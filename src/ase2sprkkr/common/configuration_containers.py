@@ -285,7 +285,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 "name"
                 ']" notation.'
             )
-        allowed = d.allowed(self)
+        allowed = out.is_allowed()
         if not allowed:
             if allowed is False:
                 raise DisabledAttributeError(
@@ -345,10 +345,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
         Expose the interactive_members in the container attribute listing.
         Interactive_members are the non-hidden members identified by their sanitized names.
         """
-        # def ok(member):
-        #    d = member._defintion
-        #    return not d.condtion or d.condition(self)
-
         members = (i for i in self._interactive_members.keys())
         if self._definition.dir_common_attributes:
             members = itertools.chain(members, super().__dir__())
@@ -828,11 +824,11 @@ class ConfigurationContainer(BaseConfigurationContainer):
         for item in self._values():
             if (
                 not item._definition.is_option
-                and not item._definition.allowed(self)
+                and not item.is_allowed()
             ):
                 continue
             item._validate(why)
-        self._definition.run_validators(self, self, why)
+        self._definition.run_validators(self, why)
 
 class BaseSection(ConfigurationContainer):
     """A section of SPRKKR configuration - i.e. part of the configuration file."""

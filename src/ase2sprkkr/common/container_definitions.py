@@ -642,7 +642,7 @@ class ContainerDefinition(RealItemDefinition):
           If any value have been written return True, otherwise return False.
         """
         if not always:
-            if not self.write_condition(value._container) or not self.allowed(value._container):
+            if not self.write_condition(value) or not value.is_allowed():
                 return
 
         if self.is_expert:

@@ -25,7 +25,7 @@ class TDOBSInputParametersDefinition(_BaseInputParametersDefinition):
                 CONTROL("TDOBS"),
                 TAU.copy(add=[
                     V("TAUDIR", _FilenameString(), is_required=False, value_mapping=_map_tau_filename,
-                      default_value_from_container=_tau_directory_default,
+                      default_value=_tau_directory_default,
                       info="Stored tau file; native default DATASET.tau.dir."),
                     V("TAUPATH", _FilenameString(), is_required=False, value_mapping=_map_filename,
                       info="Directory containing TAUDIR; native default current directory."),

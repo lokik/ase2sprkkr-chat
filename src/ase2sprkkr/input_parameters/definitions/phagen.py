@@ -47,7 +47,7 @@ class PhagenInputParametersDefinition(InputParametersDefinition):
         )
         return schema
 
-def _validate_phagen(parameters, _values, why):
+def _validate_phagen(parameters, why):
     if why == "set":
         return None
     if parameters.SCF.FULLPOT():

@@ -48,7 +48,7 @@ class AESInputParametersDefinition(RequiredTauInputParametersDefinition):
         )
         return schema
 
-def _validate_aes(parameters, _values, why):
+def _validate_aes(parameters, why):
     if why == "set":
         return None
     issues = []

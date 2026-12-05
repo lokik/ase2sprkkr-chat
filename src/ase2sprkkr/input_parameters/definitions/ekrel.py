@@ -8,7 +8,7 @@ from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 from .bsf import kpaths
 
 
-def _validate_ekrel(parameters, _values, why):
+def _validate_ekrel(parameters, why):
     if why == "set":
         return None
     issues = []

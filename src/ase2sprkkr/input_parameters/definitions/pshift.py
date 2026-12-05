@@ -42,7 +42,7 @@ class PshiftInputParametersDefinition(InputParameters):
         )
         return schema
 
-def _validate_pshift(parameters, _values, why):
+def _validate_pshift(parameters, why):
     if why == "set":
         return None
     issues = []
