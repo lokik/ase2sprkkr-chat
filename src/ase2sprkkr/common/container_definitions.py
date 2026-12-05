@@ -425,12 +425,8 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
-            resets = []
-
             def set_loc(_s, loc, toks):
                 init.location = loc
-                for reset in resets:
-                    reset()
 
             init.set_parse_action(set_loc)
 
@@ -462,9 +458,7 @@ class ContainerDefinition(RealItemDefinition):
 
             parts = []
             for member in self.structural_members():
-                grammar = member.ordered_grammar(sequence, compiled, resets, allow_incomplete)
-                if grammar is not None:
-                    parts.append(grammar)
+                member.append_grammar(parts, sequence, allow_incomplete)
             values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:

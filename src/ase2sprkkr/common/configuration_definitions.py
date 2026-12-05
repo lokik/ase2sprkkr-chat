@@ -22,7 +22,8 @@ import re
 from .options import Dummy
 from .decorators import cached_class_property, cached_property
 from .grammar import (as_delimiter, generate_grammar, Suppress, TokenConverter,
-                      GrammarPool, register_grammar_reset)
+                      GrammarPool)
+from .parsing_results import Key
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityError, DataValidityWarning, ValidationResult
@@ -148,8 +149,10 @@ class BaseDefinition:
     structural_owner = None
     """A variant structure containing this definition, if any."""
 
-    def ordered_grammar(self, sequence, compiled, resets, allow_incomplete):
-        return sequence((self,))
+    def append_grammar(self, parts, sequence, allow_incomplete):
+        grammar = sequence((self,))
+        if grammar is not None:
+            parts.append(grammar)
 
     def runtime_members(self, container):
         if self.create_object:
@@ -988,40 +991,42 @@ class Switch(ControlDefinition):
         if self.validate_selector not in selector.validators:
             selector.validators += (self.validate_selector,)
 
-    def ordered_grammar(self, sequence, compiled, resets, allow_incomplete):
-        selector_grammar = compiled.get(self.item)
+    def append_grammar(self, parts, sequence, allow_incomplete):
         branches = {
             branch: sequence(self.container[name] for name in branch)
             for branch in dict.fromkeys(self.values.values())
         }
         if all(grammar is None for grammar in branches.values()):
-            return None
-        if selector_grammar is None:
+            return
+        selector = self.container[self.item]
+        names = tuple(self.container.names())
+        if selector._grammar is None or names.index(self.item) >= names.index(self.name):
             raise ValueError(f"Switch selector {self.item} must precede its branches")
 
-        selector = self.container[self.item]
-        selection = []
-        resets.append(selection.clear)
-        register_grammar_reset(selection.clear)
+        # Select from the already parsed prefix, including values emitted by
+        # Gather and repeated items. Every parse of the prefix replaces the
+        # state, also when the selector is absent in a repeated section.
+        selected = None
+        explicit = False
 
-        def remember(_s, _loc, tokens):
-            if tokens:
-                token = tokens[-1] if selector.is_repeated and selector.repeated_with_name else tokens[0]
-                selection[:] = [self.select(token[1])]
-
-        selector_grammar.add_parse_action(remember)
-
-        def selected():
-            if selection:
-                return selection[0]
+        def choose(_s, _loc, tokens):
+            nonlocal selected, explicit
+            for key, value in reversed(tokens):
+                if (key.key if isinstance(key, Key) else key) == self.item:
+                    selected, explicit = self.select(value), True
+                    return
+            explicit = False
             if selector.is_generated:
-                return None
-            default = selector.default_value
-            return None if callable(default) else self.select(default)
+                selected = None
+            else:
+                default = selector.default_value
+                selected = None if callable(default) else self.select(default)
+
+        prefix = pp.And(parts).add_parse_action(choose)
 
         def guard(branch):
             return pp.Empty().leave_whitespace().add_condition(
-                lambda _s, _loc, _tokens: selected() == branch,
+                lambda _s, _loc, _tokens: selected == branch,
                 message=f"No matching branch of {self.name}",
             )
 
@@ -1033,9 +1038,9 @@ class Switch(ControlDefinition):
         ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
-                lambda _s, _loc, _tokens: not selection and selected() is None
+                lambda _s, _loc, _tokens: not explicit and selected is None
             ))
-        return pp.MatchFirst(alternatives)
+        parts[:] = [prefix, pp.MatchFirst(alternatives)]
 
 
 class SeparatorDefinition(VirtualDefinition):

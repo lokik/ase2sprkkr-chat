@@ -806,6 +806,25 @@ def test_switch_transformed_optional_selector(absent_branch):
     assert section["B"].is_allowed()
 
 
+def test_switch_gathered_selector():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            *gather(V("HEAD", int), V("MODE", int)),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    grammar = definition.grammar()
+    for source, expected in (
+        ("HEAD MODE=9 1 B=7 TAIL=4", {"HEAD": 9, "MODE": 1, "B": 7, "TAIL": 4}),
+        ("HEAD MODE=9 2 TAIL=4", {"HEAD": 9, "MODE": 2, "TAIL": 4}),
+    ):
+        assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
+
+
 @pytest.mark.parametrize("repeated", (False, True))
 def test_switch_section_export(repeated):
     definition = cd.InputParametersDefinition([
