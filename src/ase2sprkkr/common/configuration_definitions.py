@@ -25,7 +25,7 @@ from .grammar import (as_delimiter, generate_grammar, Suppress, TokenConverter,
                       GrammarPool, grammar_build_state, register_grammar_reset)
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
-from .warnings import DataValidityWarning, ValidationResult
+from .warnings import DataValidityError, DataValidityWarning, ValidationResult
 
 
 Validator = Callable[[Any, str], Any]
@@ -927,13 +927,13 @@ def _if_defined_helper(value):
 
 def if_defined(item, values, not_values=[], name=None):
     if name is None:
-        name = "IF_{item}"
+        name = f"IF_{item}"
     return switch(item, {None: not_values, True: values}, _if_defined_helper, name)
 
 
 def if_not_defined(item, values, not_values=[], name=None):
     if name is None:
-        name = "IF_{item}"
+        name = f"IF_{item}"
     return if_defined(item, not_values, values, name)
 
 
@@ -972,11 +972,21 @@ class Switch(ControlDefinition):
             for branch in self.values.values() for name in branch
         )
 
+    def validate_selector(self, item, why):
+        value = item()
+        if value is not None and self.select(value) is None:
+            return DataValidityError(f"No branch of {self.name} for {self.item}={value!r}",
+                                     path=item._get_path())
+
     def added_to_container(self, container):
         super().added_to_container(container)
-        if not container or not container.force_order or not self._has_native_members():
+        if container is None:
             return
         selector = container[self.item]
+        if self.validate_selector not in selector.validators:
+            selector.validators += (self.validate_selector,)
+        if not container.force_order or not self._has_native_members():
+            return
         names = tuple(container.names())
         if selector._grammar is None or names.index(self.item) >= names.index(self.name):
             raise ValueError(f"Switch selector {self.item} must precede its branches")
@@ -1001,10 +1011,12 @@ class Switch(ControlDefinition):
         resets.append(selection.clear)
         register_grammar_reset(selection.clear)
 
+        selector = self.container[self.item]
+        default = getattr(selector, "default_value", None)
+        absent = None if selector.is_generated or callable(default) else self.select(default)
+
         def selected():
-            if "branch" in selection:
-                return selection["branch"]
-            return self.select(None)
+            return selection.get("branch", absent)
 
         def guard(branch):
             return pp.Empty().leave_whitespace().add_condition(

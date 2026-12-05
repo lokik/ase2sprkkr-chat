@@ -727,6 +727,10 @@ def test_switch():
     assert copied.to_dict(only_changed="explicit") == explicit
     copied.A = 2
     assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
+    with pytest.raises(DataValidityError, match="No branch"):
+        copied["A"].set(4, retain_invalid="typed")
+    copied["A"].set(4, retain_invalid="typed", report_invalid="ignore")
+    assert copied["A"]() == 4 and not copied["B"].is_allowed()
 
 
 def test_switch_separate_native_names():

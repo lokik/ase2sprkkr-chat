@@ -150,6 +150,9 @@ class ContainerDefinition(RealItemDefinition):
         for member in self._members.values():
             written = getattr(member, "written_name", member.name)
             if written != member.name and names.get(written.lower(), 0) > 1:
+                if (not self.force_order and member.structural_owner is not None
+                        and member.name_in_grammar and member.output_definition._grammar is not None):
+                    raise ValueError(f"Ambiguous unordered Switch name: {written}")
                 member.all_names = tuple(n for n in member.all_names if n != written)
                 member.__dict__.pop("lower_case_names", None)
             member.added_to_container(self)
