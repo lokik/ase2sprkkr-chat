@@ -147,9 +147,6 @@ class BaseDefinition:
         if self.create_object:
             yield container[self.name]
 
-    def validate_structure(self, container, why):
-        return None
-
     @property
     def runtime_names(self):
         return self.all_names
@@ -1061,12 +1058,9 @@ class Switch(ControlDefinition):
 
         return grammar.add_parse_action(remember)
 
-    def validate_structure(self, container, why):
-        # Editing may temporarily leave the selection incomplete. Use the existing
-        # validation policy for invalid effective selectors at parse/setup/save.
+    def validate_selector(self, selector, why):
         if why == "set":
             return None
-        selector = container[self.item]
         value = selector(all_values=True)
         if value is not None and self.select_branch(value) is None:
             return DataValidityError(
@@ -1082,6 +1076,8 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector._structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
+        if self.validate_selector not in selector.validators:
+            selector.validators += (self.validate_selector,)
         members = (container[name] for name in dict.fromkeys(
             itertools.chain.from_iterable(self.values.values())
         ))

@@ -11,7 +11,7 @@ from .parsing_results import dict_from_parsed
 import pyparsing as pp
 from typing import Iterable, Mapping, Optional, Union
 
-from .warnings import DataValidityError, ValidationResult
+from .warnings import DataValidityError
 from .native_preset_io import reading_preset
 import re
 import inspect
@@ -287,11 +287,6 @@ class ContainerDefinition(RealItemDefinition):
             yield from member.structural_values(container)
         # Custom runtime members are not part of the static definition registry.
         yield from (member for member in container if member.name not in self._members)
-
-    def run_validators(self, item, why):
-        super().run_validators(item, why)
-        for member in self.structural_members():
-            ValidationResult.emit(member.validate_structure(item, why))
 
     def names(self):
         return self._members.keys()

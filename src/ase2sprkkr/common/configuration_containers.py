@@ -69,10 +69,11 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         for item in self.values():
             if effective and not item.is_allowed():
                 continue
-            if isinstance(item, BaseConfigurationContainer):
-                if item._any_member(method, effective):
+            check = getattr(item, method)
+            if effective and isinstance(item, BaseConfigurationContainer):
+                if check(effective=True):
                     return True
-            elif getattr(item, method)():
+            elif check():
                 return True
         return False
 

@@ -891,3 +891,18 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     assert "ENERGY" not in configuration.to_string()
     section.MODE = 2
     assert "B=10" in configuration.to_string()
+
+    # Structural availability also gates the effective export of entire sections.
+    nested = cd.InputParametersDefinition("TEST", [
+        cd.InputSectionDefinition("OUTER", [
+            V("MODE", 1), *switch("MODE", {
+                1: [], 2: cd.InputSectionDefinition("INNER", [V("X", int)]),
+            }),
+        ]),
+    ]).create_object()
+    outer = nested["OUTER"]
+    outer["INNER"]["X"].set(10)
+    assert outer.to_dict() == {"MODE": 1}
+    assert outer.to_dict(only_changed="explicit") == {"INNER": {"X": 10}}
+    outer.MODE = 2
+    assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}
