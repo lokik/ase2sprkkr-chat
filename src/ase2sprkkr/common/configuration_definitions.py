@@ -570,8 +570,9 @@ class RealItemDefinition(BaseDefinition):
         # Preserve declared names for native grammar and schema copies.
         written = self.written_name
         if (written != self.name and self.container is not None
-                and any(other is not self and written.lower() in
-                        (name.lower() for name in other.all_names)
+                and any(other is not self
+                        and (self.structural_owner is not None or other.structural_owner is not None)
+                        and written.lower() in (name.lower() for name in other.all_names)
                         for other in self.container.members())):
             return tuple(name for name in self.all_names if name != written)
         return tuple(self.all_names)
@@ -833,15 +834,18 @@ class Gather:
         self.value_delimiter = value_delimiter
         self.value_delimiter_grammar = value_delimiter_grammar
 
+    def attach(self):
+        self.items[0].output_definition = self
+        for item in self.items[1:]:
+            item.output_definition = Ignored.singleton
+        return self.items
+
     def rebind(self, members):
         """Rebuild this output group over copied definitions."""
-        group = type(self)(*(members[item.name] for item in self.items),
-                           name_delimiter=self.name_delimiter,
-                           value_delimiter=self.value_delimiter,
-                           value_delimiter_grammar=self.value_delimiter_grammar)
-        group.items[0].output_definition = group
-        for item in group.items[1:]:
-            item.output_definition = Ignored.singleton
+        type(self)(*(members[item.name] for item in self.items),
+                   name_delimiter=self.name_delimiter,
+                   value_delimiter=self.value_delimiter,
+                   value_delimiter_grammar=self.value_delimiter_grammar).attach()
 
     def _grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
         names = [i._grammar_of_name() for i in self.items if i.name_in_grammar]
@@ -899,11 +903,7 @@ def gather(first, *members):
 
         <NAME> <NAME 2> <NAME 3> ... = <VALUE 1> <VALUE 2> <VALUE 3> ...
     """
-    first.output_definition = Gather(first, *members)
-    for i in members:
-        i.output_definition = Ignored.singleton
-
-    return (first,) + members
+    return Gather(first, *members).attach()
 
 
 def _identity(value):

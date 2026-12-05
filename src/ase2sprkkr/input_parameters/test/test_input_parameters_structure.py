@@ -975,17 +975,21 @@ def test_switch_repeated_selector(repeated, default, transform, cases):
         assert not section["B" if active == "A" else "A"].is_allowed()
 
 
-def test_switch_dangerous_selector():
+@pytest.mark.parametrize("kind,raw,first,selected,dangerous", [
+    (int, "TEXT", 1, "TEXT", True),
+    (gt.Keyword("ONE", "TWO", aliases={"ALIAS": "TWO"}), "ALIAS", "ONE", "TWO", False),
+])
+def test_switch_converted_selector(kind, raw, first, selected, dangerous):
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", int),
-            *switch("MODE", {1: V("A", int), "TEXT": V("B", int)}),
+            V("MODE", kind),
+            *switch("MODE", {first: V("A", int), selected: V("B", int)}),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None
     schema["ENERGY"].force_order = True
-    section = schema.read_from_string("ENERGY MODE=TEXT B=7", allow_dangerous=True)["ENERGY"]
-    assert section["MODE"].is_dangerous() and section["MODE"]() == "TEXT"
+    section = schema.read_from_string(f"ENERGY MODE={raw} B=7", allow_dangerous=dangerous)["ENERGY"]
+    assert section["MODE"].is_dangerous() == dangerous and section["MODE"]() == selected
     assert section["B"].is_allowed() and section["B"]() == 7
 
 
