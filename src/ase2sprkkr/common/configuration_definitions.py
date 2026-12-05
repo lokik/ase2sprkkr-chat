@@ -969,13 +969,11 @@ class Switch(ControlDefinition):
 
     create_object = None
 
-    def __init__(self, item, branches, condition=_identity, name=None, template=None):
+    def __init__(self, item, branches, condition=_identity, name=None):
+        super().__init__(name or f"_SWITCH_{item}")
         self.item = item
         self.fn = condition
         self.values = dict(branches)
-        if template is None and name is None:
-            name = f"_SWITCH_{item}"
-        super().__init__(name, template)
 
     def copy(self, **kwargs):
         arguments = dict(item=self.item, branches=self.values, condition=self.fn, name=self.name)
@@ -1085,11 +1083,6 @@ class Switch(ControlDefinition):
             if not member.create_object or member.structural_owner not in (None, self):
                 raise ValueError(f"Conflicting structural owner of {name}")
             member.structural_owner = self
-
-    @property
-    def condition_name(self):
-        return self.item
-
 
 class SeparatorDefinition(VirtualDefinition):
     """Basic class for separators"""
