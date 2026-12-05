@@ -78,21 +78,21 @@ class _BSFEnergyPoints(InputValue):
             self._after_change(transaction, previous)
         return changed
 
-def _ek_item(_definition, container):
-    return bsf_mode(_root(container)) != KK
+def _ek_item(item):
+    return bsf_mode(_root(item._container)) != KK
 
 
-def _ek_vectors_item(_definition, container):
-    return _ek_item(_definition, container) and container["KPATH"]() is None
+def _ek_vectors_item(item):
+    return _ek_item(item) and item._container["KPATH"]() is None
 
 
-def _kk_item(_definition, container):
-    return bsf_mode(_root(container)) != EK
+def _kk_item(item):
+    return bsf_mode(_root(item._container)) != EK
 
 
 def _ek_vectors_optional(option):
     """Predefined paths do not require explicit k-space segments."""
-    return not _ek_vectors_item(None, option._container)
+    return not _ek_vectors_item(option)
 
 
 def _kk_optional(option):
@@ -100,8 +100,8 @@ def _kk_optional(option):
     return bsf_mode(_root(option)) != KK
 
 
-def _ka_item(definition, container):
-    return _kk_item(definition, container) or _ek_vectors_item(definition, container)
+def _ka_item(item):
+    return _kk_item(item) or _ek_vectors_item(item)
 
 
 def _ka_numbered(option):

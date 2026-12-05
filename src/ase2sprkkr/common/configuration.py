@@ -60,6 +60,13 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def is_allowed(self):
+        """Return the local condition result for this runtime occurrence."""
+        condition = self._definition.condition
+        if not condition:
+            return True
+        return condition(self)
+
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.
 

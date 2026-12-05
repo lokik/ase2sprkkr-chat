@@ -218,7 +218,7 @@ class Length(InheritingValueModifier):
         if parsed is None:
             return
         present = self.name in parsed or self.name in parsed.checks
-        allowed = self.allowed(section)
+        allowed = option.is_allowed()
         if present and not allowed:
             raise pp.ParseException(f"Option {self.get_path()} is not allowed for the current configuration")
 

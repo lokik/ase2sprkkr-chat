@@ -156,11 +156,6 @@ class BaseDefinition:
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
 
-    def allowed(self, container):
-        if not self.condition:
-            return True
-        return self.condition(self, container)
-
     def is_optional_for(self, item):
         """Evaluate whether the runtime item may be omitted from input."""
         optional = self.is_optional
@@ -801,7 +796,7 @@ class Stub(VirtualDefinition):
 
     def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
         item = value._container[self.item]
-        if not always and not self.allowed(value._container):
+        if not always and not value.is_allowed():
             return False
         return item._save_to_file(file, always=True, name_in_grammar=name_in_grammar, delimiter=delimiter)
 
@@ -1008,8 +1003,8 @@ class Switch(ControlDefinition):
     def copy(self):
         raise NotImplementedError
 
-    def __call__(self, definition, data):
-        return definition in self.items_for(self.switch_value(data))
+    def __call__(self, item):
+        return item._definition in self.items_for(self.switch_value(item._container))
 
     def items_for(self, value):
         return self.values[value].values()

@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.options import DangerousValue
@@ -517,7 +517,8 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
 
 @pytest.mark.parametrize("cross_section", [False, True])
 def test_conditional_length(cross_section):
-    def mode_is_one(_definition, section):
+    def mode_is_one(option):
+        section = option._container
         source = section._get_root_container()["SECTION_B"] if cross_section else section
         return source["MODE"]() == 1
 
@@ -563,6 +564,26 @@ def test_conditional_length(cross_section):
             assert absent["NVALUES"]() is None and absent._parsed_values is None
         inactive = read("VALUES=1 2 3", 2)
     assert inactive["NVALUES"]() == 3 and "NVALUES" not in inactive.to_string()
+
+
+def test_local_condition_result():
+    reason = NotAllowed("inactive here")
+    seen = []
+
+    def condition(item):
+        seen.append(item)
+        return reason
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("A", 1, condition=condition), V("B", 2)],
+    })
+    section = definition.create_object()["ENERGY"]
+    option = section["A"]
+    assert section["B"].is_allowed() is True
+    assert option.is_allowed() is reason
+    with pytest.raises(AttributeError, match="inactive here"):
+        section.A
+    assert seen == [option, option]
 
 
 def test_switch():
