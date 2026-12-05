@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -353,13 +353,7 @@ class ContainerDefinition(RealItemDefinition):
         for name, member in self._members.items():
             output = member.output_definition
             if name in members and name not in added and isinstance(output, Gather):
-                group = Gather(*(members[item.name] for item in output.items),
-                               name_delimiter=output.name_delimiter,
-                               value_delimiter=output.value_delimiter,
-                               value_delimiter_grammar=output.value_delimiter_grammar)
-                members[name].output_definition = group
-                for item in group.items[1:]:
-                    item.output_definition = Ignored.singleton
+                output.rebind(members)
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 
@@ -377,14 +371,16 @@ class ContainerDefinition(RealItemDefinition):
         """
         member = self._members[name]
         owner = member.structural_owner
-        if owner is not None and member.container is not None:
-            raise ValueError("Copy the containing schema to replace a bound structural member")
         out = member.copy(**kwargs)
         if owner is not None:
             if out.name != name:
                 raise ValueError("A structural member must retain its internal identity")
             out.structural_owner = owner
+            if member.container is self:
+                out.added_to_container(self)
         self._members[name] = out
+        if owner is not None:
+            self.clear_grammar_cache()
         return out
 
     def _grammar_of_values(

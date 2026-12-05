@@ -833,6 +833,16 @@ class Gather:
         self.value_delimiter = value_delimiter
         self.value_delimiter_grammar = value_delimiter_grammar
 
+    def rebind(self, members):
+        """Recreate this output group over copied definitions."""
+        group = Gather(*(members[item.name] for item in self.items),
+                       name_delimiter=self.name_delimiter,
+                       value_delimiter=self.value_delimiter,
+                       value_delimiter_grammar=self.value_delimiter_grammar)
+        group.items[0].output_definition = group
+        for item in group.items[1:]:
+            item.output_definition = Ignored.singleton
+
     def _grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
         names = [i._grammar_of_name() for i in self.items if i.name_in_grammar]
         ln = len(names)
@@ -933,8 +943,6 @@ def switch(item, values, condition=_identity, name=None):
             return resolve(branch, (*seen, key))
         return branch
 
-    if item in members:
-        raise ValueError("A Switch cannot own its selector")
     owner = Switch(item, {key: resolve(key) for key in branches}, condition, name)
     owner.bind_members(members)
     return (owner, *members.values())
@@ -977,8 +985,11 @@ class Switch(ControlDefinition):
 
     def bind_members(self, members):
         """Derive ownership from branches, without partially binding an invalid declaration."""
+        names = self.member_names()
+        if self.item in names:
+            raise ValueError("A Switch cannot own its selector")
         definitions = []
-        for name in self.member_names():
+        for name in names:
             if name not in members:
                 raise ValueError(f"Unknown Switch member: {name}")
             member = members[name]

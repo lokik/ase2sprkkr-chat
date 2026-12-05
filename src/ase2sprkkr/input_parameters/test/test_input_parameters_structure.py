@@ -777,12 +777,14 @@ def test_switch_separate_native_names():
     assert duplicate["MODE"].validators == original["MODE"].validators == ()
     assert "X" in duplicate["A_text"].all_names
     assert "X" not in duplicate["A_text"].runtime_names
+    replacement = duplicate.copy_member("A_text")
+    assert replacement.structural_owner is duplicate["_SWITCH_MODE"]
+    assert replacement.container is duplicate
     assert schema_copy.read_from_string("ENERGY MODE=NUMBER X=7 TAIL=1").ENERGY.A_int() == 7
+    assert schema_copy.read_from_string("ENERGY MODE=TEXT X=hello TAIL=1").ENERGY.A_text() == "hello"
     assert definition.read_from_string("ENERGY MODE=TEXT X=hello TAIL=1").ENERGY.A_text() == "hello"
     with pytest.raises(ValueError, match="without its structural owner"):
         original.copy(remove=["_SWITCH_MODE"])
-    with pytest.raises(ValueError, match="bound structural member"):
-        original.copy_member("A_text")
     for bad in (
         {1: ["unknown"]},
         {1: {"B": V("B", int)}},
@@ -887,20 +889,23 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}
 
 
-def test_switch_repeated_selector():
+@pytest.mark.parametrize("kwargs,transform,cases", [
+    ({"is_repeated": "REPEATED"}, lambda value: int(value.sum()),
+     ((3, "MODE=1 MODE=2"), (5, "MODE=2 MODE=3"))),
+    ({"default_value": 2, "is_repeated": "DEFAULTDICT", "is_optional": True},
+     lambda value: sum(value.values()), ((2, ""), (5, "MODE=2 MODE2=3"))),
+])
+def test_switch_repeated_selector(kwargs, transform, cases):
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", int, is_repeated="REPEATED"),
-            *switch("MODE", {3: V("A", int), 5: V("B", int)}, lambda value: int(value.sum())),
+            V("MODE", int, **kwargs),
+            *switch("MODE", {cases[0][0]: V("A", int), cases[1][0]: V("B", int)}, transform),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None
     schema["ENERGY"].force_order = True
-    for source, active, inactive in (
-        ("MODE=1 MODE=2 A=7", "A", "B"),
-        ("MODE=2 MODE=3 B=7", "B", "A"),
-    ):
-        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+    for (_, source), active, inactive in zip(cases, ("A", "B"), ("B", "A")):
+        section = schema.read_from_string(f"ENERGY {source} {active}=7")["ENERGY"]
         assert section[active].is_allowed() and section[active]() == 7
         assert not section[inactive].is_allowed()
 
@@ -917,21 +922,6 @@ def test_switch_dangerous_selector():
     section = schema.read_from_string("ENERGY MODE=TEXT B=7", allow_dangerous=True)["ENERGY"]
     assert section["MODE"].is_dangerous() and section["MODE"]() == "TEXT"
     assert section["B"].is_allowed() and section["B"]() == 7
-
-
-def test_switch_repeated_dict_default():
-    schema = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [
-            V("MODE", int, default_value=2, is_repeated="DEFAULTDICT", is_optional=True),
-            *switch("MODE", {2: V("A", int), 5: V("B", int)},
-                    lambda value: sum(value.values())),
-        ],
-    })
-    schema.custom_class = schema["ENERGY"].custom_class = None
-    schema["ENERGY"].force_order = True
-    for source, active in (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B")):
-        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
-        assert section[active].is_allowed() and section[active]() == 7
 
 
 @pytest.mark.parametrize("ordered", (False, True))
