@@ -394,20 +394,20 @@ class ContainerDefinition(RealItemDefinition):
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
 
-            def set_loc(loc, toks):
+            def set_loc(_s, loc, toks):
                 init.location = loc
 
             init.set_parse_action(set_loc)
 
-            first = pp.Empty().add_condition(lambda loc, toks: loc == init.location).set_name("<FIRST>")
+            first = pp.Empty().add_condition(lambda _s, loc, toks: loc == init.location).set_name("<FIRST>")
             if custom_value:
                 cvs = pp.ZeroOrMore(custom_value + delimiter).set_name("<custom...>")
                 after = delimiter + cvs
             else:
                 after = pp.Forward() << delimiter
-            after.add_condition(lambda loc, toks: loc != init.location)
+            after.add_condition(lambda _s, loc, toks: loc != init.location)
             inter_cvs = (first | after).set_name("<?DELIM>")
-            inter = first | delimiter.copy().add_condition(lambda loc, toks: loc != init.location)
+            inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
             def sequence():
                 for head, g in repeated_grammars():
@@ -443,7 +443,7 @@ class ContainerDefinition(RealItemDefinition):
             if first:
                 values = first + pp.Optional(delimiter + values)
 
-        def parse_values(tokens):
+        def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
             # The unordered grammar can match multiple individually valid groups.
             # Enforce the upper bound on their combined result as well.
@@ -511,10 +511,10 @@ class ContainerDefinition(RealItemDefinition):
     @classmethod
     def custom_member_grammar(cls, name_condition=None):
         """Grammar for the custom - unknown - child"""
-        name = pp.Word(cls.custom_name_characters).set_parse_action(lambda x: x[0].strip())
+        name = pp.Word(cls.custom_name_characters).set_parse_action(lambda _s, _loc, x: x[0].strip())
         if name_condition:
             name.add_condition(name_condition)
-        out = (name + cls.delimited_custom_value_grammar()).set_parse_action(lambda x: tuple(x))
+        out = (name + cls.delimited_custom_value_grammar()).set_parse_action(lambda _s, _loc, x: tuple(x))
         out.set_name(cls.custom_value_name)
         return out
 
@@ -530,7 +530,7 @@ class ContainerDefinition(RealItemDefinition):
         if not names:
             return
 
-        def cond(x):
+        def cond(_s, _loc, x):
             striped = _ending_numbers.sub("", x[0]).upper()
             return striped not in names
 
@@ -698,7 +698,7 @@ class SectionDefinition(ContainerDefinition):
         out = deepcopy(cls.child_class.delimiter) + gt.grammar()
         optional, df, _ = gt.missing_value()
         if optional:
-            out = out | pp.Empty().set_parse_action(lambda x: df)
+            out = out | pp.Empty().set_parse_action(lambda _s, _loc, x: df)
         return out
 
     def _generic_info(self):

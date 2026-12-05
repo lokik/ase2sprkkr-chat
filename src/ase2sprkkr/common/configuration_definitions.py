@@ -699,7 +699,7 @@ class RealItemDefinition(BaseDefinition):
                 else:
                     name += idx
                 name += pp.WordEnd(pp.alphanums + "_")
-        name.set_parse_action(lambda x: self.is_repeated.key_type(self.name, *x.asList()[1:]))
+        name.set_parse_action(lambda _s, _loc, x: self.is_repeated.key_type(self.name, *x.asList()[1:]))
         return name
 
     def _tuple_with_my_name(self, expr, delimiter=None, has_value: bool = True, name_in_grammar=None):
@@ -723,14 +723,14 @@ class RealItemDefinition(BaseDefinition):
             name.suppress()
             out = name - expr
             if has_value:
-                out.add_parse_action(lambda x: tuple(x) )
+                out.add_parse_action(lambda _s, _loc, x: tuple(x) )
             else:
                 out = Suppress(out)
         else:
             if has_value:
                 out = TokenConverter(expr)
 
-                def tupled(x):
+                def tupled(_s, _loc, x):
                     v = x[0]
                     if isinstance(v, pp.ParseResults):
                         v = v.asList()
@@ -856,7 +856,7 @@ class Gather:
         names.extend(values())
         out = pp.And(names)
 
-        def discard_names(x):
+        def discard_names(_s, _loc, x):
             x = x.asList()
             return x[ln:]
 
@@ -1038,7 +1038,7 @@ class Switch(ControlDefinition):
                     elif i.output_definition.has_grammar():
                         raise KeyError(f"In Switch, the item {i.name} for case {value} was not prepared")
 
-        return grammar.add_parse_action(lambda x: choose(self.fn(x[0][1])) and x)
+        return grammar.add_parse_action(lambda _s, _loc, x: choose(self.fn(x[0][1])) and x)
 
     def remove_from_container(self):
         if self.container:

@@ -187,13 +187,13 @@ class RepeatedItemGrammar:
     @staticmethod
     def _delimited_list(grammar, delimiter, min=None, max=None):
         if min == max == 0:
-            return Empty().set_parse_action(lambda _: [])
+            return Empty().set_parse_action(lambda _s, _loc, _: [])
         if min == max == 1:
             #pyparsing has a bug for DelimitedList(min=1, max=1)
-            return TokenConverter(grammar).add_parse_action(lambda x: x.as_list())
+            return TokenConverter(grammar).add_parse_action(lambda _s, _loc, x: x.as_list())
         if min == 0:
             return Optional(RepeatedItemGrammar._delimited_list(grammar, delimiter, 1, max))
-        return DelimitedList(grammar, delimiter, min=min, max=max).set_parse_action(lambda x: x.as_list())
+        return DelimitedList(grammar, delimiter, min=min, max=max).set_parse_action(lambda _s, _loc, x: x.as_list())
 
 class NotRepeatedItemGrammar(RepeatedItemGrammar):
     """ Crammar constructor for ordinaryu not-repeated item"""

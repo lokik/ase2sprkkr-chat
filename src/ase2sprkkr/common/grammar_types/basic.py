@@ -83,7 +83,7 @@ class FixedPointNumber(Number):
 class Unsigned(FixedPointNumber):
     """Unsigned integer (zero is possible)"""
 
-    _grammar = replace_whitechars(ppc.integer).set_parse_action(lambda x: int(x[0]))
+    _grammar = replace_whitechars(ppc.integer).set_parse_action(lambda _s, _loc, x: int(x[0]))
 
     @add_to_parent_validation
     def _validate(self, value, why="set"):
@@ -116,7 +116,7 @@ class ObjectNumber(Unsigned):
 class Integer(FixedPointNumber):
     """Signed integer"""
 
-    _grammar = replace_whitechars(ppc.signed_integer).set_parse_action(lambda x: int(x[0]))
+    _grammar = replace_whitechars(ppc.signed_integer).set_parse_action(lambda _s, _loc, x: int(x[0]))
 
     def grammar_name(self):
         return "<int>"
@@ -132,7 +132,7 @@ class BaseBool(TypedGrammarType):
 class Bool(BaseBool):
     """A bool type, whose value is represented by a letter (T or F)"""
 
-    _grammar = (pp.CaselessKeyword("T") | pp.CaselessKeyword("F")).set_parse_action(lambda x: x[0].upper() == "T")
+    _grammar = (pp.CaselessKeyword("T") | pp.CaselessKeyword("F")).set_parse_action(lambda _s, _loc, x: x[0].upper() == "T")
 
     def grammar_name(self):
         return "<T|F>"
@@ -146,7 +146,7 @@ class Boolean(BaseBool):
 
     _items = ["True", "False", "1", "0", "yes", "no"]
     _grammar = pp.Or([pp.CaselessKeyword(i) for i in _items]).set_parse_action(
-        lambda x: x[0].lower() in ("true", "yes", "1")
+        lambda _s, _loc, x: x[0].lower() in ("true", "yes", "1")
     )
 
     def grammar_name(self):
@@ -159,8 +159,8 @@ class Boolean(BaseBool):
 class IntBool(BaseBool):
     """A bool type, whose value is represented by a letter (1 or 0)"""
 
-    _grammar = (pp.CaselessKeyword("1") | pp.CaselessKeyword("0")).set_parse_action(lambda x: x[0] == "1")
-    _rev_grammar = _grammar.copy().set_parse_action(lambda x: x[0] == "0")
+    _grammar = (pp.CaselessKeyword("1") | pp.CaselessKeyword("0")).set_parse_action(lambda _s, _loc, x: x[0] == "1")
+    _rev_grammar = _grammar.copy().set_parse_action(lambda _s, _loc, x: x[0] == "0")
 
     @add_to_signature(TypedGrammarType.__init__)
     def __init__(self, reversed=False, *args, **kwargs):
@@ -185,7 +185,7 @@ class Real(Number):
 
     _grammar = replace_whitechars(pp.Regex(
         r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
-    )).set_parse_action(lambda x: float(x[0].upper().replace("D", "E")))
+    )).set_parse_action(lambda _s, _loc, x: float(x[0].upper().replace("D", "E")))
 
     def grammar_name(self):
         return "<float>"
@@ -198,7 +198,7 @@ class Real(Number):
     def __init__(self, nan=None, *args, **kwargs):
         self.nan = nan
         if nan is not None:
-            self._grammar = self._grammar | pp.Regex(nan).set_parse_action(lambda x: float("NaN"))
+            self._grammar = self._grammar | pp.Regex(nan).set_parse_action(lambda _s, _loc, x: float("NaN"))
         super().__init__(*args, **kwargs)
 
     def convert(self, value):
@@ -217,7 +217,7 @@ class Date(Number):
     """A date value of the form 'DD.MM.YYYY'"""
 
     _grammar = pp.Regex(r"(?P<d>\d{2}).(?P<m>\d{2}).(?P<y>\d{4})").set_parse_action(
-        lambda x: datetime.date(int(x["y"]), int(x["m"]), int(x["d"]))
+        lambda _s, _loc, x: datetime.date(int(x["y"]), int(x["m"]), int(x["d"]))
     )
 
     def grammar_name(self):
@@ -253,11 +253,11 @@ class BaseRealWithUnits(Real):
                         yield pp.Empty(), self.default_unit
 
                 choices = (
-                    g.set_parse_action(lambda x, *args, unit=unit: unit)
+                    g.set_parse_action(lambda _s, _loc, _tokens, unit=unit: unit)
                     for g, unit in unit_defs()
                 )
                 out = Real.I.grammar() + pp.Or(choices)
-                out.set_parse_action(lambda x: x[0] * units[x[1]])
+                out.set_parse_action(lambda _s, _loc, x: x[0] * units[x[1]])
                 self.grammar_cache[key] = out
         return self.grammar_cache[key]
 
@@ -356,7 +356,7 @@ class BaseString(TypedGrammarType):
 class String(BaseString):
     """Just a string (without whitespaces and few special chars)"""
 
-    _grammar = pp.Word(pp.printables, exclude_chars=",;{}").set_parse_action(lambda x: x[0])
+    _grammar = pp.Word(pp.printables, exclude_chars=",;{}").set_parse_action(lambda _s, _loc, x: x[0])
 
     def grammar_name(self):
         return "<str>"
@@ -365,7 +365,7 @@ class String(BaseString):
 class AlwaysQString(BaseString):
     """Either a quoted string, or just a word (without whitespaces or special chars). Always printed with quotes."""
 
-    _grammar = (pp.Word(pp.printables, exclude_chars='",;{}') | pp.QuotedString('"')).set_parse_action(lambda x: x[0])
+    _grammar = (pp.Word(pp.printables, exclude_chars='",;{}') | pp.QuotedString('"')).set_parse_action(lambda _s, _loc, x: x[0])
 
     def _validate(self, value, why="set"):
         if value.__class__ is not str:
@@ -451,7 +451,7 @@ class Keyword(GrammarType):
                 + deepcopy(optional_quote)
             )
 
-    def _parse_keyword_token(self, tokens):
+    def _parse_keyword_token(self, _s, _loc, tokens):
         return self._transform_value(tokens[0])
 
     def _transform_value(self, value):
@@ -544,7 +544,7 @@ class Flag(BaseBool):
     A boolean value, which is True, if a name of the value appears in the input file.
     The resulting type of a Flag value is bool"""
 
-    _grammar = pp.Empty().set_parse_action(lambda x: True)
+    _grammar = pp.Empty().set_parse_action(lambda _s, _loc, x: True)
 
     def grammar_name(self):
         return None
@@ -618,7 +618,7 @@ class Separator(BasicSeparator):
 class BlankSeparator(BasicSeparator):
     """Special class for a blank separator. In fact (with a delimiter) it is a blank line."""
 
-    _grammar = pp.Empty().set_parse_action(lambda x: [None])
+    _grammar = pp.Empty().set_parse_action(lambda _s, _loc, x: [None])
 
     def _grammar_name(self):
         return ""

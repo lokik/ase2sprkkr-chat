@@ -74,31 +74,31 @@ def append_id_to_filename(filename, id, connector="_"):
     return f"{Path.joinpath(p.parent, p.stem)}{connector}{id}{p.suffix}"
 
 
-string = pp.Regex('"([^"]|"")*"').set_parse_action(lambda x: x[0][1:-1].replace('""', '"')) | pp.Regex(
+string = pp.Regex('"([^"]|"")*"').set_parse_action(lambda _s, _loc, x: x[0][1:-1].replace('""', '"')) | pp.Regex(
     "'([^']|'')*'"
-).set_parse_action(lambda x: x[0][1:-1].replace("''", "'"))
-boolean = pp.Keyword("True").set_parse_action(lambda x: True) | pp.Keyword("False").set_parse_action(lambda x: False)
+).set_parse_action(lambda _s, _loc, x: x[0][1:-1].replace("''", "'"))
+boolean = pp.Keyword("True").set_parse_action(lambda _s, _loc, x: True) | pp.Keyword("False").set_parse_action(lambda _s, _loc, x: False)
 
 
 forward = pp.Forward()
 token = pp.pyparsing_common.number | pp.Word(pp.alphanums + "-_@#$!/[]") | forward | string | boolean
 tupl = (
     pp.Literal("(").suppress()
-    + pp.DelimitedList(token, delim=",").set_parse_action(lambda x: tuple(x))
+    + pp.DelimitedList(token, delim=",").set_parse_action(lambda _s, _loc, x: tuple(x))
     + pp.Literal(")").suppress()
 )
 dict_token = (
     (pp.pyparsing_common.number | pp.Word(pp.alphanums + "-_@#$!/[]")) + pp.Literal(":").suppress() + token
-).set_parse_action(lambda x: (x[0], x[1]))
+).set_parse_action(lambda _s, _loc, x: (x[0], x[1]))
 dicti = (
     pp.Literal("{").suppress()
-    + pp.DelimitedList(dict_token, delim=":").set_parse_action(lambda x: dict(x.as_list()))
+    + pp.DelimitedList(dict_token, delim=":").set_parse_action(lambda _s, _loc, x: dict(x.as_list()))
     + pp.Literal("}").suppress()
 )
 forward << (dicti | tupl)
 
 
-option = token ^ pp.Regex(".*").set_parse_action(lambda x: x[0])
+option = token ^ pp.Regex(".*").set_parse_action(lambda _s, _loc, x: x[0])
 
 equal_value = pp.Literal("=").suppress() + option
 
