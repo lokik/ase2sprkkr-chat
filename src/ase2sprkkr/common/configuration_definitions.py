@@ -22,7 +22,7 @@ import re
 from .options import Dummy
 from .decorators import cached_class_property, cached_property
 from .grammar import (as_delimiter, generate_grammar, Suppress, TokenConverter,
-                      GrammarPool, grammar_build_state, register_grammar_reset)
+                      GrammarPool, register_grammar_reset)
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityError, DataValidityWarning, ValidationResult
@@ -148,8 +148,8 @@ class BaseDefinition:
     structural_owner = None
     """A variant structure containing this definition, if any."""
 
-    def ordered_grammar(self, item_grammar, sequence, resets, allow_incomplete):
-        return item_grammar(self)
+    def ordered_grammar(self, sequence, compiled, resets, allow_incomplete):
+        return sequence((self,))
 
     def runtime_members(self, container):
         if self.create_object:
@@ -953,24 +953,26 @@ class Switch(ControlDefinition):
 
     def select(self, value):
         """Return the chosen sequence, or None for an unselected variant."""
-        return self.values.get(self.fn(value))
+        try:
+            return self.values.get(self.fn(value))
+        except (TypeError, AttributeError, IndexError, KeyError, ValueError):
+            if value is not None:
+                raise
+            # A transform may be defined only for an actual selector value.
+            return None
 
     def runtime_branch(self, container):
         return self.select(container[self.item]())
 
     def allows(self, item):
-        branch = self.runtime_branch(item._container)
-        return branch is not None and item.name in branch
+        container = item._container
+        if container._definition is item._definition:
+            container = container._container  # concrete occurrence of a repeated section
+        return item.name in (self.runtime_branch(container) or ())
 
     def runtime_members(self, container):
         for name in self.runtime_branch(container) or ():
             yield container[name]
-
-    def _has_native_members(self):
-        return any(
-            self.container[name].output_definition._grammar is not None
-            for branch in self.values.values() for name in branch
-        )
 
     def validate_selector(self, item, why):
         value = item()
@@ -985,37 +987,37 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if self.validate_selector not in selector.validators:
             selector.validators += (self.validate_selector,)
-        if self._has_native_members() and self.item_hook not in selector.grammar_hooks:
-            selector.add_grammar_hook(self.item_hook)
 
-    def item_hook(self, grammar):
-        if not self.container.force_order:
-            return grammar
-        # The grammar pool compiles each parser separately. Replace the slot
-        # on every compilation of the selector, not on each parse.
-        selection = {}
-        grammar_build_state(self)["selection"] = selection
-
-        def remember(_s, _loc, tokens):
-            selection["branch"] = self.select(tokens[0][1])
-
-        return grammar.add_parse_action(remember)
-
-    def ordered_grammar(self, item_grammar, sequence, resets, allow_incomplete):
-        if not self._has_native_members():
+    def ordered_grammar(self, sequence, compiled, resets, allow_incomplete):
+        selector_grammar = compiled.get(self.item)
+        branches = {
+            branch: sequence(self.container[name] for name in branch)
+            for branch in dict.fromkeys(self.values.values())
+        }
+        if all(grammar is None for grammar in branches.values()):
             return None
-        selection = grammar_build_state(self).get("selection")
-        if selection is None:
+        if selector_grammar is None:
             raise ValueError(f"Switch selector {self.item} must precede its branches")
+
+        selector = self.container[self.item]
+        selection = []
         resets.append(selection.clear)
         register_grammar_reset(selection.clear)
 
-        selector = self.container[self.item]
-        default = getattr(selector, "default_value", None)
-        absent = None if selector.is_generated or callable(default) else self.select(default)
+        def remember(_s, _loc, tokens):
+            if tokens:
+                token = tokens[-1] if selector.is_repeated and selector.repeated_with_name else tokens[0]
+                selection[:] = [self.select(token[1])]
+
+        selector_grammar.add_parse_action(remember)
 
         def selected():
-            return selection.get("branch", absent)
+            if selection:
+                return selection[0]
+            if selector.is_generated:
+                return None
+            default = selector.default_value
+            return None if callable(default) else self.select(default)
 
         def guard(branch):
             return pp.Empty().leave_whitespace().add_condition(
@@ -1026,12 +1028,12 @@ class Switch(ControlDefinition):
         # Every alternative starts with a zero-width guard. The branch itself
         # is the ordinary ordered-container sequence in the same position context.
         alternatives = [
-            guard(branch) + sequence(self.container[name] for name in branch)
-            for branch in dict.fromkeys(self.values.values())
+            guard(branch) + grammar if grammar is not None else guard(branch)
+            for branch, grammar in branches.items()
         ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
-                lambda _s, _loc, _tokens: "branch" not in selection and selected() is None
+                lambda _s, _loc, _tokens: not selection and selected() is None
             ))
         return pp.MatchFirst(alternatives)
 

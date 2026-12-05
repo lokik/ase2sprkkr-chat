@@ -714,6 +714,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
+        if not explicit and not self.is_allowed():
+            return None
         out = {}
         for i in self._values():
             value = i._as_dict(get, explicit=explicit)

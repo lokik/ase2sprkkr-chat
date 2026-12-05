@@ -148,10 +148,11 @@ class ContainerDefinition(RealItemDefinition):
             for name in set(n.lower() for n in member.all_names):
                 names[name] = names.get(name, 0) + 1
         for member in self._members.values():
-            written = getattr(member, "written_name", member.name)
-            if written != member.name and names.get(written.lower(), 0) > 1:
-                member.all_names = tuple(n for n in member.all_names if n != written)
-                member.__dict__.pop("lower_case_names", None)
+            if isinstance(member, RealItemDefinition):
+                written = member.written_name
+                if written != member.name and names.get(written.lower(), 0) > 1:
+                    member.all_names = tuple(n for n in member.all_names if n != written)
+                    member.__dict__.pop("lower_case_names", None)
             member.added_to_container(self)
 
     def structural_members(self):
@@ -454,16 +455,17 @@ class ContainerDefinition(RealItemDefinition):
                 return grammar
 
             def sequence(members):
-                parts = []
-                for member in members:
-                    grammar = member.ordered_grammar(
-                        item_grammar, sequence, resets, allow_incomplete
-                    )
-                    if grammar is not None:
-                        parts.append(grammar)
-                return pp.And(parts) if parts else pp.Empty().leave_whitespace()
+                parts = [g for member in members if (g := item_grammar(member)) is not None]
+                if not parts:
+                    return None
+                return parts[0] if len(parts) == 1 else pp.And(parts)
 
-            values = sequence(self.structural_members())
+            parts = []
+            for member in self.structural_members():
+                grammar = member.ordered_grammar(sequence, compiled, resets, allow_incomplete)
+                if grammar is not None:
+                    parts.append(grammar)
+            values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
                 if not self._first_section_has_to_be_first():

@@ -778,6 +778,59 @@ def test_switch_separate_native_names():
             switch("MODE", bad)
 
 
+@pytest.mark.parametrize("absent_branch", (False, True))
+def test_switch_transformed_optional_selector(absent_branch):
+    def transform(value):
+        if absent_branch and value is None:
+            return 2
+        return int(value[0])
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", gt.Array(int, length=2), is_optional=True),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}, transform),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.create_object()["ENERGY"]
+    assert not section["B"].is_allowed()
+    grammar = definition.grammar(allow_incomplete=not absent_branch)
+    for _ in range(2):
+        assert_parse("ENERGY MODE=1 9 B=7 TAIL=4",
+                     {"ENERGY": {"MODE": as_array(1, 9), "B": 7, "TAIL": 4}}, grammar)
+        assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, grammar)
+    section.set({"MODE": [1, 9], "B": 7, "TAIL": 4})
+    assert section["B"].is_allowed()
+
+
+@pytest.mark.parametrize("repeated", (False, True))
+def test_switch_section_export(repeated):
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [
+            V("MODE", 1),
+            *switch("MODE", {
+                1: cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated),
+                2: [],
+            }),
+        ]),
+    ])
+    root = definition.create_object()
+    section = root["CONTROL"]
+    row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
+    section.set({"ROW": row})
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    section["MODE"].set(2)
+    assert section.to_dict() == {"MODE": 2}
+    assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
+    assert "ROW" not in root.to_string(validate=False)
+    section["MODE"].set(1)
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert "VALUE=7" in root.to_string(validate=False)
+
+
 @pytest.mark.parametrize("second_incomplete", (False, True))
 def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomplete, without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
