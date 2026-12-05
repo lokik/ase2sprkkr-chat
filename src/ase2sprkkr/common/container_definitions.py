@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Switch, Validator, _TreeState
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, ControlDefinition, Validator, _TreeState
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -149,7 +149,7 @@ class ContainerDefinition(RealItemDefinition):
         super().added_to_container(container)
         # Bind every branch before any selector is validated, regardless of declaration order.
         for member in self._members.values():
-            if isinstance(member, Switch):
+            if isinstance(member, ControlDefinition):
                 member.bind_members(self)
         for member in self._members.values():
             member.added_to_container(self)
@@ -302,8 +302,8 @@ class ContainerDefinition(RealItemDefinition):
         # Replacing a finalized layout would leave runtime instances and
         # derived ownership/selector validators attached to the old schema.
         if (self._get_root_definition()._tree_state is _TreeState.FINALIZED
-                and (isinstance(member, Switch)
-                     or any(isinstance(item, Switch) for item in self._members.values()))):
+                and (isinstance(member, ControlDefinition)
+                     or any(isinstance(item, ControlDefinition) for item in self._members.values()))):
             raise ValueError("Copy the schema to modify a finalized Switch layout")
 
     def __setitem__(self, key, value):

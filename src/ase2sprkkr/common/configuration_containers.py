@@ -691,10 +691,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
     def _structural_values(self):
         return self._definition._structural_values(self) if self.is_structurally_allowed() else ()
 
-    def _values(self):
-        """Iterate over all members of the container"""
-        yield from self.values()
-
     def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
@@ -737,7 +733,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if is_option is not True and name == (self.name.lower() if lower else self.name):
             yield self
-        for i in self._values():
+        for i in self.values():
             if i._definition.is_hidden:
                 continue
             yield from i._find_members(name, is_option, lower)
@@ -797,7 +793,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if why == "save" and not self._definition.is_optional and not self.has_any_value():
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
-        for item in self._values():
+        for item in self.values():
             d = item._definition
             if not d.is_option:
                 allowed = item.is_allowed()

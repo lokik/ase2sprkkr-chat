@@ -207,8 +207,9 @@ class BaseDefinition:
     def grammar(self, allow_dangerous: bool = False, *, allow_incomplete: bool = False):
         """Return a pool of compiled parsers for the requested parse policy.
 
-        Each concurrent parse borrows its own grammar. Explicit schema edits
-        require :meth:`clear_grammar_cache` or a fresh definition.
+        Each concurrent parse borrows its own grammar. Changes to grammar
+        parameters require :meth:`clear_grammar_cache`; finalized control
+        layouts require a fresh definition.
         """
         self._finalize()
         key = (allow_dangerous, allow_incomplete)
@@ -809,8 +810,12 @@ class VirtualDefinition(BaseDefinition):
 class ControlDefinition(VirtualDefinition):
     """Structural control nodes have no independent runtime value."""
 
+    create_object = None
     _grammar = None
-    """ This object does not generate a grammar """
+
+    def bind_members(self, container):
+        """Bind the controlled members before attaching the definitions."""
+        raise NotImplementedError
 
 
 class Ignored:
@@ -984,8 +989,6 @@ def if_not_defined(item, values, not_values=[], name=None):
 
 class Switch(ControlDefinition):
     """A variant structural sequence over the containing schema's definitions."""
-
-    create_object = None
 
     def __init__(self, item, branches, condition=_identity, name=None):
         super().__init__(name or f"_SWITCH_{item}")
