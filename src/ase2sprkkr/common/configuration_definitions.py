@@ -28,7 +28,7 @@ from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityWarning, ValidationResult
 
 
-Validator = Callable[[Any, Any, str], Any]
+Validator = Callable[[Any, str], Any]
 _NO_GENERATED_KEY = object()
 _definition_lock = RLock()
 
@@ -43,7 +43,7 @@ def _definition_write_condition_always_true(_):
     return True
 
 
-def _validate_warning_condition(item: Any, _container: Any, _why: str) -> Any:
+def _validate_warning_condition(item: Any, _why: str) -> Any:
     """Run the legacy one-value warning condition as an ordinary validator."""
     condition = item._definition.warning_condition
     if condition is None:
@@ -481,9 +481,8 @@ class RealItemDefinition(BaseDefinition):
             pipeline.
 
          validators
-            A callable or an iterable of callables accepting the runtime item,
-            its containing runtime section, and the validation reason (``set``,
-            ``parse`` or ``save``). Validators return a
+            A callable or an iterable of callables accepting the runtime item
+            and the validation reason (``set``, ``parse``, ``setup`` or ``save``). Validators return a
             :class:`DataValidityWarning`, :class:`DataValidityError`, an
             iterable of such issues, or None.
 
@@ -589,10 +588,10 @@ class RealItemDefinition(BaseDefinition):
     def has_name(self, name, lower_case=False):
         return name in (self.lower_case_names if lower_case else self.all_names)
 
-    def run_validators(self, item: Any, container: Any, why: str) -> None:
-        """Run validators for runtime ``item`` in ``container`` during ``why``."""
+    def run_validators(self, item: Any, why: str) -> None:
+        """Run validators for runtime ``item`` during ``why``."""
         for validator in itertools.chain(self.intrinsic_validators, self.validators):
-            ValidationResult.emit(validator(item, container, why))
+            ValidationResult.emit(validator(item, why))
 
     def get_generated(self, option: Any, key: Any = _NO_GENERATED_KEY) -> Any:
         """Invoke a generated getter using its section-oriented API."""

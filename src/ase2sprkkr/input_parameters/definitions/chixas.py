@@ -70,7 +70,7 @@ class ChixasInputParametersDefinition(InputParameters):
         )
         return schema
 
-def _validate_chixas(p, _values, why):
+def _validate_chixas(p, why):
     if why == "set":
         return None
     errors = []

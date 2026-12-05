@@ -8,7 +8,7 @@ from ..input_parameters_definitions import InputValueDefinition as V
 from ..task_definition import TaskDefinition
 
 
-def _validate_xas(parameters, _values, why):
+def _validate_xas(parameters, why):
     if why == "set":
         return None
     issues = []

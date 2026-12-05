@@ -54,7 +54,7 @@ class CLXPSInputParametersDefinition(InputParameters):
         )
         return schema
 
-def _validate_clxps(parameters, _values, why):
+def _validate_clxps(parameters, why):
     if why == "set":
         return None
     issues = []

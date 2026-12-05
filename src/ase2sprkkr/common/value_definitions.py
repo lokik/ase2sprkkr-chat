@@ -16,9 +16,9 @@ import pyparsing as pp
 
 
 def _validate_required(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> Optional[DataValidityError]:
-    """Validate requiredness of ``option`` in ``container`` for phase ``why``."""
+    """Validate requiredness of ``option`` for phase ``why``."""
     requirement = option._definition.is_required
     if why == "set" and not callable(requirement):
         return None
@@ -36,7 +36,7 @@ def _validate_required(
 
 
 def _validate_numbering(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> Optional[DataValidityError]:
     """Validate conditional numbering of ``option`` for phase ``why``."""
     if option._definition.is_repeated.numbering_condition is None:

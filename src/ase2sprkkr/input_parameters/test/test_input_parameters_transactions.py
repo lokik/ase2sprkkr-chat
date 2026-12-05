@@ -141,7 +141,7 @@ def test_transaction_mutation_requires_context():
 
 
 def test_savepoint_rollback_and_coalesced_hooks():
-    def reject_two(option, values, _why):
+    def reject_two(option, _why):
         if option() == 2:
             return DataValidityError("two rejected")
 
@@ -226,8 +226,8 @@ def test_custom_member_validation_and_removal():
                            retain_invalid="none", report_invalid="ignore")
     assert "EXTRA" not in parameters.CONTROL
 
-    def reject_extra(root, values, _why):
-        if "EXTRA" in root or "EXTRA" in values["CONTROL"]:
+    def reject_extra(root, _why):
+        if "EXTRA" in root or "EXTRA" in root["CONTROL"]:
             return DataValidityError("custom member rejected")
 
     definition.validators = (reject_extra,)

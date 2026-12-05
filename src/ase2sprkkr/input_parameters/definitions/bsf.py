@@ -133,7 +133,7 @@ def _emax_default(option):
 
 
 def _validate_bsf(
-    parameters: Any, _values: Any, why: str
+    parameters: Any, why: str
 ) -> Optional[List[DataValidityError]]:
     issues = []
     # The effective mode follows NE. The option setter reports a *transition*

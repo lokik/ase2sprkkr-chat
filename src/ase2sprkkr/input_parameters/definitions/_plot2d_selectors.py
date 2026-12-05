@@ -24,7 +24,7 @@ _PLY_OUTPUTS = (
 )
 
 
-def _validate_plot2d(p, _container, why):
+def _validate_plot2d(p, why):
     if why == "set":
         return None
     errors = []

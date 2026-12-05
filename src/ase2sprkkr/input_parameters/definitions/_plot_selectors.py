@@ -12,7 +12,7 @@ _OUTPUTS = {
 }
 
 
-def _validate_plot(p, _container, why):
+def _validate_plot(p, why):
     if why != "set" and p.TASK.TASK() == "PLOTSFN" and not p.SCF.FULLPOT():
         return [DataValidityError("PLOTSFN requires FULLPOT data; native ASA writes no shape functions.")]
 

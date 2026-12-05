@@ -828,7 +828,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             ):
                 continue
             item._validate(why)
-        self._definition.run_validators(self, self, why)
+        self._definition.run_validators(self, why)
 
 class BaseSection(ConfigurationContainer):
     """A section of SPRKKR configuration - i.e. part of the configuration file."""

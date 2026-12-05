@@ -78,7 +78,7 @@ class PosaniInputParametersDefinition(RequiredTauInputParametersDefinition):
         )
         return schema
 
-def _validate_posani(p, _values, why):
+def _validate_posani(p, why):
     if why == "set":
         return None
     issues = []

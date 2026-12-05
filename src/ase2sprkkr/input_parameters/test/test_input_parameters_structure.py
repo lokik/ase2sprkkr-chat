@@ -25,7 +25,7 @@ def compact(value):
     return re.sub(r"\s+", " ", value).strip()
 
 
-def _copy_validator(_item, _values, _why):
+def _copy_validator(_item, _why):
     return None
 
 
@@ -243,8 +243,8 @@ def test_length():
     for name, old in old_values.items():
         np.testing.assert_array_equal(section[name](), old)
 
-    def reject_growth(_root, values, _why):
-        if len(values["ENERGY"]["K1"]()) > 2:
+    def reject_growth(root, _why):
+        if len(root["ENERGY"]["K1"]()) > 2:
             return DataValidityError("generated setter produced too many values")
 
     restored.validators = (reject_growth,)
@@ -323,7 +323,7 @@ def test_option_result_state_survives_rollback_and_pickle():
 
 
 def test_parse_validation_sees_keyword_assignments():
-    def parsed_keywords(section, _values, why):
+    def parsed_keywords(section, why):
         if why == "parse":
             assert "MODE" in section._parsed_values
             assert section._parsed_values.checks == {}
@@ -494,7 +494,7 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     strict = definition.create_object()
     validated = []
 
-    def validate_nested(_section, _values, why):
+    def validate_nested(_section, why):
         if why == "parse":
             with pytest.raises(pp.ParseBaseException, match="CONTROL.REQUIRED"):
                 strict.CONTROL.set(MODE=9, validation_reason="parse")

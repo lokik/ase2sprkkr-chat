@@ -175,7 +175,7 @@ def _jxc_nonmag_warning_condition(value):
     )
 
 
-def _validate_jxc(parameters, _values, why):
+def _validate_jxc(parameters, why):
     if why == "set":
         return None
 

@@ -759,7 +759,7 @@ class Option(BaseOption):
                 d.repeated_count.validate(self, len(value), why)
             )
 
-        d.run_validators(self, container, why)
+        d.run_validators(self, why)
 
     @property
     def name(self):

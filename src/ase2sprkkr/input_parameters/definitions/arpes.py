@@ -277,7 +277,7 @@ def _electron_spol_default(option):
     return 1 if option._container._container.TASK.TASK() == 'SPLEED' else 2
 
 
-def _validate_angular_scan(parameters, _container, why):
+def _validate_angular_scan(parameters, why):
     if why == 'set' or parameters.TASK.INPVER() == 0:
         return
     task, electron = parameters.TASK, parameters.SPEC_EL

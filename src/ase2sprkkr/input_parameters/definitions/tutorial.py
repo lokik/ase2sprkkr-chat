@@ -63,7 +63,7 @@ def _tutorial_kkrmode(option):
     return "STANDARD"
 
 
-def _validate_tutorial(p, _container, why):
+def _validate_tutorial(p, why):
     if why == "set":
         return None
     t, e = p.TASK, p.ENERGY

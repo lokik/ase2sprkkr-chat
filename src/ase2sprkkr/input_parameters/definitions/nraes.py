@@ -7,7 +7,7 @@ from ._file_manifests import NrSpectroscopyInputParametersDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_nraes(parameters, _values, why):
+def _validate_nraes(parameters, why):
     if why == "set":
         return None
     issues = []

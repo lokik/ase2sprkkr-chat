@@ -78,7 +78,7 @@ class ComptonInputParametersDefinition(RequiredTauInputParametersDefinition):
         )
         return schema
 
-def _validate_compton(p, _values, why):
+def _validate_compton(p, why):
     if why == "set":
         return None
     issues = []

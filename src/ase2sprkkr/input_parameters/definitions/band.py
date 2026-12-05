@@ -9,7 +9,7 @@ from ._sections import CONTROL
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 
 
-def _validate_band(p, _values, why):
+def _validate_band(p, why):
     if why == "set" or p.TASK.INPVER() == 0:
         return None
     errors = []

@@ -9,7 +9,7 @@ from ._sections import CONTROL
 from ._energy import energy_relative_default
 
 
-def _validate_aipes(p, _values, why):
+def _validate_aipes(p, why):
     if why == "set" or p.TASK.INPVER() == 0:
         return None
     errors = []

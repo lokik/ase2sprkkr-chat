@@ -44,9 +44,10 @@ def _validate_length_values(
 
 
 def _validate_length(
-    option: Option, container: Any, why: str
+    option: Option, why: str
 ) -> List[DataValidityError]:
     """Validate the generated length ``option`` for phase ``why``."""
+    container = option._container
     length = False
     if why == "parse":
         parsed = container._parsed_values

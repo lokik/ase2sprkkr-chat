@@ -19,7 +19,7 @@ def relative_energy_supported(section):
     return all(name in section for name in ('EMIN', 'EMAX', 'EMINEV', 'EMAXEV'))
 
 
-def _validate_energy_reference(section, _container, why):
+def _validate_energy_reference(section, why):
     """Reject energy references silently ignored by INIT_MOD_ENERGY."""
     if why == 'set':
         return
@@ -35,7 +35,7 @@ def _validate_energy_reference(section, _container, why):
         )
 
 
-def _validate_single_site_contour(section, _container, why):
+def _validate_single_site_contour(section, why):
     if why not in ('setup', 'save') or not section._container.uses_separate_single_site_contour():
         return
     for name in ("GRID", "NE"):

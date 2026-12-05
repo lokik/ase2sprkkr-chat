@@ -90,7 +90,7 @@ def _iprint_default(option):
     return option._container._get_root_container().CONTROL.PRINT()
 
 
-def _validate_meplot(parameters, _values, why):
+def _validate_meplot(parameters, why):
     if why == "set":
         return None
     issues = []

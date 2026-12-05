@@ -27,7 +27,7 @@ def _torque_nonmag_warning_condition(value):
     )
 
 
-def _validate_torque(parameters, _values, why):
+def _validate_torque(parameters, why):
     if why == "set":
         return None
     for name in ("THETAQ", "PHIQ"):

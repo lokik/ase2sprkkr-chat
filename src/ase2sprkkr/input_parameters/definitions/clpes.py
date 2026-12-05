@@ -9,7 +9,7 @@ from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 
 
-def _validate_clpes(p, _container, why):
+def _validate_clpes(p, why):
     if why == "set":
         return None
     errors = []

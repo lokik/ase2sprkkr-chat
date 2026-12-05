@@ -83,7 +83,7 @@ class VbpesInputParametersDefinition(RequiredTauInputParametersDefinition):
         )
         return schema
 
-def _validate_vbpes(parameters, _values, why):
+def _validate_vbpes(parameters, why):
     if why == "set":
         return None
     task = parameters.TASK
