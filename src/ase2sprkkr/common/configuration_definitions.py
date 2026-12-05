@@ -764,6 +764,16 @@ class RealItemDefinition(BaseDefinition):
 
     do_not_skip_whitespaces_before_name = False
 
+    def _get_init_args_for_copy(self, **kwargs):
+        out = super()._get_init_args_for_copy(**kwargs)
+        if "name" in out and "name" not in kwargs:
+            names = tuple(self.all_names)
+            # The constructor appends written_name separately.
+            if "written_name" in out and len(names) > 1 and names[-1] == self.written_name:
+                names = names[:-1]
+            out["name"] = names if len(names) > 1 else self.name
+        return out
+
     _copy_excluded_args = BaseDefinition._copy_excluded_args + ["expert", "indent"]
 
 
@@ -968,13 +978,11 @@ class Switch(ControlDefinition):
 
     create_object = None
 
-    def __init__(self, item, branches, condition=_identity, name=None, template=None):
+    def __init__(self, item, branches, condition=_identity, name=None):
+        super().__init__(name or f"_SWITCH_{item}")
         self.item = item
         self.fn = condition
         self.values = dict(branches)
-        if template is None and name is None:
-            name = f"_SWITCH_{item}"
-        super().__init__(name, template)
 
     def copy(self, **kwargs):
         arguments = dict(item=self.item, branches=self.values, condition=self.fn, name=self.name)

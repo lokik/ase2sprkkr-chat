@@ -772,7 +772,7 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
 def test_composite_switch_native_names_and_runtime_copy():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [V("MODE", int), *switch("MODE", {
-            1: V("A_text", str, written_name="A"),
+            1: V(("A_text", "TEXT_ALIAS"), str, written_name="A"),
             2: V("A_int", int, written_name="A"),
             3: [],
         })],
@@ -811,7 +811,11 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert duplicate["_SWITCH_MODE"] is not original["_SWITCH_MODE"]
     assert original["A_text"]._structural_owner is original["_SWITCH_MODE"]
     assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
-    assert definition.read_from_string("ENERGY MODE=1 A=hello").ENERGY.A_text() == "hello"
+    assert duplicate["A_text"].all_names == original["A_text"].all_names
+    for schema_to_read in (definition, schema):
+        section = schema_to_read.read_from_string("ENERGY MODE=1 TEXT_ALIAS=hello").ENERGY
+        assert section["A_text"]() == section["TEXT_ALIAS"]() == "hello"
+        assert "A=hello" in section.to_string()
 
 
 @pytest.mark.parametrize("ordered", (True, False))
@@ -1015,6 +1019,23 @@ def test_switch_section_export(repeated):
     assert "VALUE=7" in root.to_string(validate=False)
 
 
+def test_switch_owned_selector_is_rejected():
+    with pytest.raises(ValueError, match="Invalid selector SUBMODE"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [
+                V("MODE", int),
+                *switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                *switch("SUBMODE", {1: V("X", int), 2: []}),
+            ],
+        })
+
+
+def test_empty_unordered_definition():
+    schema = cd.InputParametersDefinition("EMPTY", [])
+    schema.custom_class = None
+    assert schema.parse("") == {}
+
+
 def test_switch_cannot_leave_orphaned_structural_members():
     _, member = switch("MODE", {1: V("A", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):
@@ -1038,6 +1059,7 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     assert "ENERGY" not in configuration.to_string()
     section.MODE = 2
     assert "B=10" in configuration.to_string()
+
 
 def test_switch_selector_from_gathered_prefix():
     definition = cd.InputParametersDefinition.definition_from_dict({
