@@ -62,6 +62,13 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def _logical_parent(self):
+        """Parent in the definition tree, skipping a repeated-section collection."""
+        parent = self._container
+        if parent is not None and parent._definition is self._definition:
+            return parent._container
+        return parent
+
     def is_structurally_allowed(self):
         owner = self._definition._structural_owner
         return owner is None or owner.member_allowed(self)
@@ -75,19 +82,23 @@ class Configuration:
             return True
         return condition(self)
 
-    def _validate_parsed_presence(self):
-        """Check an allowed item's presence after staging the parsed configuration."""
+    def _validate_parsed_presence(self, allowed):
+        """Check structural membership and mandatory presence in native input."""
         parsed = self._container._parsed_values if self._container is not None else None
         d = self._definition
-        if (parsed is None or not d.is_stored or d.is_optional_for(self)
-                or self.name in parsed or self.name in parsed.checks):
+        if parsed is None or not d.is_stored:
+            return False
+        if self.name in parsed or self.name in parsed.checks:
+            if not allowed and not self.is_structurally_allowed():
+                raise ParseException(f"Input item {self._get_path()} is outside the selected variant")
+            return False
+        if not allowed or d.is_optional_for(self):
             return False
         message = f"Missing non-optional input item {self._get_path()}"
         if not parsed.allow_incomplete:
             raise ParseException(message)
         # The grammar has already reported unconditional omissions.
-        if (d.condition is not None or d._structural_owner is not None
-                or callable(d.is_optional)) and not reading_preset():
+        if d.has_deferred_presence and not reading_preset():
             DataValidityError.warn(message)
         return True
 

@@ -95,16 +95,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
             yield self
             return
         if isinstance(name, str) and name.startswith(".."):
-            parent = self._container
-            # A concrete item of a repeated section is held in a technical
-            # collection carrying the same definition.  It must not add a
-            # level to explicit paths, because no such level exists in the
-            # definition tree.
-            if (
-                parent is not None
-                and parent._definition is self._definition
-            ):
-                parent = parent._container
+            parent = self._logical_parent()
             if parent is not None:
                 yield from parent.get_members(
                     name[2:],
@@ -715,10 +706,9 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
-        if not explicit and not self.is_structurally_allowed():
-            return None
+        members = self.values() if explicit else self._structural_values()
         out = {}
-        for i in self._values():
+        for i in members:
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
                 out[i.name] = value
@@ -810,9 +800,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
         for item in self._values():
             d = item._definition
             if not d.is_option:
-                if not item.is_allowed():
+                allowed = item.is_allowed()
+                if why == "parse" and d.has_deferred_presence and item._validate_parsed_presence(allowed):
                     continue
-                if why == "parse" and d._structural_owner is not None and item._validate_parsed_presence():
+                if not allowed:
                     continue
             item._validate(why)
         self._definition.run_validators(self, why)

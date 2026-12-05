@@ -168,13 +168,19 @@ class BaseDefinition:
         optional = self.is_optional
         return bool(optional(item)) if callable(optional) else bool(optional)
 
+    @property
+    def has_deferred_presence(self):
+        """Whether required presence depends on the staged runtime configuration."""
+        return (self.condition is not None or self._structural_owner is not None
+                or callable(self.is_optional))
+
     def clear_grammar_cache(self):
         """Invalidate compiled grammars for this node, its subtree and ancestors.
 
-        Configure a schema before first use. Call this explicitly after any
-        intentional structural edit to an already-used definition, or simply
-        build an independent definition. Hook registration handles invalidation
-        automatically.
+        Call this after changing grammar parameters of an already-used schema.
+        It does not rebind structural relationships. Build an independent schema
+        with copy() to change a finalized Switch layout.
+        Hook registration handles invalidation automatically.
         """
         def clear_subtree(definition):
             definition.__dict__.pop("_grammar_cache", None)
@@ -964,8 +970,6 @@ def if_defined(item, values, not_values=[], name=None):
 
 
 def if_not_defined(item, values, not_values=[], name=None):
-    if name is None:
-        name = f"IF_{item}"
     return if_defined(item, not_values, values, name)
 
 
@@ -998,10 +1002,7 @@ class Switch(ControlDefinition):
         return self.select_branch(container[self.item](all_values=True))
 
     def member_allowed(self, item):
-        container = item._container
-        if container._definition is item._definition:
-            container = container._container  # occurrence of a repeated section
-        return item.name in (self.selected_branch(container) or ())
+        return item.name in (self.selected_branch(item._logical_parent()) or ())
 
     def structural_values(self, container):
         for name in self.selected_branch(container) or ():
@@ -1040,8 +1041,7 @@ class Switch(ControlDefinition):
                 if callable(value):
                     selected = None
                     return
-                if value is not None and selector.is_repeated.is_dict:
-                    value = {"def": value}
+                value = selector.normalize_default(value)
             selected = self.select_branch(value)
 
         prefix = pp.And(parts).add_parse_action(choose)

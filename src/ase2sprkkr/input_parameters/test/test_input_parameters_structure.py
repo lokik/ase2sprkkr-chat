@@ -840,6 +840,8 @@ def test_switch_combines_semantic_condition_and_structure(ordered):
     assert isinstance(value.is_allowed(), NotAllowed)
     assert value() == 8 and "B=" not in section.to_string()
     assert definition.read_from_string("ENERGY MODE=2")["ENERGY"]["B"].is_allowed().msg
+    with pytest.raises(pp.ParseBaseException):
+        definition.read_from_string("ENERGY MODE=3 B=8")
     section.MODE = 3
     assert value.is_allowed() is False
     section.MODE = 1
@@ -952,6 +954,8 @@ def test_switch_named_section_presence(ordered):
         assert section.is_structurally_allowed() == (mode == 3)
     with pytest.raises(pp.ParseBaseException):
         schema.read_from_string("OUTER MODE=1")
+    with pytest.raises(pp.ParseBaseException):
+        schema.read_from_string("OUTER MODE=2 INNER X=7")
 
 
 def test_switch_repeated_selector():

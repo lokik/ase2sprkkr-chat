@@ -67,6 +67,9 @@ class Dummy(BaseOption):
     def has_any_value(self):
         return False
 
+    def is_changed(self):
+        return False
+
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
 
@@ -181,10 +184,7 @@ class Option(BaseOption):
             return self._result
         if self._value is not None:
             return self._value
-        value = self.default_value
-        if self._definition.is_repeated.is_dict and value is not None:
-            return {"def": value}
-        return value
+        return d.normalize_default(self.default_value)
 
     def __call__(self, all_values: bool = False, unpack=True):
         """
@@ -655,10 +655,11 @@ class Option(BaseOption):
 
         if why == "parse" and d.validate_parsed:
             d.validate_parsed(self)
-        if not self.is_allowed():
-            return
+        allowed = self.is_allowed()
         if why == "parse":
-            self._validate_parsed_presence()
+            self._validate_parsed_presence(allowed)
+        if not allowed:
+            return
 
         has_stored_value = (
             not d.is_generated

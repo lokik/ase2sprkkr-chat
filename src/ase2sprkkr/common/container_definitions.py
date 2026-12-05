@@ -514,8 +514,7 @@ class ContainerDefinition(RealItemDefinition):
                     if (
                         member.is_stored
                         and not member.is_optional
-                        and member.condition is None
-                        and member._structural_owner is None
+                        and not member.has_deferred_presence
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
