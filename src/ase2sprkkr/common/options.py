@@ -56,8 +56,6 @@ class BaseOption(Configuration):
     def stage_clear(
         self,
         transaction: ConfigurationTransaction,
-        *,
-        check_required: bool = True,
     ) -> bool:
         """Return false because a placeholder has no state to stage."""
         return False
@@ -603,31 +601,11 @@ class Option(BaseOption):
     def stage_clear(
         self,
         transaction: ConfigurationTransaction,
-        *,
-        check_required: bool = True,
     ) -> bool:
-        """Stage clearing in ``transaction`` without global validation.
-
-        ``check_required`` rejects clearing a required option without a default.
-        """
-        policy = transaction.policy
+        """Stage clearing in ``transaction`` without global validation."""
         if self._definition.is_generated:
             return self.stage(transaction, None)
         if not self._definition.type.has_value:
-            return False
-        if (
-            self._definition.default_value is None
-            and check_required
-            and self.is_required()
-        ):
-            issue = DataValidityError(
-                f"Option {self._get_path()} must have a value."
-            )
-            if policy.retain_typed:
-                policy.add(issue)
-                return self.stage(transaction, None)
-            policy.discard(issue)
-            transaction._finish_stage()
             return False
         return self.stage(transaction, None)
 
