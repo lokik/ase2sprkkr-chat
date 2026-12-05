@@ -818,7 +818,7 @@ class Ignored:
     def has_grammar(self):
         return False
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         return False
 
 
@@ -860,7 +860,7 @@ class Gather:
         out.set_parse_action(discard_names)
         return out
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         if name_in_grammar is not False:
             names = self.name_delimiter.join(i.formated_name for i in self.items if i.name_in_grammar)
         else:
@@ -1110,10 +1110,10 @@ class SeparatorDefinition(VirtualDefinition):
     def _create_grammar(self, allow_dangerous=False, *, allow_incomplete=False):
         return pp.Suppress(self.separator_type.grammar())
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter=""):
         if self.write_condition and not self.write_condition(value):
             return False
-        if not always and not value.is_allowed():
+        if not value.is_allowed():
             return False
         if delimiter:
             file.write(str(delimiter))

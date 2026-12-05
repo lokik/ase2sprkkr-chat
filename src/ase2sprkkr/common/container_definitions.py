@@ -667,7 +667,7 @@ class ContainerDefinition(RealItemDefinition):
             return self.repeated_class(self, container)
         return super().create_object(container)
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -675,23 +675,19 @@ class ContainerDefinition(RealItemDefinition):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        if not always:
-            if not self.write_condition(value) or not value.is_allowed():
-                return
+        if not self.write_condition(value) or not value.is_allowed():
+            return
 
         if self.is_expert:
-            if not value.is_changed(effective=not always):
+            if not value.is_changed(effective=True):
                 return False
         else:
-            if not value.has_any_value(effective=not always):
+            if not value.has_any_value(effective=True):
                 return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar
@@ -704,12 +700,12 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.write_last_delimiter:
             for o in self._structural_values(value):
-                if o._save_to_file(file, always):
+                if o._save_to_file(file):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
             for o in self._structural_values(value):
-                if o._save_to_file(file, always, delimiter=delimiter):
+                if o._save_to_file(file, delimiter=delimiter):
                     delimiter = self.delimiter
 
         return True

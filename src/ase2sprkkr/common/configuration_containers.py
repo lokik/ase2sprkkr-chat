@@ -776,7 +776,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -784,15 +784,12 @@ class ConfigurationContainer(BaseConfigurationContainer):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        return self._definition._save_to_file(file, self, always, name_in_grammar, delimiter)
+        return self._definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def __setattr__(self, name, value):
         """Setting the (unknown) attribute of a section sets the value of the member
