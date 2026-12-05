@@ -371,21 +371,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
     def stage_clear(
         self,
         transaction: ConfigurationTransaction,
-        *,
-        check_required: bool = True,
     ) -> bool:
-        """Stage descendant clearing in ``transaction`` without validation.
-
-        ``check_required`` is forwarded to descendant options.
-        """
+        """Stage descendant clearing in ``transaction`` without validation."""
         changed = False
         for member in self._members.values():
             if member._definition.is_generated:
                 continue
-            changed = member.stage_clear(
-                transaction,
-                check_required=check_required,
-            ) or changed
+            changed = member.stage_clear(transaction) or changed
         return changed
 
     def _get_members(
@@ -932,7 +924,7 @@ class RootConfigurationContainer(ConfigurationContainer):
         with self._mutation(reason, report_invalid=report_invalid) as (transaction, policy):
             policy.add_semantic(parse_issues)
             if clear_first:
-                self.stage_clear(transaction, check_required=False)
+                self.stage_clear(transaction)
             self.stage(transaction, values, unknown="add")
 
     @property
