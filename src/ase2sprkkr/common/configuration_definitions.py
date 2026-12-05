@@ -85,11 +85,9 @@ class BaseDefinition:
         accepts the runtime item and is evaluated after parsing.
 
     condition
-       If defined, the condition
-        - the condition.parse_condition() is invoked, when given grammar element
-          should be parsed. If it is False, the element is skipped
-        - the condition() is invoked, when the elements of the container is listed
-          to hide the inactive members
+       Optional runtime predicate ``condition(item)``. Its result is returned by
+       ``item.is_allowed()``. A structural condition can additionally provide
+       ``prepare_grammar(definition, grammar)`` for ordered parsing.
     """
 
     validate_parsed = None
@@ -452,11 +450,8 @@ class RealItemDefinition(BaseDefinition):
             If defined, write the value, only if write_condition(the option) is True.
 
          condition
-            If defined, the condition
-             - the condition.parse_condition() is invoked, when a given grammar element
-               should be parsed. If it is False, the element is skipped
-             - the condition() is invoked, when the elements of the container is listed
-               to hide the inactive members
+            Optional runtime predicate ``condition(item)``; structural conditions
+            can additionally provide ``prepare_grammar(definition, grammar)``.
 
          result_class
             Redefine the class that holds data for this option/section.

@@ -586,6 +586,28 @@ def test_local_condition_result():
     assert seen == [option, option]
 
 
+def test_repeated_section_condition_context():
+    seen = []
+
+    def condition(item):
+        seen.append((item, item._container))
+        return True
+
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("ROWS", [V("VALUE", 1)],
+                                  is_repeated=True, condition=condition),
+    ])
+    parameters = definition.create_object()
+    rows = parameters["ROWS"]
+    rows.set([{"VALUE": 2}, {"VALUE": 3}])
+    seen.clear()
+    assert parameters.ROWS is rows
+    assert seen == [(rows, parameters)]
+    seen.clear()
+    parameters.to_string(validate=False)
+    assert seen == [(rows[0], rows), (rows[1], rows)]
+
+
 def test_switch():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
@@ -645,6 +667,10 @@ def test_switch():
     for source, expected in (cases[0], cases[1], cases[5]):
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
+        stub = next(item for item in section.values()
+                    if item._definition.real_name == "B" and item is not section["B"])
+        assert section["B"].is_allowed() is (expected["A"] == 1)
+        assert stub.is_allowed() is (expected["A"] == 2)
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
 
