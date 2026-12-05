@@ -940,7 +940,7 @@ def switch(item, values, condition=_identity, name=None):
             raise ValueError(f"Invalid Switch branch alias: {key!r}")
         branch = branches[key]
         if isinstance(branch, str):
-            return resolve(branch, (*seen, key))
+            branches[key] = branch = resolve(branch, (*seen, key))
         return branch
 
     owner = Switch(item, {key: resolve(key) for key in branches}, condition, name)
