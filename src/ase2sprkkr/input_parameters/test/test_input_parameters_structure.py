@@ -593,10 +593,9 @@ def test_repeated_section_condition_context():
         seen.append((item, item._container))
         return True
 
-    definition = cd.InputParametersDefinition([
-        cd.InputSectionDefinition("ROWS", [V("VALUE", 1)],
-                                  is_repeated=True, condition=condition),
-    ])
+    section = cd.InputSectionDefinition("ROWS", [V("VALUE", 1)], is_repeated=True)
+    section.condition = condition
+    definition = cd.InputParametersDefinition([section])
     parameters = definition.create_object()
     rows = parameters["ROWS"]
     rows.set([{"VALUE": 2}, {"VALUE": 3}])
