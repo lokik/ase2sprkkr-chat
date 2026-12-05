@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, if_defined, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.options import DangerousValue
@@ -660,8 +660,7 @@ def test_switch():
             *switch("A", {
                 1: [V("B", 2, is_optional=True), V("D", 3, is_optional=True),
                     V("C", 1, is_optional=True)],
-                2: [V("C", 3, is_optional=True), V("E", 1, is_optional=True),
-                    V("B", 2, is_optional=True)],
+                2: ["C", V("E", 1, is_optional=True), "B"],
                 3: V("F", 4, is_optional=True),
             }),
         ],
@@ -713,10 +712,8 @@ def test_switch():
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
         assert section.to_dict(only_changed="explicit") == expected
-        stub = next(item for item in section.values()
-                    if item._definition.real_name == "B" and item is not section["B"])
-        assert section["B"].is_allowed() is (expected["A"] == 1)
-        assert stub.is_allowed() is (expected["A"] == 2)
+        assert sum(item.name == "B" for item in section.values()) == 1
+        assert section["B"].is_allowed() is (expected["A"] in (1, 2))
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
 
@@ -730,6 +727,10 @@ def test_switch():
     assert copied.to_dict(only_changed="explicit") == explicit
     copied.A = 2
     assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
+    with pytest.raises(DataValidityError, match="Unknown variant"):
+        copied["A"].set(4, retain_invalid="typed")
+    copied["A"].set(4, retain_invalid="typed", report_invalid="ignore")
+    assert copied["A"]() == 4 and not copied["B"].is_allowed()
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))
@@ -745,13 +746,13 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
     definition.custom_class = None
     definition["ENERGY"].custom_class = None
     definition["ENERGY"].force_order = True
-    definition.create_object()  # install the switch hook first
+    definition.create_object()
 
     barrier = Barrier(2)
     seen = local()
 
     def overlap(grammar):
-        def wait_once(tokens):
+        def wait_once(_s, _loc, tokens):
             if not getattr(seen, "waited", False):
                 seen.waited = True
                 barrier.wait(timeout=5)
@@ -766,3 +767,312 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
         )
         assert first.result(timeout=15).to_dict() == {"ENERGY": {"A": 1, "B": 10}}
         assert second.result(timeout=15).to_dict() == {"ENERGY": {"A": 2, "C": 20}}
+
+
+def test_composite_switch_native_names_and_runtime_copy():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("A_text", str, written_name="A"),
+            2: V("A_int", int, written_name="A"),
+            3: [],
+        })],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    configuration = definition.read_from_string("ENERGY MODE=1 A=hello")
+    section = configuration["ENERGY"]
+    text = section["A_text"]
+    assert text() == "hello"
+    assert not section["A_int"].is_allowed()
+    with pytest.raises(KeyError):
+        section.get_member("A", unknown=None)
+    section.MODE = 2
+    section.A_int = 42
+    expected = {"MODE": 2, "A_text": "hello", "A_int": 42}
+    assert section.to_dict(only_changed="explicit") == expected
+    assert "A=42" in section.to_string()
+    copied = configuration.copy()["ENERGY"]
+    assert copied.to_dict(only_changed="explicit") == expected
+    copied.MODE = 1
+    assert copied["A_text"]() == "hello"
+    section.MODE = 1
+    assert section["A_text"] is text and text() == "hello"
+    section.MODE = 3
+    assert not text.is_allowed()
+    assert "A=" not in section.to_string()
+    assert_not_valid("ENERGY MODE=4", definition.grammar())
+
+    schema = definition.copy()
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    original = definition["ENERGY"]
+    duplicate = schema["ENERGY"]
+    assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
+    assert duplicate["_SWITCH_MODE"] is not original["_SWITCH_MODE"]
+    assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
+    with pytest.raises(ValueError, match="without its structural owner"):
+        original.copy(remove=["_SWITCH_MODE"])
+    assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
+    assert definition.read_from_string("ENERGY MODE=1 A=hello").ENERGY.A_text() == "hello"
+
+
+@pytest.mark.parametrize("ordered", (True, False))
+def test_switch_combines_semantic_condition_and_structure(ordered):
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("B", int, is_optional=False,
+                 condition=lambda item: True if item._container["MODE"]() == 1
+                 else NotAllowed("not in mode 2")),
+            2: ["B"],
+            3: [],
+        })],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = ordered
+    source = "ENERGY MODE=1 B=8" if ordered else "ENERGY B=8 MODE=1"
+    section = definition.read_from_string(source)["ENERGY"]
+    value = section["B"]
+    assert value() == 8 and value.is_allowed()
+    section.MODE = 2
+    assert isinstance(value.is_allowed(), NotAllowed)
+    assert value() == 8 and "B=" not in section.to_string()
+    assert definition.read_from_string("ENERGY MODE=2")["ENERGY"]["B"].is_allowed().msg
+    section.MODE = 3
+    assert value.is_allowed() is False
+    section.MODE = 1
+    assert section["B"] is value and value() == 8
+
+
+@pytest.mark.parametrize("branches", (
+    {1: ["unknown"]},
+    {1: [V("A", int), "A"]},
+    {1: V("A", int), 2: V("A", int)},
+    {"one": "two", "two": "one"},
+))
+def test_invalid_switch_declarations(branches):
+    with pytest.raises(ValueError):
+        switch("MODE", branches)
+
+
+def test_switch_absent_selector_and_forward_alias():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *if_defined(
+            "MODE", V("A", int, is_optional=False), V("B", int, is_optional=False)
+        )],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.read_from_string("ENERGY B=7")["ENERGY"]
+    assert section["B"]() == 7 and section["B"].is_allowed()
+    section = definition.read_from_string("ENERGY MODE=0 A=9")["ENERGY"]
+    assert section["A"]() == 9 and not section["B"].is_allowed()
+    # Parsing the first layout again must not inherit the previous selector.
+    assert definition.read_from_string("ENERGY B=8")["ENERGY"]["B"]() == 8
+
+    alias_definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", str), *switch("MODE", {
+            "first": "second", "second": ["A"], "third": V("A", int),
+        })],
+    })
+    alias_definition.custom_class = None
+    alias_definition["ENERGY"].custom_class = None
+    alias_definition["ENERGY"].force_order = True
+    for mode in ("first", "second", "third"):
+        section = alias_definition.read_from_string(f"ENERGY MODE={mode} A=4")["ENERGY"]
+        assert section["A"].is_allowed() and section["A"]() == 4
+
+
+@pytest.mark.parametrize("absent_branch", (False, True))
+def test_switch_transformed_optional_selector(absent_branch):
+    def transform(value):
+        if absent_branch and value is None:
+            return 2
+        return int(value[0])
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", gt.Array(int, length=2), is_optional=True),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}, transform),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.create_object()["ENERGY"]
+    assert not section["B"].is_allowed()
+    grammar = definition.grammar(allow_incomplete=not absent_branch)
+    for _ in range(2):
+        assert_parse("ENERGY MODE=1 9 B=7 TAIL=4",
+                     {"ENERGY": {"MODE": as_array([1, 9]), "B": 7, "TAIL": 4}}, grammar)
+        assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, grammar)
+    section.set({"MODE": [1, 9], "B": 7, "TAIL": 4})
+    assert section["B"].is_allowed()
+    definition["ENERGY"]["MODE"].default_value = as_array([2, 9])
+    definition.clear_grammar_cache()
+    assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, definition.grammar())
+    section["MODE"].clear()
+    assert not section["B"].is_allowed()
+
+
+def test_switch_selector_transform_errors_are_not_hidden():
+    def transform(value):
+        if value is None:
+            raise AttributeError("no supplied value")
+        if value == 0:
+            raise ValueError("broken transform")
+        return value
+
+    control, _ = switch("MODE", {1: V("A", int)}, transform)
+    assert control.select_branch(None) is None
+    assert control.select_branch(1) == ("A",)
+    assert control.select_branch(2) is None
+    with pytest.raises(ValueError, match="broken transform"):
+        control.select_branch(0)
+
+
+@pytest.mark.parametrize("ordered", (False, True))
+@pytest.mark.parametrize("structural", (False, True))
+def test_conditional_section_presence(ordered, structural):
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
+                                     condition=lambda item: item._container["MODE"]() == 1)
+    members = switch("MODE", {1: inner, 2: [], 3: ["INNER"]}) if structural else (inner,)
+    outer = cd.InputSectionDefinition("OUTER", [V("MODE", int), *members], force_order=ordered)
+    schema = cd.InputParametersDefinition("TEST", [outer])
+    schema.custom_class = outer.custom_class = inner.custom_class = None
+    copied = schema.copy()
+    copied.custom_class = copied["OUTER"].custom_class = copied["OUTER"]["INNER"].custom_class = None
+    for definition in (schema, copied):
+        assert definition.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+        for mode in (2, 3):
+            section = definition.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+            assert not section.is_allowed()
+            assert section.is_structurally_allowed() == (not structural or mode == 3)
+        with pytest.raises(pp.ParseBaseException):
+            definition.read_from_string("OUTER MODE=1")
+
+
+@pytest.mark.parametrize("repeated,default,transform,cases", [
+    ("REPEATED", None, lambda value: int(value.sum()),
+     (("MODE=1 MODE=2 A=7", "A"), ("MODE=2 MODE=3 B=7", "B"))),
+    ("DEFAULTDICT", 2, lambda value: sum(value.values()),
+     (("A=7", "A"), ("MODE=2 MODE2=3 B=7", "B"))),
+])
+def test_switch_repeated_selector(repeated, default, transform, cases):
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, is_repeated=repeated, default_value=default,
+              is_optional=default is not None),
+            *switch("MODE", {2 if default is not None else 3: V("A", int), 5: V("B", int)}, transform),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active in cases:
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+        assert not section["B" if active == "A" else "A"].is_allowed()
+
+
+@pytest.mark.parametrize("kind,raw,first,selected,dangerous", [
+    (int, "TEXT", 1, "TEXT", True),
+    (gt.Keyword("ONE", "TWO", aliases={"ALIAS": "TWO"}), "ALIAS", "ONE", "TWO", False),
+])
+def test_switch_converted_selector(kind, raw, first, selected, dangerous):
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", kind),
+            *switch("MODE", {first: V("A", int), selected: V("B", int)}),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    section = schema.read_from_string(f"ENERGY MODE={raw} B=7", allow_dangerous=dangerous)["ENERGY"]
+    assert section["MODE"].is_dangerous() == dangerous and section["MODE"]() == selected
+    assert section["B"].is_allowed() and section["B"]() == 7
+
+
+@pytest.mark.parametrize("repeated", (False, True))
+def test_switch_section_export(repeated):
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [
+            V("MODE", 1),
+            *switch("MODE", {
+                1: cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated),
+                2: [],
+            }),
+        ]),
+    ])
+    root = definition.create_object()
+    section = root["CONTROL"]
+    row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
+    section.set({"ROW": row})
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    section["MODE"].set(2)
+    assert section.to_dict() == {"MODE": 2}
+    assert section.to_dict(only_changed="explicit") == {"MODE": 2, "ROW": row}
+    assert "ROW" not in root.to_string(validate=False)
+    section["MODE"].set(1)
+    assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert "VALUE=7" in root.to_string(validate=False)
+
+
+def test_switch_gathered_selector():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            *gather(V("HEAD", int), V("MODE", int)),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    grammar = definition.grammar()
+    for source, expected in (
+        ("HEAD MODE=9 1 B=7 TAIL=4", {"HEAD": 9, "MODE": 1, "B": 7, "TAIL": 4}),
+        ("HEAD MODE=9 2 TAIL=4", {"HEAD": 9, "MODE": 2, "TAIL": 4}),
+    ):
+        assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
+        section = definition.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section.to_dict() == expected
+        assert definition.read_from_string(section.to_string())["ENERGY"].to_dict() == expected
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_switch_owned_selector_is_rejected(reverse):
+    switches = [switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                switch("SUBMODE", {1: V("X", int), 2: []})]
+    if reverse:
+        switches.reverse()
+    with pytest.raises(ValueError, match="Invalid selector SUBMODE"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [V("MODE", int), *(member for group in switches for member in group)],
+        })
+
+
+def test_switch_cannot_leave_orphaned_structural_members():
+    _, member = switch("MODE", {1: V("A", int)})
+    with pytest.raises(ValueError, match="Missing structural owner"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [V("MODE", int), member],
+        })
+
+
+def test_switch_inactive_state_does_not_trigger_expert_section():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", 1), *switch("MODE", {
+            1: [], 2: V("B", int),
+        })],
+    })
+    definition["ENERGY"].is_expert = True
+    configuration = definition.create_object()
+    section = configuration["ENERGY"]
+    section["B"].set(10)
+    assert section.is_changed()
+    assert not section.is_changed(structural=True)
+    assert "ENERGY" not in configuration.to_string()
+    section.MODE = 2
+    assert "B=10" in configuration.to_string()

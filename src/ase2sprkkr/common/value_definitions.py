@@ -424,6 +424,12 @@ class ValueDefinition(RealItemDefinition):
     def default_value(self, val):
         self._default_value = val
 
+    def normalize_default(self, value):
+        """Represent a resolved default in the full option-value form."""
+        if self.is_repeated.is_dict and value is not None:
+            return {"def": value}
+        return value
+
     def allow_duplication(self):
         """Can be the item repeated in the output file"""
         return self.is_repeated and not self.is_repeated.is_numbered
@@ -707,8 +713,8 @@ class ValueDefinition(RealItemDefinition):
             return self.default_value
         return None
 
-    def _save_to_file(self, file, option, always=False, name_in_grammar=None, delimiter=""):
-        value, write = option._written_value(always)
+    def _save_to_file(self, file, option, name_in_grammar=None, delimiter=""):
+        value, write = option._written_value()
         if write:
             return self.write(file, option, value, name_in_grammar, delimiter=delimiter)
         else:
@@ -831,11 +837,9 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
-        if self.is_repeated.is_array:
-            # ``self.type`` is the storage Array wrapper added by __init__.
-            # Passing it back to the constructor would wrap it for a second
-            # time; the grammar type is the original per-item type.
-            out["type"] = self.grammar_type
+        # Copy per-item grammar types and their parser dependencies.
+        if "type" not in kwargs:
+            out["type"] = self.grammar_type.copy()
         if self.is_fixed:
             out["fixed_value"] = out["default_value"]
         if "delimiter" in self.__dict__:

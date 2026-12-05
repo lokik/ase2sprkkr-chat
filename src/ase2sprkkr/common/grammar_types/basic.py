@@ -452,7 +452,7 @@ class Keyword(GrammarType):
             )
 
     def _parse_keyword_token(self, _s, _loc, tokens):
-        return self._transform_value(tokens[0])
+        return self.convert(tokens[0])
 
     def _transform_value(self, value):
         if self.trim and isinstance(value, str):
