@@ -157,8 +157,8 @@ class ASEArraySection(PotentialSection):
     """
 
     def has_any_value(self):
-        """Are there data in the section?"""
-        return self["DATA"]() is not None
+        """Are there data in the active section?"""
+        return self.is_structurally_allowed() and self["DATA"]() is not None
 
     def _depends_on(self):
         """These sections can be processed after that the Atoms object

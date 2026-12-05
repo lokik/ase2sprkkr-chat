@@ -5,13 +5,11 @@ from __future__ import annotations
 import copy
 from enum import Enum
 import numpy as np
-import pyparsing as pp
 from typing import Any, Optional, Union
 from collections.abc import Mapping
 
 from ..common.grammar_types import mixed
 from .configuration import Configuration, UnknownMemberPolicy
-from .native_preset_io import reading_preset
 from ..common.misc import as_integer
 from .dangerous_values import DangerousValue
 from .configuration_transaction import ConfigurationTransaction
@@ -22,6 +20,51 @@ from .warnings import (
     RetainInvalidPolicy,
     ValidationResult,
 )
+
+
+def _pack_option_value(definition, value, pack):
+    """Pack a whole value of the canonical input shape, retaining all diagnostics."""
+    if value is None:
+        return None
+    if definition.is_repeated.is_dict:
+        converted = {}
+        rejected = False
+        for key, item in value.items():
+            try:
+                converted[key] = pack(item)
+            except _DiscardInvalidValue:
+                rejected = True
+        if rejected:
+            raise _DiscardInvalidValue
+        return converted
+    if definition.is_repeated:
+        items = [pack(item) for item in value]
+        if isinstance(value, np.ndarray) or definition.type.array_access or len(items) > 1:
+            return np.asarray(items)
+        return items
+    return pack(value)
+
+
+def _unpack_option_value(definition, value):
+    """Unpack dangerous values using the runtime option's storage conventions."""
+    if isinstance(value, DangerousValue):
+        value = value()
+    if definition.is_repeated:
+        if definition.is_repeated.is_dict and isinstance(value, dict):
+            value = {k: v() if isinstance(v, DangerousValue) else v for k, v in value.items()}
+        elif isinstance(value, list):
+            value = [v() if isinstance(v, DangerousValue) else v for v in value]
+    return value
+
+
+def parsed_option_value(definition, value):
+    """Project an already parsed value to the runtime representation without staging it."""
+    if value is not None and not definition.is_generated:
+        def pack(item):
+            return item if isinstance(item, DangerousValue) else definition.type.convert(item)
+
+        value = _pack_option_value(definition, value, pack)
+    return _unpack_option_value(definition, value)
 
 
 class _OptionState(Enum):
@@ -38,10 +81,10 @@ class BaseOption(Configuration):
     dummy ones (Dummy)
     """
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter=""):
+    def _save_to_file(self, file, name_in_grammar=None, delimiter=""):
         """Write the name-value pair to the given file, if the value
         is set."""
-        return self._definition.output_definition._save_to_file(file, self, always, name_in_grammar, delimiter)
+        return self._definition.output_definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def _find_members(self, name, is_option=None, lower_case=True):
         if self._definition.has_name(name, lower_case) and is_option is not False:
@@ -69,16 +112,11 @@ class Dummy(BaseOption):
     def has_any_value(self):
         return False
 
+    def is_changed(self):
+        return False
+
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
-
-
-class DummyStub(Dummy):
-    def _as_dict(self, get, *, explicit=False):
-        # Explicit state is exported by the real option, not its aliases.
-        if explicit or not self.is_allowed():
-            return None
-        return get(self._container[self._definition.item])
 
 
 class Option(BaseOption):
@@ -191,10 +229,7 @@ class Option(BaseOption):
             return self._result
         if self._value is not None:
             return self._value
-        value = self.default_value
-        if self._definition.is_repeated.is_dict and value is not None:
-            return {"def": value}
-        return value
+        return d.normalize_default(self.default_value)
 
     def __call__(self, all_values: bool = False, unpack=True):
         """
@@ -310,50 +345,25 @@ class Option(BaseOption):
             return self._pack_proposed_value(item, policy)
 
         try:
-            if value is None:
-                converted = None
-            elif definition.is_repeated.is_dict:
-                if isinstance(value, Mapping):
-                    converted = {}
-                    rejected = False
-                    for item_key, item in value.items():
-                        try:
-                            converted[item_key] = pack(item)
-                        except _DiscardInvalidValue:
-                            rejected = True
-                    if rejected:
-                        raise _DiscardInvalidValue
-                else:
-                    current = self(unpack=False, all_values=True)
-                    converted = dict(current) if isinstance(current, dict) else {}
-                    try:
-                        converted["def"] = pack(value)
-                    except (TypeError, ValueError):
-                        converted.update(
-                            (index, pack(item))
-                            for index, item in enumerate(value, 1)
-                        )
-            elif definition.is_repeated:
-                if isinstance(value, Mapping):
-                      raise ValueError('Mapping not allowed in Array-like repeated options')
-                if isinstance(value, (str, bytes)):
-                    value = (value,)
-                else:
-                    try:
-                        iter(value)
-                    except TypeError:
-                        value = (value,)
-                converted_items = [pack(item) for item in value]
-                if (
-                    isinstance(value, np.ndarray)
-                    or definition.type.array_access
-                    or len(converted_items) > 1
-                ):
-                    converted = np.asarray(converted_items)
-                else:
-                    converted = converted_items
+            if value is not None and definition.is_repeated.is_dict and not isinstance(value, Mapping):
+                current = self(unpack=False, all_values=True)
+                converted = dict(current) if isinstance(current, dict) else {}
+                try:
+                    converted["def"] = pack(value)
+                except (TypeError, ValueError):
+                    converted.update((index, pack(item)) for index, item in enumerate(value, 1))
             else:
-                converted = pack(value)
+                if value is not None and definition.is_repeated and not definition.is_repeated.is_dict:
+                    if isinstance(value, Mapping):
+                        raise ValueError('Mapping not allowed in Array-like repeated options')
+                    if isinstance(value, (str, bytes)):
+                        value = (value,)
+                    else:
+                        try:
+                            iter(value)
+                        except TypeError:
+                            value = (value,)
+                converted = _pack_option_value(definition, value, pack)
         except _DiscardInvalidValue:
             transaction._finish_stage()
             return False
@@ -507,16 +517,8 @@ class Option(BaseOption):
         return self._unpack_value(out)
 
     def _unpack_value(self, value):
-        """Unpack potentionally dangerous values."""
-        if isinstance(value, DangerousValue):
-            value = value()
-        r = self._definition.is_repeated
-        if r:
-            if r.is_dict and isinstance(value, dict):
-                value = {i: v() if isinstance(v, DangerousValue) else v for i, v in value.items()}
-            elif isinstance(value, list):
-                value = [v() if isinstance(v, DangerousValue) else v for v in value]
-        return value
+        """Unpack potentially dangerous values."""
+        return _unpack_option_value(self._definition, value)
 
     def _pack_value(self, value):
         """Validate the value, if it's to be."""
@@ -618,13 +620,8 @@ class Option(BaseOption):
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
 
-    def _written_value(self, always=False):
+    def _written_value(self):
         """
-        Parameters
-        ----------
-        always:
-          Skip all condition checking
-
         Returns
         -------
         write value: Any
@@ -636,9 +633,8 @@ class Option(BaseOption):
         if not d.is_stored:
             return None, False
 
-        if not always:
-            if not self.is_allowed():
-                return None, False
+        if not self.is_allowed():
+            return None, False
         if not d.write_condition(self):
             return None, False
 
@@ -669,30 +665,12 @@ class Option(BaseOption):
         """Validate this option for phase ``why``."""
         d = self._definition
 
-        container = self._container
+        if why == "parse" and d.validate_parsed:
+            d.validate_parsed(self)
+        allowed = self.is_allowed()
         if why == "parse":
-            if d.validate_parsed:
-                d.validate_parsed(self)
-            parsed = container._parsed_values if container is not None else None
-            if (
-                parsed is not None
-                and d.is_stored
-                and self.is_allowed()
-                and not d.is_optional_for(self)
-                and self.name not in parsed
-                and self.name not in parsed.checks
-            ):
-                # Conditions and callable optionality are resolved here, once
-                # all sections have been staged. Absence is a parse error,
-                # unlike semantic validation of an explicitly supplied value.
-                message = f"Missing non-optional input item {self._get_path()}"
-                if not parsed.allow_incomplete:
-                    raise pp.ParseException(message)
-                # The grammar already reported unconditional omissions.
-                # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
-                    DataValidityError.warn(message)
-        if not self.is_allowed():
+            self._validate_parsed_presence(allowed)
+        if not allowed:
             return
 
         has_stored_value = (

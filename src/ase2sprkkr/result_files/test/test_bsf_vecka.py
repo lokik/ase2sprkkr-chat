@@ -32,6 +32,15 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
     assert inp.read_from_string("ENERGY A=1 B=4").ENERGY.B() == 4
     bsf.definition.clear_grammar_cache()
     result = ResultFile.from_file(FIXTURE, unknown=False)
+    copied_definition = bsf.definition.copy()
+    assert copied_definition["EMIN"].output_definition.items == (
+        copied_definition["EMIN"], copied_definition["EMAX"])
+    bsf.definition.clear_grammar_cache()
+    for fixture in (FIXTURE, FIXTURE.with_name("SnTe_BLOCHSF_small.bsf")):
+        source = fixture.read_text()
+        original_result = bsf.definition.read_from_string(source)
+        copied_result = copied_definition.read_from_string(source)
+        np.testing.assert_array_equal(copied_result.I(), original_result.I())
     assert (result.KEYWORD(), result.MODE()) == ("BSF", "CONST-E")
     assert (result.NK1(), result.NK2(), result.NQ_EFF()) == (2, 3, 2)
     np.testing.assert_array_equal([result.VECKA(), result.VECK1(), result.VECK2()],

@@ -65,19 +65,16 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def has_any_value(self) -> bool:
-        """
-        Return True if any member of the section has value.
+    def _structural_values(self):
+        return self.values() if self.is_structurally_allowed() else ()
 
-        Return
-        ------
-          has_any_value: bool
-              True, if no value in the container is set, False otherwise
-        """
-        for i in self.values():
-            if i.has_any_value():
-                return True
-        return False
+    def has_any_value(self) -> bool:
+        """Whether any member of the active structure has a value."""
+        return any(item.has_any_value() for item in self._structural_values())
+
+    def is_changed(self):
+        """Whether any member of the active structure has changed."""
+        return any(item.is_changed() for item in self._structural_values())
 
     def get_members(
         self,
@@ -98,16 +95,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
             yield self
             return
         if isinstance(name, str) and name.startswith(".."):
-            parent = self._container
-            # A concrete item of a repeated section is held in a technical
-            # collection carrying the same definition.  It must not add a
-            # level to explicit paths, because no such level exists in the
-            # definition tree.
-            if (
-                parent is not None
-                and parent._definition is self._definition
-            ):
-                parent = parent._container
+            parent = self._logical_parent()
             if parent is not None:
                 yield from parent.get_members(
                     name[2:],
@@ -659,7 +647,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 f"Can not add custom members to a configuration class "
                 f"{self._definition}"
             )
-        if name in self._members:
+        if (name in self._members or any(native.lower() == name.lower()
+                for native in self._definition.all_member_names())):
             raise TypeError(
                 f"Section member {name} is already in the section "
                 f"{self._definition}"
@@ -699,9 +688,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Return the contained configuration values."""
         return self._members.values()
 
-    def _values(self):
-        """Iterate over all members of the container"""
-        yield from self.values()
+    def _structural_values(self):
+        return self._definition._structural_values(self) if self.is_structurally_allowed() else ()
 
     def _as_dict(self, get, *, explicit=False):
         """
@@ -714,11 +702,12 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
+        members = self.values() if explicit else self._structural_values()
         out = {}
-        for i in self._values():
+        for i in members:
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
-                out[i._definition.real_name] = value
+                out[i.name] = value
         return out or None
 
     def _find_members(self, name: str, is_option=None, lower: bool = False):
@@ -744,7 +733,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if is_option is not True and name == (self.name.lower() if lower else self.name):
             yield self
-        for i in self._values():
+        for i in self.values():
             if i._definition.is_hidden:
                 continue
             yield from i._find_members(name, is_option, lower)
@@ -767,13 +756,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
 
-    def is_changed(self):
-        for i in self._values():
-            if i.is_changed():
-                return True
-        return False
-
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -781,15 +764,12 @@ class ConfigurationContainer(BaseConfigurationContainer):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        return self._definition._save_to_file(file, self, always, name_in_grammar, delimiter)
+        return self._definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def __setattr__(self, name, value):
         """Setting the (unknown) attribute of a section sets the value of the member
@@ -811,14 +791,16 @@ class ConfigurationContainer(BaseConfigurationContainer):
           ``set`` - Validation on user input. Allow required values not to be set.
           ``parse`` - Validation during parsing - some check, that are enforced by the parser, can be skipped.
         """
-        if why == "save" and not self._definition.is_optional and not self.has_any_value():
+        if why == "save" and not self._definition.is_optional_for(self) and not self.has_any_value():
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
-        for item in self._values():
-            if (
-                not item._definition.is_option
-                and not item.is_allowed()
-            ):
-                continue
+        for item in self.values():
+            d = item._definition
+            if not d.is_option:
+                allowed = item.is_allowed()
+                if why == "parse" and d.has_deferred_presence and item._validate_parsed_presence(allowed):
+                    continue
+                if not allowed:
+                    continue
             item._validate(why)
         self._definition.run_validators(self, why)
 
