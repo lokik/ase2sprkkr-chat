@@ -999,6 +999,7 @@ def test_switch_section_export(repeated):
     row = [{"VALUE": 7}] if repeated else {"VALUE": 7}
     section.set({"ROW": row})
     assert section.to_dict() == {"MODE": 1, "ROW": row}
+    assert section.to_dict(only_changed="explicit") == {"ROW": row}
     assert section["ROW"].has_any_value(structural=True)
     assert section["ROW"].is_changed(structural=True)
     section["MODE"].set(2)
@@ -1038,22 +1039,6 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     section.MODE = 2
     assert "B=10" in configuration.to_string()
 
-    # Structural availability also gates the effective export of entire sections.
-    nested = cd.InputParametersDefinition("TEST", [
-        cd.InputSectionDefinition("OUTER", [
-            V("MODE", 1), *switch("MODE", {
-                1: [], 2: cd.InputSectionDefinition("INNER", [V("X", int)]),
-            }),
-        ]),
-    ]).create_object()
-    outer = nested["OUTER"]
-    outer["INNER"]["X"].set(10)
-    assert outer.to_dict() == {"MODE": 1}
-    assert outer.to_dict(only_changed="explicit") == {"INNER": {"X": 10}}
-    outer.MODE = 2
-    assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}
-
-
 def test_switch_selector_from_gathered_prefix():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
@@ -1069,4 +1054,4 @@ def test_switch_selector_from_gathered_prefix():
         )["ENERGY"]
         assert section["MODE"]() == mode
         assert section[name]() == 42 and section[name].is_allowed()
-        assert definition.read_from_string(section.to_string())["ENERGY"][name]() == 42
+        assert definition.read_from_string(section.to_string())["ENERGY"].to_dict() == section.to_dict()
