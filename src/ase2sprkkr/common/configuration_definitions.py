@@ -985,15 +985,12 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if self.validate_selector not in selector.validators:
             selector.validators += (self.validate_selector,)
-        if not container.force_order or not self._has_native_members():
-            return
-        names = tuple(container.names())
-        if selector._grammar is None or names.index(self.item) >= names.index(self.name):
-            raise ValueError(f"Switch selector {self.item} must precede its branches")
-        if self.item_hook not in selector.grammar_hooks:
+        if self._has_native_members() and self.item_hook not in selector.grammar_hooks:
             selector.add_grammar_hook(self.item_hook)
 
     def item_hook(self, grammar):
+        if not self.container.force_order:
+            return grammar
         # The grammar pool compiles each parser separately. Replace the slot
         # on every compilation of the selector, not on each parse.
         selection = {}
@@ -1007,7 +1004,9 @@ class Switch(ControlDefinition):
     def ordered_grammar(self, item_grammar, sequence, resets, allow_incomplete):
         if not self._has_native_members():
             return None
-        selection = grammar_build_state(self)["selection"]
+        selection = grammar_build_state(self).get("selection")
+        if selection is None:
+            raise ValueError(f"Switch selector {self.item} must precede its branches")
         resets.append(selection.clear)
         register_grammar_reset(selection.clear)
 

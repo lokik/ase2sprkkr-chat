@@ -150,9 +150,6 @@ class ContainerDefinition(RealItemDefinition):
         for member in self._members.values():
             written = getattr(member, "written_name", member.name)
             if written != member.name and names.get(written.lower(), 0) > 1:
-                if (not self.force_order and member.structural_owner is not None
-                        and member.name_in_grammar and member.output_definition._grammar is not None):
-                    raise ValueError(f"Ambiguous unordered Switch name: {written}")
                 member.all_names = tuple(n for n in member.all_names if n != written)
                 member.__dict__.pop("lower_case_names", None)
             member.added_to_container(self)
@@ -475,6 +472,14 @@ class ContainerDefinition(RealItemDefinition):
             values = init + values
 
         else:
+            names = {}
+            for member in self._members.values():
+                if not member.is_stored:
+                    continue
+                for name in member.all_names_in_grammar():
+                    previous = names.setdefault(name.lower(), member)
+                    if previous is not member and (previous.structural_owner or member.structural_owner):
+                        raise ValueError(f"Ambiguous unordered Switch name: {name}")
             it = grammars()
             # store the first fixed "chain of sections"
             first = self._first_section_has_to_be_first() and next(it)[1]
