@@ -810,6 +810,24 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}
 
 
+def test_switch_repeated_selector():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int, is_repeated="REPEATED", repeated_with_name=True),
+            *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    for source, active, inactive in (
+        ("MODE=1 MODE=2 A=7", "A", "B"),
+        ("MODE=2 MODE=3 B=7", "B", "A"),
+    ):
+        section = schema.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == 7
+        assert not section[inactive].is_allowed()
+
+
 def test_switch_copy_and_owner_invariant():
     owner, member = switch("MODE", {1: V("X", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):

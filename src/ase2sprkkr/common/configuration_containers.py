@@ -66,7 +66,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         """Return the configuration objects contained by this container."""
 
     def _structural_values(self):
-        return self.values()
+        return self.values() if self.is_structurally_allowed() else ()
 
     def has_any_value(self, *, structural=False) -> bool:
         """Whether any member has a value, optionally in the active structure."""
@@ -717,7 +717,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
-        if not explicit and not self.is_allowed():
+        if not explicit and not self.is_structurally_allowed():
             return None
         out = {}
         for i in self._values():

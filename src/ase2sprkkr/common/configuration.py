@@ -60,13 +60,15 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def is_structurally_allowed(self):
+        owner = self._definition.structural_owner
+        return owner is None or owner.allows(self)
+
     def is_allowed(self):
         """Return the semantic condition result within the selected structure."""
-        definition = self._definition
-        owner = definition.structural_owner
-        if owner is not None and not owner.allows(self):
-            return False
-        return definition.condition(self) if definition.condition is not None else True
+        return self.is_structurally_allowed() and (
+            self._definition.condition(self) if self._definition.condition is not None else True
+        )
 
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.

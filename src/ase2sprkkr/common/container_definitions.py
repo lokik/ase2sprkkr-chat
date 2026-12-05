@@ -384,9 +384,7 @@ class ContainerDefinition(RealItemDefinition):
         delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
-        @cache
-        def grammar_for(name):
-            member = self._members[name]
+        def grammar_for(member):
             g = member._grammar and member._grammar(
                 allow_dangerous, allow_incomplete=allow_incomplete
             )
@@ -397,12 +395,12 @@ class ContainerDefinition(RealItemDefinition):
                 if not self.force_order:
                     upper_bound = member.repeated_count.parsed_upper_bound()
                     if upper_bound is not None:
-                        repeated_limits[name] = upper_bound
+                        repeated_limits[member.name] = upper_bound
             return g
 
         def repeated_grammars():
             for member in self._members.values():
-                grammar = grammar_for(member.name)
+                grammar = grammar_for(member)
                 if grammar is not None:
                     yield member, grammar
 
@@ -445,7 +443,7 @@ class ContainerDefinition(RealItemDefinition):
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
             def item_grammar(member):
-                grammar = grammar_for(member.name)
+                grammar = grammar_for(member)
                 if grammar is None:
                     return None
                 delim = inter_cvs if member.is_independent_on_the_predecessor else inter
@@ -454,15 +452,9 @@ class ContainerDefinition(RealItemDefinition):
                     grammar = pp.Optional(grammar)
                 return grammar
 
-            def sequence(members):
-                parts = [g for member in members if (g := item_grammar(member)) is not None]
-                if not parts:
-                    return None
-                return parts[0] if len(parts) == 1 else pp.And(parts)
-
             parts = []
             for member in self.structural_members():
-                member.append_grammar(parts, sequence, allow_incomplete)
+                member.append_grammar(parts, item_grammar, allow_incomplete)
             values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
