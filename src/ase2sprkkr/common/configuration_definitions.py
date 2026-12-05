@@ -19,7 +19,7 @@ from threading import RLock
 from . import backward_compatibility  # NOQA
 import re
 
-from .options import Dummy
+from .options import Dummy, parsed_option_value
 from .decorators import cached_class_property, cached_property
 from .grammar import as_delimiter, Suppress, TokenConverter, GrammarPool
 from .parsing_results import Key, dict_from_parsed
@@ -1026,7 +1026,7 @@ class Switch(ControlDefinition):
             explicit = bool(pairs)
             if explicit:
                 parsed = dict_from_parsed(pairs)
-                value = parsed.get(self.item, parsed.checks.get(self.item))
+                value = parsed_option_value(selector, parsed.get(self.item, parsed.checks.get(self.item)))
             elif selector.is_generated:
                 selected = None
                 return
