@@ -769,6 +769,20 @@ def test_switch_separate_native_names():
         ("MODE=EMPTY TAIL=1", {"MODE": "EMPTY", "TAIL": 1}),
     ):
         assert_parse("ENERGY " + source, {"ENERGY": expected}, definition.grammar())
+    schema_copy = definition.copy()
+    schema_copy.custom_class = schema_copy["ENERGY"].custom_class = None
+    original, duplicate = definition["ENERGY"], schema_copy["ENERGY"]
+    assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
+    assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
+    assert duplicate["MODE"].validators == original["MODE"].validators == ()
+    assert "X" in duplicate["A_text"].all_names
+    assert "X" not in duplicate["A_text"].runtime_names
+    assert schema_copy.read_from_string("ENERGY MODE=NUMBER X=7 TAIL=1").ENERGY.A_int() == 7
+    assert definition.read_from_string("ENERGY MODE=TEXT X=hello TAIL=1").ENERGY.A_text() == "hello"
+    with pytest.raises(ValueError, match="without its structural owner"):
+        original.copy(remove=["_SWITCH_MODE"])
+    with pytest.raises(ValueError, match="bound structural member"):
+        original.copy_member("A_text")
     for bad in (
         {1: ["unknown"]},
         {1: {"B": V("B", int)}},
@@ -956,29 +970,10 @@ def test_switch_owned_selector_is_rejected():
         })
 
 
-def test_switch_copy_and_owner_invariant():
-    owner, member = switch("MODE", {1: V("X", int)})
+def test_switch_orphaned_member():
+    _, member = switch("MODE", {1: V("X", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):
         cd.InputParametersDefinition.definition_from_dict({"ENERGY": [V("MODE", int), member]})
-
-    schema = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [V("MODE", int), *switch("MODE", {
-            1: V("A_text", str, written_name="X"),
-            2: V("A_int", int, written_name="X"),
-        })],
-    })
-    schema.custom_class = schema["ENERGY"].custom_class = None
-    schema["ENERGY"].force_order = True
-    copied = schema.copy()
-    copied.custom_class = copied["ENERGY"].custom_class = None
-    original, duplicate = schema["ENERGY"], copied["ENERGY"]
-    assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
-    assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
-    assert duplicate["MODE"].validators == original["MODE"].validators == ()
-    assert "X" in duplicate["A_text"].all_names
-    assert "X" not in duplicate["A_text"].runtime_names
-    assert copied.read_from_string("ENERGY MODE=2 X=7").ENERGY.A_int() == 7
-    assert schema.read_from_string("ENERGY MODE=1 X=hello").ENERGY.A_text() == "hello"
 
 
 @pytest.mark.parametrize("absent_branch", (False, True))

@@ -4,7 +4,7 @@ from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
 from .configuration_containers import Section
 from .repetition import Repeated
-from .decorators import add_to_signature, cache
+from .decorators import add_to_signature
 from .parsing_results import dict_from_parsed
 
 
@@ -338,6 +338,11 @@ class ContainerDefinition(RealItemDefinition):
         for i in remove:
             del members[i]
         added = self._dict_from_named_values(add)
+        for name, member in members.items():
+            owner = member.structural_owner
+            if (name not in added and owner is not None
+                    and (owner.name not in members or owner.name in added)):
+                raise ValueError(f"Copy would leave {name} without its structural owner")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {
@@ -370,7 +375,15 @@ class ContainerDefinition(RealItemDefinition):
         new_member: BaseDefinition
           The newly created member
         """
-        out = self._members[name].copy(**kwargs)
+        member = self._members[name]
+        owner = member.structural_owner
+        if owner is not None and member.container is not None:
+            raise ValueError("Copy the containing schema to replace a bound structural member")
+        out = member.copy(**kwargs)
+        if owner is not None:
+            if out.name != name:
+                raise ValueError("A structural member must retain its internal identity")
+            out.structural_owner = owner
         self._members[name] = out
         return out
 
@@ -442,9 +455,7 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            @cache
-            def item_grammar(name):
-                member = self._members[name]
+            def occurrence(member):
                 grammar = grammar_for(member)
                 if grammar is None:
                     return None
@@ -456,15 +467,9 @@ class ContainerDefinition(RealItemDefinition):
                     grammar = pp.Optional(grammar)
                 return grammar
 
-            def sequence(members):
-                grammars = [g for member in members if (g := item_grammar(member.name)) is not None]
-                if not grammars:
-                    return None
-                return grammars[0] if len(grammars) == 1 else pp.And(grammars)
-
             parts = []
             for member in self.structural_members():
-                member.append_grammar(parts, sequence, allow_incomplete)
+                member.append_grammar(parts, occurrence, allow_incomplete)
             values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
@@ -496,7 +501,8 @@ class ContainerDefinition(RealItemDefinition):
                 if first is not None:
                     values = first + pp.Optional(delimiter + values)
             else:
-                values = first if first is not None else pp.Empty()
+                # The container must not replace its sole child's parse action.
+                values = pp.And([first]) if first is not None else pp.Empty()
 
         def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)

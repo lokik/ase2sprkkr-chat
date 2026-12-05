@@ -153,8 +153,8 @@ class BaseDefinition:
     structural_owner = None
     """A variant structure containing this definition, if any."""
 
-    def append_grammar(self, parts, sequence, allow_incomplete):
-        grammar = sequence((self,))
+    def append_grammar(self, parts, occurrence, allow_incomplete):
+        grammar = occurrence(self)
         if grammar is not None:
             parts.append(grammar)
 
@@ -917,8 +917,7 @@ def switch(item, values, condition=_identity, name=None):
             if isinstance(member, str):
                 names.append(member)
                 continue
-            if (member.name in members or member.structural_owner is not None
-                    or not member.create_object):
+            if member.name in members:
                 raise ValueError(f"Duplicate Switch definition: {member.name}")
             members[member.name] = member
             names.append(member.name)
@@ -932,16 +931,12 @@ def switch(item, values, condition=_identity, name=None):
         branch = branches[key]
         if isinstance(branch, str):
             return resolve(branch, (*seen, key))
-        for name in branch:
-            if name not in members:
-                raise ValueError(f"Unknown Switch member: {name}")
         return branch
 
     if item in members:
         raise ValueError("A Switch cannot own its selector")
     owner = Switch(item, {key: resolve(key) for key in branches}, condition, name)
-    for member in members.values():
-        member.structural_owner = owner
+    owner.bind_members(members)
     return (owner, *members.values())
 
 
@@ -976,6 +971,22 @@ class Switch(ControlDefinition):
         arguments = dict(item=self.item, values=self.values, condition=self.fn, name=self.name)
         arguments.update(kwargs)
         return type(self)(**arguments)
+
+    def member_names(self):
+        return dict.fromkeys(itertools.chain.from_iterable(self.values.values()))
+
+    def bind_members(self, members):
+        """Derive ownership from branches, without partially binding an invalid declaration."""
+        definitions = []
+        for name in self.member_names():
+            if name not in members:
+                raise ValueError(f"Unknown Switch member: {name}")
+            member = members[name]
+            if not member.create_object or member.structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
+            definitions.append(member)
+        for member in definitions:
+            member.structural_owner = self
 
     def select(self, value):
         """Return the chosen sequence, or None for an unselected variant."""
@@ -1015,20 +1026,13 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if not selector.is_option or not selector.create_object or selector.structural_owner is not None:
             raise ValueError(f"Invalid Switch selector {self.item}")
+        self.bind_members(container)
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
-        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            member = container[name]
-            if not member.create_object or member.structural_owner not in (None, self):
-                raise ValueError(f"Conflicting structural owner of {name}")
-            member.structural_owner = self
 
-    def append_grammar(self, parts, sequence, allow_incomplete):
-        branches = {
-            branch: sequence(self.container[name] for name in branch)
-            for branch in dict.fromkeys(self.values.values())
-        }
-        if all(grammar is None for grammar in branches.values()):
+    def append_grammar(self, parts, occurrence, allow_incomplete):
+        members = {name: occurrence(self.container[name]) for name in self.member_names()}
+        if all(grammar is None for grammar in members.values()):
             return
         selector = self.container[self.item]
         names = tuple(self.container.names())
@@ -1072,8 +1076,8 @@ class Switch(ControlDefinition):
         # Every alternative starts with a zero-width guard. The branch itself
         # is the ordinary ordered-container sequence in the same position context.
         alternatives = [
-            guard(branch) + grammar if grammar is not None else guard(branch)
-            for branch, grammar in branches.items()
+            pp.And([guard(branch), *(members[name] for name in branch if members[name] is not None)])
+            for branch in dict.fromkeys(self.values.values())
         ]
         if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
