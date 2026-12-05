@@ -812,6 +812,12 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert original["A_text"]._structural_owner is original["_SWITCH_MODE"]
     assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
     assert duplicate["A_text"].all_names == original["A_text"].all_names
+    renamed = original["A_text"].copy(written_name="NEW_NATIVE")
+    assert renamed.all_names == ("A_text", "TEXT_ALIAS", "NEW_NATIVE")
+    with pytest.raises(ValueError, match="Copy the schema"):
+        original.copy_member("A_text", is_optional=False)
+    derived = original.copy(add=[original["A_text"].copy(is_optional=False)])
+    assert derived.create_object().definition["A_text"]._structural_owner is derived["_SWITCH_MODE"]
     for schema_to_read in (definition, schema):
         section = schema_to_read.read_from_string("ENERGY MODE=1 TEXT_ALIAS=hello").ENERGY
         assert section["A_text"]() == section.get_member("TEXT_ALIAS", unknown=None)() == "hello"

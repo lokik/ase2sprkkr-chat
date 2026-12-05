@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Switch, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Switch, Validator, _TreeState
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -298,7 +298,16 @@ class ContainerDefinition(RealItemDefinition):
     def __getitem__(self, key):
         return self._members[key]
 
+    def _check_layout_edit(self, member=None):
+        # Replacing a finalized layout would leave runtime instances and
+        # derived ownership/selector validators attached to the old schema.
+        if (self._get_root_definition()._tree_state is _TreeState.FINALIZED
+                and (isinstance(member, Switch)
+                     or any(isinstance(item, Switch) for item in self._members.values()))):
+            raise ValueError("Copy the schema to modify a finalized Switch layout")
+
     def __setitem__(self, key, value):
+        self._check_layout_edit(value)
         self._members[key] = value
 
     def __contains__(self, key):
@@ -320,6 +329,7 @@ class ContainerDefinition(RealItemDefinition):
         return self._members[name]
 
     def remove(self, name):
+        self._check_layout_edit()
         del self._members[name]
         return self
 
@@ -349,13 +359,7 @@ class ContainerDefinition(RealItemDefinition):
         for name, member in self._members.items():
             output = member.output_definition
             if name in members and name not in added and isinstance(output, Gather):
-                group = Gather(*(members[item.name] for item in output.items),
-                               name_delimiter=output.name_delimiter,
-                               value_delimiter=output.value_delimiter,
-                               value_delimiter_grammar=output.value_delimiter_grammar)
-                members[name].output_definition = group
-                for item in group.items[1:]:
-                    item.output_definition = Ignored.singleton
+                output.copy_for(members)
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 
@@ -371,6 +375,7 @@ class ContainerDefinition(RealItemDefinition):
         new_member: BaseDefinition
           The newly created member
         """
+        self._check_layout_edit()
         out = self._members[name].copy(**kwargs)
         self._members[name] = out
         return out

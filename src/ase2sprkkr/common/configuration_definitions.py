@@ -499,12 +499,10 @@ class RealItemDefinition(BaseDefinition):
             Vytiskne daný string před názvem
         """
         if isinstance(name, (tuple, list)):
-            self.all_names = name
+            self._aliases = tuple(name[1:])
             name = name[0]
         else:
-            self.all_names = (name,)
-        if written_name:
-            self.all_names = ( *self.all_names, written_name )
+            self._aliases = ()
         super().__init__(name, is_optional, condition)
         self.written_name = written_name or self.name
 
@@ -569,6 +567,12 @@ class RealItemDefinition(BaseDefinition):
         super().added_to_container(container)
         self.__dict__.pop("runtime_names", None)
         self.__dict__.pop("lower_case_names", None)
+
+    @property
+    def all_names(self):
+        """Internal identity, declared aliases, and the native name."""
+        names = (self.name, *self._aliases)
+        return names if self.written_name in names else (*names, self.written_name)
 
     @cached_property
     def runtime_names(self):
@@ -772,12 +776,8 @@ class RealItemDefinition(BaseDefinition):
 
     def _get_init_args_for_copy(self, **kwargs):
         out = super()._get_init_args_for_copy(**kwargs)
-        if "name" in out and "name" not in kwargs:
-            names = tuple(self.all_names)
-            # The constructor appends written_name separately.
-            if "written_name" in out and len(names) > 1 and names[-1] == self.written_name:
-                names = names[:-1]
-            out["name"] = names if len(names) > 1 else self.name
+        if self._aliases and "name" in out and "name" not in kwargs:
+            out["name"] = (self.name, *self._aliases)
         return out
 
     _copy_excluded_args = BaseDefinition._copy_excluded_args + ["expert", "indent"]
@@ -848,6 +848,19 @@ class Gather:
         self.value_delimiter = value_delimiter
         self.value_delimiter_grammar = value_delimiter_grammar
 
+    def bind(self):
+        self.items[0].output_definition = self
+        for item in self.items[1:]:
+            item.output_definition = Ignored.singleton
+        return self.items
+
+    def copy_for(self, members):
+        group = Gather(*(members[item.name] for item in self.items),
+                       name_delimiter=self.name_delimiter,
+                       value_delimiter=self.value_delimiter,
+                       value_delimiter_grammar=self.value_delimiter_grammar)
+        group.bind()
+
     def _grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
         names = [i._grammar_of_name() for i in self.items if i.name_in_grammar]
         ln = len(names)
@@ -904,11 +917,7 @@ def gather(first, *members):
 
         <NAME> <NAME 2> <NAME 3> ... = <VALUE 1> <VALUE 2> <VALUE 3> ...
     """
-    first.output_definition = Gather(first, *members)
-    for i in members:
-        i.output_definition = Ignored.singleton
-
-    return (first,) + members
+    return Gather(first, *members).bind()
 
 
 def _identity(value):
