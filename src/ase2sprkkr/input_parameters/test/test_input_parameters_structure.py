@@ -934,14 +934,18 @@ def test_switch_selector_transform_errors_are_not_hidden():
 @pytest.mark.parametrize("ordered", (False, True))
 def test_switch_named_section_presence(ordered):
     inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
+    inner.condition = lambda item: item._container["MODE"]() == 1
     outer = cd.InputSectionDefinition("OUTER", [
         V("MODE", int),
-        *switch("MODE", {1: inner, 2: []}),
+        *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
     ], force_order=ordered)
     schema = cd.InputParametersDefinition("TEST", [outer])
     schema.custom_class = outer.custom_class = inner.custom_class = None
     assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
-    assert not schema.read_from_string("OUTER MODE=2")["OUTER"]["INNER"].is_allowed()
+    for mode in (2, 3):
+        section = schema.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+        assert not section.is_allowed()
+        assert section.is_structurally_allowed() == (mode == 3)
     with pytest.raises(pp.ParseBaseException):
         schema.read_from_string("OUTER MODE=1")
 
