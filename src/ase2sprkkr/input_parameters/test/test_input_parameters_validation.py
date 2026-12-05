@@ -109,12 +109,16 @@ def test_is_required():
     energy = parameters.ENERGY
     energy.F = 2
     parameters.validate()
+    energy.F = None
+    parameters.validate("set")
     with pytest.raises(DataValidityError):
-        energy.F = None
+        parameters.validate("setup")
     energy.E = 2
     parameters.validate()
-    energy.F = None
-    parameters.validate()
+    energy.E = 1
+    parameters.validate("set")
+    with pytest.raises(DataValidityError):
+        parameters.validate("save")
 
     assert definition.read_from_string("ENERGY E=2").ENERGY.to_dict() == {"E": 2}
     assert definition.read_from_string("ENERGY E=1 F=2").ENERGY.to_dict() == {

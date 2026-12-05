@@ -151,18 +151,16 @@ def test_clear_is_validated_and_rolled_back():
     with pytest.raises(DataValidityError, match="REQUIRED"):
         required.validate("save")
     option = required.CONTROL.REQUIRED
-    option.set(1)
-    required.validate("save")
-    for clear in (required.CONTROL.clear, lambda: option.set(None)):
-        with pytest.raises(DataValidityError, match="must have a value"):
-            clear()
-        assert option() == 1
-    with pytest.warns(DataValidityError, match="must have a value"):
-        option.set(None, retain_invalid="none", report_invalid="warn")
-    assert option() == 1
-    with pytest.raises(DataValidityError, match="must have a value"):
-        option.set(None, retain_invalid="typed", report_invalid="raise")
-    assert option() is None
+    for clear in (required.CONTROL.clear, option.clear, lambda: option.set(None)):
+        option.set(1)
+        required.validate("save")
+        clear()
+        assert option() is None
+        required.validate("set")
+        with pytest.raises(DataValidityError, match="REQUIRED"):
+            required.validate("setup")
+        with pytest.raises(DataValidityError, match="REQUIRED"):
+            required.validate("save")
 
 
 def test_container_clear_skips_generated_setters():

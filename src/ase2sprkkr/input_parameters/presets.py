@@ -353,7 +353,7 @@ class PresetStore:
         try:
             with parameters._mutation("set", report_invalid="raise") as (tx, _):
                 if clear_first:
-                    parameters.stage_clear(tx, check_required=False)
+                    parameters.stage_clear(tx)
                 parameters.stage(tx, values, unknown="add")
                 if preserved:
                     parameters.stage(tx, {"CONTROL": preserved}, unknown="add")

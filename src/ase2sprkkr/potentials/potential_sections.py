@@ -55,7 +55,7 @@ class PotentialSectionTrait:
 
     def reset(self):
         with ConfigurationTransaction.use(self) as transaction:
-            self.stage_clear(transaction, check_required=False)
+            self.stage_clear(transaction)
 
 
 class PotentialSection(PotentialSectionTrait, ConfigurationSection):

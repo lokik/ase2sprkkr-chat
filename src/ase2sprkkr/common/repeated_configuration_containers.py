@@ -159,13 +159,8 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
     def stage_clear(
         self,
         transaction: ConfigurationTransaction,
-        *,
-        check_required: bool = True,
     ) -> bool:
-        """Stage an empty collection in ``transaction``.
-
-        ``check_required`` is accepted for the common staged-clear protocol.
-        """
+        """Stage an empty collection in ``transaction``."""
         empty = (
             []
             if self._definition.is_repeated
