@@ -109,8 +109,10 @@ class Dummy(BaseOption):
         """Accept validation phase ``why`` because a dummy has no value."""
         return True
 
-    def has_any_value(self):
+    def has_any_value(self, *, structural=False):
         return False
+
+    is_changed = has_any_value
 
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
@@ -612,9 +614,9 @@ class Option(BaseOption):
             return False
         return self.stage(transaction, None)
 
-    def is_changed(self) -> bool:
+    def is_changed(self, *, structural=False) -> bool:
         """True, if the value is set and the value differs from the default"""
-        return self.value_and_changed()[1]
+        return (not structural or self.is_structurally_allowed()) and self.value_and_changed()[1]
 
     def is_set(self) -> bool:
         """True, if the value is set (even equal to the default value)"""
@@ -763,8 +765,8 @@ class Option(BaseOption):
         else:
             return d.type.is_the_same_value(value, default)
 
-    def has_any_value(self):
-        return self.result is not None
+    def has_any_value(self, *, structural=False):
+        return (not structural or self.is_structurally_allowed()) and self.result is not None
 
     def __len__(self):
         return len(self())

@@ -71,15 +71,11 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def has_any_value(self, *, structural=False) -> bool:
         """Whether any member has a value, optionally in the active structure."""
         members = self._structural_values() if structural else self.values()
-        return any(item.has_any_value(structural=True)
-                   if structural and isinstance(item, BaseConfigurationContainer)
-                   else item.has_any_value() for item in members)
+        return any(item.has_any_value(structural=structural) for item in members)
 
     def is_changed(self, *, structural=False):
         members = self._structural_values() if structural else self.values()
-        return any(item.is_changed(structural=True)
-                   if structural and isinstance(item, BaseConfigurationContainer)
-                   else item.is_changed() for item in members)
+        return any(item.is_changed(structural=structural) for item in members)
 
     def get_members(
         self,
@@ -702,10 +698,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Return the contained configuration values."""
         return self._members.values()
 
-    def _values(self):
-        """Iterate over all members of the container"""
-        yield from self.values()
-
     def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
@@ -720,7 +712,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         if not explicit and not self.is_structurally_allowed():
             return None
         out = {}
-        for i in self._values():
+        for i in self.values():
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
                 out[i.name] = value
@@ -749,7 +741,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if is_option is not True and name == (self.name.lower() if lower else self.name):
             yield self
-        for i in self._values():
+        for i in self.values():
             if i._definition.is_hidden:
                 continue
             yield from i._find_members(name, is_option, lower)
@@ -812,7 +804,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if why == "save" and not self._definition.is_optional_for(self) and not self.has_any_value(structural=True):
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
-        for item in self._values():
+        for item in self.values():
             definition = item._definition
             if not definition.is_option:
                 if not item.is_allowed():

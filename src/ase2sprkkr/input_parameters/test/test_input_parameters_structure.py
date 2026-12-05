@@ -757,6 +757,8 @@ def test_switch_separate_native_names():
     number.set(42)
     section.MODE = "NUMBER"
     assert section["A_int"] is number and number.is_allowed() and not text.is_allowed()
+    assert text.has_any_value() and not text.has_any_value(structural=True)
+    assert text.is_changed() and not text.is_changed(structural=True)
     assert "X=42" in section.to_string()
     assert section.to_dict(only_changed="explicit") == {
         "MODE": "NUMBER", "A_text": "hello", "A_int": 42, "TAIL": 1,
