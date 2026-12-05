@@ -810,6 +810,8 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
     assert duplicate["_SWITCH_MODE"] is not original["_SWITCH_MODE"]
     assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
+    with pytest.raises(ValueError, match="without its structural owner"):
+        original.copy(remove=["_SWITCH_MODE"])
     assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
     assert definition.read_from_string("ENERGY MODE=1 A=hello").ENERGY.A_text() == "hello"
 
@@ -1039,14 +1041,15 @@ def test_switch_gathered_selector():
         assert definition.read_from_string(section.to_string())["ENERGY"].to_dict() == expected
 
 
-def test_switch_owned_selector_is_rejected():
+@pytest.mark.parametrize("reverse", (False, True))
+def test_switch_owned_selector_is_rejected(reverse):
+    switches = [switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                switch("SUBMODE", {1: V("X", int), 2: []})]
+    if reverse:
+        switches.reverse()
     with pytest.raises(ValueError, match="Invalid selector SUBMODE"):
         cd.InputParametersDefinition.definition_from_dict({
-            "ENERGY": [
-                V("MODE", int),
-                *switch("MODE", {1: V("SUBMODE", int), 2: []}),
-                *switch("SUBMODE", {1: V("X", int), 2: []}),
-            ],
+            "ENERGY": [V("MODE", int), *(member for group in switches for member in group)],
         })
 
 

@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Switch, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -149,6 +149,10 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
+        # Bind all variants before validating any selector, including on copies.
+        for member in self._members.values():
+            if isinstance(member, Switch):
+                member.bind_members(self)
         for member in self._members.values():
             member.added_to_container(self)
 
@@ -337,6 +341,12 @@ class ContainerDefinition(RealItemDefinition):
         for i in remove:
             del members[i]
         added = self._dict_from_named_values(add)
+        for name, member in members.items():
+            owner = member.structural_owner
+            if owner is not None and name not in added:
+                replacement = added.get(owner.name, members.get(owner.name))
+                if not isinstance(replacement, Switch) or name not in replacement.member_names():
+                    raise ValueError(f"Copy would leave {name} without its structural owner")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {

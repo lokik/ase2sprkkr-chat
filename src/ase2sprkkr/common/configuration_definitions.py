@@ -949,8 +949,6 @@ def switch(item, values, condition=_identity, name=None):
             target = values[target]
         branches[key] = branches[target]
 
-    if item in definitions:
-        raise ValueError("A switch cannot own its selector")
     control = Switch(item, branches, condition, name)
     control.bind_members(definitions)
     return (control, *definitions.values())
@@ -993,8 +991,11 @@ class Switch(ControlDefinition):
 
     def bind_members(self, members):
         """Derive member ownership from the declared branches."""
+        names = self.member_names()
+        if self.item in names:
+            raise ValueError("A switch cannot own its selector")
         definitions = []
-        for name in self.member_names():
+        for name in names:
             if name not in members:
                 raise ValueError(f"Unknown switch member {name}")
             member = members[name]
@@ -1059,8 +1060,7 @@ class Switch(ControlDefinition):
                 if callable(value):
                     selected = None
                     return
-                if value is not None and selector.is_repeated.is_dict:
-                    value = {"def": value}
+                value = selector.normalize_default(value)
             selected = self.select_branch(value)
 
         prefix = pp.And(parts).add_parse_action(choose)
@@ -1099,7 +1099,6 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector.structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
-        self.bind_members(container)
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
