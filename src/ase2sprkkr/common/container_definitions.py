@@ -474,16 +474,17 @@ class ContainerDefinition(RealItemDefinition):
             values = init + values
 
         else:
-            names = {}
-            for member in self._members.values():
-                if not member.has_grammar():
-                    continue
-                if member.structural_owner is not None and not member.is_independent_on_the_predecessor:
-                    raise ValueError(f"Unordered switch member {member.name} must be named")
-                for name in member.all_names_in_grammar():
-                    previous = names.setdefault(name.lower(), member)
-                    if previous is not member and (previous.structural_owner or member.structural_owner):
-                        raise ValueError(f"Ambiguous unordered Switch name: {name}")
+            if any(member.structural_owner is not None for member in self):
+                names = {}
+                for member in self._members.values():
+                    if not member.has_grammar():
+                        continue
+                    if member.structural_owner is not None and not member.is_independent_on_the_predecessor:
+                        raise ValueError(f"Unordered switch member {member.name} must be named")
+                    for name in member.all_names_in_grammar():
+                        previous = names.setdefault(name.lower(), member)
+                        if previous is not member and (previous.structural_owner or member.structural_owner):
+                            raise ValueError(f"Ambiguous unordered Switch name: {name}")
             it = grammars()
             # store the first fixed "chain of sections"
             first = self._first_section_has_to_be_first() and next(it)[1]

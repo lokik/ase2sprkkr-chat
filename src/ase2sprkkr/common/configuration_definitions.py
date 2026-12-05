@@ -909,8 +909,8 @@ def switch(item, values, condition=_identity, name=None):
             branches[key] = branch
             continue
         if isinstance(branch, dict):
-            branch = tuple(branch.values())
-        elif not isinstance(branch, (list, tuple)):
+            raise ValueError("Use a sequence of switch members, not a mapping")
+        if not isinstance(branch, (list, tuple)):
             branch = (branch,)
         names = []
         for member in branch:

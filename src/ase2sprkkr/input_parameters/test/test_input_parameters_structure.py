@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, if_defined, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.options import DangerousValue
@@ -736,9 +736,10 @@ def test_switch():
 def test_switch_separate_native_names():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", gt.Keyword("TEXT", "NUMBER", "ALIAS", "EMPTY")),
+            V("MODE", gt.Keyword("TEXT", "NUMBER", "ALIAS", "REFERENCE", "EMPTY")),
             *switch("MODE", {
-                "ALIAS": "TEXT",
+                "ALIAS": "REFERENCE",
+                "REFERENCE": ["A_text"],
                 "TEXT": V("A_text", str, written_name="X"),
                 "NUMBER": V("A_int", int, written_name="X"),
                 "EMPTY": [],
@@ -770,12 +771,74 @@ def test_switch_separate_native_names():
         assert_parse("ENERGY " + source, {"ENERGY": expected}, definition.grammar())
     for bad in (
         {1: ["unknown"]},
+        {1: {"B": V("B", int)}},
         {"A": "B", "B": "A"},
         {1: [V("B", int), "B"]},
         {1: V("B", int), 2: V("B", float)},
     ):
         with pytest.raises(ValueError):
             switch("MODE", bad)
+
+
+@pytest.mark.parametrize("ordered", (True, False))
+def test_switch_combines_semantic_condition_and_structure(ordered):
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("B", int, is_optional=False,
+                 condition=lambda item: True if item._container["MODE"]() == 1
+                 else NotAllowed("not in mode 2")),
+            2: ["B"],
+            3: [],
+        })],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = ordered
+    source = "ENERGY MODE=1 B=8" if ordered else "ENERGY B=8 MODE=1"
+    section = definition.read_from_string(source)["ENERGY"]
+    value = section["B"]
+    assert value() == 8 and value.is_allowed()
+    section.MODE = 2
+    assert isinstance(value.is_allowed(), NotAllowed)
+    assert value() == 8 and "B=" not in section.to_string()
+    assert definition.read_from_string("ENERGY MODE=2")["ENERGY"]["B"].is_allowed().msg
+    section.MODE = 3
+    assert value.is_allowed() is False
+    section.MODE = 1
+    assert section["B"] is value and value() == 8
+
+
+def test_switch_absent_selector():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *if_defined(
+            "MODE", V("A", int, is_optional=False), V("B", int, is_optional=False)
+        )],
+    })
+    definition.custom_class = definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    for source, active, inactive, value in (
+        ("B=7", "B", "A", 7), ("MODE=0 A=9", "A", "B", 9),
+        ("B=8", "B", "A", 8),
+    ):
+        section = definition.read_from_string("ENERGY " + source)["ENERGY"]
+        assert section[active].is_allowed() and section[active]() == value
+        assert not section[inactive].is_allowed()
+
+
+def test_switch_selector_transform_errors_are_not_hidden():
+    def transform(value):
+        if value is None:
+            raise AttributeError("no supplied value")
+        if value == 0:
+            raise ValueError("broken transform")
+        return value
+
+    control, _ = switch("MODE", {1: V("A", int)}, transform)
+    assert control.select(None) is None
+    assert control.select(1) == ("A",)
+    assert control.select(2) is None
+    with pytest.raises(ValueError, match="broken transform"):
+        control.select(0)
 
 
 def test_switch_inactive_state_does_not_trigger_expert_section():
