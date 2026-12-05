@@ -272,6 +272,8 @@ class NumpyViewDefinition(BaseGeneratedValueDefinition):
      PlotInfo object that defines how the results are plotted
     """
 
+    _copy_excluded_args = BaseGeneratedValueDefinition._copy_excluded_args + ["transpose"]
+
     def data_description(self, verbose: Union[bool, str] = False, show_hidden=False, prefix: str = ""):
         if self.shape:
             shape = f"({self.shape})"

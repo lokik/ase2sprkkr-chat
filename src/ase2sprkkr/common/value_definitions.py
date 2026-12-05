@@ -831,11 +831,9 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
-        if self.is_repeated.is_array:
-            # ``self.type`` is the storage Array wrapper added by __init__.
-            # Passing it back to the constructor would wrap it for a second
-            # time; the grammar type is the original per-item type.
-            out["type"] = self.grammar_type
+        # Copy per-item grammar types and their parser dependencies.
+        if "type" not in kwargs:
+            out["type"] = self.grammar_type.copy()
         if self.is_fixed:
             out["fixed_value"] = out["default_value"]
         if "delimiter" in self.__dict__:

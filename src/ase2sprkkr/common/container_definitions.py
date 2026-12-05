@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -121,6 +121,12 @@ class ContainerDefinition(RealItemDefinition):
 
         if not isinstance(members, dict):
             members = self._dict_from_named_values(members)
+        elif any(name != member.name for name, member in members.items()):
+            raise ValueError("Definition keys must match internal identities")
+        for member in members.values():
+            owner = member.structural_owner
+            if owner is not None and members.get(owner.name) is not owner:
+                raise ValueError(f"Missing structural owner of {member.name}")
 
         if self.value_name_format:
             for i in members.values():
@@ -141,18 +147,7 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
-        # A written name is not an interactive alias if another definition
-        # claims it. Native grammar names remain available to the parser.
-        names = {}
         for member in self._members.values():
-            for name in set(n.lower() for n in member.all_names):
-                names[name] = names.get(name, 0) + 1
-        for member in self._members.values():
-            if isinstance(member, RealItemDefinition):
-                written = member.written_name
-                if written != member.name and names.get(written.lower(), 0) > 1:
-                    member.all_names = tuple(n for n in member.all_names if n != written)
-                    member.__dict__.pop("lower_case_names", None)
             member.added_to_container(self)
 
     def structural_members(self):
@@ -350,6 +345,16 @@ class ContainerDefinition(RealItemDefinition):
             for name, member in members.items()
         }
         members.update(added)
+        for name, member in self._members.items():
+            output = member.output_definition
+            if name in members and name not in added and isinstance(output, Gather):
+                group = Gather(*(members[item.name] for item in output.items),
+                               name_delimiter=output.name_delimiter,
+                               value_delimiter=output.value_delimiter,
+                               value_delimiter_grammar=output.value_delimiter_grammar)
+                members[name].output_definition = group
+                for item in group.items[1:]:
+                    item.output_definition = Ignored.singleton
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 
@@ -690,10 +695,10 @@ class ContainerDefinition(RealItemDefinition):
                 return
 
         if self.is_expert:
-            if not value.is_changed():
+            if not value.is_changed(structural=True):
                 return False
         else:
-            if not value.has_any_value():
+            if not value.has_any_value(structural=True):
                 return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar

@@ -138,8 +138,12 @@ class BaseDefinition:
     is_repeated = Repeated.NO
     """ By default, the configuration items are not repeated """
 
+    @property
+    def runtime_names(self):
+        return self.all_names
+
     def interactive_names(self):
-        for i in self.all_names:
+        for i in self.runtime_names:
             yield re.sub(r"[()]", "", re.sub(r"[-\s.]", "_", i))
 
     @property
@@ -559,10 +563,22 @@ class RealItemDefinition(BaseDefinition):
         """
         self.repeated_count.apply_hooks(container)
         super().added_to_container(container)
+        self.__dict__.pop("runtime_names", None)
+        self.__dict__.pop("lower_case_names", None)
+
+    @cached_property
+    def runtime_names(self):
+        written = self.written_name
+        if (written != self.name and self.container is not None
+                and any(other is not self and written.lower() in
+                        (name.lower() for name in other.all_names)
+                        for other in self.container.members())):
+            return tuple(name for name in self.all_names if name != written)
+        return tuple(self.all_names)
 
     @cached_property
     def lower_case_names(self):
-        return [i.lower() for i in self.all_names]
+        return [i.lower() for i in self.runtime_names]
 
     def enrich(self, option):
         if self.plot:
@@ -587,7 +603,7 @@ class RealItemDefinition(BaseDefinition):
         return name
 
     def has_name(self, name, lower_case=False):
-        return name in (self.lower_case_names if lower_case else self.all_names)
+        return name in (self.lower_case_names if lower_case else self.runtime_names)
 
     def run_validators(self, item: Any, why: str) -> None:
         """Run validators for runtime ``item`` during ``why``."""
@@ -619,8 +635,6 @@ class RealItemDefinition(BaseDefinition):
         if not self.name_in_grammar:
             return
         yield from self.all_names
-        if self.written_name not in self.all_names:
-            yield self.written_name
 
     def allow_duplication(self):
         """Can be the item repeated in the output file"""
@@ -882,7 +896,11 @@ def gather(first, *members):
     return (first,) + members
 
 
-def switch(item, values, condition=lambda x: x, name=None):
+def _identity(value):
+    return value
+
+
+def switch(item, values, condition=_identity, name=None):
     """Declare unique values and arrange their names in alternative sequences."""
     members = {}
     branches = {}
@@ -899,7 +917,8 @@ def switch(item, values, condition=lambda x: x, name=None):
             if isinstance(member, str):
                 names.append(member)
                 continue
-            if member.name in members or member.structural_owner is not None:
+            if (member.name in members or member.structural_owner is not None
+                    or not member.create_object):
                 raise ValueError(f"Duplicate Switch definition: {member.name}")
             members[member.name] = member
             names.append(member.name)
@@ -918,6 +937,8 @@ def switch(item, values, condition=lambda x: x, name=None):
                 raise ValueError(f"Unknown Switch member: {name}")
         return branch
 
+    if item in members:
+        raise ValueError("A Switch cannot own its selector")
     owner = Switch(item, {key: resolve(key) for key in branches}, condition, name)
     for member in members.values():
         member.structural_owner = owner
@@ -945,14 +966,16 @@ class Switch(ControlDefinition):
 
     create_object = None
 
-    def __init__(self, item, values, condition=lambda x: x, name=None):
+    def __init__(self, item, values, condition=_identity, name=None):
         super().__init__(name or f"_SWITCH_{item}")
         self.item = item
-        self.values = values
+        self.values = dict(values)
         self.fn = condition
 
-    def copy(self):
-        raise NotImplementedError("Copying a Switch schema is not supported")
+    def copy(self, **kwargs):
+        arguments = dict(item=self.item, values=self.values, condition=self.fn, name=self.name)
+        arguments.update(kwargs)
+        return type(self)(**arguments)
 
     def select(self, value):
         """Return the chosen sequence, or None for an unselected variant."""
@@ -984,12 +1007,21 @@ class Switch(ControlDefinition):
                                      path=item._get_path())
 
     def added_to_container(self, container):
+        if self.container is not None and self.container is not container:
+            raise ValueError(f"Switch {self.name} already belongs to another schema")
         super().added_to_container(container)
         if container is None:
             return
         selector = container[self.item]
-        if self.validate_selector not in selector.validators:
-            selector.validators += (self.validate_selector,)
+        if not selector.is_option or not selector.create_object or selector.structural_owner is self:
+            raise ValueError(f"Invalid Switch selector {self.item}")
+        if self.validate_selector not in selector.intrinsic_validators:
+            selector.intrinsic_validators += (self.validate_selector,)
+        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
+            member = container[name]
+            if not member.create_object or member.structural_owner not in (None, self):
+                raise ValueError(f"Conflicting structural owner of {name}")
+            member.structural_owner = self
 
     def append_grammar(self, parts, sequence, allow_incomplete):
         branches = {

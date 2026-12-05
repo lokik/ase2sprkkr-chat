@@ -326,12 +326,6 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
                 out[k] = v._as_dict(get, explicit=explicit) or {}
         return out or None
 
-    def is_changed(self):
-        for i in self._raw_values():
-            if i.is_changed():
-                return True
-        return False
-
     def __repr__(self):
         return super().__repr__() + "[]"
 
@@ -358,9 +352,6 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
             )
         for item in values:
             item._validate(why)
-
-    def has_any_value(self) -> bool:
-        return any(item.has_any_value() for item in self._raw_values())
 
     def values_of(self, name):
         ln = len(self._values)

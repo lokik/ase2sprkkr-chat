@@ -65,19 +65,21 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def has_any_value(self) -> bool:
-        """
-        Return True if any member of the section has value.
+    def _structural_values(self):
+        return self.values()
 
-        Return
-        ------
-          has_any_value: bool
-              True, if no value in the container is set, False otherwise
-        """
-        for i in self.values():
-            if i.has_any_value():
-                return True
-        return False
+    def has_any_value(self, *, structural=False) -> bool:
+        """Whether any member has a value, optionally in the active structure."""
+        members = self._structural_values() if structural else self.values()
+        return any(item.has_any_value(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.has_any_value() for item in members)
+
+    def is_changed(self, *, structural=False):
+        members = self._structural_values() if structural else self.values()
+        return any(item.is_changed(structural=True)
+                   if structural and isinstance(item, BaseConfigurationContainer)
+                   else item.is_changed() for item in members)
 
     def get_members(
         self,
@@ -659,7 +661,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 f"Can not add custom members to a configuration class "
                 f"{self._definition}"
             )
-        if name in self._members:
+        if (name in self._members or any(native.lower() == name.lower()
+                for native in self._definition.all_member_names())):
             raise TypeError(
                 f"Section member {name} is already in the section "
                 f"{self._definition}"
@@ -769,11 +772,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
 
-    def is_changed(self):
-        for i in self._values():
-            if i.is_changed():
-                return True
-        return False
+    def _structural_values(self):
+        return self._definition._runtime_structure(self)
 
     def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)

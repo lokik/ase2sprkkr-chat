@@ -778,6 +778,63 @@ def test_switch_separate_native_names():
             switch("MODE", bad)
 
 
+def test_switch_inactive_state_does_not_trigger_expert_section():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", 1), *switch("MODE", {
+            1: [], 2: V("B", int),
+        })],
+    })
+    definition["ENERGY"].is_expert = True
+    configuration = definition.create_object()
+    section = configuration["ENERGY"]
+    section["B"].set(10)
+    assert section.is_changed()
+    assert not section.is_changed(structural=True)
+    assert "ENERGY" not in configuration.to_string()
+    section.MODE = 2
+    assert "B=10" in configuration.to_string()
+
+    # Structural availability also gates the effective export of entire sections.
+    nested = cd.InputParametersDefinition("TEST", [
+        cd.InputSectionDefinition("OUTER", [
+            V("MODE", 1), *switch("MODE", {
+                1: [], 2: cd.InputSectionDefinition("INNER", [V("X", int)]),
+            }),
+        ]),
+    ]).create_object()
+    outer = nested["OUTER"]
+    outer["INNER"]["X"].set(10)
+    assert outer.to_dict() == {"MODE": 1}
+    assert outer.to_dict(only_changed="explicit") == {"INNER": {"X": 10}}
+    outer.MODE = 2
+    assert outer.to_dict() == {"MODE": 2, "INNER": {"X": 10}}
+
+
+def test_switch_copy_and_owner_invariant():
+    owner, member = switch("MODE", {1: V("X", int)})
+    with pytest.raises(ValueError, match="Missing structural owner"):
+        cd.InputParametersDefinition.definition_from_dict({"ENERGY": [V("MODE", int), member]})
+
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("A_text", str, written_name="X"),
+            2: V("A_int", int, written_name="X"),
+        })],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    copied = schema.copy()
+    copied.custom_class = copied["ENERGY"].custom_class = None
+    original, duplicate = schema["ENERGY"], copied["ENERGY"]
+    assert original["A_text"].structural_owner is original["_SWITCH_MODE"]
+    assert duplicate["A_text"].structural_owner is duplicate["_SWITCH_MODE"]
+    assert duplicate["MODE"].validators == original["MODE"].validators == ()
+    assert "X" in duplicate["A_text"].all_names
+    assert "X" not in duplicate["A_text"].runtime_names
+    assert copied.read_from_string("ENERGY MODE=2 X=7").ENERGY.A_int() == 7
+    assert schema.read_from_string("ENERGY MODE=1 X=hello").ENERGY.A_text() == "hello"
+
+
 @pytest.mark.parametrize("absent_branch", (False, True))
 def test_switch_transformed_optional_selector(absent_branch):
     def transform(value):
