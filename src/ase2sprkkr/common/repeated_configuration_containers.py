@@ -310,18 +310,18 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
     def values(self):
         return self._raw_values()
 
-    def _as_dict(self, get):
+    def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
         Nested containers will be transformed to dictionaries as well.
         """
         if self._definition.is_repeated == BaseDefinition.Repeated.LIST_SECTION:
             # An empty occurrence still carries its position and defaults.
-            out = [v._as_dict(get) or {} for v in self._raw_values()]
+            out = [v._as_dict(get, explicit=explicit) or {} for v in self._raw_values()]
         else:
             out = {}
             for k, v in self._raw_items():
-                out[k] = v._as_dict(get) or {}
+                out[k] = v._as_dict(get, explicit=explicit) or {}
         return out or None
 
     def is_changed(self):

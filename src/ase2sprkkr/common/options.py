@@ -50,7 +50,7 @@ class BaseOption(Configuration):
     def get_path(self):
         return self._get_path()
 
-    def _as_dict(self, get):
+    def _as_dict(self, get, *, explicit=False):
         return None
 
     def stage_clear(
@@ -74,8 +74,9 @@ class Dummy(BaseOption):
 
 
 class DummyStub(Dummy):
-    def _as_dict(self, get):
-        if not self.is_allowed():
+    def _as_dict(self, get, *, explicit=False):
+        # Explicit state is exported by the real option, not its aliases.
+        if explicit or not self.is_allowed():
             return None
         return get(self._container[self._definition.item])
 
@@ -743,8 +744,8 @@ class Option(BaseOption):
     def name(self):
         return self._definition.name
 
-    def _as_dict(self, get):
-        if not self.is_allowed():
+    def _as_dict(self, get, *, explicit=False):
+        if not explicit and not self.is_allowed():
             return None
         return get(self)
 
