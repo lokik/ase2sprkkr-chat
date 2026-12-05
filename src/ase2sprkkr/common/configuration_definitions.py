@@ -21,8 +21,8 @@ import re
 
 from .options import Dummy
 from .decorators import cached_class_property, cached_property
-from .grammar import (as_delimiter, Suppress, TokenConverter, GrammarPool,
-                      grammar_build_state, register_grammar_reset)
+from .grammar import as_delimiter, Suppress, TokenConverter, GrammarPool
+from .parsing_results import Key
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityError, DataValidityWarning, ValidationResult
@@ -140,8 +140,10 @@ class BaseDefinition:
 
     _structural_owner = None
 
-    def ordered_grammar(self, occurrence, resets, allow_incomplete):
-        return occurrence(self)
+    def append_grammar(self, parts, sequence, allow_incomplete):
+        grammar = sequence((self,))
+        if grammar is not None:
+            parts.append(grammar)
 
     def structural_values(self, container):
         if self.create_object:
@@ -1003,52 +1005,57 @@ class Switch(ControlDefinition):
             for name in branch:
                 yield container[name]
 
-    def ordered_grammar(self, occurrence, resets, allow_incomplete):
-        # Identical branch layouts (including aliases) share one compiled alternative.
-        members = {name: occurrence(self.container[name])
-                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
-        if all(grammar is None for grammar in members.values()):
-            return None
+    def append_grammar(self, parts, sequence, allow_incomplete):
+        branches = {
+            branch: sequence(self.container[name] for name in branch)
+            for branch in dict.fromkeys(self.values.values())
+        }
+        if all(grammar is None for grammar in branches.values()):
+            return
+        selector = self.container[self.item]
+        names = tuple(self.container.names())
+        if selector._grammar is None or names.index(self.item) >= names.index(self.name):
+            raise ValueError(f"Switch selector {self.item} must precede its branches")
 
-        branches = {}
-        for names in dict.fromkeys(self.values.values()):
-            parts = [members[name] for name in names if members[name] is not None]
-            branches[names] = pp.And(parts) if parts else pp.Empty()
+        # Select from the already parsed prefix, including values emitted by
+        # Gather and repeated items. Every parse of the prefix replaces the
+        # state, also when the selector is absent in a repeated section.
+        selected = None
+        explicit = False
 
-        # The selector hook captures a fresh slot for this compiled occurrence.
-        # Neither the definition nor the grammar expression is mutated by parsing.
-        state = grammar_build_state(self).get("selector")
-        if state is None:
-            raise ValueError(f"Switch {self.name} needs a preceding parsed selector")
-        default = getattr(self.container[self.item], "default_value", None)
-        initial = None if callable(default) else self.select_branch(default)
+        def choose(_s, _loc, tokens):
+            nonlocal selected, explicit
+            for key, value in reversed(tokens):
+                if (key.key if isinstance(key, Key) else key) == self.item:
+                    selected, explicit = self.select_branch(value), True
+                    return
+            explicit = False
+            if selector.is_generated:
+                selected = None
+            else:
+                default = selector.default_value
+                selected = None if callable(default) else self.select_branch(default)
 
-        resets.append(state.clear)
-        register_grammar_reset(state.clear)
+        prefix = pp.And(parts).add_parse_action(choose)
 
-        def guarded(names, grammar):
+        def guard(branch):
             return pp.Empty().leave_whitespace().add_condition(
-                lambda _s, _loc, _tokens: state.get("branch", initial) == names
-            ) + grammar
+                lambda _s, _loc, _tokens: selected == branch,
+                message=f"No matching branch of {self.name}",
+            )
 
-        alternatives = [guarded(names, grammar) for names, grammar in branches.items()]
-        if allow_incomplete and initial is None:
+        # Every alternative starts with a zero-width guard. The branch itself
+        # is the ordinary ordered-container sequence in the same position context.
+        alternatives = [
+            guard(branch) + grammar if grammar is not None else guard(branch)
+            for branch, grammar in branches.items()
+        ]
+        if allow_incomplete:
             alternatives.append(pp.Empty().leave_whitespace().add_condition(
-                lambda _s, _loc, _tokens: "branch" not in state
+                lambda _s, _loc, _tokens: not explicit and selected is None
             ))
-        return pp.MatchFirst(alternatives).set_name(f"<variant of {self.item}>")
+        parts[:] = [prefix, pp.MatchFirst(alternatives)]
 
-    def item_hook(self, grammar):
-        if not self.container.force_order:
-            return grammar
-        state = {}
-        grammar_build_state(self)["selector"] = state
-
-        def remember(_s, _loc, tokens):
-            state["branch"] = self.select_branch(tokens[0][1])
-            return tokens
-
-        return grammar.add_parse_action(remember)
 
     def validate_selector(self, selector, why):
         value = selector(all_values=True)
@@ -1069,15 +1076,8 @@ class Switch(ControlDefinition):
         # This callback is derived from the schema, not a declared validator.
         if self.validate_selector not in selector.intrinsic_validators:
             selector.intrinsic_validators += (self.validate_selector,)
-        members = [container[name] for name in dict.fromkeys(
-            itertools.chain.from_iterable(self.values.values())
-        )]
-        for member in members:
-            member._structural_owner = self
-        if (any(member.has_grammar() and member.output_definition._grammar
-                for member in members)
-                and self.item_hook not in selector.grammar_hooks):
-            selector.add_grammar_hook(self.item_hook)
+        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
+            container[name]._structural_owner = self
 
     @property
     def condition_name(self):

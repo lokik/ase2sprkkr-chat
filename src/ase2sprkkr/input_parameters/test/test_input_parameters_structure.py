@@ -882,6 +882,58 @@ def test_switch_absent_selector_and_forward_alias():
         assert section["A"].is_allowed() and section["A"]() == 4
 
 
+@pytest.mark.parametrize("absent_branch", (False, True))
+def test_switch_transformed_optional_selector(absent_branch):
+    def transform(value):
+        if absent_branch and value is None:
+            return 2
+        return int(value[0])
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", gt.Array(int, length=2), is_optional=True),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}, transform),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.create_object()["ENERGY"]
+    assert not section["B"].is_allowed()
+    grammar = definition.grammar(allow_incomplete=not absent_branch)
+    for _ in range(2):
+        assert_parse("ENERGY MODE=1 9 B=7 TAIL=4",
+                     {"ENERGY": {"MODE": as_array([1, 9]), "B": 7, "TAIL": 4}}, grammar)
+        assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, grammar)
+    section.set({"MODE": [1, 9], "B": 7, "TAIL": 4})
+    assert section["B"].is_allowed()
+    definition["ENERGY"]["MODE"].default_value = as_array([2, 9])
+    definition.clear_grammar_cache()
+    assert_parse("ENERGY TAIL=4", {"ENERGY": {"TAIL": 4}}, definition.grammar())
+    section["MODE"].clear()
+    assert not section["B"].is_allowed()
+
+
+def test_switch_gathered_selector():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            *gather(V("HEAD", int), V("MODE", int)),
+            *switch("MODE", {1: V("B", int, is_optional=False), 2: []}),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    grammar = definition.grammar()
+    for source, expected in (
+        ("HEAD MODE=9 1 B=7 TAIL=4", {"HEAD": 9, "MODE": 1, "B": 7, "TAIL": 4}),
+        ("HEAD MODE=9 2 TAIL=4", {"HEAD": 9, "MODE": 2, "TAIL": 4}),
+    ):
+        assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
+
+
 def test_switch_cannot_leave_orphaned_structural_members():
     _, member = switch("MODE", {1: V("A", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):

@@ -435,12 +435,8 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
-            resets = []
-
             def set_loc(_s, loc, toks):
                 init.location = loc
-                for reset in resets:
-                    reset()
 
             init.set_parse_action(set_loc)
 
@@ -454,7 +450,9 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            def occurrence(head):
+            @cache
+            def occurrence(name):
+                head = self._members[name]
                 grammar = member_grammar(head)
                 if grammar is None:
                     return None
@@ -471,10 +469,16 @@ class ContainerDefinition(RealItemDefinition):
                     grammar = pp.Optional(grammar)
                 return grammar
 
-            values = pp.And([
-                grammar for member in self.structural_members()
-                if (grammar := member.ordered_grammar(occurrence, resets, allow_incomplete)) is not None
-            ])
+            def sequence(members):
+                parts = [g for member in members if (g := occurrence(member.name)) is not None]
+                if not parts:
+                    return None
+                return parts[0] if len(parts) == 1 else pp.And(parts)
+
+            parts = []
+            for member in self.structural_members():
+                member.append_grammar(parts, sequence, allow_incomplete)
+            values = pp.And(parts) if parts else pp.Empty().leave_whitespace()
 
             if custom_value:
                 if not self._first_section_has_to_be_first():
