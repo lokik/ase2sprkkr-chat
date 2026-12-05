@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Gather, Ignored, Validator
 from .grammar import as_delimiter, delimitedList
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -342,6 +342,16 @@ class ContainerDefinition(RealItemDefinition):
             for name, member in members.items()
         }
         members.update(added)
+        for name, member in self._members.items():
+            output = member.output_definition
+            if name in members and name not in added and isinstance(output, Gather):
+                group = Gather(*(members[item.name] for item in output.items),
+                               name_delimiter=output.name_delimiter,
+                               value_delimiter=output.value_delimiter,
+                               value_delimiter_grammar=output.value_delimiter_grammar)
+                members[name].output_definition = group
+                for item in group.items[1:]:
+                    item.output_definition = Ignored.singleton
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 

@@ -727,6 +727,10 @@ def test_switch():
     assert copied.to_dict(only_changed="explicit") == explicit
     copied.A = 2
     assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
+    with pytest.raises(DataValidityError, match="Unknown variant"):
+        copied["A"].set(4, retain_invalid="typed")
+    copied["A"].set(4, retain_invalid="typed", report_invalid="ignore")
+    assert copied["A"]() == 4 and not copied["B"].is_allowed()
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))
@@ -798,6 +802,16 @@ def test_composite_switch_native_names_and_runtime_copy():
     assert not text.is_allowed()
     assert "A=" not in section.to_string()
     assert_not_valid("ENERGY MODE=4", definition.grammar())
+
+    schema = definition.copy()
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    original = definition["ENERGY"]
+    duplicate = schema["ENERGY"]
+    assert duplicate["A_text"]._structural_owner is duplicate["_SWITCH_MODE"]
+    assert duplicate["_SWITCH_MODE"] is not original["_SWITCH_MODE"]
+    assert original["A_text"]._structural_owner is original["_SWITCH_MODE"]
+    assert schema.read_from_string("ENERGY MODE=2 A=7").ENERGY.A_int() == 7
+    assert definition.read_from_string("ENERGY MODE=1 A=hello").ENERGY.A_text() == "hello"
 
 
 @pytest.mark.parametrize("ordered", (True, False))

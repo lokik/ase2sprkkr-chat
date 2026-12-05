@@ -727,7 +727,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         for i in self._values():
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
-                out[i._definition.real_name] = value
+                out[i.name] = value
         return out or None
 
     def _find_members(self, name: str, is_option=None, lower: bool = False):

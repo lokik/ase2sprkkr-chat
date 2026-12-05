@@ -159,10 +159,6 @@ class BaseDefinition:
     def all_names(self):
         yield self.name
 
-    @property
-    def real_name(self):
-        return self.name
-
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
 
@@ -564,20 +560,19 @@ class RealItemDefinition(BaseDefinition):
         """
         self.repeated_count.apply_hooks(container)
         super().added_to_container(container)
+        self.__dict__.pop("runtime_names", None)
         self.__dict__.pop("lower_case_names", None)
 
-    @property
+    @cached_property
     def runtime_names(self):
-        # A written name can be shared by independent definitions. It is then
-        # syntax, not an ambiguous runtime alias. Internal identities always win.
-        for name in self.all_names:
-            if (name != self.name and name == self.written_name
-                    and self.container is not None
-                    and any(other is not self and any(alias.lower() == name.lower()
-                            for alias in other.all_names)
-                            for other in self.container.members())):
-                continue
-            yield name
+        # Preserve declared names for native grammar and schema copies.
+        written = self.written_name
+        if (written != self.name and self.container is not None
+                and any(other is not self and written.lower() in
+                        (name.lower() for name in other.all_names)
+                        for other in self.container.members())):
+            return tuple(name for name in self.all_names if name != written)
+        return tuple(self.all_names)
 
     @cached_property
     def lower_case_names(self):
@@ -981,7 +976,9 @@ class Switch(ControlDefinition):
         super().__init__(name, template)
 
     def copy(self, **kwargs):
-        raise NotImplementedError("Copying definitions containing Switch")
+        arguments = dict(item=self.item, branches=self.values, condition=self.fn, name=self.name)
+        arguments.update(kwargs)
+        return type(self)(**arguments)
 
     def select_branch(self, value):
         """Apply the selector transformation once; None is not an empty branch."""
@@ -1026,23 +1023,18 @@ class Switch(ControlDefinition):
         default = getattr(self.container[self.item], "default_value", None)
         initial = None if callable(default) else self.select_branch(default)
 
-        def reset():
-            state.clear()
-            state.update(branch=initial, seen=False)
-
-        reset()
-        resets.append(reset)
-        register_grammar_reset(reset)
+        resets.append(state.clear)
+        register_grammar_reset(state.clear)
 
         def guarded(names, grammar):
-            def selected(_s, _loc, _tokens):
-                return state["branch"] == names
-            return pp.Empty().add_condition(selected) + grammar
+            return pp.Empty().leave_whitespace().add_condition(
+                lambda _s, _loc, _tokens: state.get("branch", initial) == names
+            ) + grammar
 
         alternatives = [guarded(names, grammar) for names, grammar in branches.items()]
-        if allow_incomplete:
-            alternatives.append(pp.Empty().add_condition(
-                lambda _s, _loc, _tokens: not state["seen"] and state["branch"] is None
+        if allow_incomplete and initial is None:
+            alternatives.append(pp.Empty().leave_whitespace().add_condition(
+                lambda _s, _loc, _tokens: "branch" not in state
             ))
         return pp.MatchFirst(alternatives).set_name(f"<variant of {self.item}>")
 
@@ -1053,14 +1045,12 @@ class Switch(ControlDefinition):
         grammar_build_state(self)["selector"] = state
 
         def remember(_s, _loc, tokens):
-            state.update(branch=self.select_branch(tokens[0][1]), seen=True)
+            state["branch"] = self.select_branch(tokens[0][1])
             return tokens
 
         return grammar.add_parse_action(remember)
 
     def validate_selector(self, selector, why):
-        if why == "set":
-            return None
         value = selector(all_values=True)
         if value is not None and self.select_branch(value) is None:
             return DataValidityError(
@@ -1076,11 +1066,14 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector._structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
-        if self.validate_selector not in selector.validators:
-            selector.validators += (self.validate_selector,)
-        members = (container[name] for name in dict.fromkeys(
+        # This callback is derived from the schema, not a declared validator.
+        if self.validate_selector not in selector.intrinsic_validators:
+            selector.intrinsic_validators += (self.validate_selector,)
+        members = [container[name] for name in dict.fromkeys(
             itertools.chain.from_iterable(self.values.values())
-        ))
+        )]
+        for member in members:
+            member._structural_owner = self
         if (any(member.has_grammar() and member.output_definition._grammar
                 for member in members)
                 and self.item_hook not in selector.grammar_hooks):
@@ -1097,8 +1090,10 @@ class SeparatorDefinition(VirtualDefinition):
     def __repr__(self):
         return "<SEPARATOR>"
 
-    def __init__(self, separator_type=None, length=None, write_condition=None):
-        super().__init__(template="SEPARATOR")
+    _copy_excluded_args = VirtualDefinition._copy_excluded_args + ["length"]
+
+    def __init__(self, separator_type=None, length=None, write_condition=None, name=None):
+        super().__init__(name=name, template="SEPARATOR")
         self.write_condition = write_condition
         if separator_type is not None:
             if length is not None:
