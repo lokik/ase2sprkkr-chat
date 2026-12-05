@@ -19,8 +19,7 @@ def _validate_required(
     option: Option, why: str
 ) -> Optional[DataValidityError]:
     """Validate requiredness of ``option`` for phase ``why``."""
-    requirement = option._definition.is_required
-    if why == "set" and not callable(requirement):
+    if why == "set":
         return None
     required = option.is_required()
     if not required or (required == "save" and why != "save"):
@@ -233,10 +232,10 @@ class ValueDefinition(RealItemDefinition):
           if is_required is False (or inferred to be False).
 
         is_required: bool or callable or str
-          Required options must have a value when parsing or saving (however,
-          a required option can still be optional in the grammar if it has a
-          default value). Callable requiredness is also checked while setting,
-          so changing a selector cannot leave its dependent option invalid.
+          Required options must have a value when parsing, setting up or saving
+          (however, a required option can still be optional in the grammar if it
+          has a default value). Requiredness is not checked during editing,
+          regardless of whether it is a constant or a callable.
           If required = None, it is set to True if both the conditions are met:
 
            * the value is not expert
