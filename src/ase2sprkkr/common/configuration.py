@@ -83,8 +83,7 @@ class Configuration:
         if not parsed.allow_incomplete:
             raise ParseException(message)
         # The grammar has already reported unconditional omissions.
-        if (d.condition is not None or d.structural_owner is not None
-                or callable(d.is_optional)) and not reading_preset():
+        if d.deferred_presence and not reading_preset():
             DataValidityError.warn(message)
         return True
 

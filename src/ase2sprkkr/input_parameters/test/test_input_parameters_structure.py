@@ -912,37 +912,43 @@ def test_switch_repeated_selector(kwargs, transform, cases):
         assert not section[inactive].is_allowed()
 
 
-def test_switch_dangerous_selector():
+@pytest.mark.parametrize("kind,raw,first,selected,dangerous", [
+    (int, "TEXT", 1, "TEXT", True),
+    (gt.Keyword("ONE", "TWO", aliases={"ALIAS": "TWO"}), "ALIAS", "ONE", "TWO", False),
+])
+def test_switch_converted_selector(kind, raw, first, selected, dangerous):
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
-            V("MODE", int),
-            *switch("MODE", {1: V("A", int), "TEXT": V("B", int)}),
+            V("MODE", kind),
+            *switch("MODE", {first: V("A", int), selected: V("B", int)}),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None
     schema["ENERGY"].force_order = True
-    section = schema.read_from_string("ENERGY MODE=TEXT B=7", allow_dangerous=True)["ENERGY"]
-    assert section["MODE"].is_dangerous() and section["MODE"]() == "TEXT"
+    section = schema.read_from_string(f"ENERGY MODE={raw} B=7", allow_dangerous=dangerous)["ENERGY"]
+    assert section["MODE"].is_dangerous() == dangerous and section["MODE"]() == selected
     assert section["B"].is_allowed() and section["B"]() == 7
 
 
 @pytest.mark.parametrize("ordered", (False, True))
-def test_switch_named_section_presence(ordered):
-    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False)
-    inner.condition = lambda item: item._container["MODE"]() == 1
-    outer = cd.InputSectionDefinition("OUTER", [
-        V("MODE", int),
-        *switch("MODE", {1: inner, 2: [], 3: ["INNER"]}),
-    ], force_order=ordered)
+@pytest.mark.parametrize("structural", (False, True))
+def test_conditional_section_presence(ordered, structural):
+    inner = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False,
+                                     condition=lambda item: item._container["MODE"]() == 1)
+    members = switch("MODE", {1: inner, 2: [], 3: ["INNER"]}) if structural else (inner,)
+    outer = cd.InputSectionDefinition("OUTER", [V("MODE", int), *members], force_order=ordered)
     schema = cd.InputParametersDefinition("TEST", [outer])
     schema.custom_class = outer.custom_class = inner.custom_class = None
-    assert schema.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
-    for mode in (2, 3):
-        section = schema.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
-        assert not section.is_allowed()
-        assert section.is_structurally_allowed() == (mode == 3)
-    with pytest.raises(pp.ParseBaseException):
-        schema.read_from_string("OUTER MODE=1")
+    copied = schema.copy()
+    copied.custom_class = copied["OUTER"].custom_class = copied["OUTER"]["INNER"].custom_class = None
+    for definition in (schema, copied):
+        assert definition.read_from_string("OUTER MODE=1 INNER X=7")["OUTER"]["INNER"].X() == 7
+        for mode in (2, 3):
+            section = definition.read_from_string(f"OUTER MODE={mode}")["OUTER"]["INNER"]
+            assert not section.is_allowed()
+            assert section.is_structurally_allowed() == (not structural or mode == 3)
+        with pytest.raises(pp.ParseBaseException):
+            definition.read_from_string("OUTER MODE=1")
 
 
 def test_empty_unordered_definition():

@@ -81,6 +81,7 @@ class ContainerDefinition(RealItemDefinition):
         write_condition=None,
         warning_condition=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
+        condition=None,
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -117,6 +118,7 @@ class ContainerDefinition(RealItemDefinition):
             write_condition=write_condition,
             warning_condition=warning_condition,
             validators=validators,
+            condition=condition,
         )
 
         if not isinstance(members, dict):
@@ -518,8 +520,7 @@ class ContainerDefinition(RealItemDefinition):
                     if (
                         member.is_stored
                         and not member.is_optional
-                        and member.condition is None
-                        and member.structural_owner is None
+                        and not member.deferred_presence
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):

@@ -228,10 +228,7 @@ class Option(BaseOption):
             return self._result
         if self._value is not None:
             return self._value
-        value = self.default_value
-        if self._definition.is_repeated.is_dict and value is not None:
-            return {"def": value}
-        return value
+        return d.normalize_default(self.default_value)
 
     def __call__(self, all_values: bool = False, unpack=True):
         """

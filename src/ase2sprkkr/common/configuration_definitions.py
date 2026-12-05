@@ -165,6 +165,12 @@ class BaseDefinition:
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
 
+    @property
+    def deferred_presence(self):
+        """Whether required presence depends on the staged configuration."""
+        return (self.structural_owner is not None or self.condition is not None
+                or callable(self.is_optional))
+
     def is_optional_for(self, item):
         """Evaluate whether the runtime item may be omitted from input."""
         optional = self.is_optional
@@ -570,8 +576,9 @@ class RealItemDefinition(BaseDefinition):
     def runtime_names(self):
         written = self.written_name
         if (written != self.name and self.container is not None
-                and any(other is not self and written.lower() in
-                        (name.lower() for name in other.all_names)
+                and any(other is not self
+                        and (self.structural_owner is not None or other.structural_owner is not None)
+                        and written.lower() in (name.lower() for name in other.all_names)
                         for other in self.container.members())):
             return tuple(name for name in self.all_names if name != written)
         return tuple(self.all_names)
@@ -1072,8 +1079,7 @@ class Switch(ControlDefinition):
                 if callable(value):
                     selected = None
                     return
-                if value is not None and selector.is_repeated.is_dict:
-                    value = {"def": value}
+                value = selector.normalize_default(value)
             selected = self.select(value)
 
         prefix = pp.And(parts).add_parse_action(choose)

@@ -423,6 +423,12 @@ class ValueDefinition(RealItemDefinition):
     def default_value(self, val):
         self._default_value = val
 
+    def normalize_default(self, value):
+        """Represent a resolved default in the full-value storage form."""
+        if self.is_repeated.is_dict and value is not None:
+            return {"def": value}
+        return value
+
     def allow_duplication(self):
         """Can be the item repeated in the output file"""
         return self.is_repeated and not self.is_repeated.is_numbered

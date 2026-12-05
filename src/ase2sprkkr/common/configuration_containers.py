@@ -809,7 +809,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             if not definition.is_option:
                 if not item.is_allowed():
                     continue
-                if why == "parse" and definition.structural_owner is not None and item._validate_parsed_presence():
+                if why == "parse" and definition.deferred_presence and item._validate_parsed_presence():
                     continue
             item._validate(why)
         self._definition.run_validators(self, why)
