@@ -65,15 +65,16 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
+    def _structural_values(self):
+        # Repeated containers contain occurrences of a single definition.
+        return self.values() if self.is_structurally_allowed() else ()
+
     def _any_member(self, method, structural):
-        for item in self.values():
-            if structural and not item.is_structurally_allowed():
-                continue
+        members = self._structural_values() if structural else self.values()
+        for item in members:
             check = getattr(item, method)
-            if structural and isinstance(item, BaseConfigurationContainer):
-                if check(structural=True):
-                    return True
-            elif check():
+            if (check(structural=True) if structural and isinstance(item, BaseConfigurationContainer)
+                    else check()):
                 return True
         return False
 
@@ -705,6 +706,9 @@ class ConfigurationContainer(BaseConfigurationContainer):
     def values(self):
         """Return the contained configuration values."""
         return self._members.values()
+
+    def _structural_values(self):
+        return self._definition._structural_values(self)
 
     def _values(self):
         """Iterate over all members of the container"""

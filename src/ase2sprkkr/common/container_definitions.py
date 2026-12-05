@@ -435,6 +435,7 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
+
             def set_loc(_s, loc, toks):
                 init.location = loc
 
@@ -713,12 +714,12 @@ class ContainerDefinition(RealItemDefinition):
             file.write(str(self.delimiter))
 
         if self.write_last_delimiter:
-            for o in self._structural_values(value):
+            for o in value._structural_values():
                 if o._save_to_file(file):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
-            for o in self._structural_values(value):
+            for o in value._structural_values():
                 if o._save_to_file(file, delimiter=delimiter):
                     delimiter = self.delimiter
 

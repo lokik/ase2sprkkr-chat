@@ -1056,7 +1056,6 @@ class Switch(ControlDefinition):
             ))
         parts[:] = [prefix, pp.MatchFirst(alternatives)]
 
-
     def validate_selector(self, selector, why):
         value = selector(all_values=True)
         if value is not None and self.select_branch(value) is None:
