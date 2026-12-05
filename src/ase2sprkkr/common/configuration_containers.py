@@ -15,7 +15,6 @@ from .file_utils import filename_from_file
 import copy
 import itertools
 from typing import Callable, Iterator, Mapping, Optional, Union, Any
-from pyparsing import ParseException
 from .configuration_transaction import ConfigurationTransaction
 from .parsing_results import Values
 from .warnings import (
@@ -820,16 +819,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             if not definition.is_option:
                 if not item.is_allowed():
                     continue
-                parsed = self._parsed_values
-                if (why == "parse" and parsed is not None
-                        and definition.structural_owner is not None
-                        and definition.is_stored and item.name not in parsed
-                        and not definition.is_optional_for(item)):
-                    message = f"Missing non-optional input item {item._get_path()}"
-                    if not parsed.allow_incomplete:
-                        raise ParseException(message)
-                    if not reading_preset():
-                        DataValidityError.warn(message)
+                if why == "parse" and definition.structural_owner is not None and item._validate_parsed_presence():
                     continue
             item._validate(why)
         self._definition.run_validators(self, why)

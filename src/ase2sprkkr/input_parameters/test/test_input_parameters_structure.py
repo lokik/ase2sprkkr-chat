@@ -1030,6 +1030,17 @@ def test_switch_gathered_selector():
         assert definition.read_from_string(section.to_string())["ENERGY"].to_dict() == expected
 
 
+def test_switch_owned_selector_is_rejected():
+    with pytest.raises(ValueError, match="Invalid selector SUBMODE"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [
+                V("MODE", int),
+                *switch("MODE", {1: V("SUBMODE", int), 2: []}),
+                *switch("SUBMODE", {1: V("X", int), 2: []}),
+            ],
+        })
+
+
 def test_switch_cannot_leave_orphaned_structural_members():
     _, member = switch("MODE", {1: V("A", int)})
     with pytest.raises(ValueError, match="Missing structural owner"):

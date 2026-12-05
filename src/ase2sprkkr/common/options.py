@@ -5,13 +5,11 @@ from __future__ import annotations
 import copy
 from enum import Enum
 import numpy as np
-import pyparsing as pp
 from typing import Any, Optional, Union
 from collections.abc import Mapping
 
 from ..common.grammar_types import mixed
 from .configuration import Configuration, UnknownMemberPolicy
-from .native_preset_io import reading_preset
 from ..common.misc import as_integer
 from .dangerous_values import DangerousValue
 from .configuration_transaction import ConfigurationTransaction
@@ -655,31 +653,12 @@ class Option(BaseOption):
         """Validate this option for phase ``why``."""
         d = self._definition
 
-        container = self._container
-        if why == "parse":
-            if d.validate_parsed:
-                d.validate_parsed(self)
-            parsed = container._parsed_values if container is not None else None
-            if (
-                parsed is not None
-                and d.is_stored
-                and self.is_allowed()
-                and not d.is_optional_for(self)
-                and self.name not in parsed
-                and self.name not in parsed.checks
-            ):
-                # Conditions and callable optionality are resolved here, once
-                # all sections have been staged. Absence is a parse error,
-                # unlike semantic validation of an explicitly supplied value.
-                message = f"Missing non-optional input item {self._get_path()}"
-                if not parsed.allow_incomplete:
-                    raise pp.ParseException(message)
-                # The grammar already reported unconditional omissions.
-                # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or d.structural_owner is not None or callable(d.is_optional)) and not reading_preset():
-                    DataValidityError.warn(message)
+        if why == "parse" and d.validate_parsed:
+            d.validate_parsed(self)
         if not self.is_allowed():
             return
+        if why == "parse":
+            self._validate_parsed_presence()
 
         has_stored_value = (
             not d.is_generated
