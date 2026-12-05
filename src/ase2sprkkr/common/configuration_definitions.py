@@ -19,10 +19,10 @@ from threading import RLock
 from . import backward_compatibility  # NOQA
 import re
 
-from .options import Dummy, DummyStub
+from .options import Dummy
 from .decorators import cached_class_property, cached_property
 from .grammar import (as_delimiter, generate_grammar, Suppress, TokenConverter,
-                      Forward, GrammarPool, grammar_build_state, register_grammar_reset)
+                      GrammarPool, grammar_build_state, register_grammar_reset)
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityWarning, ValidationResult
@@ -86,8 +86,7 @@ class BaseDefinition:
 
     condition
        Optional runtime predicate ``condition(item)``. Its result is returned by
-       ``item.is_allowed()``. A structural condition can additionally provide
-       ``prepare_grammar(definition, grammar)`` for ordered parsing.
+       ``item.is_allowed()`` when the item belongs to the active structure.
     """
 
     validate_parsed = None
@@ -119,7 +118,6 @@ class BaseDefinition:
         self.is_optional = self._resolve_is_optional(is_optional)
         self.condition = condition
         self.grammar_hooks = []
-        self.condition = condition
         self.container = None
         self._tree_state = _TreeState.UNFINALIZED
 
@@ -147,9 +145,15 @@ class BaseDefinition:
     def all_names(self):
         yield self.name
 
-    @property
-    def real_name(self):
-        return self.name
+    structural_owner = None
+    """A variant structure containing this definition, if any."""
+
+    def ordered_grammar(self, item_grammar, sequence, resets, allow_incomplete):
+        return item_grammar(self)
+
+    def runtime_members(self, container):
+        if self.create_object:
+            yield container[self.name]
 
     def has_name(self, name, lower_case=False):
         return name == (self.name_lcase if lower_case else self.name)
@@ -450,8 +454,7 @@ class RealItemDefinition(BaseDefinition):
             If defined, write the value, only if write_condition(the option) is True.
 
          condition
-            Optional runtime predicate ``condition(item)``; structural conditions
-            can additionally provide ``prepare_grammar(definition, grammar)``.
+            Optional semantic predicate ``condition(item)``.
 
          result_class
             Redefine the class that holds data for this option/section.
@@ -613,6 +616,8 @@ class RealItemDefinition(BaseDefinition):
         if not self.name_in_grammar:
             return
         yield from self.all_names
+        if self.written_name not in self.all_names:
+            yield self.written_name
 
     def allow_duplication(self):
         """Can be the item repeated in the output file"""
@@ -776,34 +781,6 @@ class ControlDefinition(VirtualDefinition):
     """ This object does not generate a grammar """
 
 
-class Stub(VirtualDefinition):
-    """Item that allows to reuse existing item on the other place
-    e.g. in another branch of Switch"""
-
-    def __init__(self, item, name=None, is_optional=False, condition=None):
-        super().__init__(name=None, template=f"STUB_FOR_{name or item}", is_optional=is_optional, condition=condition)
-        self.item = item
-        self.condition = None
-
-    def create_object(self, container=None):
-        return DummyStub(self, container)
-
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
-        item = value._container[self.item]
-        if not always and not value.is_allowed():
-            return False
-        return item._save_to_file(file, always=True, name_in_grammar=name_in_grammar, delimiter=delimiter)
-
-    def _create_grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
-        item = self.container[self.item]
-        out = item._grammar(allow_dangerous, allow_incomplete=allow_incomplete)
-        return pp.Forward() << out
-
-    @property
-    def real_name(self):
-        return self.item
-
-
 class Ignored:
     """Output definition for an ignored option.
     Output definition can override the standard definition and
@@ -903,8 +880,45 @@ def gather(first, *members):
 
 
 def switch(item, values, condition=lambda x: x, name=None):
-    switch = Switch(item, values, condition, name)
-    return (switch,) + tuple(switch.all_values())
+    """Declare unique values and arrange their names in alternative sequences."""
+    members = {}
+    branches = {}
+    for key, branch in values.items():
+        if isinstance(branch, str):
+            branches[key] = branch
+            continue
+        if isinstance(branch, dict):
+            branch = tuple(branch.values())
+        elif not isinstance(branch, (list, tuple)):
+            branch = (branch,)
+        names = []
+        for member in branch:
+            if isinstance(member, str):
+                names.append(member)
+                continue
+            if member.name in members or member.structural_owner is not None:
+                raise ValueError(f"Duplicate Switch definition: {member.name}")
+            members[member.name] = member
+            names.append(member.name)
+        if len(set(names)) != len(names):
+            raise ValueError(f"Repeated identity in Switch branch {key!r}")
+        branches[key] = tuple(names)
+
+    def resolve(key, seen=()):
+        if key in seen or key not in branches:
+            raise ValueError(f"Invalid Switch branch alias: {key!r}")
+        branch = branches[key]
+        if isinstance(branch, str):
+            return resolve(branch, (*seen, key))
+        for name in branch:
+            if name not in members:
+                raise ValueError(f"Unknown Switch member: {name}")
+        return branch
+
+    owner = Switch(item, {key: resolve(key) for key in branches}, condition, name)
+    for member in members.values():
+        member.structural_owner = owner
+    return (owner, *members.values())
 
 
 def _if_defined_helper(value):
@@ -924,153 +938,91 @@ def if_not_defined(item, values, not_values=[], name=None):
 
 
 class Switch(ControlDefinition):
-    """Items of this class can control, which elements of grammar will be active and which not"""
+    """A structural member with alternative ordered lists of internal names."""
 
     create_object = None
 
-    def __init__(self, item, values, condition=lambda x: x, name=None, template=None):
-        """
-        Parameters
-        ----------
-        item
-           The name of Option, whose value determine the active elements
-        values
-           Dictionary, with the possible values of the item in the keys and
-           the active elements in the values.
-
-           example::
-
-             V('TYPE', Keyword('SCALAR', 'COMPLEX'),
-             Switch(
-                 {'SCALAR' : V('SCALAR' : int),
-                'COMPLEX': V('COMPLEX', complex) }
-
-           desribes both the following files::
-
-             TYPE = SCALAR
-             SCALAR = 1
-
-           and::
-             TYPE=COMPLEX
-             COMPLEX=1e5 7e5
-
-        name
-           Not needed to be supplied, it can be autogenerated.
-        """
-
-        used = set()
+    def __init__(self, item, values, condition=lambda x: x, name=None):
+        super().__init__(name or f"_SWITCH_{item}")
         self.item = item
+        self.values = values
         self.fn = condition
 
-        def create(n):
-            nonlocal used
-            if n.name in used:
-                return Stub(n.name, is_optional=n.is_optional, condition=self)
-            else:
-                used.add(n.name)
-                return n
-
-        def convert(v):
-            if isinstance(v, dict):
-                return {i: create(v) for i, v in v.items()}
-            elif isinstance(v, str):
-                # strings are "symlinks", will be resolved in the second run
-                return None
-            elif not isinstance(v, (tuple, list)):
-                return {v.name: create(v)}
-            else:
-                return {i.name: create(i) for i in v}
-
-        self.values = {k: convert(v) for k, v in values.items()}
-
-        # resolve the "symlinks"
-        for i in self.values:
-            if self.values[i] is None:
-                self.values[i] = self.values[values[i]]
-        self.container = None
-        # self.copied = False
-
-        if template is None and name is None:
-            name = f"_SWITCH_{item}"
-        super().__init__(name, template)
-
     def copy(self):
-        raise NotImplementedError
+        raise NotImplementedError("Copying a Switch schema is not supported")
 
-    def __call__(self, item):
-        return item._definition in self.items_for(self.switch_value(item._container))
+    def select(self, value):
+        """Return the chosen sequence, or None for an unselected variant."""
+        return self.values.get(self.fn(value))
 
-    def items_for(self, value):
-        return self.values[value].values()
+    def runtime_branch(self, container):
+        return self.select(container[self.item]())
 
-    def all_values(self):
-        return itertools.chain.from_iterable((i.values() for i in self.values.values()))
+    def allows(self, item):
+        branch = self.runtime_branch(item._container)
+        return branch is not None and item.name in branch
 
-    def prepare_grammar(self, definition, grammar):
-        """Childs will have either the original grammar, or empty - set by _choose method.
-        So replace the grammar by the forward.
-        """
-        if not self.container.force_order:
-            return grammar
-        # Ignore rules are mutable and belong to this compiled branch only.
-        empty = pp.Empty().set_name("<DISABLED>")
-        f = Forward(empty)
-        f.set_name(f"<IF* ? THEN {str(grammar)}")
+    def runtime_members(self, container):
+        for name in self.runtime_branch(container) or ():
+            yield container[name]
 
-        grammar_build_state(self)["grammars"][definition.name] = (grammar, f, empty)
-        register_grammar_reset(lambda: f << empty)
-        return f
-
-    def item_hook(self, grammar):
-        if not self.container.force_order:
-            return grammar
-        grammars = {}
-        grammar_build_state(self)["grammars"] = grammars
-
-        def choose(value):
-
-            for k, items in self.values.items():
-                for i in items.values():
-                    tpl = grammars.get(i.name)
-                    if tpl:
-                        original, forward, empty = tpl
-                        forward << (original if k == value else empty)
-                    elif i.output_definition.has_grammar():
-                        raise KeyError(f"In Switch, the item {i.name} for case {value} was not prepared")
-
-        return grammar.add_parse_action(lambda _s, _loc, x: choose(self.fn(x[0][1])) and x)
-
-    def remove_from_container(self):
-        if self.container:
-            source = self.container[self.item]
-            if self.item_hook in source.grammar_hooks:
-                source.remove_grammar_hook(self.item_hook)
-            for i in self.values.values():
-                for j in i.values():
-                    j.condition = None
+    def _has_native_members(self):
+        return any(
+            self.container[name].output_definition._grammar is not None
+            for branch in self.values.values() for name in branch
+        )
 
     def added_to_container(self, container):
-        self.remove_from_container()
-        if container:
-            # copying is not implemented yet
-            # if self.copied:
-            #    self.copied = False
-            #    self.values = { k:{ n : container[n] for n in v } for k,v in self.values }
-            container[self.item].add_grammar_hook(self.item_hook)
-            for i in self.values.values():
-                for j in i.values():
-                    j.condition = self
         super().added_to_container(container)
+        if not container or not container.force_order or not self._has_native_members():
+            return
+        selector = container[self.item]
+        names = tuple(container.names())
+        if selector._grammar is None or names.index(self.item) >= names.index(self.name):
+            raise ValueError(f"Switch selector {self.item} must precede its branches")
+        if self.item_hook not in selector.grammar_hooks:
+            selector.add_grammar_hook(self.item_hook)
 
-    def __del__(self):
-        self.remove_from_container()
+    def item_hook(self, grammar):
+        # The grammar pool compiles each parser separately. Replace the slot
+        # on every compilation of the selector, not on each parse.
+        selection = {}
+        grammar_build_state(self)["selection"] = selection
 
-    def switch_value(self, container):
-        return self.fn(container.get(self.item))
+        def remember(_s, _loc, tokens):
+            selection["branch"] = self.select(tokens[0][1])
 
-    @property
-    def condition_name(self):
-        return self.item
+        return grammar.add_parse_action(remember)
+
+    def ordered_grammar(self, item_grammar, sequence, resets, allow_incomplete):
+        if not self._has_native_members():
+            return None
+        selection = grammar_build_state(self)["selection"]
+        resets.append(selection.clear)
+        register_grammar_reset(selection.clear)
+
+        def selected():
+            if "branch" in selection:
+                return selection["branch"]
+            return self.select(None)
+
+        def guard(branch):
+            return pp.Empty().leave_whitespace().add_condition(
+                lambda _s, _loc, _tokens: selected() == branch,
+                message=f"No matching branch of {self.name}",
+            )
+
+        # Every alternative starts with a zero-width guard. The branch itself
+        # is the ordinary ordered-container sequence in the same position context.
+        alternatives = [
+            guard(branch) + sequence(self.container[name] for name in branch)
+            for branch in dict.fromkeys(self.values.values())
+        ]
+        if allow_incomplete:
+            alternatives.append(pp.Empty().leave_whitespace().add_condition(
+                lambda _s, _loc, _tokens: "branch" not in selection and selected() is None
+            ))
+        return pp.MatchFirst(alternatives)
 
 
 class SeparatorDefinition(VirtualDefinition):
@@ -1095,9 +1047,8 @@ class SeparatorDefinition(VirtualDefinition):
     def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter=""):
         if self.write_condition and not self.write_condition(value):
             return False
-        if not always:
-            if self.condition and self.condition(value):
-                return False
+        if not always and not value.is_allowed():
+            return False
         if delimiter:
             file.write(str(delimiter))
         self.separator_type.write(file, None)

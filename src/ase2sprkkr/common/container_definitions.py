@@ -50,6 +50,8 @@ class ContainerDefinition(RealItemDefinition):
         """auxiliary method that creates dictionary from the arguments"""
         items = items or {}
         for value in args:
+            if value.name in items:
+                raise ValueError(f"Duplicate configuration identity: {value.name}")
             items[value.name] = value
         return items
 
@@ -139,8 +141,30 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
+        # A written name is not an interactive alias if another definition
+        # claims it. Native grammar names remain available to the parser.
+        names = {}
         for member in self._members.values():
+            for name in set(n.lower() for n in member.all_names):
+                names[name] = names.get(name, 0) + 1
+        for member in self._members.values():
+            written = getattr(member, "written_name", member.name)
+            if written != member.name and names.get(written.lower(), 0) > 1:
+                member.all_names = tuple(n for n in member.all_names if n != written)
+                member.__dict__.pop("lower_case_names", None)
             member.added_to_container(self)
+
+    def structural_members(self):
+        return (member for member in self._members.values()
+                if member.structural_owner is None)
+
+    def _runtime_structure(self, value):
+        for member in self.structural_members():
+            yield from member.runtime_members(value)
+        # Custom members retain their runtime order.
+        for member in value:
+            if member.name not in self._members:
+                yield member
 
     def allow_duplication(self):
         return self.is_repeated
@@ -354,28 +378,37 @@ class ContainerDefinition(RealItemDefinition):
         delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
-        def repeated_grammars():
-            """If the item can be repeated, do it here - we don't know, whether there is a fixed order in any way
-            (e.g. the item is followed by the items without name in grammar)
-            """
-            for i in self._members.values():
-                g = i._grammar and i._grammar(
+        compiled = {}
+
+        def grammar_for(member):
+            if member.name not in compiled:
+                g = member._grammar and member._grammar(
                     allow_dangerous, allow_incomplete=allow_incomplete
                 )
-                if not g:
-                    continue
-                if i.is_repeated and i.repeated_with_name:
-                    g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
+                if g is not None and member.is_repeated and member.repeated_with_name:
+                    g = member.repeated_count.grammar(
+                        g, deepcopy(member.repeated_delimiter) if member.repeated_delimiter is not None else delimiter
+                    )
                     if not self.force_order:
-                        upper_bound = i.repeated_count.parsed_upper_bound()
+                        upper_bound = member.repeated_count.parsed_upper_bound()
                         if upper_bound is not None:
-                            repeated_limits[i.name] = upper_bound
-                yield i, g
+                            repeated_limits[member.name] = upper_bound
+                compiled[member.name] = g
+            return compiled[member.name]
+
+        def repeated_grammars():
+            for member in self._members.values():
+                grammar = grammar_for(member)
+                if grammar is not None:
+                    yield member, grammar
 
         def grammars():
             """This function iterates over the items of the container, joining all the without name_in_grammar with the previous ones."""
             it = iter(repeated_grammars())
-            head_item, grammar_chain = next(it)
+            first = next(it, None)
+            if first is None:
+                return
+            head_item, grammar_chain = first
 
             for item, grammar in it:
                 if item.is_independent_on_the_predecessor:
@@ -383,8 +416,6 @@ class ContainerDefinition(RealItemDefinition):
                     head_item, grammar_chain = item, grammar
                 else:
                     add = delimiter + grammar
-                    if item.condition and self.force_order:
-                        add = item.condition.prepare_grammar(item, add)
                     # Conditional optionality is checked on the runtime tree.
                     if allow_incomplete or item.is_optional:
                         add = pp.Optional(add)
@@ -393,9 +424,12 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
+            resets = []
 
             def set_loc(_s, loc, toks):
                 init.location = loc
+                for reset in resets:
+                    reset()
 
             init.set_parse_action(set_loc)
 
@@ -409,21 +443,27 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            def sequence():
-                for head, g in repeated_grammars():
-                    if head.is_independent_on_the_predecessor:
-                        delim = inter_cvs
-                    else:
-                        delim = inter
-                    g = delim + g
-                    if head.condition:
-                        g = head.condition.prepare_grammar(head, g)
-                    # A callback cannot be resolved during grammar construction.
-                    if allow_incomplete or head.is_optional:
-                        g = pp.Optional(g)
-                    yield g
+            def item_grammar(member):
+                grammar = grammar_for(member)
+                if grammar is None:
+                    return None
+                delim = inter_cvs if member.is_independent_on_the_predecessor else inter
+                grammar = delim + grammar
+                if allow_incomplete or member.is_optional or member.condition is not None:
+                    grammar = pp.Optional(grammar)
+                return grammar
 
-            values = pp.And([i for i in sequence()])
+            def sequence(members):
+                parts = []
+                for member in members:
+                    grammar = member.ordered_grammar(
+                        item_grammar, sequence, resets, allow_incomplete
+                    )
+                    if grammar is not None:
+                        parts.append(grammar)
+                return pp.And(parts) if parts else pp.Empty().leave_whitespace()
+
+            values = sequence(self.structural_members())
 
             if custom_value:
                 if not self._first_section_has_to_be_first():
@@ -462,6 +502,7 @@ class ContainerDefinition(RealItemDefinition):
                         member.is_stored
                         and not member.is_optional
                         and member.condition is None
+                        and member.structural_owner is None
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
@@ -661,12 +702,12 @@ class ContainerDefinition(RealItemDefinition):
             file.write(str(self.delimiter))
 
         if self.write_last_delimiter:
-            for o in value:
+            for o in self._runtime_structure(value):
                 if o._save_to_file(file, always):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
-            for o in value:
+            for o in self._runtime_structure(value):
                 if o._save_to_file(file, always, delimiter=delimiter):
                     delimiter = self.delimiter
 

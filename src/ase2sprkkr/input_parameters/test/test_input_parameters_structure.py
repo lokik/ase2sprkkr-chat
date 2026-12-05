@@ -660,8 +660,7 @@ def test_switch():
             *switch("A", {
                 1: [V("B", 2, is_optional=True), V("D", 3, is_optional=True),
                     V("C", 1, is_optional=True)],
-                2: [V("C", 3, is_optional=True), V("E", 1, is_optional=True),
-                    V("B", 2, is_optional=True)],
+                2: ["C", V("E", 1, is_optional=True), "B"],
                 3: V("F", 4, is_optional=True),
             }),
         ],
@@ -713,10 +712,8 @@ def test_switch():
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
         assert section.to_dict(only_changed="explicit") == expected
-        stub = next(item for item in section.values()
-                    if item._definition.real_name == "B" and item is not section["B"])
-        assert section["B"].is_allowed() is (expected["A"] == 1)
-        assert stub.is_allowed() is (expected["A"] == 2)
+        assert section["B"].is_allowed() is (expected["A"] in (1, 2))
+        assert list(item.name for item in section.values()).count("B") == 1
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
 
@@ -730,6 +727,51 @@ def test_switch():
     assert copied.to_dict(only_changed="explicit") == explicit
     copied.A = 2
     assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
+
+
+def test_switch_separate_native_names():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", gt.Keyword("TEXT", "NUMBER", "ALIAS", "EMPTY")),
+            *switch("MODE", {
+                "ALIAS": "TEXT",
+                "TEXT": V("A_text", str, written_name="X"),
+                "NUMBER": V("A_int", int, written_name="X"),
+                "EMPTY": [],
+            }),
+            V("TAIL", int),
+        ],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.read_from_string("ENERGY MODE=ALIAS X=hello TAIL=1")["ENERGY"]
+    text, number = section["A_text"], section["A_int"]
+    assert text() == "hello" and text.is_allowed() and not number.is_allowed()
+    assert not text._definition.has_name("X") and not number._definition.has_name("X")
+    number.set(42)
+    section.MODE = "NUMBER"
+    assert section["A_int"] is number and number.is_allowed() and not text.is_allowed()
+    assert "X=42" in section.to_string()
+    assert section.to_dict(only_changed="explicit") == {
+        "MODE": "NUMBER", "A_text": "hello", "A_int": 42, "TAIL": 1,
+    }
+    copied = section.copy()
+    copied.MODE = "TEXT"
+    assert copied["A_text"]() == "hello" and "X=hello" in copied.to_string()
+    for source, expected in (
+        ("MODE=NUMBER X=7 TAIL=1", {"MODE": "NUMBER", "A_int": 7, "TAIL": 1}),
+        ("MODE=EMPTY TAIL=1", {"MODE": "EMPTY", "TAIL": 1}),
+    ):
+        assert_parse("ENERGY " + source, {"ENERGY": expected}, definition.grammar())
+    for bad in (
+        {1: ["unknown"]},
+        {"A": "B", "B": "A"},
+        {1: [V("B", int), "B"]},
+        {1: V("B", int), 2: V("B", float)},
+    ):
+        with pytest.raises(ValueError):
+            switch("MODE", bad)
 
 
 @pytest.mark.parametrize("second_incomplete", (False, True))
