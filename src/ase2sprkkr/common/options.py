@@ -24,6 +24,41 @@ from .warnings import (
 )
 
 
+def _pack_repeated_array(definition, value, pack):
+    """Use the same storage shape for staged and parsed repeated values."""
+    items = [pack(item) for item in value]
+    if isinstance(value, np.ndarray) or definition.type.array_access or len(items) > 1:
+        return np.asarray(items)
+    return items
+
+
+def _unpack_option_value(definition, value):
+    """Unpack dangerous values using the runtime option's storage conventions."""
+    if isinstance(value, DangerousValue):
+        value = value()
+    if definition.is_repeated:
+        if definition.is_repeated.is_dict and isinstance(value, dict):
+            value = {k: v() if isinstance(v, DangerousValue) else v for k, v in value.items()}
+        elif isinstance(value, list):
+            value = [v() if isinstance(v, DangerousValue) else v for v in value]
+    return value
+
+
+def parsed_option_value(definition, value):
+    """Project an already parsed value to the runtime representation without staging it."""
+    if value is not None and not definition.is_generated:
+        def pack(item):
+            return item if isinstance(item, DangerousValue) else definition.type.convert(item)
+
+        if definition.is_repeated.is_dict:
+            value = {key: pack(item) for key, item in value.items()}
+        elif definition.is_repeated:
+            value = _pack_repeated_array(definition, value, pack)
+        else:
+            value = pack(value)
+    return _unpack_option_value(definition, value)
+
+
 class _OptionState(Enum):
     MISSING = 0
 
@@ -335,15 +370,7 @@ class Option(BaseOption):
                         iter(value)
                     except TypeError:
                         value = (value,)
-                converted_items = [pack(item) for item in value]
-                if (
-                    isinstance(value, np.ndarray)
-                    or definition.type.array_access
-                    or len(converted_items) > 1
-                ):
-                    converted = np.asarray(converted_items)
-                else:
-                    converted = converted_items
+                converted = _pack_repeated_array(definition, value, pack)
             else:
                 converted = pack(value)
         except _DiscardInvalidValue:
@@ -499,16 +526,8 @@ class Option(BaseOption):
         return self._unpack_value(out)
 
     def _unpack_value(self, value):
-        """Unpack potentionally dangerous values."""
-        if isinstance(value, DangerousValue):
-            value = value()
-        r = self._definition.is_repeated
-        if r:
-            if r.is_dict and isinstance(value, dict):
-                value = {i: v() if isinstance(v, DangerousValue) else v for i, v in value.items()}
-            elif isinstance(value, list):
-                value = [v() if isinstance(v, DangerousValue) else v for v in value]
-        return value
+        """Unpack potentially dangerous values."""
+        return _unpack_option_value(self._definition, value)
 
     def _pack_value(self, value):
         """Validate the value, if it's to be."""

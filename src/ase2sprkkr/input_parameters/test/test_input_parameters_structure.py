@@ -877,7 +877,7 @@ def test_switch_repeated_selector():
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
             V("MODE", int, is_repeated="REPEATED"),
-            *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
+            *switch("MODE", {3: V("A", int), 5: V("B", int)}, lambda value: int(value.sum())),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None
@@ -889,6 +889,20 @@ def test_switch_repeated_selector():
         section = schema.read_from_string("ENERGY " + source)["ENERGY"]
         assert section[active].is_allowed() and section[active]() == 7
         assert not section[inactive].is_allowed()
+
+
+def test_switch_dangerous_selector():
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", int),
+            *switch("MODE", {1: V("A", int), "TEXT": V("B", int)}),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    section = schema.read_from_string("ENERGY MODE=TEXT B=7", allow_dangerous=True)["ENERGY"]
+    assert section["MODE"].is_dangerous() and section["MODE"]() == "TEXT"
+    assert section["B"].is_allowed() and section["B"]() == 7
 
 
 def test_switch_repeated_dict_default():
