@@ -939,6 +939,12 @@ def test_switch_named_section_presence(ordered):
         schema.read_from_string("OUTER MODE=1")
 
 
+def test_empty_unordered_definition():
+    schema = cd.InputParametersDefinition("EMPTY", [])
+    schema.custom_class = None
+    assert schema.parse("") == {}
+
+
 def test_switch_owned_selector_is_rejected():
     with pytest.raises(ValueError, match="Invalid Switch selector"):
         cd.InputParametersDefinition.definition_from_dict({

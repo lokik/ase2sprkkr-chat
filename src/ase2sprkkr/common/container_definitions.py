@@ -486,15 +486,17 @@ class ContainerDefinition(RealItemDefinition):
                         if previous is not member and (previous.structural_owner or member.structural_owner):
                             raise ValueError(f"Ambiguous unordered Switch name: {name}")
             it = grammars()
-            # store the first fixed "chain of sections"
-            first = self._first_section_has_to_be_first() and next(it)[1]
-            # the rest has any order
-            values = pp.MatchFirst([i for head, i in it])
+            # The first positional chain has a fixed position, if present.
+            first = next(it, (None, None))[1] if self._first_section_has_to_be_first() else None
+            alternatives = [grammar for _, grammar in it]
             if custom_value:
-                values |= custom_value
-            values = delimitedList(values, delimiter)
-            if first:
-                values = first + pp.Optional(delimiter + values)
+                alternatives.append(custom_value)
+            if alternatives:
+                values = delimitedList(pp.MatchFirst(alternatives), delimiter)
+                if first is not None:
+                    values = first + pp.Optional(delimiter + values)
+            else:
+                values = first if first is not None else pp.Empty()
 
         def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
@@ -592,7 +594,7 @@ class ContainerDefinition(RealItemDefinition):
 
     def _first_section_has_to_be_first(self):
         """Has/ve the first child(s) in an unordered sequence fixed position?"""
-        return not dict_first_item(self._members).is_independent_on_the_predecessor
+        return bool(self._members) and not dict_first_item(self._members).is_independent_on_the_predecessor
 
     def parse_file(self, file, return_value_only=True, allow_dangerous=False,
                    allow_incomplete=False):
