@@ -19,7 +19,7 @@ from threading import RLock
 from . import backward_compatibility  # NOQA
 import re
 
-from .options import Dummy
+from .options import Dummy, parsed_option_value
 from .decorators import cached_class_property, cached_property
 from .grammar import as_delimiter, Suppress, TokenConverter, GrammarPool
 from .parsing_results import Key, dict_from_parsed
@@ -580,8 +580,9 @@ class RealItemDefinition(BaseDefinition):
         # Preserve declared names for native grammar and schema copies.
         written = self.written_name
         if (written != self.name and self.container is not None
-                and any(other is not self and written.lower() in
-                        (name.lower() for name in other.all_names)
+                and any(other is not self
+                        and (self._structural_owner is not None or other._structural_owner is not None)
+                        and written.lower() in (name.lower() for name in other.all_names)
                         for other in self.container.members())):
             return tuple(name for name in self.all_names if name != written)
         return tuple(self.all_names)
@@ -1023,7 +1024,7 @@ class Switch(ControlDefinition):
     def append_grammar(self, parts, occurrence, allow_incomplete):
         # Compile each real definition once in the surrounding position context.
         members = {name: occurrence(self.container[name])
-                   for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values()))}
+                   for name in self.member_names()}
         if all(grammar is None for grammar in members.values()):
             return
 
@@ -1044,7 +1045,7 @@ class Switch(ControlDefinition):
             explicit = bool(pairs)
             if explicit:
                 parsed = dict_from_parsed(pairs)
-                value = parsed.get(self.item, parsed.checks.get(self.item))
+                value = parsed_option_value(selector, parsed.get(self.item, parsed.checks.get(self.item)))
             elif selector.is_generated:
                 selected = None
                 return
@@ -1081,13 +1082,17 @@ class Switch(ControlDefinition):
                 f"Unknown variant of {self.name}: {value!r}", path=selector._get_path()
             )
 
+    def member_names(self):
+        return dict.fromkeys(itertools.chain.from_iterable(self.values.values()))
+
     def bind_members(self, container):
         if self.container is not None and self.container is not container:
             raise ValueError(f"Switch {self.name} is already owned by another schema")
-        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            member = container[name]
+        members = [container[name] for name in self.member_names()]
+        for member in members:
             if not member.create_object or member._structural_owner not in (None, self):
-                raise ValueError(f"Conflicting structural owner of {name}")
+                raise ValueError(f"Conflicting structural owner of {member.name}")
+        for member in members:
             member._structural_owner = self
 
     def added_to_container(self, container):

@@ -964,11 +964,29 @@ def test_switch_named_section_presence(ordered):
         schema.read_from_string("OUTER MODE=2 INNER X=7")
 
 
+@pytest.mark.parametrize("kind,raw,first,selected,dangerous", [
+    (int, "TEXT", 1, "TEXT", True),
+    (gt.Keyword("ONE", "TWO", aliases={"ALIAS": "TWO"}), "ALIAS", "ONE", "TWO", False),
+])
+def test_switch_converted_selector(kind, raw, first, selected, dangerous):
+    schema = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("MODE", kind),
+            *switch("MODE", {first: V("A", int), selected: V("B", int)}),
+        ],
+    })
+    schema.custom_class = schema["ENERGY"].custom_class = None
+    schema["ENERGY"].force_order = True
+    section = schema.read_from_string(f"ENERGY MODE={raw} B=7", allow_dangerous=dangerous)["ENERGY"]
+    assert section["MODE"].is_dangerous() == dangerous and section["MODE"]() == selected
+    assert section["B"].is_allowed() and section["B"]() == 7
+
+
 def test_switch_repeated_selector():
     schema = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
             V("MODE", int, is_repeated="REPEATED"),
-            *switch("MODE", {3: V("A", int), 5: V("B", int)}, sum),
+            *switch("MODE", {3: V("A", int), 5: V("B", int)}, lambda value: int(value.sum())),
         ],
     })
     schema.custom_class = schema["ENERGY"].custom_class = None

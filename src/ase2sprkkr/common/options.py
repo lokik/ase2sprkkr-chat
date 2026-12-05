@@ -22,6 +22,51 @@ from .warnings import (
 )
 
 
+def _pack_option_value(definition, value, pack):
+    """Pack a whole value of the canonical input shape, retaining all diagnostics."""
+    if value is None:
+        return None
+    if definition.is_repeated.is_dict:
+        converted = {}
+        rejected = False
+        for key, item in value.items():
+            try:
+                converted[key] = pack(item)
+            except _DiscardInvalidValue:
+                rejected = True
+        if rejected:
+            raise _DiscardInvalidValue
+        return converted
+    if definition.is_repeated:
+        items = [pack(item) for item in value]
+        if isinstance(value, np.ndarray) or definition.type.array_access or len(items) > 1:
+            return np.asarray(items)
+        return items
+    return pack(value)
+
+
+def _unpack_option_value(definition, value):
+    """Unpack dangerous values using the runtime option's storage conventions."""
+    if isinstance(value, DangerousValue):
+        value = value()
+    if definition.is_repeated:
+        if definition.is_repeated.is_dict and isinstance(value, dict):
+            value = {k: v() if isinstance(v, DangerousValue) else v for k, v in value.items()}
+        elif isinstance(value, list):
+            value = [v() if isinstance(v, DangerousValue) else v for v in value]
+    return value
+
+
+def parsed_option_value(definition, value):
+    """Project an already parsed value to the runtime representation without staging it."""
+    if value is not None and not definition.is_generated:
+        def pack(item):
+            return item if isinstance(item, DangerousValue) else definition.type.convert(item)
+
+        value = _pack_option_value(definition, value, pack)
+    return _unpack_option_value(definition, value)
+
+
 class _OptionState(Enum):
     MISSING = 0
 
@@ -300,50 +345,25 @@ class Option(BaseOption):
             return self._pack_proposed_value(item, policy)
 
         try:
-            if value is None:
-                converted = None
-            elif definition.is_repeated.is_dict:
-                if isinstance(value, Mapping):
-                    converted = {}
-                    rejected = False
-                    for item_key, item in value.items():
-                        try:
-                            converted[item_key] = pack(item)
-                        except _DiscardInvalidValue:
-                            rejected = True
-                    if rejected:
-                        raise _DiscardInvalidValue
-                else:
-                    current = self(unpack=False, all_values=True)
-                    converted = dict(current) if isinstance(current, dict) else {}
-                    try:
-                        converted["def"] = pack(value)
-                    except (TypeError, ValueError):
-                        converted.update(
-                            (index, pack(item))
-                            for index, item in enumerate(value, 1)
-                        )
-            elif definition.is_repeated:
-                if isinstance(value, Mapping):
-                      raise ValueError('Mapping not allowed in Array-like repeated options')
-                if isinstance(value, (str, bytes)):
-                    value = (value,)
-                else:
-                    try:
-                        iter(value)
-                    except TypeError:
-                        value = (value,)
-                converted_items = [pack(item) for item in value]
-                if (
-                    isinstance(value, np.ndarray)
-                    or definition.type.array_access
-                    or len(converted_items) > 1
-                ):
-                    converted = np.asarray(converted_items)
-                else:
-                    converted = converted_items
+            if value is not None and definition.is_repeated.is_dict and not isinstance(value, Mapping):
+                current = self(unpack=False, all_values=True)
+                converted = dict(current) if isinstance(current, dict) else {}
+                try:
+                    converted["def"] = pack(value)
+                except (TypeError, ValueError):
+                    converted.update((index, pack(item)) for index, item in enumerate(value, 1))
             else:
-                converted = pack(value)
+                if value is not None and definition.is_repeated and not definition.is_repeated.is_dict:
+                    if isinstance(value, Mapping):
+                        raise ValueError('Mapping not allowed in Array-like repeated options')
+                    if isinstance(value, (str, bytes)):
+                        value = (value,)
+                    else:
+                        try:
+                            iter(value)
+                        except TypeError:
+                            value = (value,)
+                converted = _pack_option_value(definition, value, pack)
         except _DiscardInvalidValue:
             transaction._finish_stage()
             return False
@@ -497,16 +517,8 @@ class Option(BaseOption):
         return self._unpack_value(out)
 
     def _unpack_value(self, value):
-        """Unpack potentionally dangerous values."""
-        if isinstance(value, DangerousValue):
-            value = value()
-        r = self._definition.is_repeated
-        if r:
-            if r.is_dict and isinstance(value, dict):
-                value = {i: v() if isinstance(v, DangerousValue) else v for i, v in value.items()}
-            elif isinstance(value, list):
-                value = [v() if isinstance(v, DangerousValue) else v for v in value]
-        return value
+        """Unpack potentially dangerous values."""
+        return _unpack_option_value(self._definition, value)
 
     def _pack_value(self, value):
         """Validate the value, if it's to be."""
