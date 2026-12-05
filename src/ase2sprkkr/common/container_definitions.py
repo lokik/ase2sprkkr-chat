@@ -684,10 +684,10 @@ class ContainerDefinition(RealItemDefinition):
             return
 
         if self.is_expert:
-            if not value.is_changed(effective=True):
+            if not value.is_changed(structural=True):
                 return False
         else:
-            if not value.has_any_value(effective=True):
+            if not value.has_any_value(structural=True):
                 return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar

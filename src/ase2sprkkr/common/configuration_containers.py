@@ -65,25 +65,25 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def _any_member(self, method, effective):
+    def _any_member(self, method, structural):
         for item in self.values():
-            if effective and not item.is_allowed():
+            if structural and not item.is_structurally_allowed():
                 continue
             check = getattr(item, method)
-            if effective and isinstance(item, BaseConfigurationContainer):
-                if check(effective=True):
+            if structural and isinstance(item, BaseConfigurationContainer):
+                if check(structural=True):
                     return True
             elif check():
                 return True
         return False
 
-    def has_any_value(self, *, effective=False) -> bool:
-        """Whether any member has a value, optionally only available members."""
-        return self._any_member("has_any_value", effective)
+    def has_any_value(self, *, structural=False) -> bool:
+        """Whether any member has a value, optionally within the active structure."""
+        return self._any_member("has_any_value", structural)
 
-    def is_changed(self, *, effective=False):
-        """Whether any member has changed, optionally only available members."""
-        return self._any_member("is_changed", effective)
+    def is_changed(self, *, structural=False):
+        """Whether any member has changed, optionally within the active structure."""
+        return self._any_member("is_changed", structural)
 
     def get_members(
         self,
@@ -721,7 +721,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
-        if not explicit and not self.is_allowed():
+        if not explicit and not self.is_structurally_allowed():
             return None
         out = {}
         for i in self._values():

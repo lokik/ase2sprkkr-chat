@@ -887,7 +887,7 @@ def test_switch_inactive_state_does_not_trigger_expert_section():
     section = configuration["ENERGY"]
     section["B"].set(10)
     assert section.is_changed()
-    assert not section.is_changed(effective=True)
+    assert not section.is_changed(structural=True)
     assert "ENERGY" not in configuration.to_string()
     section.MODE = 2
     assert "B=10" in configuration.to_string()

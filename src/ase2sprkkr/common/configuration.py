@@ -60,13 +60,15 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def is_structurally_allowed(self):
+        owner = self._definition._structural_owner
+        return owner is None or owner.member_allowed(self)
+
     def is_allowed(self):
         """Return the local condition result for this runtime occurrence."""
-        definition = self._definition
-        owner = definition._structural_owner
-        if owner is not None and not owner.member_allowed(self):
+        if not self.is_structurally_allowed():
             return False
-        condition = definition.condition
+        condition = self._definition.condition
         if not condition:
             return True
         return condition(self)
