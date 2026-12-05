@@ -61,11 +61,8 @@ class Configuration:
       """
 
     def is_allowed(self):
-        """Return the local condition result for this runtime occurrence."""
-        condition = self._definition.condition
-        if not condition:
-            return True
-        return condition(self)
+        """Return the semantic availability of this configuration member."""
+        return self._definition.is_allowed(self)
 
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.
