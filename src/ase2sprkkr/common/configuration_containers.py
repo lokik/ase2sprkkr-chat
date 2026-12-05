@@ -659,7 +659,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 f"Can not add custom members to a configuration class "
                 f"{self._definition}"
             )
-        if name in self._members:
+        if (name in self._members or any(native.lower() == name.lower()
+                for native in self._definition.all_member_names())):
             raise TypeError(
                 f"Section member {name} is already in the section "
                 f"{self._definition}"

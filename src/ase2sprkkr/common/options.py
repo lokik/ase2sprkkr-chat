@@ -73,14 +73,6 @@ class Dummy(BaseOption):
         return f"<DUMMY {self._definition.name}>"
 
 
-class DummyStub(Dummy):
-    def _as_dict(self, get, *, explicit=False):
-        # Explicit state is exported by the real option, not its aliases.
-        if explicit or not self.is_allowed():
-            return None
-        return get(self._container[self._definition.item])
-
-
 class Option(BaseOption):
     """Class for one option (a configuration value) of SPRKKR - either to
     be used as a part of InputParameters or Potential configuration.
@@ -690,7 +682,7 @@ class Option(BaseOption):
                     raise pp.ParseException(message)
                 # The grammar already reported unconditional omissions.
                 # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
+                if (d.condition is not None or d._structural_owner is not None or callable(d.is_optional)) and not reading_preset():
                     DataValidityError.warn(message)
         if not self.is_allowed():
             return

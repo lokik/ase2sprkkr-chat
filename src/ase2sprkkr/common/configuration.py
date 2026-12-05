@@ -62,7 +62,11 @@ class Configuration:
 
     def is_allowed(self):
         """Return the local condition result for this runtime occurrence."""
-        condition = self._definition.condition
+        definition = self._definition
+        owner = definition._structural_owner
+        if owner is not None and not owner.member_allowed(self):
+            return False
+        condition = definition.condition
         if not condition:
             return True
         return condition(self)

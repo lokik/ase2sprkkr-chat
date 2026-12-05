@@ -304,7 +304,10 @@ def create_definition():
 
     def mode(section: object, _key: object = None) -> str:
         """Detect native mode by record width (not by the number of energies)."""
-        columns = section["RAW_DATA"]().shape[1]
+        data = section["RAW_DATA"]()
+        if data is None:
+            return None
+        columns = data.shape[1]
         for mode_name, names in SPC_COLUMNS.items():
             if len(names) == columns:
                 return mode_name

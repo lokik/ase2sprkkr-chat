@@ -11,7 +11,7 @@ from .parsing_results import dict_from_parsed
 import pyparsing as pp
 from typing import Iterable, Mapping, Optional, Union
 
-from .warnings import DataValidityError
+from .warnings import DataValidityError, ValidationResult
 from .native_preset_io import reading_preset
 import re
 import inspect
@@ -50,6 +50,8 @@ class ContainerDefinition(RealItemDefinition):
         """auxiliary method that creates dictionary from the arguments"""
         items = items or {}
         for value in args:
+            if value.name in items:
+                raise ValueError(f"Duplicate definition {value.name}")
             items[value.name] = value
         return items
 
@@ -119,6 +121,8 @@ class ContainerDefinition(RealItemDefinition):
 
         if not isinstance(members, dict):
             members = self._dict_from_named_values(members)
+        elif any(name != member.name for name, member in members.items()):
+            raise ValueError("Definition keys must match internal identities")
 
         if self.value_name_format:
             for i in members.values():
@@ -271,13 +275,36 @@ class ContainerDefinition(RealItemDefinition):
     def members(self):
         return self._members.values()
 
+    def structural_members(self):
+        return (member for member in self._members.values() if member._structural_owner is None)
+
+    def _structural_values(self, container):
+        for member in self.structural_members():
+            yield from member.structural_values(container)
+        # Custom runtime members are not part of the static definition registry.
+        yield from (member for member in container if member.name not in self._members)
+
+    def run_validators(self, item, why):
+        super().run_validators(item, why)
+        for member in self.structural_members():
+            ValidationResult.emit(member.validate_structure(item, why))
+
     def names(self):
         return self._members.keys()
 
     def __getitem__(self, key):
         return self._members[key]
 
+    def _check_structural_edit(self, name):
+        for member in self._members.values():
+            dependencies = member.structural_dependencies
+            if dependencies and (name == member.name or name in dependencies):
+                raise ValueError(f"Cannot change structural member {name} in place")
+
     def __setitem__(self, key, value):
+        self._check_structural_edit(key)
+        if value.structural_dependencies or value._structural_owner is not None:
+            raise ValueError("Declare structural members together when building a schema")
         self._members[key] = value
 
     def __contains__(self, key):
@@ -299,6 +326,7 @@ class ContainerDefinition(RealItemDefinition):
         return self._members[name]
 
     def remove(self, name):
+        self._check_structural_edit(name)
         del self._members[name]
         return self
 
@@ -316,8 +344,16 @@ class ContainerDefinition(RealItemDefinition):
         """Get the args to copy the container."""
         members = dict(self._members)
         for i in remove:
+            self._check_structural_edit(i)
             del members[i]
         added = self._dict_from_named_values(add)
+        for name in added:
+            self._check_structural_edit(name)
+        # Copying a gathered output group requires remapping its own references.
+        # Such copies were not supported by the old Switch either.
+        if any(member._structural_owner is not None and member.output_definition is not member
+               for member in members.values()):
+            raise NotImplementedError("Copying switch members with a custom output definition")
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
         members = {
@@ -340,6 +376,7 @@ class ContainerDefinition(RealItemDefinition):
         new_member: BaseDefinition
           The newly created member
         """
+        self._check_structural_edit(name)
         out = self._members[name].copy(**kwargs)
         self._members[name] = out
         return out
@@ -354,23 +391,40 @@ class ContainerDefinition(RealItemDefinition):
         delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
+        def member_grammar(i):
+            g = i._grammar and i._grammar(
+                allow_dangerous, allow_incomplete=allow_incomplete
+            )
+            if not g:
+                return None
+            if i.is_repeated and i.repeated_with_name:
+                g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
+                if not self.force_order:
+                    upper_bound = i.repeated_count.parsed_upper_bound()
+                    if upper_bound is not None:
+                        repeated_limits[i.name] = upper_bound
+            return g
+
         def repeated_grammars():
-            """If the item can be repeated, do it here - we don't know, whether there is a fixed order in any way
-            (e.g. the item is followed by the items without name in grammar)
-            """
+            # Unordered input recognizes actual definitions, not branch occurrences.
             for i in self._members.values():
-                g = i._grammar and i._grammar(
-                    allow_dangerous, allow_incomplete=allow_incomplete
-                )
-                if not g:
+                g = member_grammar(i)
+                if g is not None:
+                    yield i, g
+
+        if not self.force_order and any(i._structural_owner is not None for i in self):
+            names = {}
+            for member in self:
+                if not member.has_grammar():
                     continue
-                if i.is_repeated and i.repeated_with_name:
-                    g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
-                    if not self.force_order:
-                        upper_bound = i.repeated_count.parsed_upper_bound()
-                        if upper_bound is not None:
-                            repeated_limits[i.name] = upper_bound
-                yield i, g
+                if (member._structural_owner is not None
+                        and not member.is_independent_on_the_predecessor):
+                    raise ValueError(f"Unordered switch member {member.name} must be named")
+                for name in member.all_names_in_grammar():
+                    old = names.setdefault(name.lower(), member)
+                    if old is not member and (old._structural_owner is not None
+                                               or member._structural_owner is not None):
+                        raise ValueError(f"Ambiguous unordered switch member {name}")
 
         def grammars():
             """This function iterates over the items of the container, joining all the without name_in_grammar with the previous ones."""
@@ -383,8 +437,6 @@ class ContainerDefinition(RealItemDefinition):
                     head_item, grammar_chain = item, grammar
                 else:
                     add = delimiter + grammar
-                    if item.condition and self.force_order:
-                        add = item.condition.prepare_grammar(item, add)
                     # Conditional optionality is checked on the runtime tree.
                     if allow_incomplete or item.is_optional:
                         add = pp.Optional(add)
@@ -393,9 +445,12 @@ class ContainerDefinition(RealItemDefinition):
 
         if self.force_order:
             init = pp.Empty().set_name("<INIT>")
+            resets = []
 
             def set_loc(_s, loc, toks):
                 init.location = loc
+                for reset in resets:
+                    reset()
 
             init.set_parse_action(set_loc)
 
@@ -409,21 +464,24 @@ class ContainerDefinition(RealItemDefinition):
             inter_cvs = (first | after).set_name("<?DELIM>")
             inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
 
-            def sequence():
-                for head, g in repeated_grammars():
-                    if head.is_independent_on_the_predecessor:
-                        delim = inter_cvs
-                    else:
-                        delim = inter
-                    g = delim + g
-                    if head.condition:
-                        g = head.condition.prepare_grammar(head, g)
-                    # A callback cannot be resolved during grammar construction.
-                    if allow_incomplete or head.is_optional:
-                        g = pp.Optional(g)
-                    yield g
+            def occurrence(head):
+                grammar = member_grammar(head)
+                if grammar is None:
+                    return None
+                if head.condition is not None and not head.is_independent_on_the_predecessor:
+                    raise ValueError(f"Conditional positional member {head.name} needs a structural variant")
+                delim = inter_cvs if head.is_independent_on_the_predecessor else inter
+                grammar = delim + grammar
+                # A semantic condition and callable optionality are checked
+                # after staging the complete runtime configuration.
+                if allow_incomplete or head.is_optional or head.condition is not None:
+                    grammar = pp.Optional(grammar)
+                return grammar
 
-            values = pp.And([i for i in sequence()])
+            values = pp.And([
+                grammar for member in self.structural_members()
+                if (grammar := member.ordered_grammar(occurrence, resets, allow_incomplete)) is not None
+            ])
 
             if custom_value:
                 if not self._first_section_has_to_be_first():
@@ -462,6 +520,7 @@ class ContainerDefinition(RealItemDefinition):
                         member.is_stored
                         and not member.is_optional
                         and member.condition is None
+                        and member._structural_owner is None
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
@@ -661,12 +720,12 @@ class ContainerDefinition(RealItemDefinition):
             file.write(str(self.delimiter))
 
         if self.write_last_delimiter:
-            for o in value:
+            for o in self._structural_values(value):
                 if o._save_to_file(file, always):
                     file.write(str(self.delimiter))
         else:
             delimiter = ""
-            for o in value:
+            for o in self._structural_values(value):
                 if o._save_to_file(file, always, delimiter=delimiter):
                     delimiter = self.delimiter
 

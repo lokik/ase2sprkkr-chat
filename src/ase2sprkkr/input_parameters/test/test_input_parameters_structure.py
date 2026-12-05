@@ -660,8 +660,7 @@ def test_switch():
             *switch("A", {
                 1: [V("B", 2, is_optional=True), V("D", 3, is_optional=True),
                     V("C", 1, is_optional=True)],
-                2: [V("C", 3, is_optional=True), V("E", 1, is_optional=True),
-                    V("B", 2, is_optional=True)],
+                2: ["C", V("E", 1, is_optional=True), "B"],
                 3: V("F", 4, is_optional=True),
             }),
         ],
@@ -713,10 +712,8 @@ def test_switch():
         section = definition.read_from_string("ENERGY " + source)["ENERGY"]
         assert section.to_dict() == expected
         assert section.to_dict(only_changed="explicit") == expected
-        stub = next(item for item in section.values()
-                    if item._definition.real_name == "B" and item is not section["B"])
-        assert section["B"].is_allowed() is (expected["A"] == 1)
-        assert stub.is_allowed() is (expected["A"] == 2)
+        assert sum(item.name == "B" for item in section.values()) == 1
+        assert section["B"].is_allowed() is (expected["A"] in (1, 2))
         assert section.to_string() == "ENERGY\n" + "".join(
             f"\t{name}={value}\n" for name, value in expected.items())
 
@@ -745,13 +742,13 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
     definition.custom_class = None
     definition["ENERGY"].custom_class = None
     definition["ENERGY"].force_order = True
-    definition.create_object()  # install the switch hook first
+    definition.create_object()
 
     barrier = Barrier(2)
     seen = local()
 
     def overlap(grammar):
-        def wait_once(tokens):
+        def wait_once(_s, _loc, tokens):
             if not getattr(seen, "waited", False):
                 seen.waited = True
                 barrier.wait(timeout=5)
@@ -766,3 +763,77 @@ def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomp
         )
         assert first.result(timeout=15).to_dict() == {"ENERGY": {"A": 1, "B": 10}}
         assert second.result(timeout=15).to_dict() == {"ENERGY": {"A": 2, "C": 20}}
+
+
+def test_composite_switch_native_names_and_schema_copy():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("A_text", str, written_name="A"),
+            2: V("A_int", int, written_name="A"),
+            3: [],
+        })],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    copy = definition.copy()
+    copy.custom_class = None
+    copy["ENERGY"].custom_class = None
+    for schema in (definition, copy):
+        section = schema.read_from_string("ENERGY MODE=1 A=hello")["ENERGY"]
+        text = section["A_text"]
+        assert text() == "hello"
+        assert not section["A_int"].is_allowed()
+        with pytest.raises(KeyError):
+            section.get_member("A", unknown=None)
+        section.MODE = 2
+        section.A_int = 42
+        assert section.to_dict(only_changed="explicit") == {
+            "MODE": 2, "A_text": "hello", "A_int": 42,
+        }
+        assert "A=42" in section.to_string()
+        section.MODE = 1
+        assert section["A_text"] is text and text() == "hello"
+        section.MODE = 3
+        assert not text.is_allowed()
+        assert "A=" not in section.to_string()
+        assert_not_valid("ENERGY MODE=4", schema.grammar())
+
+
+@pytest.mark.parametrize("ordered", (True, False))
+def test_switch_combines_semantic_condition_and_structure(ordered):
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *switch("MODE", {
+            1: V("B", int, is_optional=False,
+                 condition=lambda item: True if item._container["MODE"]() == 1
+                 else NotAllowed("not in mode 2")),
+            2: ["B"],
+            3: [],
+        })],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = ordered
+    source = "ENERGY MODE=1 B=8" if ordered else "ENERGY B=8 MODE=1"
+    section = definition.read_from_string(source)["ENERGY"]
+    value = section["B"]
+    assert value() == 8 and value.is_allowed()
+    section.MODE = 2
+    assert isinstance(value.is_allowed(), NotAllowed)
+    assert value() == 8 and "B=" not in section.to_string()
+    assert definition.read_from_string("ENERGY MODE=2")["ENERGY"]["B"].is_allowed().msg
+    section.MODE = 3
+    assert value.is_allowed() is False
+    section.MODE = 1
+    assert section["B"] is value and value() == 8
+
+
+@pytest.mark.parametrize("branches", (
+    {1: ["unknown"]},
+    {1: [V("A", int), "A"]},
+    {1: V("A", int), 2: V("A", int)},
+    {"one": "two", "two": "one"},
+))
+def test_invalid_switch_declarations(branches):
+    with pytest.raises(ValueError):
+        switch("MODE", branches)
