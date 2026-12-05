@@ -39,8 +39,8 @@ def _has_table_rows(root, section_name):
     return data is not None and len(data) > 0
 
 
-def _write_electronic(container):
-    return container._get_root_container().SCF_INFO.SCFSTATUS() != "START"
+def _write_electronic(section):
+    return section._container._get_root_container().SCF_INFO.SCFSTATUS() != "START"
 
 
 class ClusterLatticeSection(PotentialSection):
@@ -237,7 +237,7 @@ def _definition():
         cls=ASEArraySectionDefinition, array_name="sprkkr_forces",
         has_hidden_members=True,
         is_optional=True,
-        write_condition=lambda root: _has_table_rows(root, "FORCES"),
+        write_condition=lambda section: _has_table_rows(section._container, "FORCES"),
     )
     section("OCCUPATION", cls=OccupationSectionDefinition, cluster=True)
     # CLUPOTWR prints GLOBAL indices (NQHOST + IQCLU), not 1..NQCLU.
@@ -268,7 +268,7 @@ def _definition():
         cluster=True,
         is_optional=True,
         mandatory=False,
-        write_condition=lambda root: _write_electronic(root) and _has_table_rows(root, "MESH_INFORMATION"),
+        write_condition=lambda section: _write_electronic(section) and _has_table_rows(section._container, "MESH_INFORMATION"),
     )
 
     # TYPES are locally numbered ITCLU = 1..NTCLU, while TYPE entries in

@@ -136,9 +136,9 @@ def test_write_condition():
     assert parameters.to_string() == "ENERGY\n\tE=1\n"
     definition["ENERGY"]["E"].write_condition = lambda option: False
     assert parameters.to_string() == "ENERGY\n"
-    definition["ENERGY"].write_condition = lambda section: True
+    definition["ENERGY"].write_condition = lambda section: section is parameters["ENERGY"]
     assert parameters.to_string() == "ENERGY\n"
-    definition["ENERGY"].write_condition = lambda section: False
+    definition["ENERGY"].write_condition = lambda section: section is not parameters["ENERGY"]
     assert parameters.to_string() == ""
 
 
