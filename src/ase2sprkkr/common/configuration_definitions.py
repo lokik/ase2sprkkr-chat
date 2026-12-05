@@ -571,6 +571,7 @@ class RealItemDefinition(BaseDefinition):
         """
         self.repeated_count.apply_hooks(container)
         super().added_to_container(container)
+        self.__dict__.pop("lower_case_names", None)
 
     @property
     def runtime_names(self):
@@ -991,7 +992,9 @@ class Switch(ControlDefinition):
         return (self.item, *dict.fromkeys(itertools.chain.from_iterable(self.values.values())))
 
     def copy(self, **kwargs):
-        return type(self)(self.item, self.values, self.fn, self.name, **kwargs)
+        arguments = dict(item=self.item, branches=self.values, condition=self.fn, name=self.name)
+        arguments.update(kwargs)
+        return type(self)(**arguments)
 
     def select_branch(self, value):
         """Apply the selector transformation once; None is not an empty branch."""
@@ -1089,14 +1092,19 @@ class Switch(ControlDefinition):
         selector = container[self.item]
         if selector._structural_owner is not None or not selector.is_option or not selector.create_object:
             raise ValueError(f"Invalid selector {self.item}")
-        for name in dict.fromkeys(itertools.chain.from_iterable(self.values.values())):
-            member = container[name]
+        members = [container[name] for name in dict.fromkeys(
+            itertools.chain.from_iterable(self.values.values())
+        )]
+        for member in members:
             if (not member.create_object
                     or member._structural_owner not in (None, self)
                     or member.container not in (None, container)):
-                raise ValueError(f"Conflicting structural ownership of {name}")
+                raise ValueError(f"Conflicting structural ownership of {member.name}")
+        for member in members:
             member._structural_owner = self
-        if self.item_hook not in selector.grammar_hooks:
+        if (any(member.has_grammar() and member.output_definition.has_grammar()
+                for member in members)
+                and self.item_hook not in selector.grammar_hooks):
             selector.add_grammar_hook(self.item_hook)
 
     @property

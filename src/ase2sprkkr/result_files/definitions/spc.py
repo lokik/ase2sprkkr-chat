@@ -302,7 +302,7 @@ def create_definition():
     def determinant(data: np.ndarray, section: object) -> np.ndarray:
         return ii(7 if section["MODE"]() == "energy" else 6)(data, section)
 
-    def mode(section: object, _key: object = None) -> str:
+    def mode(section: object, _key: object = None) -> Optional[str]:
         """Detect native mode by record width (not by the number of energies)."""
         data = section["RAW_DATA"]()
         if data is None:

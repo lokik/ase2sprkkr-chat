@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, if_defined, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.options import DangerousValue
@@ -837,3 +837,40 @@ def test_switch_combines_semantic_condition_and_structure(ordered):
 def test_invalid_switch_declarations(branches):
     with pytest.raises(ValueError):
         switch("MODE", branches)
+
+
+def test_switch_absent_selector_and_forward_alias():
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", int), *if_defined(
+            "MODE", V("A", int, is_optional=False), V("B", int, is_optional=False)
+        )],
+    })
+    definition.custom_class = None
+    definition["ENERGY"].custom_class = None
+    definition["ENERGY"].force_order = True
+    section = definition.read_from_string("ENERGY B=7")["ENERGY"]
+    assert section["B"]() == 7 and section["B"].is_allowed()
+    section = definition.read_from_string("ENERGY MODE=0 A=9")["ENERGY"]
+    assert section["A"]() == 9 and not section["B"].is_allowed()
+    # Parsing the first layout again must not inherit the previous selector.
+    assert definition.read_from_string("ENERGY B=8")["ENERGY"]["B"]() == 8
+
+    alias_definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [V("MODE", str), *switch("MODE", {
+            "first": "second", "second": ["A"], "third": V("A", int),
+        })],
+    })
+    alias_definition.custom_class = None
+    alias_definition["ENERGY"].custom_class = None
+    alias_definition["ENERGY"].force_order = True
+    for mode in ("first", "second", "third"):
+        section = alias_definition.read_from_string(f"ENERGY MODE={mode} A=4")["ENERGY"]
+        assert section["A"].is_allowed() and section["A"]() == 4
+
+
+def test_switch_cannot_leave_orphaned_structural_members():
+    _, member = switch("MODE", {1: V("A", int)})
+    with pytest.raises(ValueError, match="Missing structural owner"):
+        cd.InputParametersDefinition.definition_from_dict({
+            "ENERGY": [V("MODE", int), member],
+        })
