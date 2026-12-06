@@ -365,4 +365,4 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         if not values:
             return np.empty((0,))
         type = next(iter(values))[name]._definition.type
-        return type.array_from_values(item[name]() for item in values)
+        return np.fromiter((item[name]() for item in values), dtype=type.numpy_dtype(), count=len(values))

@@ -1,4 +1,7 @@
+import numpy as np
 import pytest
+
+from ...common import grammar_types as gt
 
 from ...common.repetition import Repeated
 from ...input_parameters import input_parameters_definitions as cd
@@ -21,7 +24,10 @@ class TestRepeatedCountParsing:
         (Repeated.DICT_SECTION, (2, 4, 6)),
     ])
     def test_copy_retains_empty_occurrences(self, repeated, keys):
-        definition = IP([S("ITEM", members=[V("VAL", int, 42)], is_repeated=repeated)])
+        definition = IP([S("ITEM", members=[
+            V("VAL", int, 42), V("VECTOR", gt.Array(int, length=2), [1, 2]),
+            V("OPTIONAL", float, is_optional=True),
+        ], is_repeated=repeated)])
         source = definition.create_object()
         if repeated == Repeated.LIST_SECTION:
             assert 0 not in source.ITEM
@@ -37,6 +43,11 @@ class TestRepeatedCountParsing:
             source.ITEM.add(key)
         indices = range(len(keys)) if keys[0] is None else keys
         source.ITEM[indices[1]].VAL = 10
+        source.ITEM[indices[1]].VECTOR = [3, 4]
+        source.ITEM[indices[1]].OPTIONAL = 1.5
+        np.testing.assert_equal(source.ITEM.values_of("VAL"), [2, 10, 42])
+        np.testing.assert_equal(source.ITEM.values_of("VECTOR"), [[1, 2], [3, 4], [1, 2]])
+        np.testing.assert_equal(source.ITEM.values_of("OPTIONAL"), [np.nan, 1.5, np.nan])
 
         copied = source.copy()
         assert list(copied.ITEM) == list(indices)
