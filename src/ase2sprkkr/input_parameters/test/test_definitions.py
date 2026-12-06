@@ -9,6 +9,7 @@ import pytest
 from ..task_file import TaskFile
 
 from ...common.grammar_types import Keyword
+from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
 from ..task_definition import TaskDefinition
@@ -371,6 +372,12 @@ class TestDefinitions:
             _check_empty_adsi_roundtrip(ip)
 
     def test_bsf_mode_is_selected_by_ne(self):
+        unspecified = InputParameters.definition("BSF").create_object()
+        assert unspecified.requested_task_name is None
+        with catch_warnings_of(DataValidityWarning) as found:
+            unspecified.ENERGY.NE = 2
+        assert not found and unspecified.task_name == "BSFEK"
+
         bsfkk = InputParameters.create("BSFKK")
 
         assert bsfkk.name == "bsf"
@@ -383,10 +390,13 @@ class TestDefinitions:
         assert bsfkk.ENERGY["BSF_MODE"]() == "EK"
         assert bsfkk.requested_task_name == "BSFKK"
 
-        # Warn only when crossing away from the requested mode, not on
-        # subsequent edits, validation, or a return to the requested mode.
+        # Warn on NE edits selecting the other mode, not unrelated changes.
+        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-EK") as found:
+            with ConfigurationTransaction(bsfkk):
+                bsfkk.ENERGY.NE = 3
+                bsfkk.ENERGY.NE = 4
+        assert len(found) == 1
         with catch_warnings_of(DataValidityWarning) as found:
-            bsfkk.ENERGY.NE = 3
             bsfkk.CONTROL.DATASET = "Fe"
             bsfkk.TASK.KPATH = 1
             bsfkk.validate("setup")
@@ -395,8 +405,7 @@ class TestDefinitions:
         assert not found
         assert bsfkk.task_name == "BSFKK"
 
-        # Clearing NE is implemented through stage(), too; it must not
-        # cause any duplicate mode-switch notification.
+        # Clearing NE restores the requested mode without a warning.
         with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-EK"):
             bsfkk.ENERGY.NE = 2
         with catch_warnings_of(DataValidityWarning) as found:
