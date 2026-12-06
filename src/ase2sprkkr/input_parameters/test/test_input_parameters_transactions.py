@@ -47,17 +47,15 @@ def test_transaction_converts_each_value_once():
     with ConfigurationTransaction(section.PAIR) as transaction:
         section.PAIR.stage(transaction, 10, key="second")
     assert section.PAIR() == (9, 11)
-    with pytest.raises(DataValidityError):
-        section.PAIR[1] = "invalid"
-    assert section.PAIR() == (9, 11)
     with ConfigurationTransaction.use(section.PAIR, retain_invalid="all", report_invalid="ignore") as transaction:
         assert not section.PAIR.stage(transaction, "invalid", key=1)
     assert section.PAIR() == (9, 11)
     section.PAIR[1:] = [4]
     assert section.PAIR() == (9, 5)
-    with pytest.raises(DataValidityError):
-        section.PAIR[:] = [1]
-    assert section.PAIR() == (9, 5)
+    for key, invalid in ((1, "invalid"), (slice(None), [1])):
+        with pytest.raises(DataValidityError):
+            section.PAIR[key] = invalid
+        assert section.PAIR() == (9, 5)
     section.SCALAR.set(7)
     assert section.SCALAR() == 8
     section.set(SCALAR=1, SPARSE={2: 8})
@@ -227,11 +225,10 @@ def test_rejected_generated_assignment_rolls_back_its_savepoint():
     with pytest.warns(DataValidityError) as issues:
         with ConfigurationTransaction.use(parameters, report_invalid="warn") as transaction:
             section.FIRST.stage(transaction, 2)
-            assert not section.GENERATED.stage(transaction, 3)
-            assert not section.GENERATED.stage(transaction, 4, key=0)
-            assert (section.FIRST(), section.SECOND()) == (2, 1)
-    assert len(issues) == 2
-    assert (section.FIRST(), section.SECOND()) == (2, 1)
+            for kwargs in ({}, {"key": 0}):
+                assert not section.GENERATED.stage(transaction, 3, **kwargs)
+                assert (section.FIRST(), section.SECOND()) == (2, 1)
+    assert len(issues) == 2 and (section.FIRST(), section.SECOND()) == (2, 1)
 
 
 def test_custom_member_validation_and_removal():
@@ -250,21 +247,15 @@ def test_custom_member_validation_and_removal():
         parameters.CONTROL.set({"EXTRA.CHILD": 1}, unknown="add")
     assert "EXTRA" not in parameters.CONTROL
 
-    # The same rule holds for unknown root paths.
-    with pytest.raises(KeyError, match="EXTRA.VALUE"):
-        parameters.get_member("EXTRA.VALUE")
-    assert list(parameters.get_members("EXTRA.VALUE")) == []
-    with pytest.raises(KeyError, match="dotted path"):
-        parameters.set("EXTRA.VALUE", 2, unknown="add")
-    assert "EXTRA" not in parameters
-
-    # A path beyond an existing option must not resolve or create a child.
-    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
-        parameters.get_member("CONTROL.KNOWN.CHILD")
-    assert list(parameters.get_members("CONTROL.KNOWN.CHILD")) == []
-    with pytest.raises(KeyError, match="CONTROL.KNOWN.CHILD"):
-        parameters.set("CONTROL.KNOWN.CHILD", 2, unknown="add")
-    assert parameters.CONTROL.KNOWN() == 1
+    # Neither a missing path nor a path beyond an option can be created.
+    for path, message in (("EXTRA.VALUE", "dotted path"),
+                          ("CONTROL.KNOWN.CHILD", "CONTROL.KNOWN.CHILD")):
+        with pytest.raises(KeyError, match=path):
+            parameters.get_member(path)
+        assert list(parameters.get_members(path)) == []
+        with pytest.raises(KeyError, match=message):
+            parameters.set(path, 2, unknown="add")
+    assert "EXTRA" not in parameters and parameters.CONTROL.KNOWN() == 1
 
     with pytest.raises(DataValidityError):
         parameters.CONTROL.set({"KNOWN": 2, "EXTRA": "not-an-integer"}, unknown="add")

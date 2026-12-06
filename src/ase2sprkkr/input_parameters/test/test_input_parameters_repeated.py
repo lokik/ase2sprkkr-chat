@@ -22,17 +22,9 @@ def compact(value):
 
 
 def test_set_values():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("GRID", gt.SetOf(int, length=1), fixed_value=3),
-                V("NE", gt.SetOf(int, min_length=1)),
-                V("Ime", float, 0.0),
-                V("ENERGY", float, 0.0),
-            ],
-            "SITES": [V("NL", 1)],
-        }
-    )
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("NE", gt.SetOf(int, min_length=1)), V("Ime", 0.0), V("ENERGY", 0.0),
+    ]})
     parameters = definition.create_object()
 
     parameters.set({"ENERGY.Ime": 5.0, "NE": 10, "ENERGY": 7.0})
@@ -40,32 +32,19 @@ def test_set_values():
     assert parameters.find("energy.ime") is parameters.ENERGY.Ime
     assert parameters.get_member("ENERGY") is parameters.ENERGY
     assert parameters.get_member("energy.ime") is parameters.ENERGY.Ime
-    assert parameters.get_member(
-        "ENERGY",
-        accept=lambda member: member._definition.accept_value(6.0),
-    ) is parameters.ENERGY.ENERGY
+    accept = lambda member: member._definition.accept_value(6.0)
+    assert parameters.get_member("ENERGY", accept=accept) is parameters.ENERGY.ENERGY
+    assert next(parameters.get_members("ENERGY", accept=accept)) is parameters.ENERGY.ENERGY
     with pytest.raises(KeyError, match="MISSING"):
         parameters.find("MISSING")
-    assert (
-        next(
-            parameters.get_members(
-                "ENERGY",
-                accept=lambda member: member._definition.accept_value(6.0),
-            )
-        )
-        is parameters.ENERGY.ENERGY
-    )
 
     assert parameters.ENERGY.Ime() == 5.0
     assert_equal(parameters.ENERGY.NE(), 10)
     assert parameters.ENERGY.ENERGY() == 7.0
 
-    parameters.set({"ENERGY.ENERGY": 4.0})
-    assert parameters.ENERGY.ENERGY() == 4.0
-    parameters.set("ENERGY.ENERGY", 5.0)
-    assert parameters.ENERGY.ENERGY() == 5.0
-    parameters.set("ENERGY", 6.0)
-    assert parameters.ENERGY.ENERGY() == 6.0
+    for name, value in (("ENERGY.ENERGY", 5.0), ("ENERGY", 6.0)):
+        parameters.set(name, value)
+        assert parameters.ENERGY.ENERGY() == value
 
     parameters.set("ENERGY.ENERGYY", 7.0, unknown="ignore")
     assert "ENERGYY" not in parameters.ENERGY
@@ -124,31 +103,29 @@ def test_repeated_collection_contract(mode, storage):
         for invalid in (None, 2**100):
             with pytest.raises(DataValidityError):
                 option.set([invalid])
-        assert_equal(option(), [5, 2])
-        vector_type = gt.Array(int, length=2, after_convert=lambda _, value: value.astype(np.uint64))
-        definition = cd.InputParametersDefinition.definition_from_dict(
-            {"ENERGY": [V("VECTOR", vector_type, default_value=[-1, 2], is_repeated=True)]})
-        with pytest.raises(ValueError, match="cannot be stored"):
-            definition.create_object().ENERGY.VECTOR()
+            assert_equal(option(), [5, 2])
 
-        vector_type = gt.Array(int, length=2, after_convert=lambda _, value:
-                               np.array([int(v) if v >= 0 else 2**100 for v in value], dtype=object))
-        definition = cd.InputParametersDefinition.definition_from_dict(
-            {"ENERGY": [V("VECTOR", gt.Array(vector_type))]})
-        option = definition.create_object().ENERGY.VECTOR
-        option.set([[1, 2]])
-        with pytest.raises(DataValidityError, match="cannot be stored"):
-            option[0] = [-1, 2]
-        assert_equal(option(), [[1, 2]])
 
-        with ConfigurationTransaction.use(option, retain_invalid="all", report_invalid="ignore") as transaction:
-            assert not option.stage(transaction, "invalid", key=0)
-            assert not option.stage(transaction, DangerousValue("invalid"), key=0)
-        assert_equal(option(), [[1, 2]])
-        option.set(DangerousValue("invalid"))
-        with pytest.raises(DataValidityError, match="whole option"):
-            option[0] = [1, 2]
-        assert option.is_dangerous() and option() == "invalid"
+def test_array_storage_boundaries():
+    vector = gt.Array(int, length=2, after_convert=lambda _, value:
+                      np.array([int(v) if v >= 0 else 2**100 for v in value], dtype=object))
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("REPEATED", vector, default_value=[-1, 2], is_repeated=True),
+        V("ARRAY", gt.Array(vector), default_value=[[1, 2]]),
+    ]}).create_object().ENERGY
+    with pytest.raises(ValueError, match="cannot be stored"):
+        section.REPEATED()
+    option = section.ARRAY
+    with pytest.raises(DataValidityError, match="cannot be stored"):
+        option[0] = [-1, 2]
+    with ConfigurationTransaction.use(option, retain_invalid="all", report_invalid="ignore") as transaction:
+        for invalid in ("invalid", DangerousValue("invalid")):
+            assert not option.stage(transaction, invalid, key=0)
+    assert_equal(option(), [[1, 2]])
+    option.set(DangerousValue("invalid"))
+    with pytest.raises(DataValidityError, match="whole option"):
+        option[0] = [1, 2]
+    assert option.is_dangerous() and option() == "invalid"
 
 
 def test_numbered_if():
@@ -273,8 +250,8 @@ def test_sparse_numbered():
     )
 
     parameters.ENERGY.Ime[[1, 4, 9]] = 0.3
-    assert_equal(parameters.ENERGY.Ime[1, 5, 9], [0.3, 0.8, 0.3])
-    assert_equal(parameters.ENERGY.Ime[[1, 5, 9]], [0.3, 0.8, 0.3])
+    for indices in ((1, 5, 9), [1, 5, 9]):
+        assert_equal(parameters.ENERGY.Ime[indices], [0.3, 0.8, 0.3])
     parameters.ENERGY.Ime[5:9] = 0.2
     assert_equal(parameters.ENERGY.Ime[5:10], [0.2, 0.2, 0.2, 0.2, 0.3])
 
@@ -293,25 +270,24 @@ def test_sparse_numbered():
     assert_equal(parameters.ENERGY.Ime[:], [7.0, 7.0, 3.0, 8.0])
 
     parameters.ENERGY.Ime = {"def": 0.5, 1: 0.4, 5: 0.8}
-    with pytest.raises(DataValidityError):
-        parameters.ENERGY.Ime = "ss"
-    parameters.ENERGY.Ime.set_dangerous("uu")
-    assert parameters.ENERGY.Ime.is_dangerous()
-    assert parameters.ENERGY.Ime() == "uu"
-    out = parameters.ENERGY.to_string()
-    assert compact(out) == "ENERGY GRID={3} NE={1} Ime=uu Ime1=0.4 Ime5=0.8"
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_file(io.StringIO(out))
-    parameters = definition.read_from_file(io.StringIO(out), allow_dangerous=True)
-    assert parameters.ENERGY.Ime(all_values=True) == {"def": "uu", 1: 0.4, 5: 0.8}
-
-    parameters.ENERGY.Ime = 1.0
-    with pytest.raises(DataValidityError):
-        parameters.ENERGY.Ime[5] = "ss"
-    parameters.ENERGY.Ime.set_dangerous("yy", index=5)
-    out = parameters.ENERGY.to_string()
-    assert compact(out) == "ENERGY GRID={3} NE={1} Ime=1.0 Ime1=0.4 Ime5=yy"
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_file(io.StringIO(out))
-    parameters = definition.read_from_file(io.StringIO(out), allow_dangerous=True)
-    assert parameters.ENERGY.Ime(all_values=True) == {"def": 1.0, 1: 0.4, 5: "yy"}
+    for index, expected, written in (
+        (None, {"def": "uu", 1: 0.4, 5: 0.8}, "Ime=uu Ime1=0.4 Ime5=0.8"),
+        (5, {"def": 1.0, 1: 0.4, 5: "uu"}, "Ime=1.0 Ime1=0.4 Ime5=uu"),
+    ):
+        option = parameters.ENERGY.Ime
+        if index is not None:
+            option.set(1.0)
+        with pytest.raises(DataValidityError):
+            if index is None:
+                option.set("ss")
+            else:
+                option[index] = "ss"
+        option.set_dangerous("uu", index=index)
+        assert option.is_dangerous() and option(all_values=True) == expected
+        assert option() == expected["def"]
+        out = parameters.ENERGY.to_string()
+        assert compact(out) == "ENERGY GRID={3} NE={1} " + written
+        with pytest.raises(pp.ParseBaseException):
+            definition.read_from_file(io.StringIO(out))
+        parameters = definition.read_from_file(io.StringIO(out), allow_dangerous=True)
+        assert parameters.ENERGY.Ime(all_values=True) == expected
