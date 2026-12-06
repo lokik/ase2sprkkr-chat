@@ -69,7 +69,8 @@ def _validate_bsf(
             )
         )
 
-    if why != "set" and mode == KK and all(task[name]() is not None for name in KK_TASK_ITEMS):
+    if (why != "set" and mode == KK and all(task[name]() is not None for name in KK_TASK_ITEMS)
+            and not any(task[name].is_dangerous() for name in ("KA", "K1", "K2"))):
         origin = task["KA"]()
         origin = np.zeros(3) if origin is None else np.asarray(origin).reshape(-1, 3)[0]
         first = np.asarray(task["K1"]()) - origin

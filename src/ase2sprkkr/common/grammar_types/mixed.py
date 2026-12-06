@@ -62,7 +62,7 @@ class BaseMixed(GrammarType):
             return Bool._string(self, value)
         return self.get_type(value).string(value)
 
-    def convert(self, value):
+    def _convert(self, value):
         if value is None:
             return None
         return self.get_type(value).convert(value)
@@ -132,22 +132,14 @@ class CustomMixed(BaseMixed):
         super().__init__(*args, **kwargs)
 
     def get_type(self, value):
+        """Choose the first matching alternative for a canonical value."""
         if isinstance(value, str):
             if self.string_type not in self.types:
                 raise ValueError(f"String values are not allowed for {self}")
             return self.string_type
 
         if isinstance(value, recognized_set_types):
-            for candidate in self.types:
-                if not candidate.array_access:
-                    continue
-                try:
-                    converted = candidate.convert(value)
-                    candidate.validate(converted)
-                except (TypeError, ValueError, KeyError):
-                    continue
-                return candidate
-            raise ValueError(f"Unsupported sequence value {value!r} for {self}")
+            return self._select_sequence(value, convert=False)[0]
 
         try:
             inferred = type_from_value(value)
@@ -158,6 +150,23 @@ class CustomMixed(BaseMixed):
             if candidate is inferred or candidate.__class__ is inferred.__class__:
                 return candidate
         raise ValueError(f"Value {value!r} has a type not allowed for {self}")
+
+    def _select_sequence(self, value, *, convert):
+        for candidate in self.types:
+            if not candidate.array_access:
+                continue
+            try:
+                canonical = candidate.convert(value) if convert else value
+                candidate.validate(canonical)
+            except (TypeError, ValueError, KeyError):
+                continue
+            return candidate, canonical
+        raise ValueError(f"Unsupported sequence value {value!r} for {self}")
+
+    def _convert(self, value):
+        if isinstance(value, recognized_set_types):
+            return self._select_sequence(value, convert=True)[1]
+        return super()._convert(value)
 
 
 mixed = Mixed.I = Mixed()  # NOQA: E741

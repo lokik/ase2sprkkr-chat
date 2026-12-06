@@ -47,15 +47,14 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
           (e.g. for numpy arrays)
         """
         d = self._definition
-        values = self.as_dict(copy=copy_values, only_changed="explicit")
         out = d.result_class(definition=d)
-        out.set(
-            values,
-            unknown="add",
-            retain_invalid="all",
-            report_invalid="ignore",
-        )
+        self._copy_values_to(out, copy_values)
         return out
+
+    def _copy_values_to(self, target, copy_values):
+        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore") as transaction:
+            target.stage(transaction, self.as_dict(copy=copy_values, only_changed="stored"),
+                         unknown="add", _source="stored")
 
     @abstractmethod
     def values(self):
@@ -499,6 +498,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any = None,
         *,
         unknown: UnknownMemberPolicy = "find",
+        _source: str = "user",
         **kwargs: Any,
     ) -> bool:
         """
@@ -546,8 +546,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
         else:
             raise ValueError("Only a mapping can be assigned to a section.")
 
-        if transaction.validation.why == "parse" and isinstance(assignments, Values):
-            transaction.record_parsed_values(self, assignments)
+        if isinstance(assignments, Values):
+            _source = "parsed"
+            if transaction.validation.why == "parse":
+                transaction.record_parsed_values(self, assignments)
         if kwargs:
             assignments = dict(assignments)
             assignments.update(kwargs)
@@ -558,7 +560,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 transaction,
                 name,
                 assignment,
-                unknown=unknown,
+                unknown=unknown, _source="user" if name in kwargs else _source,
             ) or changed
         return changed
 
@@ -569,6 +571,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any,
         *,
         unknown: UnknownMemberPolicy = "find",
+        _source: str = "user",
     ) -> bool:
         """Resolve ``name`` and stage ``value`` using the supplied policies."""
 
@@ -594,13 +597,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 ) from None
         else:
             return member.stage(
-                transaction, value, unknown=unknown
+                transaction, value, unknown=unknown, _source=_source
             )
 
         with transaction.savepoint() as savepoint:
             change = transaction.push(self.stage_member(name))
             changed = change.member.stage(
-                transaction, value, unknown="add"
+                transaction, value, unknown="add", _source=_source
             )
             if not changed:
                 savepoint.rollback()

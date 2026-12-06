@@ -435,11 +435,8 @@ class ResultFileDefinition(ValueDefinition):
         self.file_type = file_type
         super().__init__(name, str, is_optional=True)
 
-    def convert_value(self, option: Option, value: Any, item: bool = False) -> FilePath:
-        """Resolve ``value`` relative to the result owning ``option``.
-
-        ``item`` is accepted for the common value-definition conversion API.
-        """
+    def convert_value(self, option: Option, value: Any, item: bool = False, *, key=Option._NO_KEY) -> FilePath:
+        """Resolve ``value`` relative to the result owning ``option``."""
         owner = option._container.result
         directory = owner.directory if owner is not None else None
         return FilePath(value, directory)

@@ -223,7 +223,7 @@ def test_length():
             V("A", 1),
             V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
             V("K1", gt.Array(int), is_optional=True),
-            V("K2", gt.Array(int), is_optional=True),
+            V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True),
             V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
         ],
     })
