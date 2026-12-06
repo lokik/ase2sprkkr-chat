@@ -19,6 +19,7 @@ import numpy as np
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
+from .common.configuration_transaction import ConfigurationTransaction
 from .common.warnings import DataValidityError
 
 
@@ -154,7 +155,7 @@ def _stage_persisted_configuration(config, transaction, data):
 
 def _set_persisted_configuration(config, data):
     """Apply persisted data atomically through the privileged profile path."""
-    with config._mutation("set") as (transaction, _policy):
+    with ConfigurationTransaction.use(config) as transaction:
         _stage_persisted_configuration(config, transaction, data)
 
 
@@ -172,7 +173,7 @@ def _recover_profiles(config, value, accepted, issues):
     accepted_profiles = CommentedMap()
     for name, profile_data in value.items():
         try:
-            with config.profiles._mutation("set") as (transaction, _policy):
+            with ConfigurationTransaction.use(config.profiles) as transaction:
                 config.profiles._stage_persisted(
                     transaction,
                     {name: profile_data},

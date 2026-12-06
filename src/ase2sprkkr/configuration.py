@@ -11,6 +11,7 @@ from .common.configuration_containers import RootConfigurationContainer, Section
 from .common.value_definitions import ValueDefinition
 from .common.generated_configuration_definitions import GeneratedValueDefinition
 from .common.options import Option
+from .common.configuration_transaction import ConfigurationTransaction
 from .profiles import ProfilesConfigurationContainer
 import platformdirs
 
@@ -172,7 +173,7 @@ def load_user_preferences():
             )
             return
         if overlay:
-            with config.profiles._mutation("set") as (transaction, _policy):
+            with ConfigurationTransaction.use(config.profiles) as transaction:
                 config.profiles._stage_persisted(
                     transaction,
                     overlay,

@@ -13,6 +13,7 @@ from ruamel.yaml.error import YAMLError
 from unyt.array import unyt_quantity
 
 from ..configuration import user_preferences_directory
+from ..common.configuration_transaction import ConfigurationTransaction
 from ..common.warnings import ValidationResult
 
 
@@ -345,26 +346,20 @@ class PresetStore:
                     if key in STRUCTURAL_CONTROL_OPTIONS
                 }
 
-        original_requested = parameters.requested_task_name
         # Requested task influences callable defaults in BSF and JXC/DMI.
-        # Values remain authoritative and are validated after applying.
-        if clear_first and expected_task is not None:
-            parameters._requested_task_name = expected_task
-        try:
-            with parameters._mutation("set", report_invalid="raise") as (tx, _):
-                if clear_first:
-                    parameters.stage_clear(tx)
-                parameters.stage(tx, values, unknown="add")
-                if preserved:
-                    parameters.stage(tx, {"CONTROL": preserved}, unknown="add")
-                if expected_task is not None and parameters.task_name != expected_task:
-                    raise ValueError(
-                        f"Preset would select {parameters.task_name}, "
-                        f"but {expected_task} is required"
-                    )
-        except Exception:
-            parameters._requested_task_name = original_requested
-            raise
+        with ConfigurationTransaction.use(parameters, why="set", report_invalid="raise") as tx:
+            if clear_first:
+                if expected_task is not None:
+                    parameters.stage_requested_task(tx, expected_task)
+                parameters.stage_clear(tx)
+            parameters.stage(tx, values, unknown="add")
+            if preserved:
+                parameters.stage(tx, {"CONTROL": preserved}, unknown="add")
+            if expected_task is not None and parameters.task_name != expected_task:
+                raise ValueError(
+                    f"Preset would select {parameters.task_name}, "
+                    f"but {expected_task} is required"
+                )
         return parameters
 
     def _neutral_for_tasks(self, definition, values):
