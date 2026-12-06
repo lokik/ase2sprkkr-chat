@@ -47,6 +47,9 @@ def test_transaction_converts_each_value_once():
     with pytest.raises(DataValidityError):
         section.PAIR[1] = "invalid"
     assert section.PAIR() == (9, 11)
+    with section.PAIR._mutation("set", "all", "ignore") as (transaction, _):
+        assert not section.PAIR.stage(transaction, "invalid", key=1)
+    assert section.PAIR() == (9, 11)
     section.SCALAR.set(7)
     assert section.SCALAR() == 8
     section.set(SCALAR=1, SPARSE={2: 8})

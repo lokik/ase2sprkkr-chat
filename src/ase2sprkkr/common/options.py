@@ -459,13 +459,9 @@ class Option(BaseOption):
         """Set an item of a numbered array. If the Option is not a numbered array, throw an Exception."""
         d = self._definition
         if d.is_generated:
-            with self._mutation("set") as (transaction, _policy):
-                self.stage(transaction, value, key=name)
-            return
+            return self._set_indexed_value(name, value)
 
         d.check_array_access()
-        if not d.is_repeated:
-            return d.type.set_option_index(self, name, value)
         if not d.is_repeated.is_dict:
             return self._set_indexed_value(name, value)
 
@@ -549,7 +545,7 @@ class Option(BaseOption):
         key: Any = _NO_KEY,
     ) -> Any:
         """Normalize one occurrence and apply the transaction's validation policy."""
-        if isinstance(value, DangerousValue):
+        if isinstance(value, DangerousValue) and key is self._NO_KEY:
             return value
         definition = self._definition
         try:
@@ -560,7 +556,7 @@ class Option(BaseOption):
             else:
                 converted = definition.convert_value(self, value, item=item)
         except DataValidityError as issue:
-            if policy.retain_all:
+            if policy.retain_all and key is self._NO_KEY:
                 policy.add(issue)
                 return DangerousValue(value, definition.type_of_dangerous, validate=False)
             policy.discard(issue)
