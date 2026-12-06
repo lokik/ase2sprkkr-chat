@@ -420,6 +420,26 @@ def test_dangerous_values_without_native_mixed_grammar():
     assert output.getvalue() == '"invalid integer"'
 
 
+@pytest.mark.parametrize("text", [
+    "TASK BSF KA=invalid HFF EXTRA=invalid TITLE=A=B UNKNOWN",
+    "TASK HFF KA = invalid EXTRA=invalid TITLE=A=B UNKNOWN BSF",
+])
+def test_dangerous_parsing_preserves_item_identity(text):
+    definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("TASK", gt.Keyword("BSF"), name_in_grammar=False),
+        V("HFF", False),
+        V("KA", gt.SetOf(float, length=3)),
+        V("TITLE", gt.QString.I),
+    ]})
+    values = definition.parse(text, allow_dangerous=True)["TASK"]
+    invalid = values.pop("KA")
+    assert isinstance(invalid, DangerousValue) and invalid.value == "invalid"
+    assert values == {
+        "TASK": "BSF", "HFF": True, "EXTRA": "invalid",
+        "TITLE": "A=B", "UNKNOWN": True,
+    }
+
+
 @pytest.mark.parametrize("force_order", [False, True])
 def test_cached_grammar_invalidation_and_pickle(force_order):
     definition = cd.InputParametersDefinition.definition_from_dict(
