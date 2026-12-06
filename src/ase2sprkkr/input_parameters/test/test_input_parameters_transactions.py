@@ -22,9 +22,9 @@ def test_transaction_converts_each_value_once():
     item_type = gt.Integer(after_convert=increment)
     item_type.step = 1
     definition = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
-        V("COUNT", Length("VALUE", "OTHER", default_values=([0, 0], 0)), is_optional=True, is_required=False),
-        V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED"),
-        V("OTHER", gt.SetOf(item_type)),
+        V("COUNT", Length("VALUE", "OTHER", resizable=True), is_optional=True, is_required=False),
+        V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED", item_default=[0, 0]),
+        V("OTHER", gt.SetOf(item_type), item_default=0),
         V("SCALAR", item_type),
         V("PAIR", gt.Sequence(item_type, item_type, names=("first", "second"))),
         V("SPARSE", item_type, is_repeated="DICT"),

@@ -140,6 +140,34 @@ def test_repeated_collection_contract(mode, storage):
             option[0] = [-1, 2]
         assert_equal(option(), [[1, 2]])
 
+def test_repeated_index_growth():
+    fills = iter((5, 6))
+    converted = []
+
+    def increment(_type, value):
+        converted.append(value)
+        return value + 1
+
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("A", gt.Integer(after_convert=increment),
+          is_repeated="LIST", default_value=1, item_default=lambda option: next(fills)),
+        V("B", int, is_repeated="NUMBERED"),
+    ]}).create_object().ENERGY
+    converted.clear()
+    section.A[3] = 8
+    section.A[4] = 10
+    assert section.A() == [2, 6, 7, 9, 11]
+    assert converted == [8, 5, 6, 10]
+
+    section.B[0] = 1
+    with pytest.raises(DataValidityError, match="item_default"):
+        section.B[2] = 4
+    np.testing.assert_array_equal(section.B(), [1])
+    section.B[1] = DangerousValue("invalid")
+    assert section.B()[1] == "invalid"
+    section.B[-1] = 2
+    np.testing.assert_array_equal(section.B(), [1, 2])
+
 
 def test_numbered_if():
     def make_definition(value_type):

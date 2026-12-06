@@ -382,6 +382,17 @@ class Option(BaseOption):
             return self._stage_value(transaction, converted)
 
         current = self._value_or_default()
+        if (definition.is_repeated.is_array and isinstance(key, (int, np.integer))
+                and not isinstance(key, (bool, np.bool_)) and key >= 0):
+            items = self._resize_items(transaction, current)
+            if key >= len(items):
+                from .generated_configuration_definitions import Length
+
+                size = int(key) + 1
+                with transaction.savepoint():
+                    Length.grow_related(self, transaction, size)
+                    self._resize(transaction, size, items, last=converted)
+                return True
         if definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(converted, DangerousValue)):
             items = list(DangerousValue.unwrap(current))
             for index in np.atleast_1d(np.arange(len(items))[key]).flat:
@@ -403,32 +414,46 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _resize(self, transaction, length, default):
-        """Resize an array without converting its existing occurrences again."""
+    def _resize_items(self, transaction, current):
+        """Return the canonical occurrences available for resizing."""
+        if self._definition.is_repeated.is_dict or (
+                isinstance(current, DangerousValue) and not self._definition.is_repeated.is_array):
+            transaction.validation.discard(DataValidityError(f"Cannot resize {self._get_path()}: not a dense array value"))
+            raise _DiscardInvalidValue
+        current = DangerousValue.unwrap(current)
+        return () if current is None else current
+
+    def _resize(self, transaction, size, current, *, last=_NO_KEY):
+        """Resize canonical occurrences to exactly size."""
         d = self._definition
         repeated = d.is_repeated.is_array
-        current = self._value_or_default()
         validation = transaction.validation
-        if not repeated and isinstance(current, DangerousValue):
-            validation.discard(DataValidityError(f"Cannot resize dangerous value {self._get_path()}"))
-            return False
-        items = DangerousValue.unwrap(current)
-        items = [] if items is None else list(items[:length])
         try:
-            extra = range(length - len(items))
-            if repeated or isinstance(d.type, Array):
-                items.extend(self._prepare_occurrence(default, validation, item=not repeated) for _ in extra)
-            else:
-                items.extend(default for _ in extra)
+            if len(current) == size:
+                return
+            items = list(current[:size])
+            for _ in range(size - len(items) - (last is not self._NO_KEY)):
+                default = d.item_default(self) if callable(d.item_default) else d.item_default
+                if default is None:
+                    raise ValueError(f"Cannot resize {self._get_path()}: missing items have no item_default")
+                default = copy.deepcopy(default)
+                if repeated:
+                    default = self._prepare_occurrence(default, validation)
+                elif isinstance(d.type, Array):
+                    default = d.convert_value(self, default, item=True)
+                    if d.type.is_numpy_array:
+                        d.type.type.check_array_item(default)
+                items.append(default)
+            if last is not self._NO_KEY:
+                items.append(last)
             value = d.collect(items) if repeated else self._prepare_occurrence(
                 d.type.assemble(items), validation, parsed=True)
-        except (ValueError, TypeError, OverflowError) as issue:
-            validation.discard(DataValidityError(str(issue), path=tuple(self._get_path().split("."))))
-        except _DiscardInvalidValue:
-            pass
-        else:
-            return self._stage_value(transaction, value)
-        return False
+        except (DataValidityError, ValueError, TypeError, OverflowError) as issue:
+            if not isinstance(issue, DataValidityError):
+                issue = DataValidityError(str(issue), path=tuple(self._get_path().split(".")))
+            validation.discard(issue)
+            raise _DiscardInvalidValue from issue
+        self._stage_value(transaction, value)
 
     def add_hook(self, hook):
         self._hook = hook
