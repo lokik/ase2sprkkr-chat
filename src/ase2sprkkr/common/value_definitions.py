@@ -740,8 +740,8 @@ class ValueDefinition(RealItemDefinition):
             return self.default_value
         return None
 
-    def _save_to_file(self, file, option, always=False, name_in_grammar=None, delimiter=""):
-        value, write = option._written_value(always)
+    def _save_to_file(self, file, option, name_in_grammar=None, delimiter=""):
+        value, write = option._written_value()
         if write:
             return self.write(file, option, value, name_in_grammar, delimiter=delimiter)
         else:
@@ -865,6 +865,8 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
+        if "type" not in kwargs:
+            out["type"] = self.type.copy()
         if self.is_fixed:
             out["fixed_value"] = out["default_value"]
         if "delimiter" in self.__dict__:

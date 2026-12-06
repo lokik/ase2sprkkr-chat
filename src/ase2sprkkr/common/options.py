@@ -5,13 +5,11 @@ from __future__ import annotations
 import copy
 from enum import Enum
 import numpy as np
-import pyparsing as pp
 from typing import Any, Optional, Union
 from collections.abc import Mapping
 
 from ..common.grammar_types import mixed, Array
 from .configuration import Configuration, UnknownMemberPolicy
-from .native_preset_io import reading_preset
 from ..common.misc import as_integer
 from .dangerous_values import DangerousValue
 from .configuration_transaction import ConfigurationTransaction
@@ -22,6 +20,15 @@ from .warnings import (
     RetainInvalidPolicy,
     ValidationResult,
 )
+
+
+def unpack_option_value(definition, value):
+    """Expose the canonical option value without dangerous wrappers."""
+    if not isinstance(value, DangerousValue):
+        return value
+    value = value()
+    r = definition.is_repeated
+    return r.type.map(value, DangerousValue.unwrap) if r and value is not None else value
 
 
 class _OptionState(Enum):
@@ -37,11 +44,6 @@ class BaseOption(Configuration):
     both the a-value-holding ones (:class:`Option`) and
     dummy ones (Dummy)
     """
-
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter=""):
-        """Write the name-value pair to the given file, if the value
-        is set."""
-        return self._definition.output_definition._save_to_file(file, self, always, name_in_grammar, delimiter)
 
     def _find_members(self, name, is_option=None, lower_case=True):
         if self._definition.has_name(name, lower_case) and is_option is not False:
@@ -66,19 +68,14 @@ class Dummy(BaseOption):
         """Accept validation phase ``why`` because a dummy has no value."""
         return True
 
-    def has_any_value(self):
+    def has_any_value(self, *, include_inactive=True):
+        return False
+
+    def is_changed(self, *, include_inactive=True):
         return False
 
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
-
-
-class DummyStub(Dummy):
-    def _as_dict(self, get, *, explicit=False):
-        # Explicit state is exported by the real option, not its aliases.
-        if explicit or not self.is_allowed():
-            return None
-        return get(self._container[self._definition.item])
 
 
 class Option(BaseOption):
@@ -534,11 +531,7 @@ class Option(BaseOption):
         return DangerousValue.unwrap(values[name]) if name in values else self.default_value
 
     def _unpack_value(self, value):
-        if not isinstance(value, DangerousValue):
-            return value
-        value = value()
-        r = self._definition.is_repeated
-        return r.type.map(value, DangerousValue.unwrap) if r and value is not None else value
+        return unpack_option_value(self._definition, value)
 
     def _pack_value(self, value):
         """Strictly convert and validate a single occurrence (e.g. a default)."""
@@ -636,21 +629,16 @@ class Option(BaseOption):
             return False
         return self.stage(transaction, None)
 
-    def is_changed(self) -> bool:
+    def is_changed(self, *, include_inactive=True) -> bool:
         """True, if the value is set and the value differs from the default"""
-        return self.value_and_changed()[1]
+        return (include_inactive or self.is_structurally_allowed()) and self.value_and_changed()[1]
 
     def is_set(self) -> bool:
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
 
-    def _written_value(self, always=False):
+    def _written_value(self):
         """
-        Parameters
-        ----------
-        always:
-          Skip all condition checking
-
         Returns
         -------
         write value: Any
@@ -662,9 +650,8 @@ class Option(BaseOption):
         if not d.is_stored:
             return None, False
 
-        if not always:
-            if not self.is_allowed():
-                return None, False
+        if not self.is_allowed():
+            return None, False
         if not d.write_condition(self):
             return None, False
 
@@ -695,28 +682,8 @@ class Option(BaseOption):
         """Validate this option for phase ``why``."""
         d = self._definition
 
-        if why == "parse":
-            parsed = ConfigurationTransaction.parsed_values(self._container)
-            if d.validate_parsed:
-                d.validate_parsed(self, parsed)
-            if (
-                parsed is not None
-                and d.is_stored
-                and self.is_allowed()
-                and not d.is_optional_for(self)
-                and self.name not in parsed
-                and self.name not in parsed.checks
-            ):
-                # Conditions and callable optionality are resolved here, once
-                # all sections have been staged. Absence is a parse error,
-                # unlike semantic validation of an explicitly supplied value.
-                message = f"Missing non-optional input item {self._get_path()}"
-                if not parsed.allow_incomplete:
-                    raise pp.ParseException(message)
-                # The grammar already reported unconditional omissions.
-                # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
-                    DataValidityError.warn(message)
+        if why == "parse" and d.validate_parsed:
+            d.validate_parsed(self, ConfigurationTransaction.parsed_values(self._container))
         if not self.is_allowed():
             return
 
@@ -782,8 +749,8 @@ class Option(BaseOption):
             value = value["def" if d.is_repeated.is_dict else 0]
         return d.type.is_the_same_value(value, default)
 
-    def has_any_value(self):
-        return self.result is not None
+    def has_any_value(self, *, include_inactive=True):
+        return (include_inactive or self.is_structurally_allowed()) and self.result is not None
 
     def __len__(self):
         return len(self())
