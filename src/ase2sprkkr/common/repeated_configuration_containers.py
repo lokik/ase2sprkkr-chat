@@ -205,7 +205,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         value: Any = None,
         *,
         unknown: UnknownMemberPolicy = "find",
-        validation_reason: ValidationReason = "set",
+        validation_reason: Optional[ValidationReason] = None,
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
         merge: bool = False,
@@ -224,9 +224,10 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         ``value``. ``unknown`` controls child assignment lookup and
         ``validation_reason`` selects ``"set"`` or ``"parse"`` validation.
         """
-        with self._mutation(
-            validation_reason, retain_invalid, report_invalid
-        ) as (transaction, _policy):
+        with ConfigurationTransaction.use(
+            self, why=validation_reason, retain_invalid=retain_invalid,
+            report_invalid=report_invalid,
+        ) as transaction:
             self.stage(
                 transaction,
                 values,

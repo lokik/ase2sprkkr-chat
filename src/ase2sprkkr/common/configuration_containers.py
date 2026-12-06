@@ -56,7 +56,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         return out
 
     def _copy_values_to(self, target, copy_values):
-        with target._mutation("set", "all", "ignore") as (transaction, _):
+        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore") as transaction:
             target.stage(transaction, self.as_dict(copy=copy_values, only_changed="stored"),
                          unknown="add", _source="stored")
 
@@ -486,7 +486,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any = None,
         *,
         unknown: UnknownMemberPolicy = "find",
-        validation_reason: ValidationReason = "set",
+        validation_reason: Optional[ValidationReason] = None,
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
         **kwargs: Any,
@@ -503,9 +503,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
         ``validation_reason`` is ``"set"`` or ``"parse"``. Additional keyword
         arguments are treated as member assignments.
         """
-        with self._mutation(
-            validation_reason, retain_invalid, report_invalid
-        ) as (transaction, _policy):
+        with ConfigurationTransaction.use(
+            self, why=validation_reason, retain_invalid=retain_invalid,
+            report_invalid=report_invalid,
+        ) as transaction:
             self.stage(
                 transaction,
                 values,
@@ -574,8 +575,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             assignments = copy.copy(assignments) if isinstance(assignments, Values) else dict(assignments)
             assignments.update(kwargs)
 
-        policy = transaction.policy
-        if policy.why == "parse":
+        if transaction.validation.why == "parse":
             transaction.push(self.ParsedValuesChange(self, assignments))
 
         changed = False
@@ -645,7 +645,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: value
           Value of the added value
         """
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             change = transaction.push(self.stage_member(name))
             if value is not None:
                 change.member.stage(
@@ -922,8 +922,10 @@ class RootConfigurationContainer(ConfigurationContainer):
     def _apply_parsed_values(self, values, parse_issues, *, clear_first=True, report_invalid=None):
         # Preset fragments allow missing required fields, but not invalid supplied values.
         reason = "set" if reading_preset() else "parse"
-        with self._mutation(reason, report_invalid=report_invalid) as (transaction, policy):
-            policy.add_semantic(parse_issues)
+        with ConfigurationTransaction.use(
+            self, why=reason, report_invalid=report_invalid
+        ) as transaction:
+            transaction.validation.add_semantic(parse_issues)
             if clear_first:
                 self.stage_clear(transaction)
             self.stage(transaction, values, unknown="add", _source="parsed")

@@ -38,16 +38,15 @@ class _BSFEnergyPoints(InputValue):
 
     def stage(self, transaction, value, **kwargs):
         parameters = self._get_root_container()
-        requested = self._requested_mode(parameters) if transaction.policy.why == "set" else None
+        requested = self._requested_mode(parameters) if transaction.validation.why == "set" else None
         matched = requested is not None and bsf_mode(parameters) == requested
         changed = super().stage(transaction, value, **kwargs)
         if changed and matched:
             mode = bsf_mode(parameters)
             if mode != requested:
-                transaction.policy.add(DataValidityWarning(
+                transaction.validation.add(DataValidityWarning(
                     f"ENERGY.NE selects BSF-{mode}, although BSF-{requested} was requested"
                 ))
-                transaction._finish_stage()
         return changed
 
 

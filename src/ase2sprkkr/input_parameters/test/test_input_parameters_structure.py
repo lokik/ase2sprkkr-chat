@@ -358,7 +358,7 @@ def test_parse_validation_sees_keyword_assignments():
     assert parameters.CONTROL._parsed_values is None
 
     # Multiple assignments to the same section share the outer transaction.
-    with parameters._mutation("parse"):
+    with ConfigurationTransaction.use(parameters, why="parse"):
         parameters.CONTROL.set({"MODE": 5}, validation_reason="parse")
         parameters.CONTROL.set(MODE=6, validation_reason="parse")
     assert parameters.CONTROL.MODE() == 6

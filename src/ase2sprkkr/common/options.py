@@ -17,7 +17,7 @@ from .dangerous_values import DangerousValue
 from .configuration_transaction import ConfigurationTransaction
 from .warnings import (
     DataValidityError,
-    InvalidValuePolicy,
+    ValidationContext,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
     ValidationResult,
@@ -265,9 +265,9 @@ class Option(BaseOption):
         ``unknown`` is accepted for the common container/option assignment
         interface; leaf options do not perform member lookup.
         """
-        with self._mutation(
-            "set", retain_invalid, report_invalid
-        ) as (transaction, _policy):
+        with ConfigurationTransaction.use(
+            self, retain_invalid=retain_invalid, report_invalid=report_invalid
+        ) as transaction:
             if value is None and not self._definition.is_generated:
                 self.stage_clear(transaction)
             else:
@@ -290,7 +290,7 @@ class Option(BaseOption):
         ``transaction``. ``unknown`` is accepted for compatibility with
         container staging.
         """
-        policy = transaction.policy
+        policy = transaction.validation
         definition = self._definition
         repeated = definition.is_repeated
         if definition.is_generated:
@@ -298,7 +298,6 @@ class Option(BaseOption):
                 definition.stage_generated(self, transaction, value)
             else:
                 definition.stage_generated(self, transaction, value, key)
-            transaction._finish_stage()
             return True
         if key is not self._NO_KEY:
             if repeated.is_dict:
@@ -335,7 +334,6 @@ class Option(BaseOption):
             else:
                 converted = prepare(value)
         except _DiscardInvalidValue:
-            transaction._finish_stage()
             return False
 
         return self._stage_value(transaction, converted)
@@ -348,7 +346,6 @@ class Option(BaseOption):
         self._value = value
         self.clear_result()
         transaction.push(change)
-        transaction._finish_stage()
         return True
 
     def _stage_dictionary(self, transaction, entries, current=None, *, parsed=False):
@@ -360,11 +357,10 @@ class Option(BaseOption):
                 converted.pop(key, None)
                 continue
             try:
-                converted[key] = self._prepare_occurrence(value, transaction.policy, parsed=parsed)
+                converted[key] = self._prepare_occurrence(value, transaction.validation, parsed=parsed)
             except _DiscardInvalidValue:
                 rejected = True
         if rejected:
-            transaction._finish_stage()
             return False
         d = self._definition
         return self._stage_value(transaction, d.collect(converted)
@@ -377,7 +373,7 @@ class Option(BaseOption):
     ) -> bool:
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
-        policy = transaction.policy
+        policy = transaction.validation
         replace = not definition.is_repeated and definition.type.replace_index is not None
         try:
             converted = self._prepare_occurrence(
@@ -386,7 +382,6 @@ class Option(BaseOption):
                 key=key if replace else self._NO_KEY,
             )
         except _DiscardInvalidValue:
-            transaction._finish_stage()
             return False
 
         if replace:
@@ -412,7 +407,6 @@ class Option(BaseOption):
             raise
 
         transaction.push(change)
-        transaction._finish_stage()
         return True
 
     def _resize(self, transaction, length, default):
@@ -420,10 +414,9 @@ class Option(BaseOption):
         d = self._definition
         repeated = d.is_repeated.is_array
         current = self._value_or_default()
-        policy = transaction.policy
+        policy = transaction.validation
         if not repeated and isinstance(current, DangerousValue):
             policy.discard(DataValidityError(f"Cannot resize dangerous value {self._get_path()}"))
-            transaction._finish_stage()
             return False
         items = DangerousValue.unwrap(current)
         items = [] if items is None else list(items[:length])
@@ -441,7 +434,6 @@ class Option(BaseOption):
             pass
         else:
             return self._stage_value(transaction, value)
-        transaction._finish_stage()
         return False
 
     def add_hook(self, hook):
@@ -452,7 +444,7 @@ class Option(BaseOption):
         return self._definition.check_array_acces(self)
 
     def _set_indexed_value(self, key, value):
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             self.stage(transaction, value, key=key)
 
     def __setitem__(self, name, value):
@@ -487,7 +479,7 @@ class Option(BaseOption):
                 if key < 1:
                     raise KeyError("Numbered array indexes has to be greater than zero")
             updates[key] = item
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             self._stage_dictionary(transaction, updates, self._dictionary_items())
 
     def __getitem__(self, name):
@@ -538,7 +530,7 @@ class Option(BaseOption):
     def _prepare_occurrence(
         self,
         value: Any,
-        policy: InvalidValuePolicy,
+        policy: ValidationContext,
         *,
         item: bool = False,
         parsed: bool = False,

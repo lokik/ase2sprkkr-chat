@@ -180,7 +180,7 @@ class Length(InheritingValueModifier):
             try:
                 value = self.convert_and_validate(option, value)
             except DataValidityError as issue:
-                transaction.policy.discard(issue)
+                transaction.validation.discard(issue)
                 return
 
         for i, d in zip(self._length_of, self._length_defaults):

@@ -95,6 +95,23 @@ class InputParameters(ConfigurationFile):
     input_parameters_registry = InputParametersRegistry(definitions)
     task_registry = TaskRegistry(input_parameters_registry, tasks)
 
+    class RequestedTaskChange:
+        """Stage a change to the requested task, which controls defaults."""
+
+        def __init__(self, parameters, name):
+            self.parameters = parameters
+            self.previous = parameters._requested_task_name
+            parameters._requested_task_name = name
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            self.parameters._requested_task_name = self.previous
+
+    def stage_requested_task(self, transaction, name):
+        transaction.push(self.RequestedTaskChange(self, name))
+
     def __init__(self, definition, *, requested_task_name=None):
         super().__init__(definition)
         self._requested_task_name = (
