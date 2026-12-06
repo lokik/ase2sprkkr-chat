@@ -7,8 +7,8 @@ from ...common.configuration_transaction import (
     ConfigurationTransaction,
     PostChangeHookError,
 )
-from ...common.options import CustomOption
-from ...common.generated_configuration_definitions import Length
+from ...common.options import CustomOption, _DiscardInvalidValue
+from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.warnings import DataValidityError
 from .. import input_parameters_definitions as cd
 
@@ -209,6 +209,29 @@ def test_savepoint_rollback_and_coalesced_hooks():
     assert (first(), second()) == (3, 1)
     assert calls == [("FIRST", 3, None)]
     assert ConfigurationTransaction.current(parameters) is None
+
+
+def test_rejected_generated_assignment_rolls_back_its_savepoint():
+    def setter(section, value, key=None):
+        transaction = ConfigurationTransaction.current(section)
+        with transaction.savepoint():
+            section.FIRST.stage(transaction, value)
+            if not section.SECOND.stage(transaction, "invalid"):
+                raise _DiscardInvalidValue
+
+    parameters = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("FIRST", 1), V("SECOND", 1),
+        GeneratedValueDefinition("GENERATED", lambda section: section.FIRST(), setter),
+    ]}).create_object()
+    section = parameters.CONTROL
+    with pytest.warns(DataValidityError) as issues:
+        with ConfigurationTransaction.use(parameters, report_invalid="warn") as transaction:
+            section.FIRST.stage(transaction, 2)
+            assert not section.GENERATED.stage(transaction, 3)
+            assert not section.GENERATED.stage(transaction, 4, key=0)
+            assert (section.FIRST(), section.SECOND()) == (2, 1)
+    assert len(issues) == 2
+    assert (section.FIRST(), section.SECOND()) == (2, 1)
 
 
 def test_custom_member_validation_and_removal():

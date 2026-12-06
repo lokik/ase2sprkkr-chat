@@ -293,26 +293,24 @@ class Option(BaseOption):
         validation = transaction.validation
         definition = self._definition
         repeated = definition.is_repeated
-        if definition.is_generated:
-            if key is self._NO_KEY:
-                definition.stage_generated(self, transaction, value)
-            else:
-                definition.stage_generated(self, transaction, value, key)
-            return True
-        if key is not self._NO_KEY:
-            if repeated.is_dict:
-                return self._stage_dictionary(transaction, {key: value}, self._dictionary_items())
-            return self._stage_item(transaction, key, value)
-
-        if _source == "stored":
-            return self._stage_value(transaction, value)
-
         parsed = _source == "parsed"
 
         def prepare(item: Any) -> Any:
             return self._prepare_occurrence(item, validation, parsed=parsed)
 
         try:
+            if definition.is_generated:
+                if key is self._NO_KEY:
+                    definition.stage_generated(self, transaction, value)
+                else:
+                    definition.stage_generated(self, transaction, value, key)
+                return True
+            if key is not self._NO_KEY:
+                if repeated.is_dict:
+                    return self._stage_dictionary(transaction, {key: value}, self._dictionary_items())
+                return self._stage_item(transaction, key, value)
+            if _source == "stored":
+                return self._stage_value(transaction, value)
             if value is None:
                 converted = None
             elif repeated and isinstance(value, DangerousValue) and isinstance(
@@ -333,10 +331,9 @@ class Option(BaseOption):
                 converted = definition.collect(prepare(item) for item in value)
             else:
                 converted = prepare(value)
+            return self._stage_value(transaction, converted)
         except _DiscardInvalidValue:
             return False
-
-        return self._stage_value(transaction, converted)
 
     def _dictionary_items(self):
         return DangerousValue.unwrap(self._value_or_default()) or {}
@@ -375,14 +372,11 @@ class Option(BaseOption):
         definition = self._definition
         validation = transaction.validation
         replace = not definition.is_repeated and definition.type.replace_index is not None
-        try:
-            converted = self._prepare_occurrence(
-                value, validation,
-                item=not replace and not definition.is_repeated and definition.type.array_access,
-                key=key if replace else self._NO_KEY,
-            )
-        except _DiscardInvalidValue:
-            return False
+        converted = self._prepare_occurrence(
+            value, validation,
+            item=not replace and not definition.is_repeated and definition.type.array_access,
+            key=key if replace else self._NO_KEY,
+        )
 
         if replace:
             return self._stage_value(transaction, converted)
