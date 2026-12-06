@@ -23,7 +23,7 @@ def _validate_length(option: Option, why: str) -> List[DataValidityError]:
     container = option._container
     length = False
     if why == "parse":
-        parsed = container._parsed_values
+        parsed = ConfigurationTransaction.parsed_values(container)
         if parsed is not None:
             length = parsed.checks.get(option.name, False)
     first = None
@@ -180,7 +180,7 @@ class Length(InheritingValueModifier):
             try:
                 value = self.convert_and_validate(option, value)
             except DataValidityError as issue:
-                transaction.policy.discard(issue)
+                transaction.validation.discard(issue)
                 return
 
         for i, d in zip(self._length_of, self._length_defaults):
@@ -212,10 +212,8 @@ class Length(InheritingValueModifier):
             return None
         return len(val)
 
-    def validate_parsed(self, option: Option) -> None:
+    def validate_parsed(self, option: Option, parsed) -> None:
         """Check whether ``option`` was present as required by parse conditions."""
-        section = option._container
-        parsed = section._parsed_values
         if parsed is None:
             return
         present = self.name in parsed or self.name in parsed.checks

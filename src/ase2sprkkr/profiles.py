@@ -599,7 +599,7 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
                 "unset or change default_profile first"
             )
 
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             change = self.RemovalChange(self)
             del self._values[name]
             transaction.push(change)

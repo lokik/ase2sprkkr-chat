@@ -207,7 +207,7 @@ def test_length():
         absent = definition.read_from_string("ENERGY A=1")
         assert "NK=" not in absent.to_string()
     assert absent.ENERGY.NK() is None
-    assert absent.ENERGY._parsed_values is None
+    assert ConfigurationTransaction.parsed_values(absent.ENERGY) is None
 
     with pytest.raises(DataValidityError):
         parsed.ENERGY.K2 = [2, 2]
@@ -334,40 +334,48 @@ def test_option_result_state_survives_rollback_and_pickle():
     assert option.default_value == 1
 
 
-def test_parse_validation_sees_keyword_assignments():
+def test_parse_validation_uses_parsed_input(tmp_path):
+    seen = []
+
     def parsed_keywords(section, why):
         if why == "parse":
-            assert "MODE" in section._parsed_values
-            assert section._parsed_values.checks == {}
-            assert not section._parsed_values.allow_incomplete
+            seen.append(ConfigurationTransaction.parsed_values(section))
             if section.MODE() == 7:
                 raise RuntimeError("parsed value rejected")
 
     definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "CONTROL",
-                [V("MODE", 1)],
-                validators=parsed_keywords,
-            )
-        ]
+        [cd.InputSectionDefinition("CONTROL", [V("MODE", 1)], validators=parsed_keywords)]
     )
     parameters = definition.create_object()
-    parameters.CONTROL.set(validation_reason="parse", MODE=2)
-    assert parameters.CONTROL.MODE() == 2
-    assert parameters.CONTROL._parsed_values is None
+    section = parameters.CONTROL
+    section.set(validation_reason="parse", MODE=2)
+    assert section.MODE() == 2 and seen == [None]
 
-    # Multiple assignments to the same section share the outer transaction.
-    with parameters._mutation("parse"):
-        parameters.CONTROL.set({"MODE": 5}, validation_reason="parse")
-        parameters.CONTROL.set(MODE=6, validation_reason="parse")
-    assert parameters.CONTROL.MODE() == 6
-    assert parameters.CONTROL._parsed_values is None
+    values = definition.parse("CONTROL MODE=5")
+    with ConfigurationTransaction.use(parameters, why="parse") as transaction:
+        parameters.set(values)
+        section.set(MODE=6)
+        with transaction.savepoint() as savepoint:
+            section.clear()
+            assert ConfigurationTransaction.parsed_values(section) is None
+            savepoint.rollback()
+        assert ConfigurationTransaction.parsed_values(section) is values["CONTROL"]
+    assert section.MODE() == 6 and seen[-1] is values["CONTROL"]
+    assert ConfigurationTransaction.parsed_values(section) is None
 
     with pytest.raises(RuntimeError, match="parsed value rejected"):
         parameters.read_from_file(io.StringIO("CONTROL\n\tMODE=7\n"))
-    assert parameters.CONTROL.MODE() == 6
-    assert parameters._parsed_values is parameters.CONTROL._parsed_values is None
+    assert section.MODE() == 6
+    assert ConfigurationTransaction.current(parameters) is None
+
+    source = tmp_path / "source.inp"
+    source.write_text("CONTROL MODE=8")
+    with pytest.raises(RuntimeError, match="rollback"):
+        with ConfigurationTransaction(parameters, why="parse"):
+            parameters.read_from_file(source)
+            assert parameters.original_filename == str(source)
+            raise RuntimeError("rollback")
+    assert section.MODE() == 6 and parameters.original_filename is None
 
 
 def test_section_assignment_accepts_read_only_mappings_and_preserves_input():
@@ -493,15 +501,15 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
         parameters.set(values, validation_reason="parse")
     assert len(issues) == 1
     assert parameters.CONTROL.MODE() == 2
-    assert parameters._parsed_values is None
-    assert parameters.CONTROL._parsed_values is None
+    assert ConfigurationTransaction.current(parameters) is None
+    assert ConfigurationTransaction.parsed_values(parameters.CONTROL) is None
 
     # Merging keyword assignments must preserve the section's parse metadata.
     with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
         parameters.CONTROL.set(values["CONTROL"], MODE=3, validation_reason="parse")
     assert len(issues) == 1
     assert parameters.CONTROL.MODE() == 3
-    assert parameters.CONTROL._parsed_values is None
+    assert ConfigurationTransaction.parsed_values(parameters.CONTROL) is None
 
     strict = definition.create_object()
     validated = []
@@ -509,7 +517,7 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     def validate_nested(_section, why):
         if why == "parse":
             with pytest.raises(pp.ParseBaseException, match="CONTROL.REQUIRED"):
-                strict.CONTROL.set(MODE=9, validation_reason="parse")
+                strict.read_from_file(io.StringIO("CONTROL MODE=9"))
             validated.append(True)
 
     outer_definition = cd.InputParametersDefinition(
@@ -523,8 +531,8 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     assert len(issues) == 1
     assert validated == [True]
     assert strict.CONTROL.MODE() == 1
-    assert strict.CONTROL._parsed_values is None
-    assert outer.CONTROL._parsed_values is None
+    assert ConfigurationTransaction.current(strict) is None
+    assert ConfigurationTransaction.current(outer) is None
 
 
 @pytest.mark.parametrize("cross_section", [False, True])
@@ -553,7 +561,7 @@ def test_conditional_length(cross_section):
         return definition.read_from_string(f"{name} OTHER=1 {values}{selector}", **kwargs)[name]
 
     active = read("VALUES=1 2 3 NVALUES=3", 1)
-    assert active.NVALUES() == 3 and active._parsed_values is None
+    assert active.NVALUES() == 3 and ConfigurationTransaction.parsed_values(active) is None
     assert "NVALUES=3" in active.to_string()
     with pytest.warns(DataValidityError):
         read("VALUES=1 2 3 NVALUES=2", 1)
@@ -565,7 +573,7 @@ def test_conditional_length(cross_section):
     with pytest.warns(DataValidityError, match=f"Missing non-optional input item {name}.NVALUES") as issues:
         incomplete = read("VALUES=1 2 3", 1, allow_incomplete=True)
     assert len(issues) == 1
-    assert incomplete.NVALUES() == 3 and incomplete._parsed_values is None
+    assert incomplete.NVALUES() == 3 and ConfigurationTransaction.parsed_values(incomplete) is None
     with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
         read("VALUES=1 2 3", 1)
     with warnings.catch_warnings():
@@ -573,7 +581,7 @@ def test_conditional_length(cross_section):
         for mode in (1, 2):
             absent = read("", mode)
             assert "NVALUES=" not in absent.to_string()
-            assert absent["NVALUES"]() is None and absent._parsed_values is None
+            assert absent["NVALUES"]() is None and ConfigurationTransaction.parsed_values(absent) is None
         inactive = read("VALUES=1 2 3", 2)
     assert inactive["NVALUES"]() == 3 and "NVALUES" not in inactive.to_string()
 

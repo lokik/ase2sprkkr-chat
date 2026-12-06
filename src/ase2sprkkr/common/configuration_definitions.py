@@ -91,7 +91,8 @@ class BaseDefinition:
     """
 
     validate_parsed = None
-    """Can be redefined for checks that require knowing which input items were explicitly parsed."""
+    """Optional callback receiving the runtime option and its section's parsed
+    Values, or None when no native input was parsed for that section."""
 
     Repeated = Repeated
     """Supported repetition modes; retained here as part of the public definition API."""

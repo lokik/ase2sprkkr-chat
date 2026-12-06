@@ -14,6 +14,7 @@ import pyparsing as pp
 
 from kkrunner.files.fingerprints import file_fingerprint
 
+from ..common.configuration_transaction import ConfigurationTransaction
 from ..common.decorators import class_property, cache
 from ..common.file_utils import filename_from_file
 from ..common.grammar import GrammarPool
@@ -159,9 +160,9 @@ class Potential(ConfigurationFile):
         values = definition.parse_return(parsed[selected])
         potential = definition.result_class(definition=definition)
 
-        potential._apply_parsed_values(values, parse_issues)
-
-        potential._filename = filename_from_file(filename, None)
+        potential._apply_parsed_values(
+            values, parse_issues, filename=filename_from_file(filename, None)
+        )
         potential._finish_read(atoms, host)
         if check_file_unchanged:
             require_unchanged_potential(filename, check_file_unchanged)
@@ -334,9 +335,10 @@ class Potential(ConfigurationFile):
         Use atoms.sprkkr_reset_potential() to discard the physical electronic
         data and regenerate the native representation from the structure.
         """
-        for section in list(self):
-            if not section._definition.mandatory:
-                section.reset()
-        self.SCF_INFO.SCFSTATUS = "START"
+        with ConfigurationTransaction.use(self):
+            for section in list(self):
+                if not section._definition.mandatory:
+                    section.reset()
+            self.SCF_INFO.SCFSTATUS = "START"
         if update_atoms and self._can_update_atoms():
             self.update_atoms()
