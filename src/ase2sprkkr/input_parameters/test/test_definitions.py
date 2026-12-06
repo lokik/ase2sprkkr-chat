@@ -238,6 +238,10 @@ class TestDefinitions:
         assert ip.input_parameters_registry.definition_for_task(ip.task_definition) is definition
         assert ip.ENERGY.NE()[0] == (200 if ek else 1)
         assert not ip.ENERGY.NE.is_set()
+        assert ip.ENERGY["BSF_MODE"]() == ("EK" if ek else "KK")
+        assert "BSF_MODE" not in ip.to_dict()["ENERGY"]
+        with pytest.raises(ValueError):
+            ip.ENERGY["BSF_MODE"].set("KK" if ek else "EK")
         assert ip.ENERGY.EMAX() == (-1. if ek else .7)
         if ek:
             assert ip.ENERGY.GRID().tolist() == ["3"]
@@ -275,6 +279,7 @@ class TestDefinitions:
         ip.CONTROL.POTFIL = "x"
         text = ip.to_string(validate=True)
         assert f"\tNE={{{200 if ek else 1}}}" in text
+        assert "BSF_MODE" not in text
         if ek:
             assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
         else:
@@ -292,6 +297,7 @@ class TestDefinitions:
             assert parsed.TASK.KPATH() == "1"
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
         assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
+        assert definition.copy().read_from_string(text).ENERGY["BSF_MODE"]() == ("EK" if ek else "KK")
         if not ek:
             parsed.TASK.K2.set([4., 2., 0.])
             with pytest.raises(DataValidityError, match="nondegenerate plane"):
@@ -374,6 +380,7 @@ class TestDefinitions:
             bsfkk.ENERGY.NE = 2
         assert bsfkk.ENERGY.NE().tolist() == [2]
         assert bsfkk.task_name == "BSFEK"
+        assert bsfkk.ENERGY["BSF_MODE"]() == "EK"
         assert bsfkk.requested_task_name == "BSFKK"
 
         # Warn only when crossing away from the requested mode, not on
