@@ -36,10 +36,7 @@ def _generated_one(section):
 
 def length_is_optional(option):
     """Require an input count whenever any of its source fields has a value."""
-    return all(
-        option._container[name]() is None
-        for name in option._definition._length_of
-    )
+    return all(source() is None for source in option._definition.sources(option._container))
 
 
 def test_gather():
@@ -152,7 +149,7 @@ def test_customized_spectroscopy_definitions_are_independent(task):
     assert not np.array_equal(first["ENERGY"]["NE"].default_value, second["ENERGY"]["NE"].default_value)
 
 
-def test_length():
+def test_length(monkeypatch):
     definition = cd.InputParametersDefinition.definition_from_dict(
         {
             "ENERGY": [
@@ -222,21 +219,46 @@ def test_length():
     definition = cd.InputParametersDefinition.definition_from_dict({
         "ENERGY": [
             V("A", 1),
-            V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
-            V("K1", gt.Array(int), is_optional=True),
-            V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True),
-            V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
+            V("NK", Length("K1", "K2", "K3", resizable=True, type=gt.Integer(min=0, max=5))),
+            V("K1", gt.Array(int), is_optional=True, item_default=1),
+            V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True, item_default=2),
+            V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True,
+              item_default=[1, 2, 3]),
         ],
     })
     restored = pickle.loads(pickle.dumps(definition.copy()))
     section = restored.create_object().ENERGY
-    section.NK = 3
+    section.K3[2] = [4, 5, 6]
+    section.K1._definition.item_default = None
+    with pytest.raises(DataValidityError, match="Invalid resize length"):
+        section.K3[5] = [1, 2, 3]
+    section.K1._definition.item_default = 1
+    section.K2._definition.item_default = None
+    with pytest.warns(DataValidityError, match="item_default"):
+        section.NK.set(4, retain_invalid="all", report_invalid="warn")
+    with pytest.raises(DataValidityError, match="item_default"):
+        section.K3[3] = [4, 5, 6]
+    section.K2._definition.item_default = 2
+    with monkeypatch.context() as patch:
+        patch.setattr(section.K1._definition.type, "type",
+                      gt.Integer(after_convert=lambda _type, value: value + 0.5))
+        with pytest.raises(DataValidityError, match="cannot be stored"):
+            section.NK = 4
+    section.K2.set_dangerous("not a dense array")
+    with pytest.raises(DataValidityError, match="not a dense array"):
+        section.K3[3] = [4, 5, 6]
+    section.K2 = [2] * 3
+    assert section.NK() == 3
     np.testing.assert_array_equal(section.K1(), [1] * 3)
     np.testing.assert_array_equal(section.K2(), [2] * 3)
-    np.testing.assert_array_equal(section.K3(), [[1, 2, 3]] * 3)
+    np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [1, 2, 3], [4, 5, 6]])
     section.NK = 2
     section.K3[1] = [3, 3, 3]
+    validated = []
+    section.NK._definition.value_mapping = lambda option, value: validated.append(value) or value
     section.NK = 5
+    assert validated == [5]
+    section.NK._definition.value_mapping = None
     np.testing.assert_array_equal(section.K1(), [1] * 5)
     np.testing.assert_array_equal(section.K2(), [2] * 5)
     np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [3, 3, 3]] + [[1, 2, 3]] * 3)
@@ -249,6 +271,13 @@ def test_length():
         section.NK = clear
         assert all(section[name]() is None for name in ("NK", "K1", "K2", "K3"))
         section.NK = 2
+
+    # Both reset spellings restore defaults, not necessarily zero elements.
+    for name, value in (("K1", [1]), ("K2", [2]), ("K3", [1, 2, 3])):
+        section[name]._definition.default_value = section[name]._definition.type.convert(value)
+    section.NK = 0
+    assert section.NK() == 1
+    section.NK = 2
 
     old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
     with pytest.raises(DataValidityError):
