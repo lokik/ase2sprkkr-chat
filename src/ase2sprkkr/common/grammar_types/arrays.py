@@ -10,6 +10,7 @@ from typing import List, Optional, Union
 from ..grammar import generate_grammar, delimitedList, line_end, White, Forward
 from .grammar_type import GrammarType, compare_numpy_values, type_from_type, type_from_default_value, TypedGrammarType
 from ..decorators import add_to_signature, cached_property
+from ..warnings import DataValidityError
 from .basic import Integer, Real, Unsigned, QString, real
 
 
@@ -436,9 +437,15 @@ class Sequence(GrammarType):
         return option()[self._option_index(key)]
 
     def set_option_index(self, option, key, value):
+        key = self._option_index(key)
         values = list(option())
-        values[self._option_index(key)] = value
-        option.set(values)
+        with option._mutation("set") as (transaction, policy):
+            try:
+                values[key] = self.types[key].convert(value)
+            except (TypeError, ValueError, OverflowError, DataValidityError) as error:
+                policy.discard(DataValidityError(str(error), path=tuple(option._get_path().split("."))))
+            else:
+                option.stage(transaction, self.value_constructor(*values), _source="parsed")
 
     def option_attribute_index(self, name):
         if self.names:

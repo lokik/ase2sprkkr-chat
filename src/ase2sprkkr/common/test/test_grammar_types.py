@@ -361,6 +361,9 @@ def test_grammar_type_dispatch_for_strings_and_restricted_sequences():
     np.testing.assert_array_equal(converted, [2, 3])
     assert converted.dtype == np.dtype(int)
     np.testing.assert_equal(gt.Array(int).convert([2**40]), [2**40])
+    vector = gt.Array(int, length=2, after_convert=lambda _, value: value.astype(np.uint64))
+    with pytest.raises(ValueError, match="cannot be stored"):
+        gt.Array(vector).convert([[-1, 2]])
     with pytest.raises(pyparsing.ParseBaseException):
         gt.Array(int).parse(str(2**100))
     with pytest.raises(ValueError):

@@ -26,10 +26,11 @@ def test_transaction_converts_each_value_once():
         V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED"),
         V("OTHER", gt.SetOf(item_type)),
         V("SCALAR", item_type),
+        V("PAIR", gt.Sequence(item_type, item_type)),
         V("SPARSE", item_type, is_repeated="DICT"),
     ]})
     parameters = definition.read_from_string(
-        "CONTROL COUNT=2 VALUE1={1,2} VALUE2={3,4} OTHER={5,6} SCALAR=1 SPARSE2=7")
+        "CONTROL COUNT=2 VALUE1={1,2} VALUE2={3,4} OTHER={5,6} SCALAR=1 PAIR=2 3 SPARSE2=7")
     section = parameters.CONTROL
     np.testing.assert_equal(section.VALUE(), [[2, 3], [4, 5]])
     np.testing.assert_equal(parameters.copy(copy_values=True).CONTROL.VALUE(), section.VALUE())
@@ -38,6 +39,11 @@ def test_transaction_converts_each_value_once():
     np.testing.assert_equal(section.OTHER(), [6, 7, 1])
     section.VALUE[0] = np.array([5, 6])
     np.testing.assert_equal(section.VALUE()[0], [6, 7])
+    section.PAIR[0] = 8
+    assert section.PAIR() == (9, 4)
+    with pytest.raises(DataValidityError):
+        section.PAIR[1] = "invalid"
+    assert section.PAIR() == (9, 4)
     section.SCALAR.set(7)
     assert section.SCALAR() == 8
     section.set(SCALAR=1, SPARSE={2: 8})

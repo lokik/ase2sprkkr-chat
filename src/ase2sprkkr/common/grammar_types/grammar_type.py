@@ -470,9 +470,10 @@ class GrammarType:
             return None
         if value is None or np.shape(value) != shape:
             return f"Expected an occurrence of dtype {dtype} and shape {shape}, got {value!r}"
-        if dtype.kind in "iu" and not shape:
+        if dtype.kind in "iu" and not np.can_cast(np.asarray(value).dtype, dtype, casting="safe"):
             bounds = np.iinfo(dtype)
-            if not isinstance(value, (int, np.integer)) or not bounds.min <= value <= bounds.max:
+            if any(not isinstance(item, (int, np.integer)) or not bounds.min <= int(item) <= bounds.max
+                   for item in np.asarray(value, dtype=object).flat):
                 return f"Occurrence {value!r} cannot be stored as {dtype}"
 
     def array_from_values(self, values):
