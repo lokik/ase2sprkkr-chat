@@ -3,7 +3,20 @@
 import copy
 import inspect
 
-from .grammar import grammar_build_state, register_grammar_reset
+import pyparsing as pp
+
+from .grammar import Transparent, grammar_build_state, register_grammar_reset
+
+
+class _DependencySource(Transparent):
+    """A dependent grammar needs converted source tokens even during a probe."""
+
+    def __init__(self, expression, state):
+        super().__init__(expression)
+        self._state = state
+
+    def parseImpl(self, string, loc, do_actions=True):
+        return self.expr._parse(string, loc, do_actions or self._state.get("active", False))
 
 
 class DependentValue:
@@ -116,6 +129,10 @@ class DependentValue:
                     # A standalone source section may not contain the target.
                     if not state.get("active"):
                         return tokens
+                    # Memoized matches from a previous dependency state are
+                    # invalid after this update, even at the same input offset.
+                    if pp.ParserElement._packratEnabled:
+                        pp.ParserElement.reset_cache()
                     values[index] = self._parsed_value(tokens)
                     if index == len(values) - 1:
                         if any(value is self._MISSING for value in values):
@@ -131,6 +148,7 @@ class DependentValue:
                     return tokens
 
                 grammar.add_parse_action(parse_action)
+                return _DependencySource(grammar, state)
 
             source.add_grammar_hook(grammar_hook)
             self.hooks.append((source, grammar_hook))

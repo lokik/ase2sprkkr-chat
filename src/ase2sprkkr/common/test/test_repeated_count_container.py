@@ -1,6 +1,7 @@
 import pytest
 
 from ...common.repetition import Repeated
+from ...common.configuration_definitions import switch
 from ...input_parameters import input_parameters_definitions as cd
 
 
@@ -128,12 +129,9 @@ class TestRepeatedCountParsing:
         parent = S("PARENT", members=[V("N", int), child])
         root = IP([parent])
 
-        parsed = root.read_from_string(
-            "PARENT\n\tN=2\n\tCHILD\n"
-            "\t\tN=4\n"
-            "\t\tITEM\n\t\t\t10\n"
-            "\t\tITEM\n\t\t\t20\n"
-        )
+        source = ("PARENT\n\tN=2\n\tCHILD\n\t\tN=4\n"
+                  "\t\tITEM\n\t\t\t10\n\t\tITEM\n\t\t\t20\n")
+        parsed = root.read_from_string(source)
 
         assert child.get_member("N") is child["N"]
         assert child.get_member("..N") is parent["N"]
@@ -148,20 +146,30 @@ class TestRepeatedCountParsing:
         assert parsed.PARENT.CHILD.ITEM.get_member("0.VAL") is parsed.PARENT.CHILD.ITEM[0]["VAL"]
         assert [instance["VAL"]() for instance in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
 
-def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization):
+        duplicate = root.copy()
+        root.clear_grammar_cache()
+        for schema in (duplicate, root):
+            parsed = schema.read_from_string(source)
+            assert [row.VAL() for row in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
+
+@pytest.mark.parametrize("ordered", (False, True))
+@pytest.mark.parametrize("second_incomplete", (False, True))
+def test_parallel_switch_and_repeated_counts_are_independent(ordered, second_incomplete, without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
 
     item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)],
              is_repeated=Repeated.REPEATED, repeated_count="N",
              repeated_with_name=True)
-    root = IP([S("PARENT", members=[V("N", int), item])])
+    root = IP([S("PARENT", members=[
+        V("N", int), *switch("N", {1: V("B", int), 3: V("C", int)}), item,
+    ], force_order=ordered)])
     root.create_object()
     barrier = Barrier(2)
     seen = local()
 
     def overlap(grammar):
-        def wait_once(tokens):
+        def wait_once(_s, _loc, tokens):
             if not getattr(seen, "waited", False):
                 seen.waited = True
                 barrier.wait(timeout=5)
@@ -170,15 +178,16 @@ def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization)
 
     root["PARENT"]["N"].add_grammar_hook(overlap)
 
-    def parse(n):
-        data = f"PARENT\n\tN={n}\n" + "\tITEM\n\t\t10\n" * n
-        return len(root.read_from_string(data).PARENT.ITEM)
+    def parse(n, name, incomplete):
+        data = f"PARENT\n\tN={n} {name}={n * 10}\n" + "\tITEM\n\t\t10\n" * n
+        parent = root.read_from_string(data, allow_incomplete=incomplete).PARENT
+        return len(parent.ITEM), parent[name](), parent["C" if name == "B" else "B"].is_allowed()
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        first = workers.submit(parse, 1)
-        second = workers.submit(parse, 3)
-        assert first.result(timeout=15) == 1
-        assert second.result(timeout=15) == 3
+        first = workers.submit(parse, 1, "B", False)
+        second = workers.submit(parse, 3, "C", second_incomplete)
+        assert first.result(timeout=15) == (1, 10, False)
+        assert second.result(timeout=15) == (3, 30, False)
 
 
 def test_parse_source_section_without_dependent_target():

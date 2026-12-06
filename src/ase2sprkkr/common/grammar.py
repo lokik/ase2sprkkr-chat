@@ -243,6 +243,44 @@ class SkipToRegex(pp.Token):
             return loc, pp.ParseResults(out)
         raise pp.ParseException(instr, loc, "Pattern {self.pattern} not found", self)
 
+class OrderedMember(pp.ParseExpression):
+    """One occurrence, with a delimiter only after the start of the sequence."""
+
+    needs_prefix = False
+
+    def __init__(self, first, following):
+        super().__init__([first, following], savelist=True)
+        self._may_return_empty = first.mayReturnEmpty or following.mayReturnEmpty
+
+    def parse_ordered(self, string, start, loc, tokens, do_actions):
+        index = self.preParse(string, loc) != start
+        loc, result = self.exprs[index]._parse(string, loc, do_actions)
+        tokens += result
+        return loc
+
+
+class OrderedGrammar(pp.ParseExpression):
+    """Carry the start and accumulated results within a single parse call."""
+
+    def __init__(self, parts):
+        super().__init__(parts, savelist=True)
+        self.callPreparse = True
+        self._may_return_empty = all(part.mayReturnEmpty for part in self.exprs)
+        self._last_control = max(
+            (i for i, part in enumerate(self.exprs) if part.needs_prefix), default=-1)
+
+    def parse_ordered(self, string, start, loc, tokens, do_actions):
+        for i, part in enumerate(self.exprs):
+            # Controls need converted prefix tokens even in speculative parses.
+            loc = part.parse_ordered(string, start, loc, tokens,
+                                     do_actions or i < self._last_control)
+        return loc
+
+    def parseImpl(self, string, loc, do_actions=True):
+        tokens = pp.ParseResults([])
+        return self.parse_ordered(string, loc, loc, tokens, do_actions), tokens
+
+
 class Transparent(pp.ParseElementEnhance):
     """ Pyparsing ParseElementEnhance wrongly takes care about whitespaces, if there is
     nested Forward with whitespaces not already set. So we have to use out own lightweight
