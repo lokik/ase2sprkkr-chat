@@ -295,10 +295,8 @@ class Option(BaseOption):
         repeated = definition.is_repeated
         if definition.is_generated:
             if key is self._NO_KEY:
-                definition.stage_generated(self, transaction, value)
-            else:
-                definition.stage_generated(self, transaction, value, key)
-            return True
+                return definition.stage_generated(self, transaction, value)
+            return definition.stage_generated(self, transaction, value, key)
         if key is not self._NO_KEY:
             if repeated.is_dict:
                 return self._stage_dictionary(transaction, {key: value}, self._repeated_items() or {})
@@ -307,10 +305,10 @@ class Option(BaseOption):
         if _source == "stored":
             return self._stage_value(transaction, value)
 
-        parsed = _source == "parsed"
+        canonical = _source == "parsed"
 
         def prepare(item: Any) -> Any:
-            return self._prepare_occurrence(item, policy, parsed=parsed)
+            return self._prepare_occurrence(item, policy, canonical=canonical)
 
         try:
             if value is None:
@@ -318,11 +316,11 @@ class Option(BaseOption):
             elif repeated and isinstance(value, DangerousValue) and isinstance(
                 value(), Mapping if repeated.is_dict else (list, tuple, np.ndarray)
             ):
-                converted = definition.collect(definition.dangerous_occurrences(value(), value.value_type))
+                return self._stage_items(transaction, definition.dangerous_occurrences(value(), value.value_type))
             elif repeated.is_dict:
                 if isinstance(value, Mapping):
-                    return self._stage_dictionary(transaction, value, parsed=parsed)
-                return self._stage_dictionary(transaction, {"def": value}, self._repeated_items() or {}, parsed=parsed)
+                    return self._stage_dictionary(transaction, value, canonical=canonical)
+                return self._stage_dictionary(transaction, {"def": value}, self._repeated_items() or {}, canonical=canonical)
             elif repeated:
                 if isinstance(value, Mapping):
                     raise ValueError('Mapping not allowed in Array-like repeated options')
@@ -330,7 +328,7 @@ class Option(BaseOption):
                     value = (value,) if isinstance(value, (str, bytes)) else iter(value)
                 except TypeError:
                     value = (value,)
-                converted = definition.collect(prepare(item) for item in value)
+                return self._stage_items(transaction, (prepare(item) for item in value))
             else:
                 converted = prepare(value)
         except _DiscardInvalidValue:
@@ -348,7 +346,7 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _stage_dictionary(self, transaction, entries, current=None, *, parsed=False):
+    def _stage_dictionary(self, transaction, entries, current=None, *, canonical=False):
         """Replace a dictionary or update only the supplied indices."""
         converted = {} if current is None else dict(current)
         rejected = False
@@ -357,14 +355,14 @@ class Option(BaseOption):
                 converted.pop(key, None)
                 continue
             try:
-                converted[key] = self._prepare_occurrence(value, transaction.validation, parsed=parsed)
+                converted[key] = self._prepare_occurrence(value, transaction.validation, canonical=canonical)
             except _DiscardInvalidValue:
                 rejected = True
         if rejected:
             return False
-        d = self._definition
-        return self._stage_value(transaction, d.collect(converted)
-                                 if converted or current is None else None)
+        if converted or current is None:
+            return self._stage_items(transaction, converted)
+        return self._stage_value(transaction, None)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
@@ -384,11 +382,24 @@ class Option(BaseOption):
             return False
 
         current = self._value_or_default()
+        if (definition.is_repeated.is_array and isinstance(key, (int, np.integer))
+                and not isinstance(key, (bool, np.bool_)) and key >= 0):
+            items = DangerousValue.unwrap(current)
+            if items is None or key >= len(items):
+                from .generated_configuration_definitions import Length
+
+                size = int(key) + 1
+                with transaction.savepoint() as savepoint:
+                    changed = (Length.grow_related(self, transaction, size)
+                               and self._resize(transaction, size, current=items, last=converted))
+                    if not changed:
+                        savepoint.rollback()
+                    return changed
         if definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(converted, DangerousValue)):
             items = list(DangerousValue.unwrap(current))
             for index in np.atleast_1d(np.arange(len(items))[key]).flat:
                 items[index] = converted
-            return self._stage_value(transaction, definition.collect(items))
+            return self._stage_items(transaction, items)
 
         if self._value is None or self._result is not _OptionState.MISSING:
             target = copy.deepcopy(current)
@@ -405,32 +416,52 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _resize(self, transaction, length, default):
-        """Resize an array without converting its existing occurrences again."""
+    def _stage_items(self, transaction, items):
         d = self._definition
-        repeated = d.is_repeated.is_array
-        current = self._value_or_default()
+        try:
+            value = d.convert_value(self, items, assemble=True)
+            if not d.is_repeated:
+                value = self._prepare_occurrence(value, transaction.validation, canonical=True)
+        except DataValidityError as issue:
+            transaction.validation.discard(issue)
+            return False
+        except _DiscardInvalidValue:
+            return False
+        return self._stage_value(transaction, value)
+
+    def _resize(self, transaction, size, *, current=_NO_KEY, last=_NO_KEY, grow_only=False):
+        """Resize canonical elements, converting only newly added defaults."""
+        if not size:
+            return self._stage_value(transaction, None)
+        d = self._definition
         policy = transaction.validation
-        if not repeated and isinstance(current, DangerousValue):
+        if current is self._NO_KEY:
+            current = self._value_or_default()
+        if isinstance(current, DangerousValue) and not d.is_repeated:
             policy.discard(DataValidityError(f"Cannot resize dangerous value {self._get_path()}"))
             return False
-        items = DangerousValue.unwrap(current)
-        items = [] if items is None else list(items[:length])
-        try:
-            extra = range(length - len(items))
-            if repeated or isinstance(d.type, Array):
-                items.extend(self._prepare_occurrence(default, policy, item=not repeated) for _ in extra)
-            else:
-                items.extend(default for _ in extra)
-            value = d.collect(items) if repeated else self._prepare_occurrence(
-                d.type.assemble(items), policy, parsed=True)
-        except (ValueError, TypeError, OverflowError) as issue:
-            policy.discard(DataValidityError(str(issue), path=tuple(self._get_path().split("."))))
-        except _DiscardInvalidValue:
-            pass
-        else:
-            return self._stage_value(transaction, value)
-        return False
+        current = () if current is None else DangerousValue.unwrap(current)
+        count = len(current)
+        if count == size or grow_only and count > size:
+            return True
+
+        def items():
+            yield from current[:size]
+            missing = size - min(count, size) - (last is not self._NO_KEY)
+            if missing:
+                default = d.get_value(self, item=True)
+                if default is None:
+                    raise DataValidityError(f"Cannot resize {self._get_path()}: missing items have no item_default")
+                if d.is_repeated:
+                    default = self._prepare_occurrence(default, policy)
+                elif isinstance(d.type, Array):
+                    default = d.convert_value(self, default, item=True)
+                for _ in range(missing):
+                    yield copy.deepcopy(default)
+            if last is not self._NO_KEY:
+                yield last
+
+        return self._stage_items(transaction, items())
 
     def add_hook(self, hook):
         self._hook = hook
@@ -533,14 +564,14 @@ class Option(BaseOption):
         policy: ValidationContext,
         *,
         item: bool = False,
-        parsed: bool = False,
+        canonical: bool = False,
     ) -> Any:
         """Normalize one occurrence and apply the transaction's validation policy."""
         if isinstance(value, DangerousValue):
             return value
         definition = self._definition
         try:
-            converted = value if parsed else definition.convert_value(self, value, item=item)
+            converted = value if canonical else definition.convert_value(self, value, item=item)
         except DataValidityError as issue:
             if policy.retain_all:
                 policy.add(issue)

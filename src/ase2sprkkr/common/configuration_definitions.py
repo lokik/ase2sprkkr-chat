@@ -600,12 +600,13 @@ class RealItemDefinition(BaseDefinition):
         transaction: Any,
         value: Any,
         key: Any = _NO_GENERATED_KEY,
-    ) -> None:
-        """Invoke a generated setter using its section-oriented API."""
+    ) -> bool:
+        """Invoke a generated setter and report whether it was staged."""
         if key is _NO_GENERATED_KEY:
             self.setter(option._container, value)
         else:
             self.setter(option._container, value, key)
+        return True
 
     intrinsic_validators = (_validate_warning_condition,)
 

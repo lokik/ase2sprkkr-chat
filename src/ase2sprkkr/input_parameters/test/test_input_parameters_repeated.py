@@ -126,6 +126,26 @@ def test_repeated_collection_contract(mode, storage):
         assert_equal(option(), [5, 2])
 
 
+def test_repeated_index_growth():
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("A", gt.Integer(after_convert=lambda _type, value: value + 1),
+          is_repeated="LIST", default_value=1, item_default=lambda option: 5),
+        V("B", int, is_repeated="NUMBERED"),
+    ]}).create_object().ENERGY
+    section.A[3] = 8
+    section.A[4] = 10
+    assert section.A() == [2, 6, 6, 9, 11]
+
+    section.B[0] = 1
+    with pytest.raises(DataValidityError, match="item_default"):
+        section.B[2] = 4
+    np.testing.assert_array_equal(section.B(), [1])
+    section.B[1] = DangerousValue("invalid")
+    assert section.B()[1] == "invalid"
+    section.B[-1] = 2
+    np.testing.assert_array_equal(section.B(), [1, 2])
+
+
 def test_numbered_if():
     def make_definition(value_type):
         return cd.InputParametersDefinition.definition_from_dict({"ENERGY": [

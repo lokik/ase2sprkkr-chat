@@ -182,6 +182,7 @@ class ValueDefinition(RealItemDefinition):
         delimiter_grammar=None,
         indent=None,
         value_mapping=None,
+        item_default=None,
     ):
         """
         Definition of a configuration value.
@@ -308,6 +309,9 @@ class ValueDefinition(RealItemDefinition):
         delimiter
            If not None, use the specified name_value_delimiter instead of common one
 
+        item_default
+           Fill value for newly created elements (literal or callback taking Option).
+
         value_mapping
            The set value is transformed by given callback before validation and/or writing
         """
@@ -356,6 +360,7 @@ class ValueDefinition(RealItemDefinition):
             default_value = self.type.default_value
 
         self._default_value = default_value
+        self.item_default = item_default
 
         assert isinstance(self.type, GrammarType), (
             "grammar_type (sprkkr.common.grammar_types.GrammarType descendat) required as a value type"
@@ -427,9 +432,11 @@ class ValueDefinition(RealItemDefinition):
         return self.collect({"def": value} if self.is_repeated.is_dict else [value])
 
     def collect(self, values):
-        """Assemble already converted occurrences into one option value."""
-        r = self.is_repeated.type
+        """Assemble canonical elements into an ordinary array or repeated value."""
         values = values if self.is_repeated.is_dict else list(values)
+        if not self.is_repeated:
+            return self.type.assemble(values)
+        r = self.is_repeated.type
         if any(isinstance(v, DangerousValue) for v in
                (values.values() if self.is_repeated.is_dict else values)):
             return DangerousValue(values, validate=False)
@@ -589,12 +596,13 @@ class ValueDefinition(RealItemDefinition):
         )
         return DataValidityError(message)
 
-    def convert_value(self, opt: Option, value: Any, item: bool = False) -> Any:
-        """Convert ``value`` for ``opt``; ``item`` selects element conversion."""
+    def convert_value(self, opt: Option, value: Any, item: bool = False, *, assemble=False) -> Any:
+        """Convert input, or assemble canonical elements, with option-specific diagnostics."""
+        convert = self.collect if assemble else self.validate_type(item).convert
         with warnings.catch_warnings():
             warnings.simplefilter("error", DataValidityError)
             try:
-                return self.validate_type(item).convert(value)
+                return convert(value)
             except DataValidityError as error:
                 if error.path is None:
                     error.path = tuple(opt._get_path().split("."))
@@ -715,18 +723,19 @@ class ValueDefinition(RealItemDefinition):
         out.set_name(nbody)
         return out
 
-    def get_value(self, option=None):
+    def get_value(self, option=None, *, item=False):
         """Return the default or fixed value of this option.
 
         The function can accept the Option (which of the definition is): if the default value is given by callable,
         this argument is passed to it. (E.g. to set the default value using some properties obtained from the
         configuration objects.
+        For item defaults, conversion is deferred to the caller.
         """
-        if self.default_value is not None:
-            if callable(self.default_value):
-                return self.type.convert(self.default_value(option))
-            return self.default_value
-        return None
+        value = self.item_default if item else self.default_value
+        if callable(value):
+            value = value(option)
+            return value if item else self.type.convert(value)
+        return value
 
     def _save_to_file(self, file, option, always=False, name_in_grammar=None, delimiter=""):
         value, write = option._written_value(always)
