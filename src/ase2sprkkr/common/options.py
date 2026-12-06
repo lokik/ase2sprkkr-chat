@@ -378,15 +378,19 @@ class Option(BaseOption):
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
         policy = transaction.policy
+        replace = not definition.is_repeated and definition.type.replace_index is not None
         try:
             converted = self._prepare_occurrence(
-                value,
-                policy,
-                item=not definition.is_repeated and definition.type.array_access,
+                value, policy,
+                item=not replace and not definition.is_repeated and definition.type.array_access,
+                key=key if replace else self._NO_KEY,
             )
         except _DiscardInvalidValue:
             transaction._finish_stage()
             return False
+
+        if replace:
+            return self._stage_value(transaction, converted)
 
         current = self._value_or_default()
         if definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(converted, DangerousValue)):
@@ -542,13 +546,19 @@ class Option(BaseOption):
         *,
         item: bool = False,
         parsed: bool = False,
+        key: Any = _NO_KEY,
     ) -> Any:
         """Normalize one occurrence and apply the transaction's validation policy."""
         if isinstance(value, DangerousValue):
             return value
         definition = self._definition
         try:
-            converted = value if parsed else definition.convert_value(self, value, item=item)
+            if parsed:
+                converted = value
+            elif key is not self._NO_KEY:
+                converted = definition.convert_value(self, value, key=key)
+            else:
+                converted = definition.convert_value(self, value, item=item)
         except DataValidityError as issue:
             if policy.retain_all:
                 policy.add(issue)

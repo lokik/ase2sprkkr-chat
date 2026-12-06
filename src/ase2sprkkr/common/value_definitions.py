@@ -589,11 +589,13 @@ class ValueDefinition(RealItemDefinition):
         )
         return DataValidityError(message)
 
-    def convert_value(self, opt: Option, value: Any, item: bool = False) -> Any:
-        """Convert ``value`` for ``opt``; ``item`` selects element conversion."""
+    def convert_value(self, opt: Option, value: Any, item: bool = False, *, key=Option._NO_KEY) -> Any:
+        """Convert a value, an element, or an indexed replacement of the whole value."""
         with warnings.catch_warnings():
             warnings.simplefilter("error", DataValidityError)
             try:
+                if key is not Option._NO_KEY:
+                    return self.type.replace_index(opt(), key, value)
                 return self.validate_type(item).convert(value)
             except DataValidityError as error:
                 if error.path is None:

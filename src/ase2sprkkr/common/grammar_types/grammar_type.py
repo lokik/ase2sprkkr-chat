@@ -398,6 +398,9 @@ class GrammarType:
         """Set one indexed value on an option of this type."""
         option._set_indexed_value(key, value)
 
+    replace_index = None
+    """Rebuild a value from a changed index, if in-place assignment is unsuitable."""
+
     def option_attribute_index(self, name):
         """Return the index exposed as ``option.<name>``, or ``None``."""
         return None
