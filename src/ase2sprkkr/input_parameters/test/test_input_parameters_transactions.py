@@ -8,35 +8,45 @@ from ...common.configuration_transaction import (
     PostChangeHookError,
 )
 from ...common.options import CustomOption
+from ...common.generated_configuration_definitions import Length
 from ...common.warnings import DataValidityError
 from .. import input_parameters_definitions as cd
 
 V = cd.InputValueDefinition
 
 
-@pytest.mark.parametrize("mode", ["scalar", "batch", "numbered"])
-def test_transaction_converts_each_value_once(mode):
-    members = [V("FIRST", 1), V("VALUE", 1)] if mode != "numbered" else [
-        V("VALUE", int, is_repeated=V.Repeated.DICT)]
-    parameters = cd.InputParametersDefinition.definition_from_dict({"CONTROL": members}).create_object()
-    option = parameters.CONTROL.VALUE
-    original = option._definition.convert_value
-    converted = []
+def test_transaction_converts_each_value_once():
+    def increment(grammar_type, value):
+        return value + grammar_type.step
 
-    def convert(option, value, item=False):
-        converted.append(value)
-        return original(option, value, item)
-
-    option._definition.convert_value = convert
-    if mode == "batch":
-        parameters.CONTROL.set(FIRST=2, VALUE=7)
-        assert parameters.CONTROL.FIRST() == 2
-    elif mode == "scalar":
-        option.set(7)
-    else:
-        option[1] = 7
-    assert converted == [7]
-    assert (option[1] if mode == "numbered" else option()) == 7
+    item_type = gt.Integer(after_convert=increment)
+    item_type.step = 1
+    definition = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("COUNT", Length("VALUE", "OTHER", default_values=([0, 0], 0)), is_optional=True, is_required=False),
+        V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED"),
+        V("OTHER", gt.SetOf(item_type)),
+        V("SCALAR", item_type),
+        V("SPARSE", item_type, is_repeated="DICT"),
+    ]})
+    parameters = definition.read_from_string(
+        "CONTROL COUNT=2 VALUE1={1,2} VALUE2={3,4} OTHER={5,6} SCALAR=1 SPARSE2=7")
+    section = parameters.CONTROL
+    np.testing.assert_equal(section.VALUE(), [[2, 3], [4, 5]])
+    np.testing.assert_equal(parameters.copy(copy_values=True).CONTROL.VALUE(), section.VALUE())
+    section.COUNT = 3
+    np.testing.assert_equal(section.VALUE(), [[2, 3], [4, 5], [1, 1]])
+    np.testing.assert_equal(section.OTHER(), [6, 7, 1])
+    section.VALUE[0] = np.array([5, 6])
+    np.testing.assert_equal(section.VALUE()[0], [6, 7])
+    section.SCALAR.set(7)
+    assert section.SCALAR() == 8
+    section.set(SCALAR=1, SPARSE={2: 8})
+    assert section.SCALAR() == 2
+    section.SPARSE[1] = 7
+    assert section.SPARSE(all_values=True) == {1: 8, 2: 9}
+    copied_type = item_type.copy()
+    copied_type.step = 2
+    assert copied_type.convert(1) == 3 and item_type.convert(1) == 2
 
 
 def test_post_change_hook_errors_are_aggregated_after_commit():

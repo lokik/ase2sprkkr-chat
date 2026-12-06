@@ -28,7 +28,13 @@ class Repeated(Enum):
         DICT = dict
 
         def __bool__(self):
-            return self.value
+            return self.value is not None
+
+        def map(self, values, function):
+            """Apply a function to each occurrence, preserving its key."""
+            if self is self.DICT:
+                return {k: function(v) for k, v in values.items()}
+            return [function(v) for v in values]
 
     @nonmember
     class Numbering(Enum):
@@ -101,8 +107,9 @@ class Repeated(Enum):
 
     NO = Type.NO
     IGNORED = (Type.NO, IgnoredKey)
-    REPEATED = (Type.LIST, RepeatedKey)
+    LIST = (Type.LIST, RepeatedKey)
     ARRAY = (Type.ARRAY, RepeatedKey)
+    REPEATED = ARRAY
     LIST_SECTION = (Type.LIST, Key.NONE, Numbering.NO, False)
     DICT_SECTION = (Type.DICT, Key.NONE, Numbering.NO, False)
     NUMBERED = (Type.ARRAY, ArrayKey, Numbering.YES)

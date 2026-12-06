@@ -16,11 +16,6 @@ from ..grammar import generate_grammar, Forward, grammar_build_active, complete_
 from ..formats import full_format_for_string
 
 
-def _apply_after_convert(grammar_type, convert, after_convert, value):
-    """Apply an instance's post-conversion hook without a local closure."""
-    return after_convert(grammar_type, convert(grammar_type, value))
-
-
 class GrammarType:
     """Base class for definition of configuration option types
 
@@ -122,13 +117,7 @@ class GrammarType:
         """ The (python) format string, that will be used for printing the value.
         The format is passed as format argument to ``str.format`` routine.  """
         self.condition = condition
-        if after_convert is not None:
-            self.convert = functools.partial(
-                _apply_after_convert,
-                self,
-                self.__class__.convert,
-                after_convert,
-            )
+        self.after_convert = after_convert
 
         """ Some subclasses has default_value defined via read-only property. """
         if default_value is not None:
@@ -211,6 +200,7 @@ class GrammarType:
 
             def validate(s, loc, x):
                 try:
+                    x[0] = self._finish_conversion(x[0])
                     self.validate(x[0], why="parse", param_name=param_name)
                 except ValueError as e:
                     raise pp.ParseException(s, loc, str(e) + "\nValidating of the parsed value failed") from e
@@ -336,7 +326,13 @@ class GrammarType:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message))
 
     def convert(self, value):
-        """Convert a value from user to the "cannonical form" """
+        """Convert user input and finalize its canonical value once."""
+        return self._finish_conversion(self._convert(value))
+
+    def _finish_conversion(self, value):
+        return self.after_convert(self, value) if self.after_convert is not None else value
+
+    def _convert(self, value):
         return value
 
     def _string(self, val):
@@ -464,8 +460,25 @@ class GrammarType:
         pass
 
     def numpy_dtype(self):
-        """Return its numpy dtype and shape"""
-        return self.numpy_type, tuple()
+        """Return the dtype and shape of one occurrence in a NumPy collection."""
+        return self.numpy_type, ()
+
+    def array_item_error(self, value):
+        dtype, shape = self.numpy_dtype()
+        dtype = np.dtype(dtype)
+        if dtype == object and not shape:
+            return None
+        if value is None or np.shape(value) != shape:
+            return f"Expected an occurrence of dtype {dtype} and shape {shape}, got {value!r}"
+        if dtype.kind in "iu" and not shape:
+            bounds = np.iinfo(dtype)
+            if not isinstance(value, (int, np.integer)) or not bounds.min <= value <= bounds.max:
+                return f"Occurrence {value!r} cannot be stored as {dtype}"
+
+    def array_from_values(self, values):
+        """Assemble canonical, representable occurrences without conversion."""
+        dtype, shape = self.numpy_dtype()
+        return np.fromiter(values, dtype=(dtype, shape))
 
 
 @add_called_class_as_argument
@@ -493,7 +506,7 @@ class TypedGrammarType(GrammarType):
         dt = cls.datatype
         return allowed_types.get(dt, (dt,))
 
-    def convert(self, value):
+    def _convert(self, value):
         if value is None:
             return None
         if isinstance(value, self.datatype):

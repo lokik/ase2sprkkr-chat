@@ -51,14 +51,9 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
           (e.g. for numpy arrays)
         """
         d = self._definition
-        values = self.as_dict(copy=copy_values, only_changed="explicit")
+        values = self.as_dict(copy=copy_values, only_changed="stored")
         out = d.result_class(definition=d)
-        out.set(
-            values,
-            unknown="add",
-            retain_invalid="all",
-            report_invalid="ignore",
-        )
+        out.set(values, unknown="add", retain_invalid="all", report_invalid="ignore", _source="stored")
         return out
 
     @abstractmethod
@@ -522,6 +517,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any = None,
         *,
         unknown: UnknownMemberPolicy = "find",
+        _source: str = "user",
         **kwargs: Any,
     ) -> bool:
         """
@@ -584,7 +580,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 transaction,
                 name,
                 assignment,
-                unknown=unknown,
+                unknown=unknown, _source=_source,
             ) or changed
         return changed
 
@@ -595,6 +591,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any,
         *,
         unknown: UnknownMemberPolicy = "find",
+        _source: str = "user",
     ) -> bool:
         """Resolve ``name`` and stage ``value`` using the supplied policies."""
 
@@ -620,13 +617,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 ) from None
         else:
             return member.stage(
-                transaction, value, unknown=unknown
+                transaction, value, unknown=unknown, _source=_source
             )
 
         with transaction.savepoint() as savepoint:
             change = transaction.push(self.stage_member(name))
             changed = change.member.stage(
-                transaction, value, unknown="add"
+                transaction, value, unknown="add", _source=_source
             )
             if not changed:
                 savepoint.rollback()
@@ -925,7 +922,7 @@ class RootConfigurationContainer(ConfigurationContainer):
             policy.add_semantic(parse_issues)
             if clear_first:
                 self.stage_clear(transaction)
-            self.stage(transaction, values, unknown="add")
+            self.stage(transaction, values, unknown="add", _source="parsed")
 
     @property
     def original_filename(self):
