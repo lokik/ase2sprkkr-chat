@@ -251,10 +251,17 @@ class TestDefinitions:
             np.testing.assert_array_equal(copied.ENERGY.NE(), ip.ENERGY.NE())
             assert not copied.ENERGY.NE.is_set()
         missing = ("KA", "KE") if ek else ("NK1", "NK2", "K1", "K2")
+        for key in ("KA", "KE", "NK1", "NK2", "K1", "K2"):
+            item = ip.TASK[key]
+            assert bool(item.is_required()) == (key in missing)
+            assert item._definition.is_optional_for(item) == (key not in missing)
         for why in ("setup", "save"):
-            paths = {issue.path for issue in ip.validate(why, report_invalid="ignore")
-                     if isinstance(issue, DataValidityError)}
-            assert {("TASK", item) for item in missing} <= paths
+            issues = [issue for issue in ip.validate(why, report_invalid="ignore")
+                      if isinstance(issue, DataValidityError)]
+            assert {("TASK", item) for item in missing} <= {issue.path for issue in issues}
+            if ek:
+                assert all("either TASK.KPATH or TASK.KA and TASK.KE" in str(issue)
+                           for issue in issues if issue.path in (("TASK", "KA"), ("TASK", "KE")))
         if ek:
             ip.TASK.KPATH = 1
         else:

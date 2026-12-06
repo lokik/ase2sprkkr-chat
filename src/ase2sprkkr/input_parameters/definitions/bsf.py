@@ -13,7 +13,6 @@ from ...physics.lattice_data import bravais_number
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ._file_manifests import tau_file
 from ._sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-from ._energy import energy_relative_default, energy_absolute_default
 
 
 EK = "EK"
@@ -43,43 +42,26 @@ def bsf_mode(parameters):
     return EK if ne[0] > 1 else KK
 
 
-def _root(container):
-    return container._get_root_container()
-
-
 class _BSFEnergyPoints(InputValue):
     """Notify when a user's explicit NE change leaves the requested BSF mode."""
 
-    def _before_change(self, transaction):
-        if transaction.policy.why != "set":
-            return None
-        parameters = _root(self)
-        requested = _requested_mode(parameters)
-        if requested is None:
-            return None
-        return parameters, requested, bsf_mode(parameters)
-
-    @staticmethod
-    def _after_change(transaction, previous):
-        if previous is None:
-            return
-        parameters, requested, old_mode = previous
-        new_mode = bsf_mode(parameters)
-        if old_mode == requested and new_mode != requested:
-            transaction.policy.add(DataValidityWarning(
-                f"ENERGY.NE selects BSF-{new_mode}, although BSF-{requested} was requested"
-            ))
-            transaction._finish_stage()
-
     def stage(self, transaction, value, **kwargs):
-        previous = self._before_change(transaction)
+        parameters = self._get_root_container()
+        requested = _requested_mode(parameters) if transaction.policy.why == "set" else None
+        matched = requested is not None and bsf_mode(parameters) == requested
         changed = super().stage(transaction, value, **kwargs)
-        if changed:
-            self._after_change(transaction, previous)
+        if changed and matched:
+            mode = bsf_mode(parameters)
+            if mode != requested:
+                transaction.policy.add(DataValidityWarning(
+                    f"ENERGY.NE selects BSF-{mode}, although BSF-{requested} was requested"
+                ))
+                transaction._finish_stage()
         return changed
 
+
 def _ek_item(item):
-    return bsf_mode(_root(item._container)) != KK
+    return bsf_mode(item._get_root_container()) == EK
 
 
 def _ek_vectors_item(item):
@@ -87,7 +69,7 @@ def _ek_vectors_item(item):
 
 
 def _kk_item(item):
-    return bsf_mode(_root(item._container)) != EK
+    return not _ek_item(item)
 
 
 def _ek_vectors_optional(option):
@@ -95,39 +77,36 @@ def _ek_vectors_optional(option):
     return not _ek_vectors_item(option)
 
 
-def _kk_optional(option):
-    """The K-K grid is needed only in the single-energy mode."""
-    return bsf_mode(_root(option)) != KK
+def _ek_vectors_required(option):
+    if _ek_vectors_item(option):
+        return "Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
+    return False
 
 
 def _ka_item(item):
-    return _kk_item(item) or _ek_vectors_item(item)
-
-
-def _ka_numbered(option):
-    return bsf_mode(_root(option)) == EK
+    return _kk_item(item) or item._container["KPATH"]() is None
 
 
 def _grid_default(option):
-    return [3] if bsf_mode(_root(option)) == EK else [0]
+    return [3] if _ek_item(option) else [0]
 
 
 def _ne_default(option):
-    return [200] if _requested_mode(_root(option)) == EK else [1]
+    return [200] if _requested_mode(option._get_root_container()) == EK else [1]
 
 
 def _emin_default(option):
-    return -0.2 if bsf_mode(_root(option)) == EK else 0.7
+    return -0.2 if _ek_item(option) else 0.7
 
 
 def _emaxev_default(option):
-    if bsf_mode(_root(option)) == KK:
+    if _kk_item(option):
         return option._container["EMINEV"]()
     return None
 
 
 def _emax_default(option):
-    if bsf_mode(_root(option)) == KK:
+    if _kk_item(option):
         return option._container["EMIN"]()
     return -1.0
 
@@ -151,17 +130,7 @@ def _validate_bsf(
             )
         )
 
-    if why == "set":
-        return issues or None
-
-    names = ("KA", "KE") if mode == EK else KK_TASK_ITEMS
-    missing = [name for name in names
-               if not task[name]._definition.is_optional_for(task[name]) and task[name]() is None]
-    for name in missing:
-        message = ("Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
-                   if mode == EK else f"TASK.{name} is required in BSFKK mode")
-        issues.append(DataValidityError(message, path=("TASK", name)))
-    if mode == KK and not missing:
+    if why != "set" and mode == KK and all(task[name]() is not None for name in KK_TASK_ITEMS):
         origin = task["KA"]()
         origin = np.zeros(3) if origin is None else np.asarray(origin).reshape(-1, 3)[0]
         first = np.asarray(task["K1"]()) - origin
@@ -342,13 +311,13 @@ def _task_definition():
                 "KA",
                 SetOf(float, length=3),
                 condition=_ka_item,
-                is_repeated=V.Repeated.NUMBERED_IF(_ka_numbered),
+                is_repeated=V.Repeated.NUMBERED_IF(_ek_item),
                 info=(
                     "First k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
                 is_optional=_ek_vectors_optional,
-                is_required=False,
+                is_required=_ek_vectors_required,
             ),
             V(
                 "KE",
@@ -360,38 +329,38 @@ def _task_definition():
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
                 is_optional=_ek_vectors_optional,
-                is_required=False,
+                is_required=_ek_vectors_required,
             ),
             V(
                 "NK1",
                 Integer(min=2),
                 condition=_kk_item,
                 info="number of k-points along k1",
-                is_optional=_kk_optional,
-                is_required=False,
+                is_optional=_ek_item,
+                is_required=_kk_item,
             ),
             V(
                 "NK2",
                 Integer(min=2),
                 condition=_kk_item,
                 info="number of k-points along k2",
-                is_optional=_kk_optional,
-                is_required=False,
+                is_optional=_ek_item,
+                is_required=_kk_item,
             ),
             V(
                 "K1",
                 SetOf(float, length=3),
                 condition=_kk_item,
-                is_optional=_kk_optional,
-                is_required=False,
+                is_optional=_ek_item,
+                is_required=_kk_item,
                 info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
             ),
             V(
                 "K2",
                 SetOf(float, length=3),
                 condition=_kk_item,
-                is_optional=_kk_optional,
-                is_required=False,
+                is_optional=_ek_item,
+                is_required=_kk_item,
                 info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
             ),
         ],
@@ -403,15 +372,12 @@ def _task_definition():
 
 def _energy_definition():
     energy = ENERGY(
-        emin=(-0.2, "The energy at which the BSF mesh starts", None),
-        emax=(-1.0, "The energy at which the BSF mesh ends", None),
+        emin=(_emin_default, "The energy at which the BSF mesh starts", None),
+        emax=(_emax_default, "The energy at which the BSF mesh ends", _emaxev_default),
         defaults={"GRID": _grid_default, "NE": _ne_default, "ImE": 0.001},
     )
-    energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
-    energy["NE"].result_class = _BSFEnergyPoints
-    energy["EMIN"].default_value = energy_absolute_default('EMIN', _emin_default)
-    energy["EMAX"].default_value = energy_absolute_default('EMAX', _emax_default)
-    energy["EMAXEV"].default_value = energy_relative_default('EMAX', _emaxev_default)
+    energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2),
+                       result_class=_BSFEnergyPoints)
     return energy
 
 
