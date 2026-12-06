@@ -1,4 +1,6 @@
 import pyparsing as pp
+from .native_preset_io import reading_preset
+from .warnings import DataValidityError
 
 """ This module contains classes and functions related to gathering the output
 of parsing section. It takes care of multiplicity of values etc...
@@ -168,10 +170,19 @@ class Values(dict):
     def __init__(self, *, allow_incomplete=False):
         super().__init__()
         self.allow_incomplete = allow_incomplete
+        self.warn_missing = not reading_preset()
         #Set for uniqueness checks
         self.checks = {}
         #These values needs postprocess
         self.process = []
+
+    def missing_required(self, path):
+        """Apply the presence policy captured when parsing this input."""
+        message = f"Missing non-optional input item {path}"
+        if not self.allow_incomplete:
+            raise pp.ParseException(message)
+        if self.warn_missing:
+            DataValidityError.warn(message)
 
     def to_dict(self):
         return {i: j.to_dict() if isinstance(j, Values) else j for i, j in self.items()}

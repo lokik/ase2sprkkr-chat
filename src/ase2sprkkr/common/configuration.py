@@ -2,19 +2,11 @@
 and configuration containers - :class:`Sections<ase2sprkkr.common.configuration_containers.Section>`.
 """
 
-from contextlib import contextmanager
-from typing import Generator, List, Literal, Optional, Tuple, Union
-from .configuration_transaction import (
-    ConfigurationTransaction,
-    PostChangeHookError,
-)
+from typing import List, Literal, Optional, Union
+from .configuration_transaction import ConfigurationTransaction
 from .warnings import (
-    DataValidityError,
-    DataValidityErrors,
     DataValidityWarning,
-    InvalidValuePolicy,
     ReportInvalidPolicy,
-    RetainInvalidPolicy,
     ValidationReason,
     ValidationResult,
 )
@@ -87,7 +79,7 @@ class Configuration:
 
     def clear(self) -> None:
         """Transactionally clear this item and validate the resulting tree."""
-        with self._mutation("set") as (transaction, _invalid):
+        with ConfigurationTransaction.use(self) as transaction:
             self.stage_clear(transaction)
 
     @property
@@ -241,50 +233,6 @@ class Configuration:
         results = ValidationResult.collect(self._validate, why)
         ValidationResult.report(results, report_invalid)
         return results
-
-    @contextmanager
-    def _mutation(
-        self,
-        why: ValidationReason,
-        retain_invalid: Optional[RetainInvalidPolicy] = None,
-        report_invalid: Optional[ReportInvalidPolicy] = None,
-    ) -> Generator[
-        Tuple[ConfigurationTransaction, InvalidValuePolicy], None, None
-    ]:
-        """Stage, validate and finish one policy-controlled mutation.
-
-        ``why`` is the validation phase. ``retain_invalid`` and
-        ``report_invalid`` have the values documented by
-        :class:`InvalidValuePolicy`.
-        """
-        policy = InvalidValuePolicy(why, retain_invalid, report_invalid)
-        hook_error = None
-
-        try:
-            with ConfigurationTransaction.use(self, policy) as transaction:
-                policy = transaction.policy
-                yield transaction, policy
-                root = self._get_root_container()
-                policy.add_semantic(
-                    ValidationResult.collect(root._validate, why)
-                )
-                if policy.rollback:
-                    transaction.abort()
-        except PostChangeHookError as error:
-            hook_error = error
-
-        try:
-            policy.report()
-        except DataValidityError as validation_error:
-            if hook_error is not None:
-                raise DataValidityErrors(
-                    "Configuration validation and post-change hooks failed",
-                    (validation_error, hook_error),
-                ) from None
-            raise
-
-        if hook_error is not None:
-            raise hook_error
 
     def save_to_file(self, file, *, validate: Union[str, bool] = "save"):
         """Save the configuration to a file in a given format.

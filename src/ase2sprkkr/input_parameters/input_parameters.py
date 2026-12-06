@@ -95,6 +95,9 @@ class InputParameters(ConfigurationFile):
     input_parameters_registry = InputParametersRegistry(definitions)
     task_registry = TaskRegistry(input_parameters_registry, tasks)
 
+    def stage_requested_task(self, transaction, name):
+        transaction.stage_attribute(self, "_requested_task_name", name)
+
     def __init__(self, definition, *, requested_task_name=None):
         super().__init__(definition)
         self._requested_task_name = (

@@ -204,12 +204,11 @@ def test_container_clear_skips_generated_setters():
 def test_repeated_set_replaces_or_merges_values(dictionary):
     value = V("VALUE", 0)
 
-    def validate_parsed(option):
-        parsed = getattr(option._container, "_parsed_values", None)
-        if option() == 3 and parsed is None:
-            raise RuntimeError("new row has no parse metadata")
-        if parsed is not None and parsed["VALUE"] != option():
-            raise RuntimeError("parse metadata belongs to another row")
+    parsed_rows = []
+
+    def validate_parsed(option, parsed):
+        assert parsed["VALUE"] == option()
+        parsed_rows.append(option())
 
     parameters = cd.InputParametersDefinition([
         cd.InputSectionDefinition("ROWS", [value, V("OTHER", 0)],
@@ -240,9 +239,14 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
     if dictionary:
         assert list(rows) == [1]
     rows.set(values(initial))
-    if not dictionary:
+    if dictionary:
+        rows.set(values(update), merge=True)
+    else:
+        from ...common.parsing_results import dict_from_parsed
+
         value.validate_parsed = validate_parsed
-    rows.set(values(update), merge=True, **({} if dictionary else {"validation_reason": "parse"}))
+        rows.set([dict_from_parsed([("VALUE", 3)])], merge=True)
+        assert parsed_rows == [3]
     assert snapshot() == ([(3, 10), (2, 0)] if dictionary else [(1, 10), (2, 0), (3, 0)])
     if not dictionary:
         def reject_empty(root, _why):

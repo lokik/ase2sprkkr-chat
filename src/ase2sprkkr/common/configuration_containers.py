@@ -12,7 +12,6 @@ from abc import ABC, abstractmethod
 from .configuration import Configuration as BaseConfiguration, UnknownMemberPolicy
 from .native_preset_io import reading_preset
 from .file_utils import filename_from_file
-import copy
 import itertools
 from typing import Callable, Iterator, Mapping, Optional, Union, Any
 from .configuration_transaction import ConfigurationTransaction
@@ -37,9 +36,6 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     """Configuration container, that holds members, either in classical way
     (see :class:ConfigurationContainer) or treat them in a special way
     """
-
-    _parsed_values: Values | None = None
-    """Present only during deferred parse validation; None outside it."""
 
     def copy(self, copy_values: bool = False):
         """Create a copy of the container
@@ -202,28 +198,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
         def rollback(self) -> None:
             self.container.remove_member(self.member.name)
 
-    class ParsedValuesChange:
-        """Temporary record of the values explicitly present in parsed input."""
-
-        def __init__(
-            self, container: "ConfigurationContainer", values: Mapping[str, Any]
-        ) -> None:
-            """Expose a uniform parsed-values context, including for manual assignments."""
-            self.container = container
-            self.old_values = container._parsed_values
-            if not isinstance(values, Values):
-                parsed = Values()
-                parsed.update(values)
-                values = parsed
-            container._parsed_values = values
-
-        def commit(self) -> None:
-            # Commit closes the entire transaction, including all savepoints.
-            self.container._parsed_values = None
-
-        def rollback(self) -> None:
-            self.container._parsed_values = self.old_values
-
     def __init__(self, definition, container=None):
         """Create the container and its members, according to the definition"""
         super().__init__(definition, container)
@@ -373,6 +347,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         transaction: ConfigurationTransaction,
     ) -> bool:
         """Stage descendant clearing in ``transaction`` without validation."""
+        transaction.record_parsed_values(self, None)
         changed = False
         for member in self._members.values():
             if member._definition.is_generated:
@@ -487,7 +462,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: Any = None,
         *,
         unknown: UnknownMemberPolicy = "find",
-        validation_reason: ValidationReason = "set",
+        validation_reason: Optional[ValidationReason] = None,
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
         **kwargs: Any,
@@ -504,9 +479,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
         ``validation_reason`` is ``"set"`` or ``"parse"``. Additional keyword
         arguments are treated as member assignments.
         """
-        with self._mutation(
-            validation_reason, retain_invalid, report_invalid
-        ) as (transaction, _policy):
+        with ConfigurationTransaction.use(
+            self, why=validation_reason, retain_invalid=retain_invalid,
+            report_invalid=report_invalid,
+        ) as transaction:
             self.stage(
                 transaction,
                 values,
@@ -569,14 +545,11 @@ class ConfigurationContainer(BaseConfigurationContainer):
         else:
             raise ValueError("Only a mapping can be assigned to a section.")
 
+        if isinstance(assignments, Values):
+            transaction.record_parsed_values(self, assignments)
         if kwargs:
-            # Parsed Values carry deferred checks and the incomplete-input policy.
-            assignments = copy.copy(assignments) if isinstance(assignments, Values) else dict(assignments)
+            assignments = dict(assignments)
             assignments.update(kwargs)
-
-        policy = transaction.policy
-        if policy.why == "parse":
-            transaction.push(self.ParsedValuesChange(self, assignments))
 
         changed = False
         for name, assignment in assignments.items():
@@ -644,7 +617,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         value: value
           Value of the added value
         """
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             change = transaction.push(self.stage_member(name))
             if value is not None:
                 change.member.stage(
@@ -915,17 +888,21 @@ class RootConfigurationContainer(ConfigurationContainer):
                 allow_incomplete=allow_incomplete,
             )
         self._apply_parsed_values(values, parse_issues, clear_first=clear_first,
-                                  report_invalid=report_invalid)
-        self._filename = filename_from_file(file, None)
+                                  report_invalid=report_invalid,
+                                  filename=filename_from_file(file, None))
 
-    def _apply_parsed_values(self, values, parse_issues, *, clear_first=True, report_invalid=None):
+    def _apply_parsed_values(self, values, parse_issues, *, clear_first=True,
+                             report_invalid=None, filename=None):
         # Preset fragments allow missing required fields, but not invalid supplied values.
         reason = "set" if reading_preset() else "parse"
-        with self._mutation(reason, report_invalid=report_invalid) as (transaction, policy):
-            policy.add_semantic(parse_issues)
+        with ConfigurationTransaction.use(
+            self, why=reason, report_invalid=report_invalid
+        ) as transaction:
+            transaction.validation.add_semantic(parse_issues)
             if clear_first:
                 self.stage_clear(transaction)
             self.stage(transaction, values, unknown="add")
+            transaction.stage_attribute(self, "_filename", filename)
 
     @property
     def original_filename(self):
