@@ -10,7 +10,7 @@ from ...common.configuration_expressions import Value, First, Equal, Greater, If
 from ..expressions import RequestedTask
 from ...common.grammar_types import Keyword, SetOf, Integer
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters import InputSection, InputValue
+from ..input_parameters import InputSection
 from ...physics.lattice_data import bravais_number
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ._file_manifests import tau_file
@@ -29,33 +29,22 @@ EK_MODE = Equal(bsf_mode, EK)
 KK_MODE = Not(EK_MODE)
 
 
-class _BSFEnergyPoints(InputValue):
-    """Notify when a user's explicit NE change leaves the requested BSF mode."""
-
-    _requested_mode = staticmethod(
-        If(RequestedTask("BSFEK"), EK, If(RequestedTask("BSFKK"), KK, None))
-    )
-
-    def stage(self, transaction, value, **kwargs):
-        parameters = self._get_root_container()
-        requested = self._requested_mode(parameters) if transaction.validation.why == "set" else None
-        matched = requested is not None and bsf_mode(parameters) == requested
-        changed = super().stage(transaction, value, **kwargs)
-        if changed and matched:
-            mode = bsf_mode(parameters)
-            if mode != requested:
-                transaction.validation.add(DataValidityWarning(
-                    f"ENERGY.NE selects BSF-{mode}, although BSF-{requested} was requested"
-                ))
-        return changed
+def _validate_bsf_mode(option, why):
+    if why != "set" or not option.is_being_edited():
+        return
+    parameters = option._get_root_container()
+    requested = parameters.requested_task_name
+    current = parameters.task_name
+    if requested and current != requested:
+        return DataValidityWarning(
+            f"ENERGY.NE selects BSF-{current[3:]}, although BSF-{requested[3:]} was requested"
+        )
 
 
 def _validate_bsf(
     parameters: Any, why: str
 ) -> Optional[List[DataValidityError]]:
     issues = []
-    # The effective mode follows NE. The option setter reports a *transition*
-    # away from the requested mode; validation must not repeat that warning.
     mode = bsf_mode(parameters)
 
     task = parameters["TASK"]
@@ -297,8 +286,8 @@ def _task_definition():
             ),
         ],
     )
-    out['KPATH'].choices_for_atoms = kpaths_for_atoms
-
+    out["KPATH"].choices_for_atoms = kpaths_for_atoms
+    out.result_class = BSFTaskSection
     return out
 
 
@@ -318,7 +307,7 @@ def _energy_definition():
         ],
     )
     energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2),
-                       result_class=_BSFEnergyPoints)
+                       validators=_validate_bsf_mode)
     return energy
 
 
@@ -334,7 +323,7 @@ class BSFTaskSection(InputSection):
 
 class BSFInputParametersDefinition(InputParametersDefinition):
     def task_definition_name(self, parameters):
-        return "BSFEK" if bsf_mode(parameters) == EK else "BSFKK"
+        return "BSF" + bsf_mode(parameters)
 
     def cache_files(self, parameters, directory):
         return (TaskFile(tau_file(parameters, directory), kind="directory"), *super().cache_files(parameters, directory))
@@ -347,7 +336,7 @@ class BSFInputParametersDefinition(InputParametersDefinition):
 @cache
 def bsf_definition():
     """Return the single definition shared by BSF task views."""
-    out = BSFInputParametersDefinition(
+    return BSFInputParametersDefinition(
         "bsf",
         [
             CONTROL("BLOCHSF"),
@@ -362,8 +351,6 @@ def bsf_definition():
         info="BSF - Bloch spectral functions in the E-K or K-K plane",
         validators=_validate_bsf,
     )
-    out["TASK"].result_class = BSFTaskSection
-    return out
 
 
 definition = BSFInputParametersDefinition

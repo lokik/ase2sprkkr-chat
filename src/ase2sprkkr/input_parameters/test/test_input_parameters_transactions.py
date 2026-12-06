@@ -173,9 +173,13 @@ def test_savepoint_rollback_and_coalesced_hooks():
                 second.stage(transaction, 5)
                 raise RuntimeError("abort savepoint")
         assert (first(), second()) == (3, 1)
+        assert first.is_being_edited() and not second.is_being_edited()
         with transaction.savepoint() as savepoint:
             second.stage(transaction, 6)
+            assert second.is_being_edited()
             savepoint.rollback()
+        assert not second.is_being_edited()
+    assert not first.is_being_edited() and not second.is_being_edited()
     assert (first(), second()) == (3, 1)
     assert calls == [("FIRST", 3, None)]
     assert ConfigurationTransaction.current(parameters) is None

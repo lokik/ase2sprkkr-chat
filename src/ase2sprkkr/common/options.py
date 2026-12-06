@@ -607,6 +607,11 @@ class Option(BaseOption):
         """True, if the value is set and the value differs from the default"""
         return self.value_and_changed()[1]
 
+    def is_being_edited(self) -> bool:
+        """Whether this option has a staged change in the active transaction."""
+        transaction = ConfigurationTransaction.current(self)
+        return transaction is not None and transaction.has_changed(self)
+
     def is_set(self) -> bool:
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
