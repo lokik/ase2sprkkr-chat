@@ -369,6 +369,11 @@ class Option(BaseOption):
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
         validation = transaction.validation
+        current = self._value_or_default()
+        if not definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(value, DangerousValue)):
+            validation.discard(DataValidityError("Set the whole option to replace a dangerous value",
+                                                 path=tuple(self._get_path().split("."))))
+            raise _DiscardInvalidValue
         replace = not definition.is_repeated and definition.type.replace_index is not None
         converted = self._prepare_occurrence(
             value, validation,
@@ -379,7 +384,6 @@ class Option(BaseOption):
         if replace:
             return self._stage_value(transaction, converted)
 
-        current = self._value_or_default()
         if definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(converted, DangerousValue)):
             items = list(DangerousValue.unwrap(current))
             for index in np.atleast_1d(np.arange(len(items))[key]).flat:
@@ -535,7 +539,7 @@ class Option(BaseOption):
         try:
             converted = value if parsed else definition.convert_value(self, value, item=item, key=key)
         except DataValidityError as issue:
-            if validation.retain_all and key is self._NO_KEY:
+            if validation.retain_all and key is self._NO_KEY and not item:
                 validation.add(issue)
                 return DangerousValue(value, definition.type_of_dangerous, validate=False)
             validation.discard(issue)
@@ -552,14 +556,17 @@ class Option(BaseOption):
             raise _DiscardInvalidValue
         array_item = (definition.type.is_numpy_array if item and isinstance(definition.type, Array)
                       else not item and definition.is_repeated.type is definition.Repeated.Type.ARRAY)
-        if array_item and (message := definition.validate_type(item).array_item_error(converted)):
-            issue = DataValidityError(message)
-            if item or not (validation.retain_all or validation.retain_typed and issues):
-                validation.discard(issue)
-                raise _DiscardInvalidValue
-            if not issues:
-                validation.add(issue)
-            return DangerousValue(converted, definition.type if issues else definition.type_of_dangerous, False)
+        if array_item:
+            try:
+                definition.validate_type(item).check_array_item(converted)
+            except ValueError as error:
+                issue = DataValidityError(str(error), path=tuple(self._get_path().split(".")))
+                if item or not (validation.retain_all or validation.retain_typed and issues):
+                    validation.discard(issue)
+                    raise _DiscardInvalidValue from error
+                if not issues:
+                    validation.add(issue)
+                return DangerousValue(converted, definition.type if issues else definition.type_of_dangerous, False)
         return converted
 
     def __contains__(self, name):

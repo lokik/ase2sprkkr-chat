@@ -462,23 +462,19 @@ class GrammarType:
         """Return the dtype and shape of one occurrence in a NumPy collection."""
         return self.numpy_type, ()
 
-    def array_item_error(self, value):
+    def check_array_item(self, value):
+        """Require that a new occurrence fits the declared array representation."""
         dtype, shape = self.numpy_dtype()
         dtype = np.dtype(dtype)
         if dtype == object and not shape:
-            return None
+            return value
         if value is None or np.shape(value) != shape:
-            return f"Expected an occurrence of dtype {dtype} and shape {shape}, got {value!r}"
+            raise ValueError(f"Expected an occurrence of dtype {dtype} and shape {shape}, got {value!r}")
         if dtype.kind in "iu" and not np.can_cast(np.asarray(value).dtype, dtype, casting="safe"):
             bounds = np.iinfo(dtype)
             if any(not isinstance(item, (int, np.integer)) or not bounds.min <= int(item) <= bounds.max
                    for item in np.asarray(value, dtype=object).flat):
-                return f"Occurrence {value!r} cannot be stored as {dtype}"
-
-    def check_array_item(self, value):
-        """Require that a new occurrence fits the declared array representation."""
-        if issue := self.array_item_error(value):
-            raise ValueError(issue)
+                raise ValueError(f"Occurrence {value!r} cannot be stored as {dtype}")
         return value
 
     def array_from_values(self, values):

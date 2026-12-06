@@ -10,6 +10,7 @@ from ...common import grammar_types as gt
 from ...common.grammar import generate_grammar
 from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
+from ...common.configuration_transaction import ConfigurationTransaction
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
 
@@ -139,6 +140,15 @@ def test_repeated_collection_contract(mode, storage):
         with pytest.raises(DataValidityError, match="cannot be stored"):
             option[0] = [-1, 2]
         assert_equal(option(), [[1, 2]])
+
+        with ConfigurationTransaction.use(option, retain_invalid="all", report_invalid="ignore") as transaction:
+            assert not option.stage(transaction, "invalid", key=0)
+            assert not option.stage(transaction, DangerousValue("invalid"), key=0)
+        assert_equal(option(), [[1, 2]])
+        option.set(DangerousValue("invalid"))
+        with pytest.raises(DataValidityError, match="whole option"):
+            option[0] = [1, 2]
+        assert option.is_dangerous() and option() == "invalid"
 
 
 def test_numbered_if():
