@@ -302,7 +302,7 @@ class Option(BaseOption):
             return True
         if key is not self._NO_KEY:
             if repeated.is_dict:
-                return self._stage_dictionary(transaction, {key: value}, self._repeated_items() or {})
+                return self._stage_dictionary(transaction, {key: value}, self._dictionary_items())
             return self._stage_item(transaction, key, value)
 
         if _source == "stored":
@@ -323,7 +323,7 @@ class Option(BaseOption):
             elif repeated.is_dict:
                 if isinstance(value, Mapping):
                     return self._stage_dictionary(transaction, value, parsed=parsed)
-                return self._stage_dictionary(transaction, {"def": value}, self._repeated_items() or {}, parsed=parsed)
+                return self._stage_dictionary(transaction, {"def": value}, self._dictionary_items(), parsed=parsed)
             elif repeated:
                 if isinstance(value, Mapping):
                     raise ValueError('Mapping not allowed in Array-like repeated options')
@@ -340,8 +340,8 @@ class Option(BaseOption):
 
         return self._stage_value(transaction, converted)
 
-    def _repeated_items(self):
-        return DangerousValue.unwrap(self._value_or_default())
+    def _dictionary_items(self):
+        return DangerousValue.unwrap(self._value_or_default()) or {}
 
     def _stage_value(self, transaction, value):
         change = self.Change(self)
@@ -488,7 +488,7 @@ class Option(BaseOption):
                     raise KeyError("Numbered array indexes has to be greater than zero")
             updates[key] = item
         with self._mutation("set") as (transaction, _policy):
-            self._stage_dictionary(transaction, updates, self._repeated_items() or {})
+            self._stage_dictionary(transaction, updates, self._dictionary_items())
 
     def __getitem__(self, name):
         """Get an item of a numbered array. If the Option is not a numbered array, throw an Exception."""
@@ -505,7 +505,7 @@ class Option(BaseOption):
             return [self._getitem(n) for n in name]
         elif isinstance(name, slice):
             if name.stop is None:
-                stop = max((i for i in self._repeated_items() or {} if i != "def"), default=1) + 1
+                stop = max((i for i in self._dictionary_items() if i != "def"), default=1) + 1
                 name = slice(max(1, name.start or 1), stop, name.step)
             return [self._getitem(n) for n in range(name.start, name.stop, name.step or 1)]
         return self._getitem(name)
@@ -517,7 +517,7 @@ class Option(BaseOption):
                 name = as_integer(name)
             except TypeError as e:
                 raise KeyError("Numbered array indexes can be only integers, lists or slices") from e
-        values = self._repeated_items() or {}
+        values = self._dictionary_items()
         if name not in values:
             name = "def"
         return DangerousValue.unwrap(values[name]) if name in values else self.default_value
@@ -582,10 +582,7 @@ class Option(BaseOption):
         if not d.is_repeated.is_dict:
             return name in self()
 
-        if self._value is None:
-            return False
-        value = self._unpack_value(self._value)
-        return name in value
+        return self._value is not None and name in DangerousValue.unwrap(self._value)
 
     def get(self):
         """Return the value of self"""

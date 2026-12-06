@@ -124,6 +124,11 @@ def test_repeated_collection_contract(mode, storage):
             with pytest.raises(DataValidityError):
                 option.set([invalid])
         assert_equal(option(), [5, 2])
+        vector_type = gt.Array(int, length=2, after_convert=lambda _, value: value.astype(np.uint64))
+        definition = cd.InputParametersDefinition.definition_from_dict(
+            {"ENERGY": [V("VECTOR", vector_type, default_value=[-1, 2], is_repeated=True)]})
+        with pytest.raises(ValueError, match="cannot be stored"):
+            definition.create_object().ENERGY.VECTOR()
 
 
 def test_numbered_if():

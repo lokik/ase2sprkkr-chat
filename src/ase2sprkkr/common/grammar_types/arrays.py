@@ -211,13 +211,7 @@ class Array(GrammarType):
         if self.as_list:
             return self.as_list(values) if callable(self.as_list) else list(values)
 
-        def checked():
-            for value in values:
-                if issue := self.type.array_item_error(value):
-                    raise ValueError(issue)
-                yield value
-
-        return self.type.array_from_values(checked())
+        return self.type.array_from_values(values)
 
     def _convert(self, value):
         if isinstance(value, abc.Mapping):
