@@ -60,12 +60,23 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    def _logical_parent(self):
+        """Parent in the definition tree, skipping a repeated-section collection."""
+        parent = self._container
+        if parent is not None and parent._definition is self._definition:
+            return parent._container
+        return parent
+
+    def is_structurally_allowed(self):
+        owner = self._definition.structural_owner
+        return owner is None or owner.member_allowed(self)
+
     def is_allowed(self):
         """Return the local condition result for this runtime occurrence."""
+        if not self.is_structurally_allowed():
+            return False
         condition = self._definition.condition
-        if not condition:
-            return True
-        return condition(self)
+        return True if condition is None else condition(self)
 
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.
@@ -285,6 +296,10 @@ class Configuration:
 
         if hook_error is not None:
             raise hook_error
+
+    def _save_to_file(self, file, name_in_grammar=None, delimiter=""):
+        """Delegate native serialization to the definition's output handler."""
+        return self._definition.output_definition._save_to_file(file, self, name_in_grammar, delimiter)
 
     def save_to_file(self, file, *, validate: Union[str, bool] = "save"):
         """Save the configuration to a file in a given format.
