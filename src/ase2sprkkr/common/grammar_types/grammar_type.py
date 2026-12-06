@@ -476,16 +476,16 @@ class GrammarType:
                    for item in np.asarray(value, dtype=object).flat):
                 return f"Occurrence {value!r} cannot be stored as {dtype}"
 
-    def array_from_values(self, values):
-        """Assemble canonical occurrences without conversion or silent narrowing."""
-        def checked():
+    def array_from_values(self, values, *, checked=False):
+        """Assemble canonical occurrences, checking representation unless already checked."""
+        def validate():
             for value in values:
                 if issue := self.array_item_error(value):
                     raise ValueError(issue)
                 yield value
 
         dtype, shape = self.numpy_dtype()
-        return np.fromiter(checked(), dtype=(dtype, shape))
+        return np.fromiter(values if checked else validate(), dtype=(dtype, shape))
 
 
 @add_called_class_as_argument

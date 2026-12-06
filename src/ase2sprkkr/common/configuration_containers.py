@@ -51,10 +51,14 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
           (e.g. for numpy arrays)
         """
         d = self._definition
-        values = self.as_dict(copy=copy_values, only_changed="stored")
         out = d.result_class(definition=d)
-        out.set(values, unknown="add", retain_invalid="all", report_invalid="ignore", _source="stored")
+        self._copy_values_to(out, copy_values)
         return out
+
+    def _copy_values_to(self, target, copy_values):
+        with target._mutation("set", "all", "ignore") as (transaction, _):
+            target.stage(transaction, self.as_dict(copy=copy_values, only_changed="stored"),
+                         unknown="add", _source="stored")
 
     @abstractmethod
     def values(self):

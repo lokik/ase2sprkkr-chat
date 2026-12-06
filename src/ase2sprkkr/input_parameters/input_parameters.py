@@ -243,12 +243,11 @@ class InputParameters(ConfigurationFile):
 
     def copy(self, copy_values: bool = False):
         """Copy parameters, including instance-specific defaults."""
-        values = self.as_dict(copy=copy_values, only_changed="stored")
         out = self.__class__(
             definition=self._definition,
             requested_task_name=self.requested_task_name,
         )
-        out.set(values, unknown="add", retain_invalid="all", report_invalid="ignore", _source="stored")
+        self._copy_values_to(out, copy_values)
         self._copy_instance_defaults(self, out, copy_values)
         return out
 

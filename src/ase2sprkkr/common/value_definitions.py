@@ -426,14 +426,14 @@ class ValueDefinition(RealItemDefinition):
             return value
         return self.collect({"def": value} if self.is_repeated.is_dict else [value])
 
-    def collect(self, values):
+    def collect(self, values, *, checked=False):
         """Assemble already converted occurrences into one option value."""
         r = self.is_repeated.type
         values = values if self.is_repeated.is_dict else list(values)
         if any(isinstance(v, DangerousValue) for v in
                (values.values() if self.is_repeated.is_dict else values)):
             return DangerousValue(values, validate=False)
-        return self.type.array_from_values(values) if r is Repeated.Type.ARRAY else values
+        return self.type.array_from_values(values, checked=checked) if r is Repeated.Type.ARRAY else values
 
     def dangerous_occurrences(self, values, value_type=None, validate=False):
         """Wrap occurrences for native writing; preserve existing write types."""
