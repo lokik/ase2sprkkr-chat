@@ -4,15 +4,10 @@ and configuration containers - :class:`Sections<ase2sprkkr.common.configuration_
 
 from contextlib import contextmanager
 from typing import Generator, List, Literal, Optional, Tuple, Union
-from .configuration_transaction import (
-    ConfigurationTransaction,
-    PostChangeHookError,
-)
+from .configuration_transaction import ConfigurationTransaction
 from .warnings import (
-    DataValidityError,
-    DataValidityErrors,
     DataValidityWarning,
-    InvalidValuePolicy,
+    ValidationContext,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
     ValidationReason,
@@ -249,42 +244,25 @@ class Configuration:
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
     ) -> Generator[
-        Tuple[ConfigurationTransaction, InvalidValuePolicy], None, None
+        Tuple[ConfigurationTransaction, ValidationContext], None, None
     ]:
         """Stage, validate and finish one policy-controlled mutation.
 
         ``why`` is the validation phase. ``retain_invalid`` and
         ``report_invalid`` have the values documented by
-        :class:`InvalidValuePolicy`.
+        :class:`ValidationContext`.
         """
-        policy = InvalidValuePolicy(why, retain_invalid, report_invalid)
-        hook_error = None
-
-        try:
-            with ConfigurationTransaction.use(self, policy) as transaction:
-                policy = transaction.policy
-                yield transaction, policy
-                root = self._get_root_container()
-                policy.add_semantic(
-                    ValidationResult.collect(root._validate, why)
-                )
-                if policy.rollback:
-                    transaction.abort()
-        except PostChangeHookError as error:
-            hook_error = error
-
-        try:
-            policy.report()
-        except DataValidityError as validation_error:
-            if hook_error is not None:
-                raise DataValidityErrors(
-                    "Configuration validation and post-change hooks failed",
-                    (validation_error, hook_error),
-                ) from None
-            raise
-
-        if hook_error is not None:
-            raise hook_error
+        transaction = ConfigurationTransaction.current(self)
+        if transaction is None:
+            validation = ValidationContext(why, retain_invalid, report_invalid)
+        else:
+            validation = transaction.validation
+            if (why != validation.why
+                or retain_invalid is not None and retain_invalid != validation.retain_invalid
+                or report_invalid is not None and report_invalid != validation.report_invalid):
+                raise ValueError("Mutation rules must match the active transaction")
+        with ConfigurationTransaction.use(self, validation) as transaction:
+            yield transaction, validation
 
     def save_to_file(self, file, *, validate: Union[str, bool] = "save"):
         """Save the configuration to a file in a given format.

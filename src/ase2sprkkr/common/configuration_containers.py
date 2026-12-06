@@ -570,7 +570,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             assignments = copy.copy(assignments) if isinstance(assignments, Values) else dict(assignments)
             assignments.update(kwargs)
 
-        policy = transaction.policy
+        policy = transaction.validation
         if policy.why == "parse":
             transaction.push(self.ParsedValuesChange(self, assignments))
 

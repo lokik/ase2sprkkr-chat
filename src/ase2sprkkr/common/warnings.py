@@ -171,8 +171,8 @@ class DataValidityErrors(DataValidityError, ExceptionGroup):
         return ExceptionGroup(self.message, exceptions)
 
 
-class InvalidValuePolicy:
-    """Retention and reporting policy for invalid proposed values."""
+class ValidationContext:
+    """Validation rules and collected diagnostics of one transaction."""
 
     def __init__(
         self,
@@ -204,7 +204,7 @@ class InvalidValuePolicy:
         self.retain_invalid = retain_invalid
         self.report_invalid = report_invalid
         self.results = []
-        self.rollback = False
+        self.rollback_required = False
 
     @property
     def retain_typed(self) -> bool:
@@ -225,7 +225,7 @@ class InvalidValuePolicy:
             isinstance(result, DataValidityError)
             and self.report_invalid == "raise"
         ):
-            self.rollback = True
+            self.rollback_required = True
 
     def add_semantic(self, results: Sequence[ValidationResult]) -> None:
         """Record semantic ``results`` and request rollback when required."""
@@ -233,7 +233,7 @@ class InvalidValuePolicy:
         if not self.retain_typed and any(
             isinstance(result, DataValidityError) for result in results
         ):
-            self.rollback = True
+            self.rollback_required = True
 
     def report(self) -> None:
         """Apply the configured reporting policy to all recorded results."""
