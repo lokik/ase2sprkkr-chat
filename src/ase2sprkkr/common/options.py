@@ -549,12 +549,7 @@ class Option(BaseOption):
             return value
         definition = self._definition
         try:
-            if parsed:
-                converted = value
-            elif key is not self._NO_KEY:
-                converted = definition.convert_value(self, value, key=key)
-            else:
-                converted = definition.convert_value(self, value, item=item)
+            converted = value if parsed else definition.convert_value(self, value, item=item, key=key)
         except DataValidityError as issue:
             if policy.retain_all and key is self._NO_KEY:
                 policy.add(issue)

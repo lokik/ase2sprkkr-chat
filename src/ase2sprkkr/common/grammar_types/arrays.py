@@ -432,7 +432,13 @@ class Sequence(GrammarType):
     def replace_index(self, current, key, value):
         key = self._option_index(key)
         values = list(current)
-        values[key] = self.types[key].convert(value)
+        if isinstance(key, slice):
+            types, value = self.types[key], list(value)
+            if len(types) != len(value):
+                raise ValueError("A sequence slice must retain its length")
+            values[key] = [t.convert(v) for t, v in zip(types, value)]
+        else:
+            values[key] = self.types[key].convert(value)
         return self.value_constructor(*values)
 
     def option_attribute_index(self, name):
