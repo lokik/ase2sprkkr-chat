@@ -5,7 +5,9 @@ from functools import cache
 from typing import Any, List, Optional
 
 from ..task_file import TaskFile
-from ...common.generated_configuration_definitions import Length
+from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
+from ...common.configuration_expressions import Value, First, Equal, Greater, If, Not, And, Or
+from ..expressions import RequestedTask
 from ...common.grammar_types import Keyword, SetOf, Integer
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters import InputSection, InputValue
@@ -22,32 +24,21 @@ EK_TASK_ITEMS = ("NK", "KPATH", "NKDIR", "KE")
 KK_TASK_ITEMS = ("NK1", "NK2", "K1", "K2")
 
 
-def _requested_mode(parameters):
-    name = parameters.requested_task_name
-    if name is None:
-        return None
-    name = name.upper()
-    if name == "BSFEK":
-        return EK
-    if name == "BSFKK":
-        return KK
-    return None
-
-
-def bsf_mode(parameters):
-    """Return the BSF mode selected by the number of energy points."""
-    ne = parameters["ENERGY"]["NE"]()
-    if ne is None or len(ne) == 0:
-        return _requested_mode(parameters) or KK
-    return EK if ne[0] > 1 else KK
+bsf_mode = Value("ENERGY.BSF_MODE")
+EK_MODE = Equal(bsf_mode, EK)
+KK_MODE = Not(EK_MODE)
 
 
 class _BSFEnergyPoints(InputValue):
     """Notify when a user's explicit NE change leaves the requested BSF mode."""
 
+    _requested_mode = staticmethod(
+        If(RequestedTask("BSFEK"), EK, If(RequestedTask("BSFKK"), KK, None))
+    )
+
     def stage(self, transaction, value, **kwargs):
         parameters = self._get_root_container()
-        requested = _requested_mode(parameters) if transaction.policy.why == "set" else None
+        requested = self._requested_mode(parameters) if transaction.policy.why == "set" else None
         matched = requested is not None and bsf_mode(parameters) == requested
         changed = super().stage(transaction, value, **kwargs)
         if changed and matched:
@@ -58,57 +49,6 @@ class _BSFEnergyPoints(InputValue):
                 ))
                 transaction._finish_stage()
         return changed
-
-
-def _ek_item(item):
-    return bsf_mode(item._get_root_container()) == EK
-
-
-def _ek_vectors_item(item):
-    return _ek_item(item) and item._container["KPATH"]() is None
-
-
-def _kk_item(item):
-    return not _ek_item(item)
-
-
-def _ek_vectors_optional(option):
-    """Predefined paths do not require explicit k-space segments."""
-    return not _ek_vectors_item(option)
-
-
-def _ek_vectors_required(option):
-    if _ek_vectors_item(option):
-        return "Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
-    return False
-
-
-def _ka_item(item):
-    return _kk_item(item) or item._container["KPATH"]() is None
-
-
-def _grid_default(option):
-    return [3] if _ek_item(option) else [0]
-
-
-def _ne_default(option):
-    return [200] if _requested_mode(option._get_root_container()) == EK else [1]
-
-
-def _emin_default(option):
-    return -0.2 if _ek_item(option) else 0.7
-
-
-def _emaxev_default(option):
-    if _kk_item(option):
-        return option._container["EMINEV"]()
-    return None
-
-
-def _emax_default(option):
-    if _kk_item(option):
-        return option._container["EMIN"]()
-    return -1.0
 
 
 def _validate_bsf(
@@ -259,6 +199,12 @@ def kpaths_for_atoms(atoms_or_bravais):
 
 def _task_definition():
 
+    no_kpath = Equal("TASK.KPATH", None)
+    custom_path = And(EK_MODE, no_kpath)
+    vectors_required = If(
+        custom_path, "Please, specify either TASK.KPATH or TASK.KA and TASK.KE", False
+    )
+
     def kpaths_cli_help(kpaths_full=kpaths_full, width=88):
         lines = [ ' Valid values for the given Bravais lattice',
                   ' ------------------------------------------',
@@ -285,11 +231,11 @@ def _task_definition():
     out = TASK(
         "BSF",
         add=[
-            V("NK", Integer(min=2), 300, condition=_ek_item, info="total number of k-points"),
+            V("NK", Integer(min=2), 300, condition=EK_MODE, info="total number of k-points"),
             V(
                 "KPATH",
                 Keyword(kpaths),
-                condition=_ek_item,
+                condition=EK_MODE,
                 info="Predefined path in k-space",
                 description=kpaths_cli_help(),
                 is_optional=True,
@@ -302,65 +248,65 @@ def _task_definition():
                     type=Integer(min=0, max=9),
                     default_values=[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
                 ),
-                condition=_ek_vectors_item,
+                condition=custom_path,
                 info="Number of directions treated in k-spaces",
-                is_optional=_ek_vectors_optional,
+                is_optional=Not(custom_path),
                 is_required=False,
             ),
             V(
                 "KA",
                 SetOf(float, length=3),
-                condition=_ka_item,
-                is_repeated=V.Repeated.NUMBERED_IF(_ek_item),
+                condition=Or(KK_MODE, no_kpath),
+                is_repeated=V.Repeated.NUMBERED_IF(EK_MODE),
                 info=(
                     "First k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
-                is_optional=_ek_vectors_optional,
-                is_required=_ek_vectors_required,
+                is_optional=Not(custom_path),
+                is_required=vectors_required,
             ),
             V(
                 "KE",
                 SetOf(float, length=3),
-                condition=_ek_vectors_item,
+                condition=custom_path,
                 is_repeated="NUMBERED",
                 info=(
                     "Last k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
-                is_optional=_ek_vectors_optional,
-                is_required=_ek_vectors_required,
+                is_optional=Not(custom_path),
+                is_required=vectors_required,
             ),
             V(
                 "NK1",
                 Integer(min=2),
-                condition=_kk_item,
+                condition=KK_MODE,
                 info="number of k-points along k1",
-                is_optional=_ek_item,
-                is_required=_kk_item,
+                is_optional=EK_MODE,
+                is_required=KK_MODE,
             ),
             V(
                 "NK2",
                 Integer(min=2),
-                condition=_kk_item,
+                condition=KK_MODE,
                 info="number of k-points along k2",
-                is_optional=_ek_item,
-                is_required=_kk_item,
+                is_optional=EK_MODE,
+                is_required=KK_MODE,
             ),
             V(
                 "K1",
                 SetOf(float, length=3),
-                condition=_kk_item,
-                is_optional=_ek_item,
-                is_required=_kk_item,
+                condition=KK_MODE,
+                is_optional=EK_MODE,
+                is_required=KK_MODE,
                 info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
             ),
             V(
                 "K2",
                 SetOf(float, length=3),
-                condition=_kk_item,
-                is_optional=_ek_item,
-                is_required=_kk_item,
+                condition=KK_MODE,
+                is_optional=EK_MODE,
+                is_required=KK_MODE,
                 info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
             ),
         ],
@@ -371,10 +317,19 @@ def _task_definition():
 
 
 def _energy_definition():
+    ne_default = If(RequestedTask("BSFEK"), (200,), (1,))
     energy = ENERGY(
-        emin=(_emin_default, "The energy at which the BSF mesh starts", None),
-        emax=(_emax_default, "The energy at which the BSF mesh ends", _emaxev_default),
-        defaults={"GRID": _grid_default, "NE": _ne_default, "ImE": 0.001},
+        emin=(If(EK_MODE, -0.2, 0.7), "The energy at which the BSF mesh starts", None),
+        emax=(If(KK_MODE, Value("ENERGY.EMIN"), -1.0),
+              "The energy at which the BSF mesh ends",
+              If(KK_MODE, Value("ENERGY.EMINEV"), None)),
+        defaults={"GRID": If(EK_MODE, (3,), (0,)), "NE": ne_default, "ImE": 0.001},
+        add=[
+            GeneratedValueDefinition(
+                "BSF_MODE", If(Greater(First("ENERGY.NE", fallback=First(ne_default)), 1), EK, KK),
+                is_hidden=True,
+            ),
+        ],
     )
     energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2),
                        result_class=_BSFEnergyPoints)
