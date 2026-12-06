@@ -6,7 +6,6 @@ import pyparsing as pp
 import itertools
 import copy
 from typing import List, Optional, Union
-from ..alternative_types import numpy_types
 
 from ..grammar import generate_grammar, delimitedList, line_end, White, Forward
 from .grammar_type import GrammarType, compare_numpy_values, type_from_type, type_from_default_value, TypedGrammarType
@@ -33,18 +32,6 @@ def _named_sequence_type(names):
         value_type.__reduce__ = _reduce
         _named_sequence_types[names] = value_type
     return value_type
-
-
-def _array_dtype_condition_always_true(_type, _shape):
-    return True
-
-
-def _array_dtype_condition_not_object(value_type, _shape):
-    return value_type is not object
-
-
-def _array_dtype_condition_not_object_and_scalar(value_type, shape):
-    return value_type is not object and not len(shape)
 
 
 class Array(GrammarType):
@@ -156,13 +143,12 @@ class Array(GrammarType):
         self._build_grammar()
 
     def _set_convert_action(self, grammar):
-        if self.as_list:
-            if callable(self.as_list):
-                grammar = grammar.add_parse_action(lambda _s, _loc, x: self.as_list(x.asList()))
-            else:
-                grammar = grammar.add_parse_action(lambda _s, _loc, x: [x.asList()])
-        else:
-            grammar.add_parse_action(lambda _s, _loc, x: self.convert(x.asList()))
+        def assemble(s, loc, tokens):
+            try:
+                return [self._assemble_new(tokens)]
+            except (TypeError, ValueError, OverflowError) as error:
+                raise pp.ParseException(s, loc, str(error)) from error
+        grammar.add_parse_action(assemble)
 
     def __str__(self):
         if self.min_length == self.max_length:
@@ -219,64 +205,37 @@ class Array(GrammarType):
             return f"The array can not have more than {self.max_length} items, it has {len(value)} items"
         return True
 
-    @cached_property
-    def _dtype_condition(self):
-
-        if np.__version__ >= "1.23":
-            return _array_dtype_condition_always_true
-        if np.__version__ >= "1.20":
-            return _array_dtype_condition_not_object
-        else:
-            return _array_dtype_condition_not_object_and_scalar
-
-    def convert(self, value):
-        if isinstance(value, abc.Mapping):
-            raise ValueError(
-                f"An array-like value is required, mapping "
-                f"{type(value).__name__} is not allowed"
-            )
-
+    def assemble(self, values):
+        """Assemble canonical child values without converting them again."""
         if self.as_list:
-            if callable(self.as_list):
-                value = value if isinstance(value, self.as_list) else self.as_list(value)
-                return self.as_list(self.type.convert(item) for item in value)
-            else:
-                value = list(value) if isinstance(value, tuple) else value
-                return [self.type.convert(item) for item in value]
+            return self.as_list(values) if callable(self.as_list) else list(values)
 
-        type, shape = self.type.numpy_dtype()
-        type = numpy_types.get(type, type)
+        return self.type.array_from_values(values)
 
-        if not isinstance(value, np.ndarray):
-            if not hasattr(value, "__iter__"):
-                value = [value]
-                ln = 1
-            else:
-                ln = len(value)
+    def _assemble_new(self, values):
+        return self.assemble(values if self.as_list else map(self.type.check_array_item, values))
 
-            if self._dtype_condition(type, shape):
-
-                value = (self.type.convert(i) for i in value)
-                out = np.fromiter(value, dtype=(type, shape), count=ln)
-            else:
-                value = [self.type.convert(i) for i in value]
-                out = np.asarray(value)
-            return out
-        elif type is not value.dtype and np.dtype(type) is not value.dtype:
-            value = value.astype((type, shape))
-        return value
+    def _convert(self, value):
+        if isinstance(value, abc.Mapping):
+            raise ValueError(f"An array-like value is required, mapping {type(value).__name__} is not allowed")
+        if not hasattr(value, "__iter__") and not self.as_list:
+            value = [value]
+        return self._assemble_new(self.type.convert(item) for item in value)
 
     is_the_same_value = staticmethod(compare_numpy_values)
+
+    def copy_value(self, value):
+        return copy.deepcopy(value)
 
     @property
     def is_numpy_array(self):
         return not self.as_list
 
     def numpy_dtype(self):
-        dtype, shape = self.type.numpy_dtype()
-        if self.min_length and self.min_length == self.max_length:
+        if not self.as_list and self.min_length and self.min_length == self.max_length:
+            dtype, shape = self.type.numpy_dtype()
             return dtype, (self.min_length,) + shape
-        return object
+        return object, ()
 
     def additional_description(self, prefix):
         if self.type:
@@ -319,6 +278,7 @@ class SetOf(Array):
             # Keep the restriction local to this SetOf rather than changing
             # scalar QString parsing throughout the application.
             item = pp.Word(pp.printables, exclude_chars='",;{}[]()') | pp.QuotedString('"')
+            item.add_parse_action(lambda _s, _loc, x: self.type._finish_conversion(x[0]))
             g = delimitedList(item, self.delimiter)
             self._set_convert_action(g)
         else:
@@ -337,10 +297,6 @@ class SetOf(Array):
 
     def _string(self, val):
         return '{' + super()._string(val) + '}'
-
-    def copy_value(self, value):
-        return copy.deepcopy(value)
-
 
 class Complex(TypedGrammarType):
     numpy_type = complex
@@ -366,7 +322,7 @@ class Complex(TypedGrammarType):
         self.__dict__.update(state)
         self._build_grammar()
 
-    def convert(self, value):
+    def _convert(self, value):
         return complex(value)
 
     def _validate(self, value, why="set"):
@@ -453,10 +409,10 @@ class Sequence(GrammarType):
             i.validate(j, why=why)
         return True
 
-    def convert(self, value):
-        if not isinstance(value, self.value_type):
-            return self.value_constructor(*value)
-        return value
+    def _convert(self, value):
+        if len(value) != len(self.types):
+            raise ValueError(f"A sequence of {len(self.types)} values is required")
+        return self.value_constructor(*(t.convert(v) for t, v in zip(self.types, value)))
 
     def grammar_name(self):
         return " ".join((f"{j.grammar_name()}" for j in self.types))
@@ -476,10 +432,17 @@ class Sequence(GrammarType):
     def get_option_index(self, option, key):
         return option()[self._option_index(key)]
 
-    def set_option_index(self, option, key, value):
-        values = list(option())
-        values[self._option_index(key)] = value
-        option.set(values)
+    def replace_index(self, current, key, value):
+        key = self._option_index(key)
+        values = list(current)
+        if isinstance(key, slice):
+            types, value = self.types[key], list(value)
+            if len(types) != len(value):
+                raise ValueError("A sequence slice must retain its length")
+            values[key] = [t.convert(v) for t, v in zip(types, value)]
+        else:
+            values[key] = self.types[key].convert(value)
+        return self.value_constructor(*values)
 
     def option_attribute_index(self, name):
         if self.names:
@@ -935,10 +898,12 @@ class Table(GrammarType):
             return f"The array is required to have {self.length} rows, it has {len(value)}"
         return True
 
-    def convert(self, value):
+    def assemble(self, values):
         if self.groups_as_list:
-            value = [np.asarray(v, dtype=self._numpy_type) for v in value]
-        return np.asarray(value, dtype=self._numpy_type)
+            values = [np.asarray(v, dtype=self._numpy_type) for v in values]
+        return np.asarray(values, dtype=self._numpy_type)
+
+    _convert = assemble
 
     @cached_property
     def numpy_type(self):
@@ -962,6 +927,9 @@ class Table(GrammarType):
                 return dtype
         names = self.names or itertools.repeat("")
         return list(zip(names, (i.numpy_type for i in types)))
+
+    def numpy_dtype(self):
+        return object, ()
 
     def number_of_columns(self):
         return len(self.sequence.types)

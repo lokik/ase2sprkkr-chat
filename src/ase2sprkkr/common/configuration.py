@@ -99,7 +99,7 @@ class Configuration:
 
     @staticmethod
     def as_dict_getter(only_changed: Union[bool, str] = "default", generated=False, copy=False):
-        explicit = only_changed == "explicit"
+        explicit = only_changed in ("explicit", "stored")
         if only_changed == "default":
 
             def pick_only_changed(d):
@@ -123,7 +123,7 @@ class Configuration:
             if d.is_generated and not generated:
                 return None
             if explicit:
-                v = self._unpack_value(self._value)
+                v = self._value if only_changed == "stored" else self._unpack_value(self._value)
             elif pick_only_changed(d):
                 v, c = self.value_and_changed()
                 if not c:
@@ -149,11 +149,11 @@ class Configuration:
           The default value ``basic`` means, return all non-expert values
           and all the changed expert values.
           ``explicit`` means all explicitly set values, including inactive
-          options and values equal to their defaults.
+          options and values equal to their defaults; ``stored`` retains dangerous wrappers.
         """
         if not getter:
             getter = self.as_dict_getter(only_changed, generated, copy)
-        return self._as_dict(getter, explicit=only_changed == "explicit")
+        return self._as_dict(getter, explicit=only_changed in ("explicit", "stored"))
 
     to_dict = as_dict
 

@@ -27,7 +27,7 @@ def _validate_length(option: Option, why: str) -> List[DataValidityError]:
     issues = []
     for name in option._definition._length_of:
         source = container[name]
-        if source.is_dangerous():
+        if source.is_dangerous() and not source._definition.is_repeated:
             continue
         value = source()
         current_length = None if value is None else len(value)
@@ -182,25 +182,10 @@ class Length(InheritingValueModifier):
 
         for i, d in zip(self._length_of, self._length_defaults):
             source = option._container[i]
-            if value is None or value == 0:
-                source.stage(transaction, None)
-                continue
-            val = source()
-            if val is None:
-                source.stage(transaction, [d] * value)
-                continue
-            ln = len(val)
-            if ln > value:
-                source.stage(transaction, val[:value])
+            if value:
+                source._resize(transaction, value, d)
             else:
-                if isinstance(val, np.ndarray):
-                    extra = len(val.shape) - 1
-                    shape = ((0, value - ln),) + ((0, 0),) * extra
-                    val = np.pad(val, shape)
-                    val[ln:] = d
-                else:
-                    val = val + [d] * (value - ln)
-                source.stage(transaction, val)
+                source.stage(transaction, None)
 
     def getter(self, container: Any, key: Any = None) -> Optional[int]:
         """Return the length of the first source value in ``container``."""

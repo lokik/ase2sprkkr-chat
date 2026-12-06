@@ -353,9 +353,19 @@ def test_grammar_type_dispatch_for_strings_and_restricted_sequences():
     assert gt.type_from_value("Fe Co") is gt.QString.I
     assert gt.type_from_value("Fe,Co") is gt.QString.I
 
-    restricted = gt.CustomMixed((gt.Integer.I, gt.SetOf(int)))
+    short, pair = gt.SetOf(int, length=1), gt.SetOf(int, length=2)
+    restricted = gt.CustomMixed((gt.Integer.I, short, pair))
     assert restricted.convert(2) == 2
-    np.testing.assert_array_equal(restricted.convert([2, 3]), [2, 3])
+    converted = restricted.convert([2, 3])
+    assert restricted.get_type(converted) is pair
+    np.testing.assert_array_equal(converted, [2, 3])
+    assert converted.dtype == np.dtype(int)
+    np.testing.assert_equal(gt.Array(int).convert([2**40]), [2**40])
+    vector = gt.Array(int, length=2, after_convert=lambda _, value: value.astype(np.uint64))
+    with pytest.raises(ValueError, match="cannot be stored"):
+        gt.Array(vector).convert([[-1, 2]])
+    with pytest.raises(pyparsing.ParseBaseException):
+        gt.Array(int).parse(str(2**100))
     with pytest.raises(ValueError):
         restricted.convert(["Fe", "Co"])
 

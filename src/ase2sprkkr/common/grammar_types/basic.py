@@ -62,7 +62,7 @@ class Number(TypedGrammarType):
 class FixedPointNumber(Number):
     numpy_type = int
 
-    def convert(self, value):
+    def _convert(self, value):
         if isinstance(value, float) and np.abs(int(value) - value) < 1e-15:
             from .warnings import SuspiciousValueWarning
 
@@ -71,7 +71,7 @@ class FixedPointNumber(Number):
             ).warn(stacklevel=6)
             value = int(value)
 
-        return super().convert(value)
+        return super()._convert(value)
 
     @add_to_parent_validation
     def _validate(self, value, why="set"):
@@ -104,13 +104,16 @@ class ObjectNumber(Unsigned):
     The type of te object should be given by the type class property.
     """
 
-    def convert(self, value):
+    def _convert(self, value):
         if isinstance(value, self.type):
             return value
-        return super().convert(value)
+        return super()._convert(value)
 
     def _validate(self, value, why="set"):
         return isinstance(value, self.type) or super()._validate(value, why=why)
+
+    def numpy_dtype(self):
+        return object, ()
 
 
 class Integer(FixedPointNumber):
@@ -201,7 +204,7 @@ class Real(Number):
             self._grammar = self._grammar | pp.Regex(nan).set_parse_action(lambda _s, _loc, x: float("NaN"))
         super().__init__(*args, **kwargs)
 
-    def convert(self, value):
+    def _convert(self, value):
         if isinstance(value, (int, np.integer)):
             from .warnings import SuspiciousValueWarning
 
@@ -210,7 +213,7 @@ class Real(Number):
             ).warn(stacklevel=6)
             value = float(value)
 
-        return super().convert(value)
+        return super()._convert(value)
 
 
 class Date(Number):
@@ -266,7 +269,7 @@ class BaseRealWithUnits(Real):
         # and definition-specific parse actions.
         return Forward(deepcopy(self._grammar_units(self.units)))
 
-    def convert(self, value):
+    def _convert(self, value):
         if isinstance(value, unyt_quantity):
             return value
         if isinstance(value, (list, tuple)) and len(value) == 2:
@@ -274,11 +277,11 @@ class BaseRealWithUnits(Real):
             # YAML stores unit pairs as sequences and uses the quantity's unit name.
             unit = unit if unit in self.units else self.unit_strings.get(unit, unit)
             if unit in self.units:
-                return super().convert(number) * self.units[unit]
+                return super()._convert(number) * self.units[unit]
             return number, unit
         if self.default_unit and isinstance(value, numbers.Real):
-            return super().convert(value) * self.units[self.default_unit]
-        return super().convert(value)
+            return super()._convert(value) * self.units[self.default_unit]
+        return super()._convert(value)
 
     def _validate(self, value, why="set"):
         if not isinstance(value, unyt_quantity):
@@ -305,6 +308,9 @@ class BaseRealWithUnits(Real):
         return "<float>[{}]".format("|".join(("" if i is None else i for i in self.units)))
 
     numpy_type = float
+
+    def numpy_dtype(self):
+        return object, ()
 
 
 class RealWithUnits(BaseRealWithUnits):
@@ -452,7 +458,7 @@ class Keyword(GrammarType):
             )
 
     def _parse_keyword_token(self, _s, _loc, tokens):
-        return self._transform_value(tokens[0])
+        return self._convert(tokens[0])
 
     def _transform_value(self, value):
         if self.trim and isinstance(value, str):
@@ -493,7 +499,7 @@ class Keyword(GrammarType):
     def __str__(self):
         return self.grammar_name()
 
-    def convert(self, value):
+    def _convert(self, value):
         out = self._transform_value(value)
         return self.aliases.get(out, out)
 

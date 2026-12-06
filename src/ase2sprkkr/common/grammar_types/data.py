@@ -238,7 +238,7 @@ class RawData(GrammarType):
             out._line_dependency = self._line_dependency.copy()
         return out
 
-    def convert(self, val):
+    def _convert(self, val):
         return str(val)
 
 
@@ -416,8 +416,10 @@ class NumpyArray(RawData):
             )
         return True
 
-    def convert(self, value):
-        return np.asarray(value)
+    def assemble(self, values):
+        return np.asarray(values)
+
+    _convert = assemble
 
     def _string(self, value, *, item_format=None):
         item_format = self.item_format if item_format is None else item_format
