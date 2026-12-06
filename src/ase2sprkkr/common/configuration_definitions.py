@@ -156,6 +156,8 @@ class BaseDefinition:
 
     def is_optional_for(self, item):
         """Evaluate whether the runtime item may be omitted from input."""
+        if not item.is_allowed():
+            return True
         optional = self.is_optional
         return bool(optional(item)) if callable(optional) else bool(optional)
 

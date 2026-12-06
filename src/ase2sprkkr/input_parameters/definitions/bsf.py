@@ -200,9 +200,7 @@ def _task_definition():
 
     no_kpath = Equal("TASK.KPATH", None)
     custom_path = And(EK_MODE, no_kpath)
-    vectors_required = If(
-        custom_path, "Please, specify either TASK.KPATH or TASK.KA and TASK.KE", False
-    )
+    vectors_required = "Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
 
     def kpaths_cli_help(kpaths_full=kpaths_full, width=88):
         lines = [ ' Valid values for the given Bravais lattice',
@@ -249,8 +247,6 @@ def _task_definition():
                 ),
                 condition=custom_path,
                 info="Number of directions treated in k-spaces",
-                is_optional=Not(custom_path),
-                is_required=False,
             ),
             V(
                 "KA",
@@ -261,8 +257,8 @@ def _task_definition():
                     "First k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
-                is_optional=Not(custom_path),
-                is_required=vectors_required,
+                is_optional=KK_MODE,
+                is_required=If(EK_MODE, vectors_required, False),
             ),
             V(
                 "KE",
@@ -273,7 +269,6 @@ def _task_definition():
                     "Last k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
                 ),
-                is_optional=Not(custom_path),
                 is_required=vectors_required,
             ),
             V(
@@ -281,31 +276,23 @@ def _task_definition():
                 Integer(min=2),
                 condition=KK_MODE,
                 info="number of k-points along k1",
-                is_optional=EK_MODE,
-                is_required=KK_MODE,
             ),
             V(
                 "NK2",
                 Integer(min=2),
                 condition=KK_MODE,
                 info="number of k-points along k2",
-                is_optional=EK_MODE,
-                is_required=KK_MODE,
             ),
             V(
                 "K1",
                 SetOf(float, length=3),
                 condition=KK_MODE,
-                is_optional=EK_MODE,
-                is_required=KK_MODE,
                 info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
             ),
             V(
                 "K2",
                 SetOf(float, length=3),
                 condition=KK_MODE,
-                is_optional=EK_MODE,
-                is_required=KK_MODE,
                 info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
             ),
         ],

@@ -309,7 +309,12 @@ class InputValueDefinition(ConfigurationValueDefinition):
     result_class = InputValue
 
     def _resolve_is_optional(self, is_optional):
-        return True if is_optional is None else is_optional
+        """Default to optional for defaults and values not unconditionally required at parse time."""
+        if is_optional is not None:
+            return is_optional
+        required = self.is_required
+        return (self._default_value is not None or callable(required)
+                or required is False or required == "save")
 
     @cached_class_property
     def delimiter():
