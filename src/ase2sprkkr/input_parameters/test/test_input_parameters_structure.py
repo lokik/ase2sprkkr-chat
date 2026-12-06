@@ -224,7 +224,7 @@ def test_length():
             V("A", 1),
             V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
             V("K1", gt.Array(int), is_optional=True),
-            V("K2", gt.Array(int), is_optional=True),
+            V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True),
             V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
         ],
     })
@@ -419,6 +419,26 @@ def test_dangerous_values_without_native_mixed_grammar():
     output = io.StringIO()
     definition.write_value(output, option, option(unpack=False))
     assert output.getvalue() == '"invalid integer"'
+
+
+@pytest.mark.parametrize("text", [
+    "TASK BSF KA=invalid HFF EXTRA=invalid TITLE=A=B UNKNOWN",
+    "TASK HFF KA = invalid EXTRA=invalid TITLE=A=B UNKNOWN BSF",
+])
+def test_dangerous_parsing_preserves_item_identity(text):
+    definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("TASK", gt.Keyword("BSF"), name_in_grammar=False),
+        V("HFF", False),
+        V("KA", gt.SetOf(float, length=3)),
+        V("TITLE", gt.QString.I),
+    ]})
+    values = definition.parse(text, allow_dangerous=True)["TASK"]
+    invalid = values.pop("KA")
+    assert isinstance(invalid, DangerousValue) and invalid.value == "invalid"
+    assert values == {
+        "TASK": "BSF", "HFF": True, "EXTRA": "invalid",
+        "TITLE": "A=B", "UNKNOWN": True,
+    }
 
 
 @pytest.mark.parametrize("force_order", [False, True])

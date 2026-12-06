@@ -96,9 +96,9 @@ def _validate_chixas(p, why):
             error("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
         if t.ITXRAY() > count:
             error("ITXRAY exceeds the supplied type count.")
-        if not np.all(np.isfinite(spin)) or not np.all(np.isfinite(orbital)) or not np.all(np.isfinite(dos)):
+        if not np.all(np.isfinite(spin)) or not np.all(np.isfinite(orbital)) or not all(np.all(np.isfinite(row)) for row in dos):
             error("Susceptibilities and NEF must be finite")
-        if np.any(dos < 0):
+        if any(np.any(row < 0) for row in dos):
             error("NEF must be nonnegative.")
 
     return errors or None

@@ -8,7 +8,7 @@ import numpy as np
 from typing import Any, Optional, Union
 from collections.abc import Mapping
 
-from ..common.grammar_types import mixed
+from ..common.grammar_types import mixed, Array
 from .configuration import Configuration, UnknownMemberPolicy
 from ..common.misc import as_integer
 from .dangerous_values import DangerousValue
@@ -189,10 +189,7 @@ class Option(BaseOption):
             return self._result
         if self._value is not None:
             return self._value
-        value = self.default_value
-        if self._definition.is_repeated.is_dict and value is not None:
-            return {"def": value}
-        return value
+        return d.normalize_default(self.default_value)
 
     def __call__(self, all_values: bool = False, unpack=True):
         """
@@ -209,17 +206,11 @@ class Option(BaseOption):
         """
         d = self._definition
         value = self._value_or_default()
-        if isinstance(value, DangerousValue) and unpack:
-            value = value()
         if d.is_repeated.is_dict and not all_values:
-            value = (
-                value.get("def", self.default_value)
-                if value is not None
-                else self.default_value
-            )
-        if unpack:
-            value = self._unpack_value(value)
-        return value
+            value = DangerousValue.unwrap(value)
+            value = value.get("def", self.default_value) if value is not None else self.default_value
+            return DangerousValue.unwrap(value) if unpack else value
+        return self._unpack_value(value) if unpack else value
 
     def is_dangerous(self):
         """Return, whether the option is set to a dangerous value, i.e. a value
@@ -234,6 +225,10 @@ class Option(BaseOption):
         To completly bypass the check, set the value to an instance of DangerousValue
         class directly.
         """
+        r = self._definition.is_repeated
+        if index is None and r and (isinstance(value, Mapping) if r.is_dict else isinstance(value, (list, tuple, np.ndarray))):
+            self.set(self._definition.dangerous_occurrences(value, validate=True))
+            return
         value = self._create_dangerous_value(value)
         if index is not None:
             self[index] = value
@@ -285,6 +280,7 @@ class Option(BaseOption):
         *,
         unknown: UnknownMemberPolicy = None,
         key: Any = _NO_KEY,
+        _source: str = "user",
     ) -> bool:
         """Stage ``value`` or indexed ``key`` in ``transaction``.
 
@@ -294,71 +290,76 @@ class Option(BaseOption):
         """
         validation = transaction.validation
         definition = self._definition
-        if definition.is_generated:
-            if key is self._NO_KEY:
-                definition.stage_generated(self, transaction, value)
-            else:
-                definition.stage_generated(self, transaction, value, key)
-            return True
-        if key is not self._NO_KEY:
-            return self._stage_item(transaction, key, value)
+        repeated = definition.is_repeated
+        parsed = _source == "parsed"
 
-        def pack(item: Any) -> Any:
-            return self._pack_proposed_value(item, validation)
+        def prepare(item: Any) -> Any:
+            return self._prepare_occurrence(item, validation, parsed=parsed)
 
         try:
+            if definition.is_generated:
+                if key is self._NO_KEY:
+                    definition.stage_generated(self, transaction, value)
+                else:
+                    definition.stage_generated(self, transaction, value, key)
+                return True
+            if key is not self._NO_KEY:
+                if repeated.is_dict:
+                    return self._stage_dictionary(transaction, {key: value}, self._dictionary_items())
+                return self._stage_item(transaction, key, value)
+            if _source == "stored":
+                return self._stage_value(transaction, value)
             if value is None:
                 converted = None
-            elif definition.is_repeated.is_dict:
+            elif repeated and isinstance(value, DangerousValue) and isinstance(
+                value(), Mapping if repeated.is_dict else (list, tuple, np.ndarray)
+            ):
+                converted = definition.collect(definition.dangerous_occurrences(value(), value.value_type))
+            elif repeated.is_dict:
                 if isinstance(value, Mapping):
-                    converted = {}
-                    rejected = False
-                    for item_key, item in value.items():
-                        try:
-                            converted[item_key] = pack(item)
-                        except _DiscardInvalidValue:
-                            rejected = True
-                    if rejected:
-                        raise _DiscardInvalidValue
-                else:
-                    current = self(unpack=False, all_values=True)
-                    converted = dict(current) if isinstance(current, dict) else {}
-                    try:
-                        converted["def"] = pack(value)
-                    except (TypeError, ValueError):
-                        converted.update(
-                            (index, pack(item))
-                            for index, item in enumerate(value, 1)
-                        )
-            elif definition.is_repeated:
+                    return self._stage_dictionary(transaction, value, parsed=parsed)
+                return self._stage_dictionary(transaction, {"def": value}, self._dictionary_items(), parsed=parsed)
+            elif repeated:
                 if isinstance(value, Mapping):
-                      raise ValueError('Mapping not allowed in Array-like repeated options')
-                if isinstance(value, (str, bytes)):
+                    raise ValueError('Mapping not allowed in Array-like repeated options')
+                try:
+                    value = (value,) if isinstance(value, (str, bytes)) else iter(value)
+                except TypeError:
                     value = (value,)
-                else:
-                    try:
-                        iter(value)
-                    except TypeError:
-                        value = (value,)
-                converted_items = [pack(item) for item in value]
-                if (
-                    isinstance(value, np.ndarray)
-                    or definition.type.array_access
-                    or len(converted_items) > 1
-                ):
-                    converted = np.asarray(converted_items)
-                else:
-                    converted = converted_items
+                converted = definition.collect(prepare(item) for item in value)
             else:
-                converted = pack(value)
+                converted = prepare(value)
+            return self._stage_value(transaction, converted)
         except _DiscardInvalidValue:
             return False
 
+    def _dictionary_items(self):
+        return DangerousValue.unwrap(self._value_or_default()) or {}
+
+    def _stage_value(self, transaction, value):
         change = self.Change(self)
-        self._value = converted
+        self._value = value
         self.clear_result()
         transaction.push(change)
         return True
+
+    def _stage_dictionary(self, transaction, entries, current=None, *, parsed=False):
+        """Replace a dictionary or update only the supplied indices."""
+        converted = {} if current is None else dict(current)
+        rejected = False
+        for key, value in entries.items():
+            if current is not None and value is None:
+                converted.pop(key, None)
+                continue
+            try:
+                converted[key] = self._prepare_occurrence(value, transaction.validation, parsed=parsed)
+            except _DiscardInvalidValue:
+                rejected = True
+        if rejected:
+            return False
+        d = self._definition
+        return self._stage_value(transaction, d.collect(converted)
+                                 if converted or current is None else None)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
@@ -368,34 +369,68 @@ class Option(BaseOption):
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
         validation = transaction.validation
-        try:
-            converted = self._pack_proposed_value(
-                value,
-                validation,
-                item=not definition.is_repeated and definition.type.array_access,
-            )
-        except _DiscardInvalidValue:
-            return False
+        current = self._value_or_default()
+        if not definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(value, DangerousValue)):
+            validation.discard(DataValidityError("Set the whole option to replace a dangerous value",
+                                                 path=tuple(self._get_path().split("."))))
+            raise _DiscardInvalidValue
+        replace = not definition.is_repeated and definition.type.replace_index is not None
+        converted = self._prepare_occurrence(
+            value, validation,
+            item=not replace and not definition.is_repeated and definition.type.array_access,
+            key=key if replace else self._NO_KEY,
+        )
+
+        if replace:
+            return self._stage_value(transaction, converted)
+
+        if definition.is_repeated and (isinstance(current, DangerousValue) or isinstance(converted, DangerousValue)):
+            items = list(DangerousValue.unwrap(current))
+            for index in np.atleast_1d(np.arange(len(items))[key]).flat:
+                items[index] = converted
+            return self._stage_value(transaction, definition.collect(items))
 
         if self._value is None or self._result is not _OptionState.MISSING:
-            current = copy.deepcopy(self._value_or_default())
-            current = self._unpack_value(current)
-            change = self.Change(self)
-            self._value = self._pack_value(current)
-            self.clear_result()
-            target = self._value
-        else:
-            change = self.IndexedChange(self, key)
-            target = self._value
-
-        try:
+            target = copy.deepcopy(current)
             target[key] = converted
+            return self._stage_value(transaction, target)
+
+        change = self.IndexedChange(self, key)
+        try:
+            self._value[key] = converted
         except Exception:
             change.rollback()
             raise
 
         transaction.push(change)
         return True
+
+    def _resize(self, transaction, length, default):
+        """Resize an array without converting its existing occurrences again."""
+        d = self._definition
+        repeated = d.is_repeated.is_array
+        current = self._value_or_default()
+        validation = transaction.validation
+        if not repeated and isinstance(current, DangerousValue):
+            validation.discard(DataValidityError(f"Cannot resize dangerous value {self._get_path()}"))
+            return False
+        items = DangerousValue.unwrap(current)
+        items = [] if items is None else list(items[:length])
+        try:
+            extra = range(length - len(items))
+            if repeated or isinstance(d.type, Array):
+                items.extend(self._prepare_occurrence(default, validation, item=not repeated) for _ in extra)
+            else:
+                items.extend(default for _ in extra)
+            value = d.collect(items) if repeated else self._prepare_occurrence(
+                d.type.assemble(items), validation, parsed=True)
+        except (ValueError, TypeError, OverflowError) as issue:
+            validation.discard(DataValidityError(str(issue), path=tuple(self._get_path().split("."))))
+        except _DiscardInvalidValue:
+            pass
+        else:
+            return self._stage_value(transaction, value)
+        return False
 
     def add_hook(self, hook):
         self._hook = hook
@@ -412,18 +447,26 @@ class Option(BaseOption):
         """Set an item of a numbered array. If the Option is not a numbered array, throw an Exception."""
         d = self._definition
         if d.is_generated:
-            with ConfigurationTransaction.use(self) as transaction:
-                self.stage(transaction, value, key=name)
-            return
+            return self._set_indexed_value(name, value)
 
         d.check_array_access()
         if not d.is_repeated.is_dict:
-            return d.type.set_option_index(self, name, value)
+            return self._set_indexed_value(name, value)
 
-        current = self(unpack=False, all_values=True)
-        proposed = {} if current is None else d.copy_value(current, all_values=True)
+        if isinstance(name, slice):
+            start, step = name.start or 1, name.step or 1
+            try:
+                stop = name.stop or start + step * len(value)
+                entries = zip(range(start, stop, step), value)
+            except (TypeError, ValueError):
+                if name.stop is None:
+                    raise KeyError("To set a numbered array slice to one value, the slice end has to be specified")
+                entries = ((key, value) for key in range(start, name.stop, step))
+        else:
+            entries = ((key, value) for key in (name if isinstance(name, (list, tuple)) else (name,)))
 
-        def set_item(key: Any, item: Any) -> None:
+        updates = {}
+        for key, item in entries:
             if not (d.is_repeated.is_numbered.has_default and key == "def"):
                 try:
                     key = as_integer(key)
@@ -431,32 +474,9 @@ class Option(BaseOption):
                     raise KeyError("Numbered array indexes can be only integers, lists or slices") from exc
                 if key < 1:
                     raise KeyError("Numbered array indexes has to be greater than zero")
-            if item is None:
-                proposed.pop(key, None)
-            else:
-                proposed[key] = item
-
-        if isinstance(name, (list, tuple)):
-            for key in name:
-                set_item(key, value)
-        elif isinstance(name, slice):
-            try:
-                count = len(value)
-                step = name.step or 1
-                start = name.start or 1
-                stop = name.stop or start + step * count
-                for key, item in zip(range(start, stop, step), value):
-                    set_item(key, item)
-            except (TypeError, ValueError):
-                if name.stop is None:
-                    raise KeyError(
-                        "To set a numbered array slice to one value, the slice end has to be specified"
-                    )
-                for key in range(name.start or 1, name.stop, name.step or 1):
-                    set_item(key, value)
-        else:
-            set_item(name, value)
-        self.set(proposed or None)
+            updates[key] = item
+        with ConfigurationTransaction.use(self) as transaction:
+            self._stage_dictionary(transaction, updates, self._dictionary_items())
 
     def __getitem__(self, name):
         """Get an item of a numbered array. If the Option is not a numbered array, throw an Exception."""
@@ -464,20 +484,16 @@ class Option(BaseOption):
         if d.is_generated:
             return d.get_generated(self, name)
         d.check_array_access()
-        if not d.is_repeated.is_dict:
+        if not d.is_repeated:
             return d.type.get_option_index(self, name)
+        if not d.is_repeated.is_dict:
+            return self()[name]
 
         if isinstance(name, (list, tuple)):
             return [self._getitem(n) for n in name]
         elif isinstance(name, slice):
             if name.stop is None:
-                if self._value is None:
-                    stop = 2
-                else:
-                    try:
-                        stop = max(i for i in self._value if i != "def") + 1
-                    except ValueError:
-                        stop = 2
+                stop = max((i for i in self._dictionary_items() if i != "def"), default=1) + 1
                 name = slice(max(1, name.start or 1), stop, name.step)
             return [self._getitem(n) for n in range(name.start, name.stop, name.step or 1)]
         return self._getitem(name)
@@ -489,56 +505,43 @@ class Option(BaseOption):
                 name = as_integer(name)
             except TypeError as e:
                 raise KeyError("Numbered array indexes can be only integers, lists or slices") from e
-        if self._value is None:
-            return self.default_value
-        if name in self._value:
-            out = self._value[name]
-        elif "def" in self._value:
-            out = self._value["def"]
-        else:
-            return self.default_value
-        return self._unpack_value(out)
+        values = self._dictionary_items()
+        if name not in values:
+            name = "def"
+        return DangerousValue.unwrap(values[name]) if name in values else self.default_value
 
     def _unpack_value(self, value):
-        """Unpack potentionally dangerous values."""
-        if isinstance(value, DangerousValue):
-            value = value()
+        if not isinstance(value, DangerousValue):
+            return value
+        value = value()
         r = self._definition.is_repeated
-        if r:
-            if r.is_dict and isinstance(value, dict):
-                value = {i: v() if isinstance(v, DangerousValue) else v for i, v in value.items()}
-            elif isinstance(value, list):
-                value = [v() if isinstance(v, DangerousValue) else v for v in value]
-        return value
+        return r.type.map(value, DangerousValue.unwrap) if r and value is not None else value
 
     def _pack_value(self, value):
-        """Validate the value, if it's to be."""
+        """Strictly convert and validate a single occurrence (e.g. a default)."""
         if isinstance(value, DangerousValue):
-            """ The dangerous value is immutable, checked during its creation """
             return value
         return self._definition.convert_and_validate(self, value)
 
-    def _pack_proposed_value(
+    def _prepare_occurrence(
         self,
         value: Any,
         validation: ValidationContext,
         *,
         item: bool = False,
+        parsed: bool = False,
+        key: Any = _NO_KEY,
     ) -> Any:
-        """Pack ``value`` according to the transaction's validation rules."""
-        if isinstance(value, DangerousValue):
+        """Normalize one occurrence and apply the transaction's validation rules."""
+        if isinstance(value, DangerousValue) and key is self._NO_KEY:
             return value
         definition = self._definition
         try:
-            converted = definition.convert_value(self, value, item=item)
+            converted = value if parsed else definition.convert_value(self, value, item=item, key=key)
         except DataValidityError as issue:
-            if validation.retain_all:
+            if validation.retain_all and key is self._NO_KEY and not item:
                 validation.add(issue)
-                return DangerousValue(
-                    value,
-                    definition.type_of_dangerous,
-                    validate=False,
-                )
+                return DangerousValue(value, definition.type_of_dangerous, validate=False)
             validation.discard(issue)
             raise _DiscardInvalidValue from issue
 
@@ -551,6 +554,19 @@ class Option(BaseOption):
             record(issue)
         if not retain:
             raise _DiscardInvalidValue
+        array_item = (definition.type.is_numpy_array if item and isinstance(definition.type, Array)
+                      else not item and definition.is_repeated.type is definition.Repeated.Type.ARRAY)
+        if array_item:
+            try:
+                definition.validate_type(item).check_array_item(converted)
+            except ValueError as error:
+                issue = DataValidityError(str(error), path=tuple(self._get_path().split(".")))
+                if item or not (validation.retain_all or validation.retain_typed and issues):
+                    validation.discard(issue)
+                    raise _DiscardInvalidValue from error
+                if not issues:
+                    validation.add(issue)
+                return DangerousValue(converted, definition.type if issues else definition.type_of_dangerous, False)
         return converted
 
     def __contains__(self, name):
@@ -559,10 +575,7 @@ class Option(BaseOption):
         if not d.is_repeated.is_dict:
             return name in self()
 
-        if self._value is None:
-            return False
-        value = self._unpack_value(self._value)
-        return name in value
+        return self._value is not None and name in DangerousValue.unwrap(self._value)
 
     def get(self):
         """Return the value of self"""
@@ -680,48 +693,19 @@ class Option(BaseOption):
         if not self.is_allowed():
             return
 
-        has_stored_value = (
-            not d.is_generated
-            and d.type.has_value
-        )
-
-        validate_value = (
-            has_stored_value and
-            why in ('setup', 'save') and (
-                d.is_validated
-                if d.is_validated is not None
-                else True )
-        )
-
-        if has_stored_value and (validate_value or d.is_repeated):
+        if (why in ("setup", "save") and not d.is_generated and d.type.has_value
+                and (d.is_validated is None or d.is_validated)):
             value = self(unpack=False, all_values=True)
-        else:
-            value = None
-
-        if validate_value:
-            if d.is_repeated:
-                if value is None:
-                    validation_items = (value,)
-                elif isinstance(value, DangerousValue):
-                    validation_items = ()
-                elif d.is_repeated.is_dict:
-                    validation_items = tuple(value.values())
-                else:
-                    validation_items = value
+            if d.is_repeated and value is not None:
+                value = DangerousValue.unwrap(value)
+                items = value.values() if d.is_repeated.is_dict else value
             else:
-                validation_items = (value,)
-
-            for item in validation_items:
+                items = (value,)
+            for item in items:
                 if not isinstance(item, DangerousValue):
                     d.validate(self, item, why)
-
-        else:
-             value = None
-
-        if d.is_repeated and value is not None:
-            ValidationResult.emit(
-                d.repeated_count.validate(self, len(value), why)
-            )
+            if d.is_repeated and value is not None:
+                ValidationResult.emit(d.repeated_count.validate(self, len(value), why))
 
         d.run_validators(self, why)
 
@@ -751,11 +735,8 @@ class Option(BaseOption):
 
         value = self._unpack_value(self._value)
         if value is not None:
-            return value, not self.is_it_the_default_value(value)
-        if d.is_repeated.is_numbered.has_default and self.default_value is not None:
-            return {"def": self.default_value}, False
-        else:
-            return self.default_value, False
+            return value, self.is_dangerous() or not self.is_it_the_default_value(value)
+        return d.normalize_default(self.default_value), False
 
     def is_it_the_default_value(self, value):
         """Return, whether the given value is the default value. For
@@ -766,10 +747,13 @@ class Option(BaseOption):
             return True
 
         default = self.default_value
-        if d.is_repeated.is_numbered.has_default:
-            return "def" in value and len(value) == 1 and d.type.is_the_same_value(value["def"], default)
-        else:
-            return d.type.is_the_same_value(value, default)
+        if d.is_repeated and value is not None:
+            if default is None or len(value) != 1:
+                return False
+            if d.is_repeated.is_dict and "def" not in value:
+                return False
+            value = value["def" if d.is_repeated.is_dict else 0]
+        return d.type.is_the_same_value(value, default)
 
     def has_any_value(self):
         return self.result is not None

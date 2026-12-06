@@ -362,18 +362,8 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         return any(item.has_any_value() for item in self._raw_values())
 
     def values_of(self, name):
-        ln = len(self._values)
-        if not ln:
+        values = self._raw_values()
+        if not values:
             return np.empty((0,))
-        if self._definition.is_repeated == BaseDefinition.Repeated.LIST_SECTION:
-            return np.fromiter(
-                (self._values[i][name]() for i in range(ln)),
-                count=ln,
-                dtype=self._values[0][name]._definition.type.numpy_dtype()[0],
-            )
-        first = next(iter(self._values.values()))
-        return np.fromiter(
-            (item[name]() for item in self._values.values()),
-            count=ln,
-            dtype=first[name]._definition.type.numpy_dtype()[0],
-        )
+        type = next(iter(values))[name]._definition.type
+        return np.fromiter((item[name]() for item in values), dtype=type.numpy_dtype(), count=len(values))
