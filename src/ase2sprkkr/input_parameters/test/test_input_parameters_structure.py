@@ -34,14 +34,6 @@ def _generated_one(section):
     return 1
 
 
-def length_is_optional(option):
-    """Require an input count whenever any of its source fields has a value."""
-    return all(
-        option._container[name]() is None
-        for name in option._definition._length_of
-    )
-
-
 def test_gather():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {
@@ -157,10 +149,7 @@ def test_length():
         {
             "ENERGY": [
                 V("A", 1),
-                V(
-                    "NK", Length("K1", "K2", type=gt.Integer(max=3)),
-                    is_optional=length_is_optional, is_required=False,
-                ).copy(validators=(_copy_validator,)),
+                V("NK", Length("K1", "K2", type=gt.Integer(max=3))).copy(validators=(_copy_validator,)),
                 V("K1", gt.Array(int), is_optional=True),
                 V("K2", gt.Array(int), is_optional=True),
                 V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
@@ -230,7 +219,10 @@ def test_length():
     })
     restored = pickle.loads(pickle.dumps(definition.copy()))
     section = restored.create_object().ENERGY
+    assert not section.NK.is_required()
+    assert section.NK._definition.is_optional_for(section.NK)
     section.NK = 3
+    assert not section.NK._definition.is_optional_for(section.NK)
     np.testing.assert_array_equal(section.K1(), [1] * 3)
     np.testing.assert_array_equal(section.K2(), [2] * 3)
     np.testing.assert_array_equal(section.K3(), [[1, 2, 3]] * 3)
@@ -553,8 +545,7 @@ def test_conditional_length(cross_section):
     members = [
         V("OTHER", 1),
         V("VALUES", gt.Array(int), is_optional=True),
-        V("NVALUES", Length("VALUES"), condition=mode_is_one,
-          is_optional=length_is_optional, is_required=False),
+        V("NVALUES", Length("VALUES"), condition=mode_is_one),
     ]
     name = "SECTION_A" if cross_section else "CONTROL"
     sections = {name: members}
@@ -601,16 +592,24 @@ def test_conditional_length(cross_section):
             read("VALUES=1 2 3 NVALUES=3", 2, allow_incomplete=True, report_invalid="raise")
 
 
-def test_local_condition_result():
+@pytest.mark.parametrize("required,callbacks", [(True, False), (False, False), ("save", True)])
+def test_local_condition_result(required, callbacks):
     reason = NotAllowed("inactive here")
     seen = []
+    active = False
 
     def condition(item):
         seen.append(item)
-        return reason
+        return active or reason
+
+    def flag(value):
+        if callbacks:
+            return lambda item: value if active else pytest.fail("inactive presence callback")
+        return value
 
     definition = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [V("A", 1, condition=condition), V("B", 2)],
+        "ENERGY": [V("A", 1, condition=condition, is_required=flag(required),
+                     is_optional=flag(False)), V("B", 2)],
     })
     section = definition.create_object()["ENERGY"]
     option = section["A"]
@@ -619,6 +618,9 @@ def test_local_condition_result():
     with pytest.raises(AttributeError, match="inactive here"):
         section.A
     assert seen == [option, option]
+    for active in (False, True, False):
+        assert option.is_required() == (required if active else False)
+        assert option._definition.is_optional_for(option) is not active
 
 
 @pytest.mark.parametrize("repeated", [False, True])

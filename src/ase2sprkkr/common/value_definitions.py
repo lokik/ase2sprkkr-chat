@@ -228,8 +228,8 @@ class ValueDefinition(RealItemDefinition):
           If True, the value may be omitted from the input. A callable
           receives the runtime Option and is evaluated after parsing, when
           the entire configuration is available. During grammar construction
-          callable optionality is treated as optional. None means True
-          if is_required is False (or inferred to be False).
+          callable optionality is treated as optional. None uses the definition
+          class's default (normally optional if is_required is False).
 
         is_required: bool or callable or str
           Required options must have a value when parsing, setting up or saving
@@ -238,7 +238,7 @@ class ValueDefinition(RealItemDefinition):
           regardless of whether it is a constant or a callable.
           If required = None, it is set to True if both the conditions are met:
 
-           * the value is not expert
+           * the value is neither generated nor expert
            * the optional is not True and the option has not a default_value
 
           If required is str, it means the same as True, the string will be
@@ -367,7 +367,9 @@ class ValueDefinition(RealItemDefinition):
             self.type = Array(self.type)
 
         if is_required is None:
-            is_required = not is_expert and (not is_optional and default_value is None)
+            is_required = (
+                not self.is_generated and not is_expert and not is_optional and default_value is None
+            )
         self.is_required = is_required
 
         super().__init__(
@@ -422,6 +424,7 @@ class ValueDefinition(RealItemDefinition):
 
     @default_value.setter
     def default_value(self, val):
+        """Change the default without changing the definition's presence contract."""
         self._default_value = val
 
     def allow_duplication(self):

@@ -650,13 +650,11 @@ class Option(BaseOption):
         return value, True
 
     def is_required(self) -> Union[bool, str]:
-        """Return requiredness for this option."""
+        """Return effective requiredness for this option."""
         r = self._definition.is_required
-        if not r:
+        if not r or not self.is_allowed():
             return False
-        if callable(r):
-            return r(self)
-        return r
+        return r(self) if callable(r) else r
 
     def _validate(self, why: str) -> None:
         """Validate this option for phase ``why``."""
@@ -668,7 +666,6 @@ class Option(BaseOption):
                 d.validate_parsed(self, parsed)
             if (
                 d.is_stored
-                and self.is_allowed()
                 and not d.is_optional_for(self)
                 and self.name not in parsed
                 and self.name not in parsed.checks

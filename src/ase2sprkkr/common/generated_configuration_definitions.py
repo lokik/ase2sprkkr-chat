@@ -18,6 +18,10 @@ from .configuration_transaction import ConfigurationTransaction
 _NO_KEY = object()
 
 
+def _length_is_optional(option: Option) -> bool:
+    return all(option._container[name]() is None for name in option._definition._length_of)
+
+
 def _validate_length(option: Option, why: str) -> List[DataValidityError]:
     """Validate the derived length and agreement with all sources."""
     container = option._container
@@ -118,11 +122,14 @@ class GeneratedValueDefinition(BaseGeneratedValueDefinition):
 
 
 class Length(InheritingValueModifier):
-    """Sometimes, the length of some array should appear in the config file"""
+    """Derived count required in input when any source has a value by default."""
 
     is_generated = True
     is_validated = True
     is_stored = True
+
+    def _resolve_is_optional(self, is_optional):
+        return _length_is_optional if is_optional is None else is_optional
 
     _NO_DEFAULT = object()
 

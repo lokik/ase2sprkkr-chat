@@ -109,29 +109,32 @@ def test_input_parameters_definition():
     assert str(parameters.as_dict()) == str(reread.as_dict())
 
 
-def test_explicit_nonoptional_values_in_unordered_input_sections():
-    """Only explicitly non-optional items must appear in unordered input."""
+def test_value_presence_in_unordered_input_sections():
     definition = cd.InputParametersDefinition("required_unordered", [
         cd.InputSectionDefinition("MAIN", [
             V("VALUE", 7, is_optional=False),
-            V("DEFAULT", 9),
-            V("OTHER", 11, is_optional=True),
+            V("NEEDED", int),
+            V("MESSAGE", int, is_required="Missing value"),
+            V("DEFAULT", 0, is_required=True),
+            V("OTHER", int, is_optional=True),
+            V("NOT_REQUIRED", int, is_required=False),
+            V("LATER", int, is_required="save"),
+            V("DYNAMIC", int, is_required=lambda item: item._container["VALUE"]() == 0),
         ], is_optional=False),
         cd.InputSectionDefinition("EXTRA", [V("FLAG", 1)]),
     ])
 
-    assert definition["MAIN"]["VALUE"].is_optional is False
-    assert definition["MAIN"]["DEFAULT"].is_optional is True
-    assert definition["EXTRA"].is_optional is True
-    parsed = definition.read_from_string("MAIN VALUE=7")
-    assert parsed.MAIN.VALUE() == 7
-    assert parsed.MAIN.DEFAULT() == 9
+    entries = ("VALUE=7", "NEEDED=1", "MESSAGE=2")
+    parsed = definition.read_from_string("MAIN " + " ".join(entries))
+    assert parsed.MAIN.DEFAULT() == 0
 
-    with pytest.raises(pp.ParseBaseException, match=r"MAIN\.VALUE"):
-        definition.read_from_string("MAIN OTHER=11")
+    for entry in entries:
+        with pytest.raises(pp.ParseBaseException, match=r"MAIN\." + entry.split("=")[0]):
+            definition.read_from_string("MAIN " + " ".join(e for e in entries if e != entry))
     with pytest.raises(pp.ParseBaseException, match=r"MAIN"):
         definition.read_from_string("EXTRA FLAG=1")
 
-    copied = definition.copy()
-    with pytest.raises(pp.ParseBaseException, match=r"MAIN\.VALUE"):
-        copied.read_from_string("MAIN OTHER=11")
+    copied = definition.copy(add=[definition["MAIN"].copy(defaults={"NEEDED": 5})])
+    assert copied["MAIN"]["NEEDED"].default_value == 5
+    with pytest.raises(pp.ParseBaseException, match=r"MAIN\.NEEDED"):
+        copied.read_from_string("MAIN VALUE=7 MESSAGE=2")
