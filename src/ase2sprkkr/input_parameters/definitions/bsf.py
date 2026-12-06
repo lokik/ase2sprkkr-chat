@@ -151,10 +151,6 @@ def _validate_bsf(
             )
         )
 
-    if mode == EK:
-        nkdir = task["NKDIR"]()
-        if nkdir is not None and nkdir > 9:
-            issues.append(DataValidityError("TASK.NKDIR cannot be greater than 9", path=("TASK", "NKDIR")))
     if why == "set":
         return issues or None
 
@@ -334,6 +330,7 @@ def _task_definition():
                 Length(
                     "KA",
                     "KE",
+                    type=Integer(min=0, max=9),
                     default_values=[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
                 ),
                 condition=_ek_vectors_item,

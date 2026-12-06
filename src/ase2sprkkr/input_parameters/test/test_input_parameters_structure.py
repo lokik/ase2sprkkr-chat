@@ -157,7 +157,7 @@ def test_length():
             "ENERGY": [
                 V("A", 1),
                 V(
-                    "NK", Length("K1", "K2"),
+                    "NK", Length("K1", "K2", type=gt.Integer(max=3)),
                     is_optional=length_is_optional, is_required=False,
                 ).copy(validators=(_copy_validator,)),
                 V("K1", gt.Array(int), is_optional=True),
@@ -181,6 +181,9 @@ def test_length():
         assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
         with pytest.raises(DataValidityError):
             section.NK = 7
+        with pytest.raises(DataValidityError) as error:
+            section.set(K1=[1]*4, K2=[2]*4)
+        assert error.value.path == ("ENERGY", "NK") and section.NK() == 3
     with ConfigurationTransaction(section) as transaction:
         with transaction.savepoint() as savepoint:
             section.K1.stage(transaction, [1, 2])
@@ -192,6 +195,8 @@ def test_length():
         warnings.simplefilter("error", DataValidityError)
         parsed = definition.read_from_string(parameters.to_string())
     assert parsed.ENERGY.NK() == 3
+    with pytest.raises(pp.ParseBaseException):
+        definition.read_from_string("ENERGY A=1 NK=4 K1=1 1 1 1 K2=2 2 2 2")
 
     for sources in ("K1=1 2 3", "K2=2 2 3", "K1=1 2 3 K2=2 2 3"):
         with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item ENERGY.NK"):
@@ -236,6 +241,13 @@ def test_length():
     np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [3, 3, 3]] + [[1, 2, 3]] * 3)
     section.NK = 2
     np.testing.assert_array_equal(section.K1(), [1, 1])
+    with pytest.raises(DataValidityError):
+        section.NK = -1
+    assert section.NK() == 2
+    for clear in (0, None):
+        section.NK = clear
+        assert all(section[name]() is None for name in ("NK", "K1", "K2", "K3"))
+        section.NK = 2
 
     old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
     with pytest.raises(DataValidityError):

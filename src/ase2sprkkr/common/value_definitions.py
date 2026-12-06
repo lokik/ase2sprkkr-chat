@@ -31,7 +31,7 @@ def _validate_required(
         message = f"The value is required for {option._get_path()}, it can't be None"
     else:
         message = required
-    return DataValidityError(message)
+    return DataValidityError(message, path=tuple(option._get_path().split(".")))
 
 
 def _validate_numbering(
@@ -554,7 +554,8 @@ class ValueDefinition(RealItemDefinition):
                 value, why=why, option=opt
             )
         except ValueError as e:
-            DataValidityError.warn(str(e))
+            warnings.warn(DataValidityError(str(e), path=tuple(opt._get_path().split("."))),
+                          stacklevel=2)
 
     def numbering_issue(
         self, opt: Option, value: Any
@@ -581,10 +582,12 @@ class ValueDefinition(RealItemDefinition):
             warnings.simplefilter("error", DataValidityError)
             try:
                 return self.validate_type(item).convert(value)
-            except DataValidityError:
+            except DataValidityError as error:
+                if error.path is None:
+                    error.path = tuple(opt._get_path().split("."))
                 raise
             except (TypeError, ValueError) as error:
-                raise DataValidityError(str(error)) from error
+                raise DataValidityError(str(error), path=tuple(opt._get_path().split("."))) from error
 
     def validate_converted(
         self, opt: Option, value: Any, why: str = "set", item: bool = False
