@@ -130,6 +130,8 @@ def test_repeated_collection_contract(mode, storage):
         with pytest.raises(ValueError, match="cannot be stored"):
             definition.create_object().ENERGY.VECTOR()
 
+        vector_type = gt.Array(int, length=2, after_convert=lambda _, value:
+                               np.array([int(v) if v >= 0 else 2**100 for v in value], dtype=object))
         definition = cd.InputParametersDefinition.definition_from_dict(
             {"ENERGY": [V("VECTOR", gt.Array(vector_type))]})
         option = definition.create_object().ENERGY.VECTOR

@@ -475,16 +475,15 @@ class GrammarType:
                    for item in np.asarray(value, dtype=object).flat):
                 return f"Occurrence {value!r} cannot be stored as {dtype}"
 
-    def array_from_values(self, values, *, checked=False):
-        """Assemble canonical occurrences, checking representation unless already checked."""
-        def validate():
-            for value in values:
-                if issue := self.array_item_error(value):
-                    raise ValueError(issue)
-                yield value
+    def check_array_item(self, value):
+        """Require that a new occurrence fits the declared array representation."""
+        if issue := self.array_item_error(value):
+            raise ValueError(issue)
+        return value
 
-        dtype, shape = self.numpy_dtype()
-        return np.fromiter(values if checked else validate(), dtype=(dtype, shape))
+    def array_from_values(self, values):
+        """Assemble occurrences already prepared for this dtype and shape."""
+        return np.fromiter(values, dtype=self.numpy_dtype())
 
 
 @add_called_class_as_argument

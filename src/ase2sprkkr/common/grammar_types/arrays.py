@@ -145,7 +145,7 @@ class Array(GrammarType):
     def _set_convert_action(self, grammar):
         def assemble(s, loc, tokens):
             try:
-                return [self.assemble(tokens)]
+                return [self._assemble_new(tokens)]
             except (TypeError, ValueError, OverflowError) as error:
                 raise pp.ParseException(s, loc, str(error)) from error
         grammar.add_parse_action(assemble)
@@ -212,12 +212,15 @@ class Array(GrammarType):
 
         return self.type.array_from_values(values)
 
+    def _assemble_new(self, values):
+        return self.assemble(values if self.as_list else map(self.type.check_array_item, values))
+
     def _convert(self, value):
         if isinstance(value, abc.Mapping):
             raise ValueError(f"An array-like value is required, mapping {type(value).__name__} is not allowed")
         if not hasattr(value, "__iter__") and not self.as_list:
             value = [value]
-        return self.assemble(self.type.convert(item) for item in value)
+        return self._assemble_new(self.type.convert(item) for item in value)
 
     is_the_same_value = staticmethod(compare_numpy_values)
 

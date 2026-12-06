@@ -330,7 +330,7 @@ class Option(BaseOption):
                     value = (value,) if isinstance(value, (str, bytes)) else iter(value)
                 except TypeError:
                     value = (value,)
-                converted = definition.collect((prepare(item) for item in value), checked=True)
+                converted = definition.collect(prepare(item) for item in value)
             else:
                 converted = prepare(value)
         except _DiscardInvalidValue:
@@ -392,7 +392,7 @@ class Option(BaseOption):
             items = list(DangerousValue.unwrap(current))
             for index in np.atleast_1d(np.arange(len(items))[key]).flat:
                 items[index] = converted
-            return self._stage_value(transaction, definition.collect(items, checked=True))
+            return self._stage_value(transaction, definition.collect(items))
 
         if self._value is None or self._result is not _OptionState.MISSING:
             target = copy.deepcopy(current)
@@ -426,7 +426,7 @@ class Option(BaseOption):
                 items.extend(self._prepare_occurrence(default, validation, item=not repeated) for _ in extra)
             else:
                 items.extend(default for _ in extra)
-            value = d.collect(items, checked=True) if repeated else self._prepare_occurrence(
+            value = d.collect(items) if repeated else self._prepare_occurrence(
                 d.type.assemble(items), validation, parsed=True)
         except (ValueError, TypeError, OverflowError) as issue:
             validation.discard(DataValidityError(str(issue), path=tuple(self._get_path().split("."))))
