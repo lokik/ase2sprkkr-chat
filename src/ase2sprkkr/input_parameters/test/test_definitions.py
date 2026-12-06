@@ -329,9 +329,20 @@ class TestDefinitions:
                 assert ip.TASK.KPATH() == "10"
             with pytest.raises(Exception):
                 ip.TASK.NKDIR = 2
+            # Inactive manual geometry must not invalidate a predefined path.
+            ip.TASK.set({"KA": [[0., 0., 0.]] * 10, "KE": [[1., 1., 1.]] * 10})
+            with pytest.raises(DataValidityError) as error:
+                ip.TASK.KPATH = None
+            assert error.value.path == ("TASK", "NKDIR")
+            assert ip.TASK.KPATH() == "10"
+            ip.TASK["NKDIR"].set(9)
             ip.TASK.KPATH = None
-            with pytest.raises(DataValidityError, match="NKDIR cannot be greater than 9"):
+            with pytest.raises(DataValidityError) as error:
                 ip.TASK.NKDIR = 10
+            assert error.value.path == ("TASK", "NKDIR")
+            with pytest.warns(DataValidityError):
+                ip.TASK.NKDIR.set(10, retain_invalid="typed", report_invalid="warn")
+            assert ip.TASK.NKDIR() == 9
             ip.TASK.NKDIR = 2
             text = ip.to_string(validate=True)
             assert "\n\tKA1=" in text and "\n\tKE1=" in text

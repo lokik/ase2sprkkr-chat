@@ -5,6 +5,7 @@ from .configuration_definitions import RealItemDefinition
 from .value_definitions import InheritingValueModifier
 from .decorators import add_to_signature
 from .options import Option
+from .grammar_types import Integer
 import copy
 import numpy as np
 import pyparsing as pp
@@ -17,15 +18,17 @@ from .configuration_transaction import ConfigurationTransaction
 _NO_KEY = object()
 
 
-def _validate_length_values(
-    definition: RealItemDefinition,
-    container: Any,
-    length: Union[int, bool] = False,
-) -> List[DataValidityError]:
-    """Validate source lengths in ``container`` against optional ``length``."""
+def _validate_length(option: Option, why: str) -> List[DataValidityError]:
+    """Validate the derived length and agreement with all sources."""
+    container = option._container
+    length = False
+    if why == "parse":
+        parsed = container._parsed_values
+        if parsed is not None:
+            length = parsed.checks.get(option.name, False)
     first = None
     issues = []
-    for name in definition._length_of:
+    for name in option._definition._length_of:
         source = container[name]
         if source.is_dangerous():
             continue
@@ -34,6 +37,7 @@ def _validate_length_values(
         if length is False:
             length = current_length
             first = name
+            option._definition.validate(option, length, why)
         elif length != current_length:
             if first is None:
                 message = f"Lengths of {name} should be {length}"
@@ -41,19 +45,6 @@ def _validate_length_values(
                 message = f"Lengths of {first} and {name} should not differ"
             issues.append(DataValidityError(message))
     return issues
-
-
-def _validate_length(
-    option: Option, why: str
-) -> List[DataValidityError]:
-    """Validate the generated length ``option`` for phase ``why``."""
-    container = option._container
-    length = False
-    if why == "parse":
-        parsed = container._parsed_values
-        if parsed is not None:
-            length = parsed.checks.get(option.name, False)
-    return _validate_length_values(option._definition, container, length)
 
 
 class BaseGeneratedValueDefinition(RealItemDefinition):
@@ -136,13 +127,13 @@ class Length(InheritingValueModifier):
     is_validated = True
     is_stored = True
 
-    type = int
-
     _NO_DEFAULT = object()
 
     validators = (_validate_length,)
 
-    def __init__(self, *of, default_values=_NO_DEFAULT):
+    def __init__(self, *of, default_values=_NO_DEFAULT, type=None):
+        """Use an integer grammar type to constrain the generated count."""
+        self.type = Integer(min=0) if type is None else type
         self._length_of = of
         self._has_default_values = default_values is not self._NO_DEFAULT
         if self._has_default_values:
@@ -183,6 +174,15 @@ class Length(InheritingValueModifier):
                 f"{self.get_path()} is the length of {' and '.join(self._length_of)}: so it is generated automatically "
                 "and can not be set."
             )
+        # Zero and None clear the sources. An invalid resize request is
+        # never applied, even under a policy retaining invalid stored values.
+        if value is not None and value != 0:
+            try:
+                value = self.convert_and_validate(option, value)
+            except DataValidityError as issue:
+                transaction.policy.discard(issue)
+                return
+
         for i, d in zip(self._length_of, self._length_defaults):
             source = option._container[i]
             if value is None or value == 0:
