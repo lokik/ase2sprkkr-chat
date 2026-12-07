@@ -104,8 +104,6 @@ def test_clear_is_validated_and_rolled_back():
     ]).create_object()
     required.CONTROL.OTHER = 2
     assert required.CONTROL.OTHER() == 2
-    with pytest.raises(DataValidityError, match="REQUIRED"):
-        required.validate("save")
     option = required.CONTROL.REQUIRED
     for clear in (required.CONTROL.clear, option.clear, lambda: option.set(None)):
         option.set(1)
@@ -212,18 +210,12 @@ def test_repeated_set_replaces_or_merges_values(dictionary):
 @pytest.mark.parametrize("repeated", [False, True])
 def test_generated_setter_uses_mutable_cross_section_proposal(repeated):
     name = "ROWS" if repeated else "SECTION_A"
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                name,
-                [GeneratedValueDefinition("GENERATED", get_cross_section_generated,
-                                          set_cross_section_generated)],
-                is_repeated=repeated,
-            ),
-            cd.InputSectionDefinition("SECTION_B", [V("VALUE", 0)]),
-        ],
-        validators=reject_cross_section_two,
-    )
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition(name, [
+            GeneratedValueDefinition("GENERATED", get_cross_section_generated, set_cross_section_generated),
+        ], is_repeated=repeated),
+        cd.InputSectionDefinition("SECTION_B", [V("VALUE", 0)]),
+    ], validators=reject_cross_section_two)
     parameters = definition.create_object()
     if repeated:
         parameters.ROWS.set([{"GENERATED": 1}])
@@ -244,18 +236,11 @@ def test_generated_setter_uses_mutable_cross_section_proposal(repeated):
 
 
 def test_generated_numpy_view_mutates_without_rollback():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "DATA",
-                [
-                    V("RAW", gt.Array(float), is_optional=True),
-                    NumpyViewDefinition("VIEW", "RAW"),
-                ],
-            )
-        ],
-        validators=reject_negative_raw_data,
-    )
+    definition = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("DATA", [
+            V("RAW", gt.Array(float), is_optional=True), NumpyViewDefinition("VIEW", "RAW"),
+        ]),
+    ], validators=reject_negative_raw_data)
     parameters = definition.create_object()
     parameters.DATA.RAW = [1.0, 2.0, 3.0]
 

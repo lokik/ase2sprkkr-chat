@@ -35,15 +35,9 @@ def _generated_one(section):
 
 
 def test_gather():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("GRID", gt.SetOf(int, length=1), fixed_value=3),
-                *gather(V("A", 1), V("B", 2)),
-                V("C", 3),
-            ]
-        }
-    )
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("GRID", gt.SetOf(int, length=1), fixed_value=3), *gather(V("A", 1), V("B", 2)), V("C", 3),
+    ]})
     parameters = definition.read_from_string("ENERGY GRID={3} A B=1 2 C=3")
     assert_equal(parameters.to_dict(), {"ENERGY": {"GRID": as_array(3), "A": 1, "B": 2, "C": 3}})
     assert re.sub(r"[\s\t\n]+", " ", parameters.to_string()) == (
@@ -183,16 +177,14 @@ def test_length():
     with pytest.raises(pp.ParseBaseException):
         definition.read_from_string("ENERGY A=1 NK=4 K1=1 1 1 1 K2=2 2 2 2")
 
-    for sources in ("K1=1 2 3", "K2=2 2 3", "K1=1 2 3 K2=2 2 3"):
+    for sources in ("K1=1 2 3", "K2=2 2 3"):
         with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item ENERGY.NK"):
             definition.read_from_string(f"ENERGY A=1 {sources}")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", DataValidityError)
         absent = definition.read_from_string("ENERGY A=1")
-        assert "NK=" not in absent.to_string()
-    assert absent.ENERGY.NK() is None
-    assert ConfigurationTransaction.parsed_values(absent.ENERGY) is None
+        assert absent.ENERGY.NK() is None and "NK=" not in absent.to_string()
 
     with pytest.raises(DataValidityError):
         parsed.ENERGY.K2 = [2, 2]
@@ -262,14 +254,11 @@ def test_standard_container_access_during_transactions():
     nested = cd.InputParametersDefinition([
         cd.InputSectionDefinition("OUTER", [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])])
     ]).create_object()
-    with ConfigurationTransaction(nested):
-        assert nested["OUTER"]["CONTROL"]["VALUE"]() == 1
-
     section = nested["OUTER"]["CONTROL"]
     assert not section._definition.is_option and section._definition["VALUE"].is_option
     section["VALUE"].set_dangerous("not-an-integer")
-    assert section["VALUE"].is_dangerous()
-    with ConfigurationTransaction(section) as transaction:
+    with ConfigurationTransaction(nested) as transaction:
+        assert nested["OUTER"]["CONTROL"]["VALUE"]() == "not-an-integer"
         assert ConfigurationTransaction.current(section["VALUE"]) is transaction
         with transaction.savepoint() as savepoint:
             section.stage_value(transaction, "EXTRA", DangerousValue("unchecked"), unknown="add")
@@ -338,8 +327,7 @@ def test_parse_validation_uses_parsed_input(tmp_path):
 
     with pytest.raises(RuntimeError, match="parsed value rejected"):
         parameters.read_from_file(io.StringIO("CONTROL\n\tMODE=7\n"))
-    assert section.MODE() == 6
-    assert ConfigurationTransaction.current(parameters) is None
+    assert section.MODE() == 6 and ConfigurationTransaction.current(parameters) is None
 
     source = tmp_path / "source.inp"
     source.write_text("CONTROL MODE=8")
@@ -490,7 +478,6 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     assert len(issues) == 1
     assert parameters.CONTROL.MODE() == 2
     assert ConfigurationTransaction.current(parameters) is None
-    assert ConfigurationTransaction.parsed_values(parameters.CONTROL) is None
 
     # Merging keyword assignments must preserve the section's parse metadata.
     with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:

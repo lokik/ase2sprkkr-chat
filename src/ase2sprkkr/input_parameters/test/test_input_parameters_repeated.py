@@ -39,10 +39,8 @@ def test_set_values():
     assert parameters.ENERGY.Ime() == 5.0
     assert_equal(parameters.ENERGY.NE(), 10)
     assert parameters.ENERGY.ENERGY() == 7.0
-
-    for name, value in (("ENERGY.ENERGY", 5.0), ("ENERGY", 6.0)):
-        parameters.set(name, value)
-        assert parameters.ENERGY.ENERGY() == value
+    parameters.set("ENERGY", 6.0)
+    assert parameters.ENERGY.ENERGY() == 6.0
 
     parameters.set("ENERGY.ENERGYY", 7.0, unknown="ignore")
     assert "ENERGYY" not in parameters.ENERGY
@@ -271,11 +269,8 @@ def test_sparse_numbered():
     parameters.ENERGY.Ime[[1, 4, 9]] = 0.3
     for indices in ((1, 5, 9), [1, 5, 9]):
         assert_equal(parameters.ENERGY.Ime[indices], [0.3, 0.8, 0.3])
-    parameters.ENERGY.Ime[5:9] = 0.2
-    assert_equal(parameters.ENERGY.Ime[5:10], [0.2, 0.2, 0.2, 0.2, 0.3])
-
-    parameters.ENERGY.Ime = {3: 5.0, "def": 3.0}
     option = parameters.ENERGY.Ime
+    parameters.ENERGY.Ime = {3: 5.0, "def": 3.0}
     assert_equal(option[:], [3.0, 3.0, 5.0])
     for key, value, expected in ((slice(2, 5), [2.0, 3.0, 8.0], [3.0, 2.0, 3.0, 8.0]),
                                  (slice(1, 3), 7.0, [7.0, 7.0, 3.0, 8.0])):

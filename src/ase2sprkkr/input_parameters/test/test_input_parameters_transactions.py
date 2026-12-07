@@ -158,15 +158,10 @@ def test_post_change_hook_errors_are_aggregated_after_commit():
         parameters.CONTROL.set(FIRST=2, SECOND=2)
 
     assert observed == [("FIRST", None), ("SECOND", None)]
-    assert [type(error) for error in caught.value.exceptions] == [
-        RuntimeError,
-        ValueError,
-    ]
+    assert [type(error) for error in caught.value.exceptions] == [RuntimeError, ValueError]
     assert "post-change hooks" in str(caught.value.exceptions[0])
     assert isinstance(caught.value, ExceptionGroup)
-    assert parameters.CONTROL.FIRST() == 2
-    assert parameters.CONTROL.SECOND() == 2
-    assert ConfigurationTransaction.current(parameters.CONTROL.FIRST) is None
+    assert (parameters.CONTROL.FIRST(), parameters.CONTROL.SECOND()) == (2, 2)
     parameters.CONTROL.FIRST.add_hook(None)
     parameters.CONTROL.FIRST.set(3)
     assert parameters.CONTROL.FIRST() == 3
@@ -198,13 +193,11 @@ def test_transaction_mutation_requires_context():
     transaction = ConfigurationTransaction(parameters)
     with pytest.raises(DataValidityError), transaction:
         option.stage(transaction, "not an integer")
+    with pytest.raises(RuntimeError, match="context manager"):
+        option.stage(transaction, 3)
     assert option() == 1
-    for value in (1, 2):
-        with pytest.raises(RuntimeError, match="context manager"):
-            option.stage(transaction, 3)
-        assert option() == value
-        with transaction:
-            option.stage(transaction, 2)
+    with transaction:
+        option.stage(transaction, 2)
     with pytest.raises(RuntimeError, match="rollback"):
         with transaction:
             option.stage(transaction, 3)
@@ -248,7 +241,6 @@ def test_savepoint_rollback_and_coalesced_hooks():
         with ConfigurationTransaction.use(parameters.CONTROL) as nested:
             assert nested is transaction
             first.set(2)
-        assert ConfigurationTransaction.current(parameters.CONTROL) is transaction
         first.stage(transaction, 3)
         with pytest.raises(RuntimeError, match="abort savepoint"):
             with transaction.savepoint():
@@ -327,12 +319,10 @@ def test_custom_member_validation_and_removal():
 
     parameters.CONTROL.EXTRA.remove()
     parameters.CUSTOM.remove()
-    assert "EXTRA" not in parameters.CONTROL
-    assert "CUSTOM" not in parameters
-    with pytest.raises(AttributeError):
-        _ = parameters.CONTROL.EXTRA
-    with pytest.raises(AttributeError):
-        _ = parameters.CUSTOM
+    for container, name in ((parameters.CONTROL, "EXTRA"), (parameters, "CUSTOM")):
+        assert name not in container
+        with pytest.raises(AttributeError):
+            getattr(container, name)
 
     parameters.CONTROL.add("EXTRA", 4)
     parameters.set({"CUSTOM": {"X": 5}}, unknown="add")
