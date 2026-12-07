@@ -616,7 +616,7 @@ class ContainerDefinition(RealItemDefinition):
         return super().create_object(container)
 
     def _will_write(self, value):
-        if not self.write_condition(value) or not value.is_allowed():
+        if not self.write_condition(value):
             return False
         return (value.is_changed(include_inactive=False) if self.is_expert
                 else value.has_any_value(include_inactive=False))

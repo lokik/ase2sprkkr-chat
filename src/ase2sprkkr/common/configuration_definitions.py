@@ -819,7 +819,11 @@ class ControlDefinition(VirtualDefinition):
 
 
 class Gather(ControlDefinition):
-    """Group names followed by their values into one native occurrence."""
+    """Group names followed by their values into one indivisible native occurrence.
+
+    The grammar may omit the occurrence if all members are potentially optional;
+    runtime presence uses each member's effective optionality.
+    """
 
     def __init__(self, items, name=None, name_delimiter=" ", value_delimiter="\t", value_delimiter_grammar=""):
         self.items = tuple(items)
@@ -854,7 +858,8 @@ class Gather(ControlDefinition):
     def write_member(self, file, container, delimiter):
         items = [container[name] for name in self.items]
         values = [item._written_value() for item in items]
-        if self.is_optional and not any(write for _, write in values):
+        if not any(write for _, write in values) and all(
+                item._definition.is_optional_for(item) for item in items):
             return False
         if not all(write for _, write in values):
             raise NotImplementedError("Gathered values have to be always written")
