@@ -35,15 +35,9 @@ def _generated_one(section):
 
 
 def test_gather():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("GRID", gt.SetOf(int, length=1), fixed_value=3),
-                *gather(V("A", 1), V("B", 2)),
-                V("C", 3),
-            ]
-        }
-    )
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("GRID", gt.SetOf(int, length=1), fixed_value=3), *gather(V("A", 1), V("B", 2)), V("C", 3),
+    ]})
     parameters = definition.read_from_string("ENERGY GRID={3} A B=1 2 C=3")
     assert_equal(parameters.to_dict(), {"ENERGY": {"GRID": as_array(3), "A": 1, "B": 2, "C": 3}})
     assert re.sub(r"[\s\t\n]+", " ", parameters.to_string()) == (
@@ -145,18 +139,13 @@ def test_customized_spectroscopy_definitions_are_independent(task):
 
 
 def test_length():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "ENERGY": [
-                V("A", 1),
-                V("NK", Length("K1", "K2", type=gt.Integer(max=3))).copy(validators=(_copy_validator,)),
-                V("K1", gt.Array(int), is_optional=True),
-                V("K2", gt.Array(int), is_optional=True),
-                V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
-                GeneratedValueDefinition("GENERATED", _generated_one),
-            ]
-        }
-    )
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("A", 1),
+        V("NK", Length("K1", "K2", type=gt.Integer(max=3))).copy(validators=(_copy_validator,)),
+        V("K1", gt.Array(int), is_optional=True), V("K2", gt.Array(int), is_optional=True),
+        V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
+        GeneratedValueDefinition("GENERATED", _generated_one),
+    ]})
     section_definition = definition["ENERGY"]
     assert not VirtualDefinition("VIRTUAL").is_stored
     assert definition.is_stored and section_definition.is_stored
@@ -206,24 +195,20 @@ def test_length():
     with pytest.raises(DataValidityError):
         invalid.to_string(validate="save")
 
-    definition = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [
-            V("A", 1),
-            V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
-            V("K1", gt.Array(int), is_optional=True),
-            V("K2", gt.Array(int), is_optional=True),
-            V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
-        ],
-    })
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("A", 1), V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
+        V("K1", gt.Array(int), is_optional=True),
+        V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True),
+        V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
+    ]})
     restored = pickle.loads(pickle.dumps(definition.copy()))
     section = restored.create_object().ENERGY
     assert not section.NK.is_required()
     assert section.NK._definition.is_optional_for(section.NK)
     section.NK = 3
     assert not section.NK._definition.is_optional_for(section.NK)
-    np.testing.assert_array_equal(section.K1(), [1] * 3)
-    np.testing.assert_array_equal(section.K2(), [2] * 3)
-    np.testing.assert_array_equal(section.K3(), [[1, 2, 3]] * 3)
+    for name, expected in (("K1", [1] * 3), ("K2", [2] * 3), ("K3", [[1, 2, 3]] * 3)):
+        np.testing.assert_array_equal(section[name](), expected)
     section.NK = 2
     section.K3[1] = [3, 3, 3]
     section.NK = 5
@@ -232,8 +217,9 @@ def test_length():
     np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [3, 3, 3]] + [[1, 2, 3]] * 3)
     section.NK = 2
     np.testing.assert_array_equal(section.K1(), [1, 1])
-    with pytest.raises(DataValidityError):
-        section.NK = -1
+    for invalid in (-1, DangerousValue(3)):
+        with pytest.raises(DataValidityError):
+            section.NK = invalid
     assert section.NK() == 2
     for clear in (0, None):
         section.NK = clear
@@ -241,54 +227,45 @@ def test_length():
         section.NK = 2
 
     old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
-    with pytest.raises(DataValidityError):
-        section.set(K1=[1, 1, 1], K2=[2, 2])
-    for name, old in old_values.items():
-        np.testing.assert_array_equal(section[name](), old)
-
     def reject_growth(root, _why):
         if len(root["ENERGY"]["K1"]()) > 2:
             return DataValidityError("generated setter produced too many values")
 
-    restored.validators = (reject_growth,)
-    with pytest.raises(DataValidityError, match="generated setter produced too many values"):
-        section.NK = 3
-    for name, old in old_values.items():
-        np.testing.assert_array_equal(section[name](), old)
+    for action, validators in ((lambda: section.set(K1=[1, 1, 1], K2=[2, 2]), ()),
+                               (lambda: section.NK.set(3), (reject_growth,))):
+        restored.validators = validators
+        with pytest.raises(DataValidityError):
+            action()
+        for name, old in old_values.items():
+            np.testing.assert_array_equal(section[name](), old)
+
+    restored.validators = ()
+    # A previous source can resize, but the next has a dangerous whole value.
+    section.K2.set(DangerousValue(17, validate=False))
+    with pytest.warns(DataValidityError, match="Cannot resize dangerous value"), ConfigurationTransaction.use(
+            section, report_invalid="warn") as transaction:
+        assert not section.NK.stage(transaction, 3)
+    assert section.NK() == 2 and section.K2() == 17
+    np.testing.assert_equal(section.K1(), old_values["K1"])
+    np.testing.assert_equal(section.K3(), old_values["K3"])
 
 
 def test_standard_container_access_during_transactions():
     nested = cd.InputParametersDefinition([
         cd.InputSectionDefinition("OUTER", [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])])
     ]).create_object()
-    with ConfigurationTransaction(nested):
-        assert nested["OUTER"]["CONTROL"]["VALUE"]() == 1
-
     section = nested["OUTER"]["CONTROL"]
-    section_definition = section._definition
-    assert not section_definition.is_option
-    assert section_definition["VALUE"].is_option
-
-    assert "VALUE" in section
-    assert section["VALUE"]() == 1
-    assert "EXTRA" not in section
+    assert not section._definition.is_option and section._definition["VALUE"].is_option
     section["VALUE"].set_dangerous("not-an-integer")
-    assert section["VALUE"].is_dangerous()
-
-    dangerous = DangerousValue("unchecked")
-    assert ConfigurationTransaction.current(section) is None
-    with ConfigurationTransaction(section) as transaction:
+    with ConfigurationTransaction(nested) as transaction:
+        assert nested["OUTER"]["CONTROL"]["VALUE"]() == "not-an-integer"
         assert ConfigurationTransaction.current(section["VALUE"]) is transaction
         with transaction.savepoint() as savepoint:
-            section.stage_value(transaction, "EXTRA", dangerous, unknown="add")
-            assert "VALUE" in section
-            assert "EXTRA" in section
-            assert "MISSING" not in section
+            section.stage_value(transaction, "EXTRA", DangerousValue("unchecked"), unknown="add")
+            assert "VALUE" in section and "EXTRA" in section and "MISSING" not in section
             assert section["EXTRA"].is_dangerous()
             savepoint.rollback()
-    assert "EXTRA" not in section
-    assert ConfigurationTransaction.current(section) is None
-
+    assert "EXTRA" not in section and ConfigurationTransaction.current(section) is None
 
 
 def test_option_result_state_survives_rollback_and_pickle():
@@ -301,22 +278,16 @@ def test_option_result_state_survives_rollback_and_pickle():
     assert option.default_value == 1
 
     option.result = None
-    assert option.result is None
     assert option.default_value is None
-    with ConfigurationTransaction(section) as transaction:
-        with transaction.savepoint() as savepoint:
-            option.stage(transaction, 2)
-            assert option.result == 2
-            savepoint.rollback()
-    assert option.result is None
-
-    option.clear_result()
-    assert option.result == 1
-    with ConfigurationTransaction(section) as transaction:
-        with transaction.savepoint() as savepoint:
-            option.stage(transaction, 3)
-            assert option.result == 3
-            savepoint.rollback()
+    for expected in (None, 1):
+        assert option.result == expected
+        with ConfigurationTransaction(section) as transaction:
+            with transaction.savepoint() as savepoint:
+                option.stage(transaction, 2)
+                assert option.result == 2
+                savepoint.rollback()
+        assert option.result == expected
+        option.clear_result()
     assert option.result == 1
     assert pickle.loads(pickle.dumps(option)).result == 1
     option.result = 4
@@ -396,18 +367,33 @@ def test_section_assignment_accepts_read_only_mappings_and_preserves_input():
 def test_dangerous_values_without_native_mixed_grammar():
     definition = ValueDefinition("VALUE", int)
     option = definition.create_object()
-    option.set(DangerousValue("not an integer"))
-    assert option() == "not an integer"
-    output = io.StringIO()
-    definition.write_value(output, option, option(unpack=False))
-    assert output.getvalue() == '"not an integer"'
+    for value, expected in ((DangerousValue("not an integer"), "not an integer"),
+                            ("invalid integer", "invalid integer")):
+        option.set(value, retain_invalid="all", report_invalid="ignore")
+        assert option.is_dangerous() and option() == expected
+        output = io.StringIO()
+        definition.write_value(output, option, option(unpack=False))
+        assert output.getvalue() == f'"{expected}"'
 
-    option.set("invalid integer", retain_invalid="all", report_invalid="ignore")
-    assert option.is_dangerous()
-    assert option() == "invalid integer"
-    output = io.StringIO()
-    definition.write_value(output, option, option(unpack=False))
-    assert output.getvalue() == '"invalid integer"'
+
+@pytest.mark.parametrize("text", [
+    "TASK BSF KA=invalid HFF EXTRA=invalid TITLE=A=B UNKNOWN",
+    "TASK HFF KA = invalid EXTRA=invalid TITLE=A=B UNKNOWN BSF",
+])
+def test_dangerous_parsing_preserves_item_identity(text):
+    definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("TASK", gt.Keyword("BSF"), name_in_grammar=False),
+        V("HFF", False),
+        V("KA", gt.SetOf(float, length=3)),
+        V("TITLE", gt.QString.I),
+    ]})
+    values = definition.parse(text, allow_dangerous=True)["TASK"]
+    invalid = values.pop("KA")
+    assert isinstance(invalid, DangerousValue) and invalid.value == "invalid"
+    assert values == {
+        "TASK": "BSF", "HFF": True, "EXTRA": "invalid",
+        "TITLE": "A=B", "UNKNOWN": True,
+    }
 
 
 @pytest.mark.parametrize("force_order", [False, True])

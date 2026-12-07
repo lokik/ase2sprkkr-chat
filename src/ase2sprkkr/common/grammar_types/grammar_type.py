@@ -16,11 +16,6 @@ from ..grammar import generate_grammar, Forward, grammar_build_active, complete_
 from ..formats import full_format_for_string
 
 
-def _apply_after_convert(grammar_type, convert, after_convert, value):
-    """Apply an instance's post-conversion hook without a local closure."""
-    return after_convert(grammar_type, convert(grammar_type, value))
-
-
 class GrammarType:
     """Base class for definition of configuration option types
 
@@ -109,8 +104,9 @@ class GrammarType:
 
         after_convert
           Function, that - if it is given - is applied to the (entered or parsed) value. The function
-          is applied on the result of the
-          :meth:`convert<ase2sprkkr.common.grammar_types.GrammarType.convert>` method
+          is applied after conversion of the complete supplied value, not again
+          to existing values when individual items are replaced or resized.
+          Use validation for invariants of the complete value.
         """
 
         self.prefix = prefix
@@ -122,13 +118,7 @@ class GrammarType:
         """ The (python) format string, that will be used for printing the value.
         The format is passed as format argument to ``str.format`` routine.  """
         self.condition = condition
-        if after_convert is not None:
-            self.convert = functools.partial(
-                _apply_after_convert,
-                self,
-                self.__class__.convert,
-                after_convert,
-            )
+        self.after_convert = after_convert
 
         """ Some subclasses has default_value defined via read-only property. """
         if default_value is not None:
@@ -211,6 +201,7 @@ class GrammarType:
 
             def validate(s, loc, x):
                 try:
+                    x[0] = self._finish_conversion(x[0])
                     self.validate(x[0], why="parse", param_name=param_name)
                 except ValueError as e:
                     raise pp.ParseException(s, loc, str(e) + "\nValidating of the parsed value failed") from e
@@ -336,8 +327,16 @@ class GrammarType:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message))
 
     def convert(self, value):
-        """Convert a value from user to the "cannonical form" """
+        """Convert user input and finalize its canonical value once."""
+        return self._finish_conversion(self._convert(value))
+
+    def _finish_conversion(self, value):
+        return self.after_convert(self, value) if self.after_convert is not None else value
+
+    def _convert(self, value):
         return value
+
+    _dtype_preserving_convert = _convert
 
     def _string(self, val):
         """
@@ -394,13 +393,18 @@ class GrammarType:
     def copy(self):
         return copy.copy(self)
 
-    def get_option_index(self, option, key):
-        """Return one indexed value from an option of this type."""
-        return option()[key]
+    def get_option_index(self, value, key):
+        """Return one indexed value from a canonical value of this type."""
+        return value[key]
 
-    def set_option_index(self, option, key, value):
-        """Set one indexed value on an option of this type."""
-        option._set_indexed_value(key, value)
+    value_with_updated_item = None
+    """Return a new value with the selected item(s) updated, without changing the original."""
+
+    indexed_updates = None
+    """Prepare native index/value pairs for a mutable value."""
+
+    def validate_indexed(self, value, updates, **kwargs):
+        self.validate(value, **kwargs)
 
     def option_attribute_index(self, name):
         """Return the index exposed as ``option.<name>``, or ``None``."""
@@ -464,8 +468,46 @@ class GrammarType:
         pass
 
     def numpy_dtype(self):
-        """Return its numpy dtype and shape"""
-        return self.numpy_type, tuple()
+        """Return the dtype and shape of one occurrence in a NumPy collection."""
+        return self.numpy_type, ()
+
+    def check_array_item(self, value, representation=None):
+        """Require a compatible dtype and shape (None permits any shape)."""
+        dtype, shape = self.numpy_dtype() if representation is None else representation
+        dtype = np.dtype(dtype)
+        if dtype == object and not shape:
+            return value
+        source = np.asarray(value)
+        if shape is not None and (value is None or source.shape != shape):
+            raise ValueError(f"Expected an occurrence of dtype {dtype} and shape {shape}, got {value!r}")
+        invalid = dtype.kind in "biufc" and not np.can_cast(source.dtype, dtype, casting="safe")
+        if invalid and dtype.kind in "iu":
+            bounds = np.iinfo(dtype)
+            invalid = any(not isinstance(item, (int, np.integer)) or not bounds.min <= int(item) <= bounds.max
+                          for item in np.asarray(value, dtype=object).flat)
+        if invalid:
+            raise ValueError(f"Occurrence {value!r} cannot be stored as {dtype}")
+        return value
+
+    def check_array_assignment(self, target, value):
+        """Check storage in an existing homogeneous array."""
+        if isinstance(target, np.ndarray):
+            self.check_array_item(value, (target.dtype, None))
+        return value
+
+    @property
+    def preserves_dtype_values(self):
+        """Whether converting values of the declared dtype is a no-op."""
+        return self.after_convert is None and self._convert == self._dtype_preserving_convert
+
+    def can_reuse_array(self, value):
+        dtype, shape = self.numpy_dtype()
+        return (isinstance(value, np.ndarray) and not value.dtype.hasobject and value.dtype == dtype
+                and value.ndim > 0 and value.shape[1:] == shape and self.preserves_dtype_values)
+
+    def array_from_values(self, values):
+        """Assemble occurrences already prepared for this dtype and shape."""
+        return np.fromiter(values, dtype=self.numpy_dtype())
 
 
 @add_called_class_as_argument
@@ -493,7 +535,7 @@ class TypedGrammarType(GrammarType):
         dt = cls.datatype
         return allowed_types.get(dt, (dt,))
 
-    def convert(self, value):
+    def _convert(self, value):
         if value is None:
             return None
         if isinstance(value, self.datatype):
@@ -504,6 +546,8 @@ class TypedGrammarType(GrammarType):
         raise ValueError(
             self.type_validation(value, self.allowed_types, self.datatype_name)
         )
+
+    _dtype_preserving_convert = _convert
 
     @cached_class_property
     def datatype_name(cls):

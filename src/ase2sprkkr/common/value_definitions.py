@@ -1,12 +1,13 @@
 from .configuration_definitions import RealItemDefinition, Validator
 from .options import Option, _OptionState
-from .dangerous_values import DangerousValue
-from .grammar_types import GrammarType, BaseMixed, type_from_type, type_from_value, Array, QString
-from .warnings import warnings, DataValidityError, ValidationResult
+from .dangerous_values import DangerousValue, DangerousOccurrences
+from .grammar_types import GrammarType, BaseMixed, type_from_type, type_from_value, QString
+from .warnings import warnings, DataValidityError, ValidationResult, ValidationContext, _DiscardInvalidValue, conversion_diagnostics
 from .repetition import Repeated
 from .decorators import cached_property
 from .grammar import as_delimiter
 
+from collections.abc import Mapping
 import builtins
 import copy as copy_module
 from typing import Iterable, List, Optional, Sequence, Tuple, Union, Dict, Any
@@ -122,6 +123,13 @@ def _rebuild_modified_definition(
     instance.__class__ = InheritingValueModifier._modified_class(base_classes)
     instance._modifiers = modifiers
     return instance
+
+
+class _CanonicalDefault:
+    """A default already converted by the definition being copied."""
+
+    def __init__(self, value):
+        self.value = value
 
 
 class ValueDefinition(RealItemDefinition):
@@ -347,12 +355,12 @@ class ValueDefinition(RealItemDefinition):
             default_value = None if isinstance(type, dict) else self.type.convert(type)
         else:
             self.type = type_from_type(type, type_map=self.type_from_type_map)
-            if default_value is not None:
-                if not callable(default_value):
-                    default_value = self.type.convert(default_value)
-            default_value = default_value
+            if default_value is not None and not callable(default_value) and not isinstance(default_value, _CanonicalDefault):
+                default_value = self.type.convert(default_value)
 
-        if default_value is None and self.type.default_value is not None:
+        if isinstance(default_value, _CanonicalDefault):
+            default_value = default_value.value
+        elif default_value is None:
             default_value = self.type.default_value
 
         self._default_value = default_value
@@ -361,10 +369,6 @@ class ValueDefinition(RealItemDefinition):
             "grammar_type (sprkkr.common.grammar_types.GrammarType descendat) required as a value type"
         )
         self.type.used_in_definition(self)
-
-        self.grammar_type = self.type
-        if self.is_repeated.is_array:
-            self.type = Array(self.type)
 
         if is_required is None:
             is_required = (
@@ -405,7 +409,7 @@ class ValueDefinition(RealItemDefinition):
 
     configuration_type_name = "OPTION"
 
-    default_repeated_type = Repeated.REPEATED
+    default_repeated_type = Repeated.ARRAY
 
     type_from_type_map = {}
     """ Redefine this in descendants, if you need to create different types that the defaults to be
@@ -426,6 +430,43 @@ class ValueDefinition(RealItemDefinition):
     def default_value(self, val):
         """Change the default without changing the definition's presence contract."""
         self._default_value = val
+
+    def normalize_default(self, value):
+        """The declared default is a single occurrence, not a collection."""
+        if value is None or not self.is_repeated:
+            return value
+        self.check_occurrence(value)
+        if self.is_repeated.is_dict:
+            return self.assemble({"def": value}) if self.is_repeated.is_numbered.has_default else None
+        return self.assemble([value])
+
+    def check_occurrence(self, value):
+        """Check storage of one canonical repeated occurrence."""
+        if self.is_repeated.type is Repeated.Type.ARRAY and not isinstance(value, DangerousValue):
+            self.type.check_array_item(value)
+
+    def assemble(self, values):
+        """Assemble prepared collection items according to the definition."""
+        r = self.is_repeated.type
+        if not r:
+            return self.type.assemble(values)
+        values = values if r is Repeated.Type.DICT else list(values)
+        if any(isinstance(v, DangerousValue) for v in
+               (values.values() if r is Repeated.Type.DICT else values)):
+            return DangerousOccurrences(values, validate=False)
+        return self.type.array_from_values(values) if r is Repeated.Type.ARRAY else values
+
+    def indexed_repeated_target(self, current, item):
+        """Use a temporary list when the repeated representation must be rebuilt."""
+        if isinstance(current, DangerousOccurrences) or isinstance(item, DangerousValue):
+            return list(DangerousValue.unwrap(current))
+        return current
+
+    def dangerous_occurrences(self, values, value_type=None, validate=False):
+        """Mark every supplied occurrence dangerous, preserving explicit write types."""
+        value_type = value_type or self.type_of_dangerous
+        return self.is_repeated.type.map(values, lambda v:
+            v if isinstance(v, DangerousValue) else DangerousValue(v, value_type, validate))
 
     def allow_duplication(self):
         """Can be the item repeated in the output file"""
@@ -528,22 +569,7 @@ class ValueDefinition(RealItemDefinition):
         super().added_to_container(container)
         self.type.added_to_container(container)
 
-    def validate_type(self, item: bool):
-        """Return the DataType against which should be data validated.
-
-        Parameters
-        ----------
-        item: if True, not the whole value is set, but only item of an array
-              (in the case of repeated option, or e.g. the one with :class:`ase2sprkkr.common.grammar_types.Array`
-              type)
-        """
-        if item:
-            if self.grammar_type is self.type:
-                return self.type.type
-            return self.grammar_type
-        return self.type
-
-    def validate(self, opt, value, why="set", item=False):
+    def validate(self, opt, value, why="set", updates=None):
         try:
             if value is None:
                 return True
@@ -553,9 +579,10 @@ class ValueDefinition(RealItemDefinition):
                 raise ValueError(
                     f"The value of {opt._get_path()} is required to be {self.default_value}, cannot set it to {value}"
                 )
-            self.validate_type(item).validate(
-                value, why=why, option=opt
-            )
+            if updates is not None and not (self.value_mapping or self.is_fixed):
+                self.type.validate_indexed(value, updates, why=why, option=opt)
+            else:
+                self.type.validate(value, why=why, option=opt)
         except ValueError as e:
             warnings.warn(DataValidityError(str(e), path=tuple(opt._get_path().split("."))),
                           stacklevel=2)
@@ -567,6 +594,7 @@ class ValueDefinition(RealItemDefinition):
         repeated = self.is_repeated
         if repeated.numbering_condition is None or value is None or repeated.numbering_for(opt):
             return None
+        value = DangerousValue.unwrap(value)
         try:
             length = len(value)
         except TypeError:
@@ -579,36 +607,94 @@ class ValueDefinition(RealItemDefinition):
         )
         return DataValidityError(message)
 
-    def convert_value(self, opt: Option, value: Any, item: bool = False) -> Any:
-        """Convert ``value`` for ``opt``; ``item`` selects element conversion."""
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DataValidityError)
-            try:
-                return self.validate_type(item).convert(value)
-            except DataValidityError as error:
-                if error.path is None:
-                    error.path = tuple(opt._get_path().split("."))
-                raise
-            except (TypeError, ValueError) as error:
-                raise DataValidityError(str(error), path=tuple(opt._get_path().split("."))) from error
+    def convert_value(self, opt: Option, value: Any) -> Any:
+        with conversion_diagnostics(opt):
+            return self.type.convert(value)
 
     def validate_converted(
-        self, opt: Option, value: Any, why: str = "set", item: bool = False
+        self, opt: Option, value: Any, why: str = "set", updates=None
     ) -> List[ValidationResult]:
-        """Validate converted ``value`` for ``opt`` and phase ``why``.
+        """Validate a converted value, optionally using its changed indices."""
+        return ValidationResult.collect(self.validate, opt, value, why, updates)
 
-        ``item`` selects element validation rather than whole-value validation.
-        """
-        return ValidationResult.collect(self.validate, opt, value, why, item)
+    def prepare_value(self, option, value, validation, *, parsed=False):
+        """Prepare a whole value, preserving canonical parsed occurrences."""
+        r = self.is_repeated
+        if not r:
+            return self.prepare_single_value(option, value, validation, parsed=parsed)
+        if isinstance(value, DangerousValue) and r.type.is_collection(value()):
+            items = value() if isinstance(value, DangerousOccurrences) else self.dangerous_occurrences(
+                value(), value.value_type)
+            return self.prepare_dictionary(option, items, validation) if r.is_dict else self.assemble(items)
+        if r.is_dict:
+            update = not isinstance(value, Mapping)
+            return self.prepare_dictionary(option, {"def": value} if update else value,
+                                           validation, update=update, parsed=parsed)
+        if isinstance(value, Mapping):
+            raise ValueError('Mapping not allowed in Array-like repeated options')
+        if r.type is Repeated.Type.ARRAY and self.type.can_reuse_array(value):
+            for item in value:
+                validation.retain_converted(self.validate_converted(option, item))
+            return value
+        try:
+            values = (value,) if isinstance(value, (str, bytes)) else iter(value)
+        except TypeError:
+            values = (value,)
+        return self.assemble(self.prepare_single_value(option, item, validation, parsed=parsed)
+                             for item in values)
+
+    def prepare_dictionary(self, option, entries, validation, *, update=False, parsed=False):
+        """Prepare a complete dictionary or update its supplied indices atomically."""
+        converted = dict(DangerousValue.unwrap(option(unpack=False, all_values=True)) or {}) if update else {}
+        rejected = False
+        for key, value in entries.items():
+            key = self.is_repeated.dictionary_key(key)
+            if update and value is None:
+                converted.pop(key, None)
+                continue
+            try:
+                converted[key] = self.prepare_single_value(option, value, validation, parsed=parsed)
+            except _DiscardInvalidValue:
+                rejected = True
+        if rejected:
+            raise _DiscardInvalidValue
+        return self.assemble(converted) if converted or not update else None
+
+    def prepare_single_value(
+        self,
+        option: Option,
+        value: Any,
+        validation: ValidationContext,
+        *,
+        parsed: bool = False,
+    ) -> Any:
+        """Prepare one complete occurrence for storage."""
+        if isinstance(value, DangerousValue):
+            return value
+        try:
+            converted = value if parsed else self.convert_value(option, value)
+        except DataValidityError as issue:
+            validation.record_error(issue, retain=validation.retain_all)
+            return DangerousValue(value, self.type_of_dangerous, validate=False)
+
+        invalid = validation.retain_converted(self.validate_converted(option, converted))
+        try:
+            self.check_occurrence(converted)
+        except (ValueError, TypeError, OverflowError) as error:
+            if not invalid:
+                validation.record_error(DataValidityError(str(error), path=tuple(option._get_path().split("."))),
+                                        retain=validation.retain_all)
+            return DangerousValue(converted, self.type if invalid else self.type_of_dangerous, False)
+        return converted
 
     def convert_and_validate(
-        self, opt: Option, value: Any, why: str = "set", item: bool = False
+        self, opt: Option, value: Any, why: str = "set"
     ) -> Any:
-        """Strictly convert and validate ``value`` using the supplied arguments."""
-        value = self.convert_value(opt, value, item)
-        ValidationResult.report(
-            self.validate_converted(opt, value, why, item), "raise"
-        )
+        """Strictly prepare a value, preserving explicitly dangerous values."""
+        if isinstance(value, DangerousValue):
+            return value
+        value = self.convert_value(opt, value)
+        ValidationResult.report(self.validate_converted(opt, value, why))
         return value
 
     @property
@@ -634,7 +720,7 @@ class ValueDefinition(RealItemDefinition):
 
     def _grammar_of_value(self, delimiter, allow_dangerous=False):
         """Return grammar for the (possible optional) value pair"""
-        type = self.grammar_type
+        type = self.type
         body = type.grammar(self.name)
 
         if self.is_fixed:
@@ -684,6 +770,11 @@ class ValueDefinition(RealItemDefinition):
         if (name_value_delimiter is None and name_in_grammar) or name_value_delimiter is True:
             name_value_delimiter = self.delimiter
 
+        # In unordered syntax, an unnamed independent item is identified by
+        # its value grammar. A generic fallback would also match other items.
+        if (not original and not name_in_grammar and self.type.is_independent_on_the_predecessor
+                and self.container is not None and not self.container.force_order):
+            allow_dangerous = False
         body = self._grammar_of_value(name_value_delimiter, allow_dangerous)
 
         if name_in_grammar:
@@ -691,10 +782,10 @@ class ValueDefinition(RealItemDefinition):
         else:
             nbody = ""
 
-        if not self.grammar_type.missing_value()[0]:
+        if not self.type.missing_value()[0]:
             if nbody:
                 nbody += str(name_value_delimiter) or " "
-            nbody += self.grammar_type.grammar_name()
+            nbody += self.type.grammar_name()
 
         out = self._tuple_with_my_name(body, has_value=self.type.has_value, name_in_grammar=name_in_grammar)
         out.set_name(nbody)
@@ -707,11 +798,8 @@ class ValueDefinition(RealItemDefinition):
         this argument is passed to it. (E.g. to set the default value using some properties obtained from the
         configuration objects.
         """
-        if self.default_value is not None:
-            if callable(self.default_value):
-                return self.type.convert(self.default_value(option))
-            return self.default_value
-        return None
+        value = self.default_value
+        return self.type.convert(value(option)) if callable(value) else value
 
     def _save_to_file(self, file, option, always=False, name_in_grammar=None, delimiter=""):
         value, write = option._written_value(always)
@@ -759,17 +847,13 @@ class ValueDefinition(RealItemDefinition):
 
         name = self.formated_name
         if self.is_repeated:
+            value = DangerousValue.unwrap(value)
             nmb = self.is_repeated.numbering_for(option)
-            if self.is_repeated.type == self.Repeated.Type.DICT:
-                if nmb == self.Repeated.Numbering.WITH_DEFAULT:
-                    written = ((name + (str(i) if i != "def" else ""), v) for i, v in value.items())
-                else:  # Dict has to be numbered
-                    written = ((name + str(i), v) for i, v in value.items())
+            if self.is_repeated.is_dict:
+                written = ((name + ("" if nmb.has_default and i == "def" else str(i)), v)
+                           for i, v in value.items())
             else:
-                if nmb:
-                    written = ((name + str(i + 1), v) for i, v in enumerate(value))
-                else:
-                    written = ((name, v) for v in value)
+                written = ((name + (str(i) if nmb else ""), v) for i, v in enumerate(value, 1))
             out = False
             for mname, val in written:
                 if write(mname, val):
@@ -790,7 +874,7 @@ class ValueDefinition(RealItemDefinition):
             value = value()
 
         else:
-            type = self.grammar_type
+            type = self.type
 
         if type.has_value:
             if value is None and not dangerous:
@@ -837,12 +921,11 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
-        if self.is_repeated.is_array:
-            # ``self.type`` is the storage Array wrapper added by __init__.
-            # Passing it back to the constructor would wrap it for a second
-            # time; the grammar type is the original per-item type.
-            out["type"] = self.grammar_type
-        if self.is_fixed:
+        if "default_value" in out and not kwargs.keys() & {"type", "default_value", "fixed_value", "expert"}:
+            value = out["default_value"]
+            if not callable(value):
+                out["default_value"] = _CanonicalDefault(self.type.copy_value(value) if value is not None else None)
+        if self.is_fixed and "fixed_value" not in kwargs:
             out["fixed_value"] = out["default_value"]
         if "delimiter" in self.__dict__:
             out["delimiter"] = self.delimiter
@@ -856,19 +939,14 @@ class ValueDefinition(RealItemDefinition):
     ]
 
     def copy_value(self, value, all_values=False):
-        """Creates the copy of the value
-
-        Parameters
-        ----------
-        values
-          The value to copy
-
-        all_values
-          Wheter, for a numbered array, a whole dict is supplied
-        """
-        if not all_values or not self.is_repeated.is_dict:
-            return self.type.copy_value(value)
-        return {k: self.type.copy_value(v) for k, v in value.items()}
+        """Copy an occurrence, or the whole repeated value with all_values=True."""
+        if isinstance(value, DangerousOccurrences) or all_values and self.is_repeated and value is not None:
+            if isinstance(value, np.ndarray) and not value.dtype.hasobject:
+                return value.copy()
+            return self.assemble(self.is_repeated.type.map(DangerousValue.unwrap(value), self.copy_value))
+        if isinstance(value, DangerousValue):
+            return DangerousValue(copy_module.deepcopy(value()), value.value_type, False)
+        return self.type.copy_value(value)
 
     def check_array_access(self):
         """Check, whether the option is array type (or repeated) and thus it can be accessed as array using []"""

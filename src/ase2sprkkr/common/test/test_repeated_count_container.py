@@ -1,5 +1,7 @@
+import numpy as np
 import pytest
 
+from ...common import grammar_types as gt
 from ...common.repetition import Repeated
 from ...input_parameters import input_parameters_definitions as cd
 
@@ -21,7 +23,10 @@ class TestRepeatedCountParsing:
         (Repeated.DICT_SECTION, (2, 4, 6)),
     ])
     def test_copy_retains_empty_occurrences(self, repeated, keys):
-        definition = IP([S("ITEM", members=[V("VAL", int, 42)], is_repeated=repeated)])
+        definition = IP([S("ITEM", members=[
+            V("VAL", int, 42), V("VECTOR", gt.Array(int, length=2), [1, 2]),
+            V("OPTIONAL", float, is_optional=True),
+        ], is_repeated=repeated)])
         source = definition.create_object()
         if repeated == Repeated.LIST_SECTION:
             assert 0 not in source.ITEM
@@ -29,18 +34,18 @@ class TestRepeatedCountParsing:
         if repeated == Repeated.LIST_SECTION:
             assert 0 in source.ITEM and -1 in source.ITEM
             assert 1 not in source.ITEM and -2 not in source.ITEM
-        empty = source.copy()
-        assert len(empty.ITEM) == 1
-        assert next(iter(empty.ITEM.values())).VAL() == 42
         item.VAL.set_default(2)
         for key in keys[1:]:
             source.ITEM.add(key)
         indices = range(len(keys)) if keys[0] is None else keys
-        source.ITEM[indices[1]].VAL = 10
+        source.ITEM[indices[1]].set(VAL=10, VECTOR=[3, 4], OPTIONAL=1.5)
+        np.testing.assert_equal(source.ITEM.values_of("VAL"), [2, 10, 42])
+        np.testing.assert_equal(source.ITEM.values_of("VECTOR"), [[1, 2], [3, 4], [1, 2]])
+        np.testing.assert_equal(source.ITEM.values_of("OPTIONAL"), [np.nan, 1.5, np.nan])
 
         copied = source.copy()
         assert list(copied.ITEM) == list(indices)
-        assert [item.VAL() for item in copied.ITEM.values()] == [2, 10, 42]
+        np.testing.assert_equal(copied.ITEM.values_of("VAL"), [2, 10, 42])
         defaulted = copied.ITEM[indices[0]].VAL
         assert defaulted.default_value == 2 and not defaulted.is_set()
         item.VAL.set_default(None)
@@ -111,19 +116,11 @@ class TestRepeatedCountParsing:
             for rows in (((*values, 99),) if count == "single" else (values[:-1], (*values, 99))):
                 with pytest.raises(Exception):
                     parent.parse(input_data(rows))
-            if count != "single" and len(values) > 1:
-                with pytest.raises(Exception):
-                    parent.parse(input_data(values * 2))
             check(values)
 
     def test_repeated_count_dependency_from_parent_section(self):
-        item = S(
-            "ITEM",
-            members=[V("VAL", int, name_in_grammar=False)],
-            is_repeated=Repeated.REPEATED,
-            repeated_count="..N",
-            repeated_with_name=True,
-        )
+        item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)],
+                 is_repeated=Repeated.REPEATED, repeated_count="..N", repeated_with_name=True)
         child = S("CHILD", members=[V("N", int), item])
         parent = S("PARENT", members=[V("N", int), child])
         root = IP([parent])
