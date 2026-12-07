@@ -2,10 +2,17 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import NrSpectroscopyInputParametersDefinition
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import nr_spectroscopy_files
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+
+
+def _broadened_dos(parameters):
+    gamma = parameters.TASK.GAMMA()
+    if gamma is not None and gamma > 0:
+        return f"{dataset_adsi(parameters)}.dos.brd"
 
 
 def _validate_aps(parameters, why):
@@ -30,10 +37,12 @@ def _validate_aps(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
-
-class APSInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("APS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, input_files=("{DATASET_ADSI}.dos",))
+class APSInputParametersDefinition(InputParametersDefinition):
+    _task_definition = TaskDefinition(
+        "APS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+        input_files=("{DATASET_ADSI}.dos",),
+        result_files=(*nr_spectroscopy_files("aps"), TaskFile(_broadened_dos)),
+    )
 
     @classmethod
     def create_definition(cls):
@@ -42,7 +51,7 @@ class APSInputParametersDefinition(_BaseInputParametersDefinition):
                 MODE["MODE"].copy(default_value="SREL"),
             ],
         )
-        schema = NrSpectroscopyInputParametersDefinition(
+        schema = cls(
             "aps",
             [CONTROL("APS"), TAU, mode, STRCONST,
             ENERGY(emin=None, defaults={"GRID": 1, "NE": 300, "ImE": 0.0}),
@@ -53,8 +62,6 @@ class APSInputParametersDefinition(_BaseInputParametersDefinition):
                 V("OUTGNU", False, info="Write additional gnuplot data."),
                 V("GAMMA", float, is_optional=True, info="Native parameter printed in eV; positive values enable DOS broadening."),
             ]), SITES],
-            output_extension="aps",
-            broadened_dos=True,
             validators=_validate_aps,
             info="Appearance-potential spectroscopy from existing DATASET.dos (ASA).",
             description="Requires old-format spin-polarized DOS on a uniform increasing mesh starting at EF. "

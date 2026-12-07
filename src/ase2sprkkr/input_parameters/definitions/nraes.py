@@ -1,9 +1,9 @@
 """NRAES postprocessing of existing DOS (SPR-KKR 9.7 NRAES)."""
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import NrSpectroscopyInputParametersDefinition
+from ._file_manifests import nr_spectroscopy_files
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -23,10 +23,12 @@ def _validate_nraes(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
-
-class NRAESInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("NRAES", supports=(), experimental=True, executable="kkrgen", mpi=False, input_files=("{DATASET_ADSI}.dos",))
+class NRAESInputParametersDefinition(InputParametersDefinition):
+    _task_definition = TaskDefinition(
+        "NRAES", supports=(), experimental=True, executable="kkrgen", mpi=False,
+        input_files=("{DATASET_ADSI}.dos",),
+        result_files=nr_spectroscopy_files("aes"),
+    )
 
     @classmethod
     def create_definition(cls):
@@ -35,7 +37,7 @@ class NRAESInputParametersDefinition(_BaseInputParametersDefinition):
                 MODE["MODE"].copy(default_value="SREL"),
             ],
         )
-        schema = NrSpectroscopyInputParametersDefinition(
+        schema = cls(
             "nraes",
             [CONTROL("NRAES"), TAU, mode, STRCONST,
             ENERGY(emin=None, defaults={"GRID": 1, "NE": 300, "ImE": 0.0}),
@@ -45,7 +47,6 @@ class NRAESInputParametersDefinition(_BaseInputParametersDefinition):
                 V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
                 V("OUTGNU", False, info="Write additional gnuplot data."),
             ]), SITES],
-            output_extension="aes",
             validators=_validate_nraes,
             info="Nonrelativistic Auger electron spectroscopy from existing DATASET.dos (ASA).",
             description="Requires old-format spin-polarized DOS on a uniform increasing mesh covering occupied states up to EF. "

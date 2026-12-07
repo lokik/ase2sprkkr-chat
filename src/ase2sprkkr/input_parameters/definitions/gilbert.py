@@ -3,15 +3,15 @@
 import numpy as np
 from ...common.grammar_types import real, Keyword, Integer
 from ...common.warnings import DataValidityError
-from ._file_manifests import TauCacheInputParametersDefinition, resolve_file
+from ._file_manifests import TAU_DIR, resolve_file
 from ._sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST
 from ._sections import _map_filename
-from ..input_parameters_definitions import InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 
 
-class GilbertInputParametersDefinition(TauCacheInputParametersDefinition):
-    _task_definition = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", result_files=(
+class GilbertInputParametersDefinition(InputParametersDefinition):
+    _task_definition = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cache_files=(TAU_DIR,), result_files=(
             "{DATASET_ADSI}alfa_x.dat",
             "{DATASET_ADSI}alfa_T.dat",
             "{DATASET_ADSI}_alfa_T.agr",

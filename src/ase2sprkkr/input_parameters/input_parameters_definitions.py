@@ -469,10 +469,6 @@ class InputParametersDefinition(ConfigurationFileDefinition):
         """
         return ()
 
-    def cache_files(self, parameters, directory):
-        """Return schema-specific optional cache files."""
-        return ()
-
     @classmethod
     @cache
     def custom_value_grammar(cls):

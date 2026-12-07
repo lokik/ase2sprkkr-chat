@@ -2,25 +2,27 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import core_level_output_name, resolve_file
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import xray_shell_label
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-class CLXPSInputParametersDefinition(InputParameters):
+def _clxps_filename(parameters):
+    dataset = dataset_adsi(parameters)
+    shell = xray_shell_label(parameters.TASK.CL())
+    return f"{dataset}*.{shell}.xps"
+
+
+class CLXPSInputParametersDefinition(InputParametersDefinition):
     """CLXPS definition with the native atom/core-shell XPS filename."""
 
-    _task_definition = TaskDefinition("CLXPS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        name = core_level_output_name(
-            parameters, "xps", type_separator="", shell_separator="."
-        )
-        files.append(resolve_file(directory, name))
-        return tuple(files)
-
+    _task_definition = TaskDefinition(
+        "CLXPS", supports={"3d", "2d"}, experimental=True,
+        executable="kkrgen", mpi=False,
+        result_files=(TaskFile(_clxps_filename),),
+    )
 
     @classmethod
     def create_definition(cls):

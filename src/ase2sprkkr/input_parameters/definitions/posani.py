@@ -6,15 +6,18 @@ from ...common.warnings import DataValidityError, DataValidityWarning
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 from ._sections import _map_filename, _map_tau_filename, _tau_directory_default
 from ._identifiers import _FilenameString
-from ._file_manifests import RequiredTauInputParametersDefinition, resolve_file
-from ..input_parameters_definitions import InputValueDefinition as V
+from ._file_manifests import TAU_DIR, resolve_file
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 
 
-class PosaniInputParametersDefinition(RequiredTauInputParametersDefinition):
+class PosaniInputParametersDefinition(InputParametersDefinition):
     """POSANI definition with native 1D/2D momentum-density outputs."""
 
-    _task_definition = TaskDefinition("POSANI", supports={"3d"}, experimental=True, executable="kkrgen", mpi=True, input_files=("{DATASET_ADSI}_pos_dat.pan",))
+    _task_definition = TaskDefinition(
+        "POSANI", supports={"3d"}, experimental=True, executable="kkrgen", mpi=True,
+        input_files=("{DATASET_ADSI}_pos_dat.pan", TAU_DIR),
+    )
 
     def result_files(self, parameters, directory):
         files = list(super().result_files(parameters, directory))
