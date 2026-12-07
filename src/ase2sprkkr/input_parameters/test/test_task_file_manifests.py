@@ -1,5 +1,6 @@
 import pytest
 
+from ase2sprkkr.input_parameters.task_file import TaskFile
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 
 
@@ -145,3 +146,28 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     expected = str(tmp_path / diagnostic)
     assert expected in tuple(map(str, outputs))
     assert expected not in tuple(map(str, results))
+
+
+@pytest.mark.parametrize("task, role", [
+    ("BSFEK", "cache"), ("BSFKK", "cache"), ("GILBERT", "cache"),
+    ("STONER", "cache"), ("TDOBS", "cache"), ("XAS", "cache"),
+    ("XES", "cache"), ("XRS", "cache"), ("AES", "input"),
+    ("COMPTON", "input"), ("POSANI", "input"), ("VBPES", "input"),
+])
+def test_tau_directory_role(task, role, tmp_path):
+    p = InputParameters.create(task)
+    p.CONTROL.DATASET = "Fe"
+    p.CONTROL.ADSI = "CUSTOM"
+    files = p.file_declarations(str(tmp_path), "input", "cache")
+    expected = TaskFile(tmp_path / "Fe_CUSTOM.tau.dir", kind="directory")
+    assert expected in files[role]
+    assert expected not in files["input" if role == "cache" else "cache"]
+
+
+def test_tau_directory_path(tmp_path):
+    p = InputParameters.create("COMPTON")
+    p.CONTROL.DATASET = "Fe"
+    p.TAU.set(TAUPATH="shared", TAUDIR="custom.tau.dir")
+    assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.input_files(str(tmp_path))
+    p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
+    assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.input_files(str(tmp_path))

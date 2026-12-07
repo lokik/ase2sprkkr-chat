@@ -158,3 +158,19 @@ def test_file_template_and_callback_resolution(tmp_path):
         (TaskFile("{dataset}.dos", optional=True), TaskFile(lambda _: None),
          TaskFile(lambda _: "{literal}.dat")),
     ) == (TaskFile(tmp_path / "{literal}.dat"),)
+
+
+@pytest.mark.parametrize("task, extension", [("APS", "aps"), ("NRAES", "aes")])
+def test_spectroscopy_task_can_be_pickled(task, extension, tmp_path):
+    p = InputParameters.create(task)
+    p.CONTROL.DATASET = "Fe"
+    p.CONTROL.ADSI = "CUSTOM"
+    p.TASK.CL = "2P"
+    p.TASK.CALCLS = True
+    p.TASK.OUTGNU = True
+    restored = pickle.loads(pickle.dumps(p.task_definition))
+    files = p.input_parameters_registry.files_for_task(restored, p, str(tmp_path), "result")
+    spectrum = f"Fe_CUSTOM.*.L23.{extension}"
+    assert tuple(map(str, files)) == tuple(str(tmp_path / name) for name in (
+        spectrum, spectrum + ".??", "D??[UD][UD]", "E??[UD][UD]", "W??[UD][UD]", "DE??",
+    ))

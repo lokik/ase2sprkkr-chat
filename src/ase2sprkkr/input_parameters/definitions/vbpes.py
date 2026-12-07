@@ -5,9 +5,9 @@ from ..task_file import TaskFile
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import RequiredTauInputParametersDefinition, resolve_file
+from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -27,28 +27,32 @@ def _final_state_photon_label(parameters):
     return int(photon_energy)
 
 
-class VbpesInputParametersDefinition(RequiredTauInputParametersDefinition):
+def _uses_final_state_tau(parameters):
+    return parameters.TASK.USETAUNN() and not parameters.TASK.USETFIN()
+
+
+def _final_state_tau(parameters):
+    if _uses_final_state_tau(parameters):
+        return f"{dataset_adsi(parameters)}.tau.dir.F_{_final_state_photon_label(parameters)}"
+
+
+def _final_state_dos(parameters):
+    if _uses_final_state_tau(parameters):
+        return f"{dataset_adsi(parameters)}.dos.F_{_final_state_photon_label(parameters)}"
+
+
+class VbpesInputParametersDefinition(InputParametersDefinition):
     """VBPES definition with optional reusable final-state TAU data."""
 
-    _task_definition = TaskDefinition("VBPES", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, output_files=("arpes.dat", "arpes_spol.dat", "spin.matrix.xps"), result_files=("arpes.dat", "arpes_spol.dat"))
-
-    def _uses_final_state_tau(self, parameters):
-        return parameters.TASK.USETAUNN() and not parameters.TASK.USETFIN()
-
-    def cache_files(self, parameters, directory):
-        files = list(super().cache_files(parameters, directory))
-        if self._uses_final_state_tau(parameters):
-            label = _final_state_photon_label(parameters)
-            files.append(TaskFile(resolve_file(directory, f"{dataset_adsi(parameters)}.tau.dir.F_{label}"), kind="directory"))
-        return tuple(files)
-
-    def output_files(self, parameters, directory):
-        files = list(super().output_files(parameters, directory))
-        if self._uses_final_state_tau(parameters):
-            label = _final_state_photon_label(parameters)
-            files.append(resolve_file(directory, f"{dataset_adsi(parameters)}.dos.F_{label}"))
-        return tuple(files)
-
+    _task_definition = TaskDefinition(
+        "VBPES", supports={"3d", "2d"}, experimental=True,
+        executable="kkrgen", mpi=False,
+        input_files=(TAU_DIR,),
+        cache_files=(TaskFile(_final_state_tau, kind="directory"),),
+        output_files=("arpes.dat", "arpes_spol.dat", "spin.matrix.xps",
+                      TaskFile(_final_state_dos)),
+        result_files=("arpes.dat", "arpes_spol.dat"),
+    )
 
     @classmethod
     def create_definition(cls):

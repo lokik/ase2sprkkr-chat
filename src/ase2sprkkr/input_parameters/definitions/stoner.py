@@ -1,8 +1,9 @@
 """Stoner parameter input audited against SPR-KKR 9.7."""
 import numpy as np
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ...common.warnings import DataValidityError
-from ._file_manifests import TauCacheInputParametersDefinition
+from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -25,12 +26,10 @@ def _validate_stoner(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
-
-class STONERInputParametersDefinition(_BaseInputParametersDefinition):
+class STONERInputParametersDefinition(InputParametersDefinition):
     _task_definition = TaskDefinition(
         "STONER", experimental=True, executable="kkrgen", mpi=False,
-        supports={"3d", "2d"}, result_files=(
+        supports={"3d", "2d"}, cache_files=(TAU_DIR,), result_files=(
             "{DATASET_ADSI}_*_g-spin.dat",
             "{DATASET_ADSI}_*_g-orb.dat",
             "{DATASET_ADSI}_*_VWN_A-xc.dat",
@@ -43,7 +42,7 @@ class STONERInputParametersDefinition(_BaseInputParametersDefinition):
                         defaults={"GRID": 0, "NE": 1, "ImE": 0.0})
         for name in ("EMIN", "EMAX"):
             energy.copy_member(name, is_optional=True)
-        schema = TauCacheInputParametersDefinition(
+        schema = cls(
             "stoner",
             [CONTROL("STONER"), TAU, MODE, STRCONST, energy, TASK("STONER"), SITES],
             validators=_validate_stoner,

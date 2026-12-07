@@ -9,6 +9,11 @@ from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 
 
+def _sfn_cache(parameters):
+    if parameters.SCF.FULLPOT():
+        return parameters.CONTROL.SFNFIL() or None
+
+
 class SCFInputParametersDefinition(InputParametersDefinition):
     """SCF schema with files depending on the concrete parameters."""
 
@@ -19,15 +24,8 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         supports={"3d", "2d", "embedded"},
         mpi=True,
         output_reader="SCF",
+        cache_files=(TaskFile(_sfn_cache),),
     )
-
-    def cache_files(self, parameters, directory):
-        files = list(super().cache_files(parameters, directory))
-        if parameters.SCF.FULLPOT():
-            sfnfil = parameters.CONTROL.SFNFIL()
-            if sfnfil:
-                files.append(resolve_file(directory, sfnfil))
-        return tuple(files)
 
     def output_files(self, parameters, directory):
         files = list(super().output_files(parameters, directory))

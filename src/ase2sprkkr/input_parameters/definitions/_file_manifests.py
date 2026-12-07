@@ -1,8 +1,8 @@
 """Helpers for task-specific auxiliary file manifests."""
 
 import os
+from dataclasses import dataclass
 
-from ..input_parameters_definitions import InputParametersDefinition
 from ..task_file import TaskFile
 from ._filenames import dataset_adsi
 
@@ -42,14 +42,7 @@ def xray_shell_label(core_level):
     return shell + _XRAY_SUBSHELL_SUFFIXES[orbital]
 
 
-def core_level_output_name(parameters, extension, *, type_separator, shell_separator):
-    """Return a constrained native filename pattern for one selected core shell."""
-    dataset = dataset_adsi(parameters)
-    shell = xray_shell_label(parameters.TASK.CL())
-    return f"{dataset}{type_separator}*{shell_separator}{shell}.{extension}"
-
-
-def tau_file(parameters, directory):
+def tau_filename(parameters):
     """Return the effective native TAU-directory file path."""
     filename = _optional_value(parameters.TAU, "TAUDIR")
     if not filename:
@@ -60,63 +53,49 @@ def tau_file(parameters, directory):
         return filename
 
     taupath = _optional_value(parameters.TAU, "TAUPATH")
-    base = resolve_file(directory, taupath) if taupath else directory
-    return os.path.join(base, filename)
+    return os.path.join(taupath, filename) if taupath else filename
 
 
-class RequiredTauInputParametersDefinition(InputParametersDefinition):
-    """Task definition requiring an existing TAU-directory file."""
-
-    def input_files(self, parameters, directory):
-        return (TaskFile(tau_file(parameters, directory), kind="directory"), *super().input_files(parameters, directory))
+TAU_DIR = TaskFile(tau_filename, kind="directory")
 
 
-class TauCacheInputParametersDefinition(InputParametersDefinition):
-    """Task definition optionally reusing a TAU-directory cache."""
-
-    def cache_files(self, parameters, directory):
-        return (TaskFile(tau_file(parameters, directory), kind="directory"), *super().cache_files(parameters, directory))
-
-
-class XrayRateInputParametersDefinition(TauCacheInputParametersDefinition):
-    """XRAYSPEC definition with its native atom/core-shell rate filename."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        name = core_level_output_name(
-            parameters, "rat", type_separator="_", shell_separator="_"
-        )
-        files.append(resolve_file(directory, name))
-        return tuple(files)
+def xray_rate_filename(parameters):
+    dataset = dataset_adsi(parameters)
+    shell = xray_shell_label(parameters.TASK.CL())
+    return f"{dataset}_*_{shell}.rat"
 
 
-class NrSpectroscopyInputParametersDefinition(InputParametersDefinition):
-    """Shared native output contract for NRAPS/NRAES convolution tasks."""
+XRAY_RATE = TaskFile(xray_rate_filename)
 
-    def __init__(self, *args, output_extension, broadened_dos=False, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.output_extension = output_extension
-        self.broadened_dos = broadened_dos
 
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        name = core_level_output_name(
-            parameters, self.output_extension, type_separator=".", shell_separator="."
-        )
-        files.append(resolve_file(directory, name))
+@dataclass(frozen=True)
+class _NrSpectrum:
+    extension: str
+    resolved: bool = False
 
-        if parameters.TASK.CALCLS():
-            files.append(TaskFile(resolve_file(directory, f"{name}.??"), kind="pattern"))
+    def __call__(self, parameters):
+        if self.resolved and not parameters.TASK.CALCLS():
+            return None
+        dataset = dataset_adsi(parameters)
+        shell = xray_shell_label(parameters.TASK.CL())
+        name = f"{dataset}.*.{shell}.{self.extension}"
+        return name + ".??" if self.resolved else name
 
+
+@dataclass(frozen=True)
+class _NrGnuplotFile:
+    pattern: str
+
+    def __call__(self, parameters):
         if parameters.TASK.OUTGNU():
-            # D/E/W carry L1,L2 and the two-spin label; DE carries only L1,L2.
-            files.extend(TaskFile(resolve_file(directory, f"{prefix}??[UD][UD]"), kind="pattern")
-                         for prefix in ("D", "E", "W"))
-            files.append(TaskFile(resolve_file(directory, "DE??"), kind="pattern"))
+            return self.pattern
 
-        if self.broadened_dos:
-            gamma = _optional_value(parameters.TASK, "GAMMA")
-            if gamma is not None and gamma > 0:
-                files.append(resolve_file(directory, f"{dataset_adsi(parameters)}.dos.brd"))
 
-        return tuple(files)
+def nr_spectroscopy_files(extension):
+    # D/E/W carry L1,L2 and two spin labels; DE carries only L1,L2.
+    return (
+        TaskFile(_NrSpectrum(extension)),
+        TaskFile(_NrSpectrum(extension, resolved=True), kind="pattern"),
+        *(TaskFile(_NrGnuplotFile(pattern), kind="pattern")
+          for pattern in ("D??[UD][UD]", "E??[UD][UD]", "W??[UD][UD]", "DE??")),
+    )

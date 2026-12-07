@@ -207,7 +207,7 @@ class TestDefinitions:
         option[2] = None
         assert "def" in option and 2 not in option
 
-    def test_task_files_and_schema_overrides(self, tmp_path):
+    def test_task_file_templates(self, tmp_path):
         parameters = InputParameters.create("BSFEK")
         parameters.CONTROL.DATASET = "Fe"
         task = TaskDefinition(
@@ -223,10 +223,7 @@ class TestDefinitions:
         ) == (TaskFile(str(tmp_path / "Fe.aux")),)
         assert registry.files_for_task(
             task, parameters, str(tmp_path), "cache"
-        ) == (
-            TaskFile(str(tmp_path / "Fe.cache")),
-            TaskFile(str(tmp_path / "Fe_BLOCHSF.tau.dir"), kind="directory"),
-        )
+        ) == (TaskFile(str(tmp_path / "Fe.cache")),)
 
     @pytest.mark.parametrize("name", ["BSFEK", "BSFKK"])
     def test_bsf_native_mode_contract(self, name):

@@ -3,7 +3,6 @@
 import numpy as np
 from functools import cache
 
-from ..task_file import TaskFile
 from ...common.configuration_definitions import switch
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.configuration_expressions import Value, First, Equal, Greater, If, Not, And, Or
@@ -13,7 +12,6 @@ from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters import InputSection
 from ...physics.lattice_data import bravais_number
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ._file_manifests import tau_file
 from ._sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -323,10 +321,6 @@ class BSFTaskSection(InputSection):
 class BSFInputParametersDefinition(InputParametersDefinition):
     def task_definition_name(self, parameters):
         return "BSF" + bsf_mode(parameters)
-
-    def cache_files(self, parameters, directory):
-        return (TaskFile(tau_file(parameters, directory), kind="directory"), *super().cache_files(parameters, directory))
-
 
     @classmethod
     def create_definition(cls):

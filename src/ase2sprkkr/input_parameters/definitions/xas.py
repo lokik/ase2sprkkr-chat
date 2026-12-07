@@ -2,9 +2,9 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ._file_manifests import XrayRateInputParametersDefinition
+from ._file_manifests import TAU_DIR, XRAY_RATE
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
-from ..input_parameters_definitions import InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 
 
@@ -30,17 +30,19 @@ def _validate_xas(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
-
-class XASInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("XAS", supports={"3d", "2d"}, executable="kkrgen", mpi=False, output_reader="XAS")
+class XASInputParametersDefinition(InputParametersDefinition):
+    _task_definition = TaskDefinition(
+        "XAS", supports={"3d", "2d"}, executable="kkrgen", mpi=False, output_reader="XAS",
+        cache_files=(TAU_DIR,),
+        result_files=(XRAY_RATE,),
+    )
 
     @classmethod
     def create_definition(cls):
         energy = ENERGY(emax=(4.0, "Upper bound in Ry; native XAS default", None),
                         defaults={"ImE": 0.01, "GRID": 6, "NE": 180})
         energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
-        schema = XrayRateInputParametersDefinition(
+        schema = cls(
             "xas",
             [CONTROL("XAS"), TAU, MODE, energy,
             TASK("XAS", add=[

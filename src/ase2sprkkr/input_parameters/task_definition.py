@@ -446,10 +446,12 @@ class InputParametersRegistry(ModuleRegistry):
 
     def files_for_task(self, task, parameters, directory, kind):
         """Combine declarative task templates with schema-specific file rules."""
-        definition = self.definition_for_task(task)
         declared = self._resolve_file_templates(
             parameters, directory, getattr(task, f"{kind}_files")
         )
+        if kind == "cache":
+            return declared
+        definition = self.definition_for_task(task)
         schema_files = getattr(definition, f"{kind}_files")(parameters, directory)
         # Keep schema extension hooks; shared resolution lives in this registry.
         # A TaskFile retains metadata, while plain paths remain valid shorthands.

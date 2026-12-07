@@ -1,29 +1,29 @@
 """Fully relativistic AES, audited against SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
-from ..input_parameters_definitions import InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import (
-    RequiredTauInputParametersDefinition,
-    core_level_output_name,
-    resolve_file,
-)
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import TAU_DIR, xray_shell_label
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-class AESInputParametersDefinition(RequiredTauInputParametersDefinition):
+def _aes_filename(parameters):
+    dataset = dataset_adsi(parameters)
+    shell = xray_shell_label(parameters.TASK.CL())
+    return f"{dataset}*.{shell}.aes"
+
+
+class AESInputParametersDefinition(InputParametersDefinition):
     """AES definition with the native atom/core-shell spectrum filename."""
 
-    _task_definition = TaskDefinition("AES", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, cache_files=("ME", *(f"ME{i}" for i in range(1, 13))))
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        name = core_level_output_name(
-            parameters, "aes", type_separator="", shell_separator="."
-        )
-        files.append(resolve_file(directory, name))
-        return tuple(files)
-
+    _task_definition = TaskDefinition(
+        "AES", supports={"3d", "2d"}, experimental=True,
+        executable="kkrgen", mpi=False,
+        input_files=(TAU_DIR,),
+        cache_files=("ME", *(f"ME{i}" for i in range(1, 13))),
+        result_files=(TaskFile(_aes_filename),),
+    )
 
     @classmethod
     def create_definition(cls):

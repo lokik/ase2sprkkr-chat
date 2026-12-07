@@ -2,8 +2,8 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ._file_manifests import XrayRateInputParametersDefinition
-from ..input_parameters_definitions import InputValueDefinition as V
+from ._file_manifests import TAU_DIR, XRAY_RATE
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, TASK, TAU
 
@@ -35,10 +35,12 @@ def _validate(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
-
-class XRSInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("XRS", supports=(), experimental=True, executable="kkrgen", mpi=False)
+class XRSInputParametersDefinition(InputParametersDefinition):
+    _task_definition = TaskDefinition(
+        "XRS", supports=(), experimental=True, executable="kkrgen", mpi=False,
+        cache_files=(TAU_DIR,),
+        result_files=(XRAY_RATE,),
+    )
 
     @classmethod
     def create_definition(cls):
@@ -60,7 +62,7 @@ class XRSInputParametersDefinition(_BaseInputParametersDefinition):
             V("FRAMEPHI", float, is_optional=True, info="Frame Euler angle in degrees."),
             V("FRAMEGAM", float, is_optional=True, info="Frame Euler angle in degrees."),
         ])
-        schema = XrayRateInputParametersDefinition(
+        schema = cls(
             "xrs",
             [CONTROL("XRS"), TAU, MODE, energy, task, SITES],
             validators=_validate,

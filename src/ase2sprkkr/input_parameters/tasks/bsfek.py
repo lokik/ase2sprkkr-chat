@@ -1,4 +1,5 @@
 from ..task_definition import TaskDefinition, TaskFile
+from ..definitions._file_manifests import TAU_DIR
 
 
 def task_definition():
@@ -9,6 +10,7 @@ def task_definition():
         executable="kkrgen",
         mpi=True,
         output_reader="BSF",
+        cache_files=(TAU_DIR,),
         result_files=(TaskFile("{DATASET_ADSI}.bsf", result_name="Bloch-SF"),
                       TaskFile("{DATASET_ADSI}_spol.bsf", optional=True)),
     )
