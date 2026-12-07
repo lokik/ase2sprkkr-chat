@@ -108,9 +108,7 @@ class _ArrayShape(_ArrayItem):
 def _fortran_record(*items):
     """Gather scalar options into one fixed-width record without separators."""
 
-    items = gather(*items)
-    items[0].output_definition.value_delimiter = ""
-    return items
+    return gather(*items, value_delimiter="")
 
 
 class ShapeFunctionMesh:

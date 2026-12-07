@@ -154,8 +154,7 @@ class ASEArraySection(PotentialSection):
     The name of the array is given by the section definition in the property array_name
     """
 
-    def has_any_value(self):
-        """Are there data in the section?"""
+    def _has_any_value(self, include_inactive):
         return self["DATA"]() is not None
 
     def _depends_on(self):

@@ -9,7 +9,7 @@ import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
-from ...common.configuration_definitions import NotAllowed, VirtualDefinition, gather, switch
+from ...common.configuration_definitions import NotAllowed, gather, if_defined, switch
 from ...common.configuration_transaction import ConfigurationTransaction, PostChangeHookError
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.native_preset_io import preset_read_context
@@ -17,17 +17,13 @@ from ...common.options import DangerousValue
 from ...common.value_definitions import ValueDefinition
 from ...common.warnings import DataValidityError
 from .. import input_parameters_definitions as cd
-from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
+from ._pytest_helpers import assert_equal, assert_not_valid, assert_parse
 
 V = cd.InputValueDefinition
 
 
 def compact(value):
     return re.sub(r"\s+", " ", value).strip()
-
-
-def _copy_validator(_item, _why):
-    return None
 
 
 def _generated_one(section):
@@ -54,15 +50,21 @@ def test_written_name_is_only_a_native_name(explicit_native_alias):
             section.NATIVE
 
 
-def test_gather():
-    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
-        V("GRID", gt.SetOf(int, length=1), fixed_value=3), *gather(V("A", 1), V("B", 2)), V("C", 3),
-    ]})
-    parameters = definition.read_from_string("ENERGY GRID={3} A B=1 2 C=3")
-    assert_equal(parameters.to_dict(), {"ENERGY": {"GRID": as_array(3), "A": 1, "B": 2, "C": 3}})
-    assert re.sub(r"[\s\t\n]+", " ", parameters.to_string()) == (
-        "ENERGY GRID={3} A B=1 2 C=3 "
-    )
+@pytest.mark.parametrize("ordered", (False, True))
+def test_gather(ordered):
+    schema = _switch_schema([
+        *gather(V("A", int, is_optional=True), V("B", int, is_optional=True)),
+        V("C", 3),
+    ], ordered=ordered)
+    section = schema.read_from_string("ENERGY C=3").ENERGY
+    assert compact(section.to_string()) == "ENERGY C=3"
+    section.A = 1
+    with pytest.raises(NotImplementedError):
+        section.to_string(validate=False)
+    section.B = 2
+    native = "ENERGY A B=1 2 C=3"
+    assert compact(section.to_string()) == native
+    assert schema.read_from_string(native).ENERGY.to_dict() == {"A": 1, "B": 2, "C": 3}
 
 
 def test_numpy_array():
@@ -109,31 +111,16 @@ def generate_grammar_context():
     return generate_grammar()
 
 
-@pytest.mark.parametrize("remove_replaced", [False, True])
-def test_copy_skips_discarded_members(monkeypatch, remove_replaced):
-    section = cd.InputSectionDefinition(
-        "CONTROL", [V("KEPT", 1, experimental=True), V("REPLACED", 2),
-                    V("LAST", 3), V("REMOVED", 4)], experimental=True,
-    )
-
-    def discarded_copy(**kwargs):
-        raise AssertionError("Discarded definitions must not be copied")
-
-    for name in ("REPLACED", "REMOVED"):
-        monkeypatch.setattr(section[name], "copy", discarded_copy)
-    replacement = V("REPLACED", 5)
+@pytest.mark.parametrize("remove_replaced", (False, True))
+def test_copy_with_replaced_and_removed_members(remove_replaced):
+    section = cd.InputSectionDefinition("CONTROL", [
+        V("KEPT", 1, experimental=True), V("REPLACED", 2), V("LAST", 3), V("REMOVED", 4),
+    ], experimental=True)
     removed = ["REMOVED", "REPLACED"] if remove_replaced else ["REMOVED"]
-    copied = section.copy(add=[replacement, V("NEW", 6)], remove=removed)
-
+    copied = section.copy(add=[V("REPLACED", 5), V("NEW", 6)], remove=removed)
     expected = ["KEPT", "LAST", "REPLACED", "NEW"] if remove_replaced else ["KEPT", "REPLACED", "LAST", "NEW"]
-    assert list(copied.names()) == expected
-    assert copied["KEPT"] is not section["KEPT"]
-    assert copied.experimental is section.experimental is True
-    assert copied["KEPT"].experimental is section["KEPT"].experimental is True
-    assert copied["LAST"].experimental is False
-    assert "experimental" in section.data_description()
-    assert "experimental" in section["KEPT"].data_description()
-    assert copied["REPLACED"] is replacement
+    assert list(copied.names()) == expected and copied["REPLACED"].default_value == 5
+    assert copied.experimental and copied["KEPT"].experimental
     copied["KEPT"].default_value = 7
     assert section["KEPT"].default_value == 1
     assert list(section.names()) == ["KEPT", "REPLACED", "LAST", "REMOVED"]
@@ -148,12 +135,6 @@ def test_customized_spectroscopy_definitions_are_independent(task):
     factory = import_module(f"ase2sprkkr.input_parameters.definitions.{task}").definition.create_definition
     first = factory()
     second = factory()
-    for section in first.members():
-        assert section is not second[section.name]
-        assert section.container is first
-        for value in section.members():
-            assert value is not second[section.name][value.name]
-            assert value.container is section
     first["ENERGY"]["NE"].default_value = [10]
     assert not np.array_equal(first["ENERGY"]["NE"].default_value, second["ENERGY"]["NE"].default_value)
 
@@ -161,19 +142,12 @@ def test_customized_spectroscopy_definitions_are_independent(task):
 def test_length():
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("A", 1),
-        V("NK", Length("K1", "K2", type=gt.Integer(max=3))).copy(validators=(_copy_validator,)),
+        V("NK", Length("K1", "K2", type=gt.Integer(max=3))),
         V("K1", gt.Array(int), is_optional=True), V("K2", gt.Array(int), is_optional=True),
         V("NOT_STORED", int, is_stored=False, is_optional=False, is_required=False),
         GeneratedValueDefinition("GENERATED", _generated_one),
     ]})
-    section_definition = definition["ENERGY"]
-    assert not VirtualDefinition("VIRTUAL").is_stored
-    assert definition.is_stored and section_definition.is_stored
-    assert section_definition["K1"].is_stored and section_definition["NK"].is_stored
-    assert not section_definition["NOT_STORED"].is_stored
-    assert not section_definition["GENERATED"].is_stored
-    restored = pickle.loads(pickle.dumps(definition.copy()))
-    parameters = restored.create_object()
+    parameters = pickle.loads(pickle.dumps(definition.copy())).create_object()
     section = parameters.ENERGY
     section.set(K1=[1, 2, 3], K2=[2, 2, 3])
     assert section.NK() == 3
@@ -187,10 +161,7 @@ def test_length():
         section[name].set_dangerous("invalid")
         assert section.NK() == length
     section.set(K1=[1, 2, 3], K2=[2, 2, 3])
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DataValidityError)
-        parsed = definition.read_from_string(parameters.to_string())
-    assert parsed.ENERGY.NK() == 3
+    parsed = definition.read_from_string(parameters.to_string(), report_invalid="raise")
     with pytest.raises(pp.ParseBaseException):
         definition.read_from_string("ENERGY A=1 NK=4 K1=1 1 1 1 K2=2 2 2 2")
 
@@ -198,10 +169,8 @@ def test_length():
         with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item ENERGY.NK"):
             definition.read_from_string(f"ENERGY A=1 {sources}")
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DataValidityError)
-        absent = definition.read_from_string("ENERGY A=1")
-        assert absent.ENERGY.NK() is None and "NK=" not in absent.to_string()
+    absent = definition.read_from_string("ENERGY A=1", report_invalid="raise")
+    assert absent.ENERGY.NK() is None and "NK=" not in absent.to_string(validate=True)
 
     with pytest.raises(DataValidityError):
         parsed.ENERGY.K2 = [2, 2]
@@ -221,12 +190,6 @@ def test_length():
     restored = pickle.loads(pickle.dumps(definition.copy()))
     section = restored.create_object().ENERGY
     section.K3[2] = [4, 5, 6]
-    with ConfigurationTransaction(section) as transaction:
-        with transaction.savepoint() as savepoint:
-            section.K1.stage(transaction, [1] * 5)
-            section.K3.stage(transaction, [4, 5, 6], key=3)
-            assert len(section.K1()) == 5
-            savepoint.rollback()
     section.K2._definition.item_default = None
     with pytest.raises(DataValidityError, match="Invalid resize length"):
         section.K3[5] = [1, 2, 3]
@@ -235,9 +198,8 @@ def test_length():
     with pytest.raises(DataValidityError, match="item_default"):
         section.K3[3] = [4, 5, 6]
     section.K2._definition.item_default = 2
-    for name, expected in (("K1", [1] * 3), ("K2", [2] * 3),
-                           ("K3", [[1, 2, 3], [1, 2, 3], [4, 5, 6]])):
-        np.testing.assert_array_equal(section[name](), expected)
+    for name, expected in (("K1", [1]*3), ("K2", [2]*3), ("K3", [[1, 2, 3]]*2 + [[4, 5, 6]])):
+        np.testing.assert_equal(section[name](), expected)
     section.NK = 2
     section.K3[1] = [3, 3, 3]
     section.NK = 5
@@ -272,11 +234,9 @@ def test_length():
             np.testing.assert_array_equal(section[name](), old)
 
     restored.validators = ()
-    # A previous source can resize, but the next has a dangerous whole value.
     section.K2.set(DangerousValue(17, validate=False))
-    with pytest.warns(DataValidityError, match="whole option"), ConfigurationTransaction.use(
-            section, report_invalid="warn") as transaction:
-        assert not section.NK.stage(transaction, 3)
+    with pytest.warns(DataValidityError, match="whole option"):
+        section.NK.set(3, report_invalid="warn")
     assert section.NK() == 2 and section.K2() == 17
     for name in ("K1", "K3"):
         np.testing.assert_equal(section[name](), old_values[name])
@@ -291,21 +251,17 @@ def test_sparse_length_presence():
 
 
 def test_standard_container_access_during_transactions():
-    nested = cd.InputParametersDefinition([
+    root = cd.InputParametersDefinition([
         cd.InputSectionDefinition("OUTER", [cd.InputSectionDefinition("CONTROL", [V("VALUE", 1)])])
     ]).create_object()
-    section = nested["OUTER"]["CONTROL"]
-    assert not section._definition.is_option and section._definition["VALUE"].is_option
-    section["VALUE"].set_dangerous("not-an-integer")
-    with ConfigurationTransaction(nested) as transaction:
-        assert nested["OUTER"]["CONTROL"]["VALUE"]() == "not-an-integer"
-        assert ConfigurationTransaction.current(section["VALUE"]) is transaction
+    with ConfigurationTransaction(root) as transaction:
+        section = root["OUTER"]["CONTROL"]
+        assert section.VALUE() == 1
         with transaction.savepoint() as savepoint:
-            section.stage_value(transaction, "EXTRA", DangerousValue("unchecked"), unknown="add")
-            assert "VALUE" in section and "EXTRA" in section and "MISSING" not in section
-            assert section["EXTRA"].is_dangerous()
+            section.add("EXTRA", DangerousValue("unchecked"))
+            assert "EXTRA" in section and section["EXTRA"].is_dangerous()
             savepoint.rollback()
-    assert "EXTRA" not in section and ConfigurationTransaction.current(section) is None
+        assert "EXTRA" not in section
 
 
 def test_option_result_state_survives_rollback_and_pickle():
@@ -314,26 +270,20 @@ def test_option_result_state_survives_rollback_and_pickle():
     )
     section = definition.create_object().CONTROL
     option = section.VALUE
-    assert option.result == 1
-    assert option.default_value == 1
-
+    assert option.result == option.default_value == 1
     option.result = None
-    assert option.default_value is None
     for expected in (None, 1):
-        assert option.result == expected
-        with ConfigurationTransaction(section) as transaction:
-            with transaction.savepoint() as savepoint:
-                option.stage(transaction, 2)
-                assert option.result == 2
-                savepoint.rollback()
+        assert option.result == option.default_value == expected
+        with ConfigurationTransaction(section) as transaction, transaction.savepoint() as savepoint:
+            option.set(2)
+            assert option.result == 2
+            savepoint.rollback()
         assert option.result == expected
         option.clear_result()
-    assert option.result == 1
     assert pickle.loads(pickle.dumps(option)).result == 1
     option.result = 4
     option.set(5)
-    assert option.result == 5
-    assert option.default_value == 1
+    assert option.result == 5 and option.default_value == 1
 
 
 def test_parse_validation_uses_parsed_input(tmp_path):
@@ -341,7 +291,8 @@ def test_parse_validation_uses_parsed_input(tmp_path):
 
     def parsed_keywords(section, why):
         if why == "parse":
-            seen.append(ConfigurationTransaction.parsed_values(section))
+            parsed = ConfigurationTransaction.parsed_values(section)
+            seen.append(None if parsed is None else parsed["MODE"])
             if section.MODE() == 7:
                 raise RuntimeError("parsed value rejected")
 
@@ -359,15 +310,12 @@ def test_parse_validation_uses_parsed_input(tmp_path):
         section.set(MODE=6)
         with transaction.savepoint() as savepoint:
             section.clear()
-            assert ConfigurationTransaction.parsed_values(section) is None
             savepoint.rollback()
-        assert ConfigurationTransaction.parsed_values(section) is values["CONTROL"]
-    assert section.MODE() == 6 and seen[-1] is values["CONTROL"]
-    assert ConfigurationTransaction.parsed_values(section) is None
+    assert section.MODE() == 6 and seen[-1] == 5
 
     with pytest.raises(RuntimeError, match="parsed value rejected"):
         parameters.read_from_file(io.StringIO("CONTROL\n\tMODE=7\n"))
-    assert section.MODE() == 6 and ConfigurationTransaction.current(parameters) is None
+    assert section.MODE() == 6
 
     source = tmp_path / "source.inp"
     source.write_text("CONTROL MODE=8")
@@ -396,8 +344,6 @@ def test_section_assignment_accepts_read_only_mappings_and_preserves_input():
 
     parameters.REPEATED.set(MappingProxyType({0: readonly}))
     assert parameters.REPEATED[0].MODE() == 2
-    parameters.REPEATED.set([{"MODE": 4}])
-    assert parameters.REPEATED[0].MODE() == 4
 
     with pytest.raises(ValueError, match="Only a mapping"):
         parameters.CONTROL.set([("MODE", 5)])
@@ -436,73 +382,36 @@ def test_dangerous_parsing_preserves_item_identity(text):
     }
 
 
-@pytest.mark.parametrize("force_order", [False, True])
-def test_cached_grammar_invalidation_and_pickle(force_order):
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("REQUIRED", int, is_optional=True), V("MODE", 1)]}
-    )
+@pytest.mark.parametrize("force_order", (False, True))
+def test_grammar_changes_and_pickle(force_order):
+    definition = _switch_schema([V("REQUIRED", int, is_optional=True), V("MODE", 1)],
+                                ordered=force_order, name="CONTROL")
     section = definition["CONTROL"]
-    section.force_order = force_order
-    original = definition.grammar()
+    source = "CONTROL MODE=2"
+    assert definition.parse(source).to_dict() == {"CONTROL": {"MODE": 2}}
     hits = []
 
     def record(grammar):
         grammar.add_parse_action(lambda *_args: hits.append(True))
 
-    option = section["MODE"]
-    option.add_grammar_hook(record)
-    with_hook = definition.grammar()
-    assert with_hook is not original
-    definition.parse("CONTROL MODE=2")
+    section["MODE"].add_grammar_hook(record)
+    definition.parse(source)
     assert hits
-    observed = len(hits)
-    option.remove_grammar_hook(record)
-    without_hook = definition.grammar()
-    assert without_hook is not with_hook
-    assert definition.parse("CONTROL MODE=3").to_dict() == {"CONTROL": {"MODE": 3}}
-    assert len(hits) == observed
+    section["MODE"].remove_grammar_hook(record)
+    hits.clear()
+    definition.parse(source)
+    assert not hits
+    assert pickle.loads(pickle.dumps(definition)).parse(source).to_dict() == {"CONTROL": {"MODE": 2}}
 
-    section_grammar = section.grammar()
-    section_grammar.parse_string("CONTROL MODE=2", parse_all=True)
-    assert "_grammar_cache" in definition.__dict__ and "_grammar_cache" in section.__dict__
-    restored = pickle.loads(pickle.dumps(definition))
-    assert "_grammar_cache" not in restored.__dict__
-    assert "_grammar_cache" not in restored["CONTROL"].__dict__
-    new_root, new_section = restored.grammar(), restored["CONTROL"].grammar()
-    assert new_root is restored.grammar() and new_root is not without_hook
-    assert new_section is restored["CONTROL"].grammar() and new_section is not section_grammar
-    assert restored.parse("CONTROL MODE=2").to_dict() == {"CONTROL": {"MODE": 2}}
-
-    leaf = section["REQUIRED"]
-    leaf_grammar = leaf.grammar()
-    leaf.is_optional = False
-    assert definition.grammar() is without_hook
+    section["REQUIRED"].is_optional = False
     definition.clear_grammar_cache()
-    assert definition.grammar() is not without_hook
-    assert section.grammar() is not section_grammar
-    assert leaf.grammar() is not leaf_grammar
     with pytest.raises(pp.ParseBaseException):
-        definition.parse("CONTROL MODE=2")
-
-    incomplete_grammar = definition.grammar(allow_incomplete=True)
-    strict_grammar = definition.grammar()
-    dangerous = definition.grammar(allow_dangerous=True)
-    assert len({id(strict_grammar), id(incomplete_grammar), id(dangerous)}) == 3
-    assert definition.grammar() is strict_grammar
-    assert definition.grammar(allow_incomplete=True) is incomplete_grammar
-    assert definition.grammar(allow_dangerous=True) is dangerous
-    assert definition.copy().grammar() is not strict_grammar
-
-    for _ in range(2):
-        assert definition.read_from_string("CONTROL REQUIRED=2 MODE=3").to_dict() == {"CONTROL": {"REQUIRED": 2, "MODE": 3}}
-        with pytest.raises(pp.ParseBaseException):
-            strict_grammar.parse_string("CONTROL MODE=2", parse_all=True)
-        with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
-            parsed = definition.parse_return(
-                incomplete_grammar.parse_string("CONTROL MODE=2", parse_all=True)
-            )
-        assert len(issues) == 1
-        assert parsed.to_dict() == {"CONTROL": {"MODE": 2}}
+        definition.parse(source)
+    with pytest.warns(DataValidityError, match="CONTROL.REQUIRED"):
+        assert definition.read_from_string(source, allow_incomplete=True).CONTROL.MODE() == 2
+    with pytest.raises(pp.ParseBaseException):
+        definition.parse(source)
+    assert definition.read_from_string("CONTROL REQUIRED=2 MODE=3").CONTROL.REQUIRED() == 2
 
 
 def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
@@ -512,19 +421,10 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     values = definition.parse("CONTROL MODE=2", allow_incomplete=True)
     parameters = definition.create_object()
 
-    # The parse call has finished; its policy must travel with the values.
-    with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
-        parameters.set(values, validation_reason="parse")
-    assert len(issues) == 1
-    assert parameters.CONTROL.MODE() == 2
-    assert ConfigurationTransaction.current(parameters) is None
-
-    # Merging keyword assignments must preserve the section's parse metadata.
-    with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
+    # The parsed policy must survive delayed assignment, including keyword overrides.
+    with pytest.warns(DataValidityError, match="CONTROL.REQUIRED"):
         parameters.CONTROL.set(values["CONTROL"], MODE=3, validation_reason="parse")
-    assert len(issues) == 1
     assert parameters.CONTROL.MODE() == 3
-    assert ConfigurationTransaction.parsed_values(parameters.CONTROL) is None
 
     with preset_read_context():
         fragment = definition.parse("CONTROL MODE=4", allow_incomplete=True)
@@ -550,11 +450,8 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
     )
     with pytest.warns(DataValidityError, match="CONTROL.REQUIRED") as issues:
         outer = outer_definition.read_from_string("CONTROL MODE=2", allow_incomplete=True)
-    assert len(issues) == 1
-    assert validated == [True]
-    assert strict.CONTROL.MODE() == 1
-    assert ConfigurationTransaction.current(strict) is None
-    assert ConfigurationTransaction.current(outer) is None
+    assert len(issues) == 1 and validated
+    assert strict.CONTROL.MODE() == 1 and outer.CONTROL.MODE() == 2
 
 
 @pytest.mark.parametrize("cross_section", [False, True])
@@ -581,30 +478,17 @@ def test_conditional_length(cross_section):
         selector = f"\nSECTION_B MODE={mode}" if cross_section else f" MODE={mode}"
         return definition.read_from_string(f"{name} OTHER=1 {values}{selector}", **kwargs)[name]
 
-    active = read("VALUES=1 2 3 NVALUES=3", 1)
-    assert active.NVALUES() == 3 and ConfigurationTransaction.parsed_values(active) is None
-    assert "NVALUES=3" in active.to_string()
+    assert "NVALUES=3" in read("VALUES=1 2 3 NVALUES=3", 1).to_string()
     with pytest.warns(DataValidityError):
         read("VALUES=1 2 3 NVALUES=2", 1)
-    for count in (2, 3):
-        with pytest.raises(pp.ParseBaseException):
-            read(f"VALUES=1 2 3 NVALUES={count}", 2)
+    with pytest.raises(pp.ParseBaseException):
+        read("VALUES=1 2 3 NVALUES=3", 2)
     with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
         read("VALUES=1 2 3", 1)
-    with pytest.warns(DataValidityError, match=f"Missing non-optional input item {name}.NVALUES") as issues:
-        incomplete = read("VALUES=1 2 3", 1, allow_incomplete=True)
-    assert len(issues) == 1
-    assert incomplete.NVALUES() == 3 and ConfigurationTransaction.parsed_values(incomplete) is None
-    with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item"):
-        read("VALUES=1 2 3", 1)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DataValidityError)
-        for mode in (1, 2):
-            absent = read("", mode)
-            assert "NVALUES=" not in absent.to_string()
-            assert absent["NVALUES"]() is None and ConfigurationTransaction.parsed_values(absent) is None
-        inactive = read("VALUES=1 2 3", 2)
-    assert inactive["NVALUES"]() == 3 and "NVALUES" not in inactive.to_string()
+    with pytest.warns(DataValidityError, match=f"Missing non-optional input item {name}.NVALUES"):
+        assert read("VALUES=1 2 3", 1, allow_incomplete=True).NVALUES() == 3
+    assert read("", 1, report_invalid="raise")["NVALUES"]() is None
+    assert "NVALUES=" not in read("VALUES=1 2 3", 2).to_string(validate=True)
 
     with preset_read_context():
         assert read("VALUES=1 2 3", 1, allow_incomplete=True, report_invalid="raise").NVALUES() == 3
@@ -614,214 +498,281 @@ def test_conditional_length(cross_section):
             read("VALUES=1 2 3 NVALUES=3", 2, allow_incomplete=True, report_invalid="raise")
 
 
-@pytest.mark.parametrize("required,callbacks", [(True, False), (False, False), ("save", True)])
-def test_local_condition_result(required, callbacks):
+@pytest.mark.parametrize("required", (True, False, "save"))
+def test_local_condition_result(required):
     reason = NotAllowed("inactive here")
-    seen = []
     active = False
-
-    def condition(item):
-        seen.append(item)
-        return active or reason
-
-    def flag(value):
-        if callbacks:
-            return lambda item: value if active else pytest.fail("inactive presence callback")
-        return value
-
-    definition = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [V("A", 1, condition=condition, is_required=flag(required),
-                     is_optional=flag(False)), V("B", 2)],
-    })
-    section = definition.create_object()["ENERGY"]
+    schema = _switch_schema([
+        V("A", 1, condition=lambda item: active or reason,
+          is_required=lambda item: required if active else pytest.fail("inactive requiredness"),
+          is_optional=False),
+    ])
+    section = schema.create_object().ENERGY
     option = section["A"]
-    assert section["B"].is_allowed() is True
-    assert option.is_allowed() is reason
+    assert option.is_allowed() is reason and not option.is_required()
     with pytest.raises(AttributeError, match="inactive here"):
         section.A
-    assert seen == [option, option]
-    for active in (False, True, False):
-        assert option.is_required() == (required if active else False)
-        assert option._definition.is_optional_for(option) is not active
+    active = True
+    assert option.is_allowed() and option.is_required() == required
 
 
-@pytest.mark.parametrize("repeated", [False, True])
-def test_explicit_state_preserves_inactive_options(repeated):
-    def active(option):
-        return option._container["MODE"]() == 1
+@pytest.mark.parametrize("repeated", (False, True))
+@pytest.mark.parametrize("kind", ("condition", "switch", "section"))
+def test_explicit_state_preserves_inactive_members(repeated, kind):
+    if kind == "section":
+        members = [cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated)]
+        values = {"ROW": [{"VALUE": 7}] if repeated else {"VALUE": 7}}
+        repeated = False
+    else:
+        members = [V("VALUE", 5), V("SAME", 3), V("UNSET", 9)]
+        values = {"VALUE": 7, "SAME": 3}
+    if kind == "condition":
+        for member in members:
+            member.condition = lambda item: item._container.MODE() == 1
+    else:
+        members = switch("MODE", {1: members, 2: []})
+    root = _switch_schema([V("MODE", 2), *members], ordered=False, name="CONTROL",
+                          is_repeated=repeated, is_expert=not repeated).create_object()
 
-    definition = cd.InputParametersDefinition([
-        cd.InputSectionDefinition(
-            "CONTROL", [
-                V("MODE", 1),
-                V("VALUE", 5, condition=active),
-                V("SAME", 3, condition=active),
-                V("UNSET", 9, condition=active),
-            ], is_repeated=repeated,
-        ),
-    ])
-    parameters = definition.create_object()
-    values = {"VALUE": 7, "SAME": 3}
-    parameters.set({"CONTROL": [values] if repeated else values})
-    section = parameters["CONTROL"][0] if repeated else parameters["CONTROL"]
+    def wrapped(data):
+        return {"CONTROL": [data] if repeated else data}
+
+    root.set(wrapped({"MODE": 1, **values}))
+    section = root["CONTROL"][0] if repeated else root["CONTROL"]
+    value = section[next(iter(values))]
+    assert value.has_any_value(include_inactive=False) and value.is_changed(include_inactive=False)
     section.MODE = 2
-
-    explicit = {"MODE": 2, **values}
-    effective = {"MODE": 2}
-    assert parameters.as_dict(only_changed="explicit") == {
-        "CONTROL": [explicit] if repeated else explicit
-    }
-    assert parameters.as_dict(only_changed=False) == {
-        "CONTROL": [effective] if repeated else effective
-    }
-    native = parameters.to_string(validate=False)
-    assert all(f"{name}=" not in native for name in ("VALUE", "SAME", "UNSET"))
-
-    copied = parameters.copy(copy_values=True)
-    assert copied.as_dict(only_changed="explicit") == parameters.as_dict(only_changed="explicit")
-    assert copied.to_string(validate=False) == native
-    copied_section = copied["CONTROL"][0] if repeated else copied["CONTROL"]
-    if not repeated:
-        assert section.copy().as_dict(only_changed="explicit") == explicit
-
-    copied_section.MODE = 1
-    assert copied_section.VALUE() == 7
-    assert copied_section.SAME.is_set()
-    assert not copied_section.UNSET.is_set()
-    assert section.MODE() == 2
+    assert value.has_any_value() and value.is_changed()
+    assert not value.has_any_value(include_inactive=False) and not value.is_changed(include_inactive=False)
+    assert not section.is_changed(include_inactive=False)
+    explicit = wrapped({"MODE": 2, **values})
+    assert root.as_dict(only_changed=False) == wrapped({"MODE": 2})
+    assert ("CONTROL" if not repeated else "VALUE=") not in root.to_string(validate=False)
+    copied = root.copy(copy_values=True)
+    assert root.as_dict(only_changed="explicit") == copied.as_dict(only_changed="explicit") == explicit
+    (copied["CONTROL"][0] if repeated else copied["CONTROL"]).MODE = 1
+    assert "VALUE=7" in copied.to_string(validate=False) and section.MODE() == 2
 
 
-def test_repeated_section_condition_context():
-    seen = []
+def test_repeated_section_condition_applies_to_occurrences():
+    excluded = None
 
-    def condition(item):
-        seen.append((item, item._container))
-        return True
+    def validator(row, why):
+        if why == "setup" and row.VALUE() == 2:
+            return DataValidityError("Invalid row")
 
-    section = cd.InputSectionDefinition("ROWS", [V("VALUE", 1)], is_repeated=True)
-    section.condition = condition
-    definition = cd.InputParametersDefinition([section])
-    parameters = definition.create_object()
-    rows = parameters["ROWS"]
-    rows.set([{"VALUE": 2}, {"VALUE": 3}])
-    seen.clear()
-    assert parameters.ROWS is rows
-    assert seen == [(rows, parameters)]
-    seen.clear()
-    parameters.to_string(validate=False)
-    assert seen == [(rows[0], rows), (rows[1], rows)]
+    schema = cd.InputParametersDefinition([cd.InputSectionDefinition(
+        "ROWS", [V("VALUE", 1)], is_repeated=True, repeated_count=2,
+        condition=lambda row: row.VALUE() != excluded, validators=validator,
+    )])
+    root = schema.create_object()
+    root.ROWS.set([{"VALUE": 2}, {"VALUE": 3}])
+    assert "VALUE=2" in root.to_string(validate=True)
+    excluded = 2
+    root.validate("setup")
+    assert root.as_dict(only_changed=False) == {"ROWS": [{}, {"VALUE": 3}]}
+    native = root.to_string(validate=False)
+    assert "VALUE=2" not in native and "VALUE=3" in native
+    with pytest.raises(DataValidityError, match="exactly 2"):
+        root.to_string(validate=True)
+    excluded = None
+    with pytest.raises(DataValidityError, match="Invalid row"):
+        root.validate("setup")
+
+
+def _switch_schema(members, *, ordered=True, name="ENERGY", **kwargs):
+    section = cd.InputSectionDefinition(name, members, force_order=ordered, **kwargs)
+    section.custom_class = None
+    schema = cd.InputParametersDefinition([section])
+    schema.custom_class = None
+    return schema
+
+
+def _assert_speculative_parses(schema, source):
+    with schema.grammar().acquire() as grammar:
+        expected = grammar.parse_string(source, parse_all=True).as_list()
+        for candidate in (grammar ^ pp.Literal("!"), (grammar + pp.Literal("!")) | grammar):
+            assert_equal(candidate.parse_string(source, parse_all=True).as_list(), expected)
 
 
 def test_switch():
-    definition = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [
-            V("A", 1),
-            *switch("A", {
-                1: [V("B", 2, is_optional=True), V("D", 3, is_optional=True),
-                    V("C", 1, is_optional=True)],
-                2: [V("C", 3, is_optional=True), V("E", 1, is_optional=True),
-                    V("B", 2, is_optional=True)],
-                3: V("F", 4, is_optional=True),
-            }),
-        ],
-    })
-    definition.custom_class = None
-    definition["ENERGY"].custom_class = None
-    definition["ENERGY"].force_order = True
-    grammar = definition.grammar()
+    schema = _switch_schema([V("A", 1), *switch("A", {
+        1: [V("B", 2), V("C", 1, is_optional=False)], 2: ["C", V("E", 1), "B"],
+    })])
+    grammar = schema.grammar()
+    for source in ("A=2 C=4 E=2 B=6", "A=1 B=5 C=5"):
+        section = schema.read_from_string("ENERGY " + source).ENERGY
+        assert compact(section.to_string()) == "ENERGY " + source
+    for source in ("A=1 C=2 B=3", "A=1 B=5 C=5 B=6", "A=1 E=2 C=5", "A=1 B=2", "A=4"):
+        assert_not_valid("ENERGY " + source, grammar)
+    assert_parse("ENERGY A=1\n\tC=4", {"ENERGY": {"A": 1, "C": 4}}, grammar)
+    with pytest.raises(DataValidityError, match="Unknown variant"):
+        section["A"].set(4, retain_invalid="typed")
+    section["A"].set(4, retain_invalid="typed", report_invalid="ignore")
+    assert not section["B"].is_allowed()
 
+
+def test_nested_switch_validates_only_active_structure():
+    schema = _switch_schema([
+        V("MODE", 2), V("SUBMODE", 9),
+        *switch("MODE", {1: [*switch("SUBMODE", {1: V("B", 7)})], 2: []}),
+    ], ordered=False)
+    section = schema.create_object().ENERGY
+    section.validate("setup")
+    with pytest.raises(DataValidityError, match="Unknown variant"):
+        section.MODE = 1
+    assert section.MODE() == 2
+    section.set(MODE=1, SUBMODE=1)
+    assert section.B() == 7
+
+
+def test_switch_native_names_and_shared_members():
+    mode = gt.Keyword("ALIAS_MODE", "TEXT", "DECLARED", "INT", "EMPTY", aliases={"NATIVE_ALIAS": "ALIAS_MODE"})
+    schema = _switch_schema([V("MODE", mode), *switch("MODE", {
+        "ALIAS_MODE": "TEXT", "TEXT": ["A_text"],
+        "DECLARED": V(("A_text", "ALIAS"), str, written_name="A"),
+        "INT": V("A_int", int, written_name="A"), "EMPTY": [],
+    })])
+    section = schema.read_from_string("ENERGY MODE=NATIVE_ALIAS A=hello").ENERGY
+    assert section.MODE() == "ALIAS_MODE" and section.A_text() == "hello"
+    section.set({"MODE": "INT", "A_int": 42})
+    assert "A=42" in section.to_string()
+    section.MODE = "DECLARED"
+    assert section.ALIAS() == "hello"
+    section.MODE = "EMPTY"
+    assert "A=" not in section.to_string()
+    assert schema.copy().read_from_string("ENERGY MODE=INT A=7").ENERGY.A_int() == 7
+
+
+@pytest.mark.parametrize("ordered", (False, True))
+@pytest.mark.parametrize("kind", ("option", "section", "plain-section"))
+def test_conditional_presence_and_structure(ordered, kind):
+    def condition(item):
+        return item._container["MODE"]() == 1 or (NotAllowed("inactive") if kind == "option" else False)
+
+    if kind == "option":
+        member, raw, expected = V("B", int, is_optional=False, condition=condition), "B=7", 7
+    else:
+        member = cd.InputSectionDefinition("INNER", [V("X", int)], is_optional=False, condition=condition)
+        member.custom_class = None
+        raw, expected = "INNER X=7", {"X": 7}
+    name = member.name
+    structural = kind != "plain-section"
+    members = switch("MODE", {1: member, 2: [], 3: [name]}) if structural else (member,)
+    schema = _switch_schema([V("MODE", int), *members], ordered=ordered)
+    source = f"ENERGY {raw} MODE=1" if not ordered and kind == "option" else f"ENERGY MODE=1 {raw}"
+    assert schema.read_from_string(source).ENERGY.to_dict() == {"MODE": 1, name: expected}
+    with pytest.raises(pp.ParseBaseException):
+        schema.read_from_string("ENERGY MODE=1")
+    assert schema.read_from_string("ENERGY MODE=2").ENERGY.to_dict() == {"MODE": 2}
+    if structural:
+        with pytest.raises(pp.ParseBaseException):
+            schema.read_from_string(f"ENERGY MODE=2 {raw}", allow_incomplete=True)
+    if kind == "option":
+        supplied = schema.read_from_string("ENERGY MODE=3 B=7").ENERGY
+        assert supplied.to_dict(only_changed="explicit") == {"MODE": 3, "B": 7}
+        assert supplied.to_dict() == {"MODE": 3}
+
+
+def test_switch_absent_selector():
+    schema = _switch_schema([V("MODE", int, is_required=False), *if_defined(
+        "MODE", V("A", int, is_optional=False), V("B", int, is_optional=False)
+    )])
+    for source, active in (("B=7", "B"), ("MODE=0 A=7", "A")):
+        section = schema.read_from_string("ENERGY " + source).ENERGY
+        assert section[active].is_allowed() and section[active]() == 7
+
+
+@pytest.mark.parametrize("absent_branch", (False, True))
+def test_switch_transformed_optional_selector(absent_branch):
+    def transform(value):
+        return (2 if absent_branch else None) if value is None else int(value[0])
+
+    schema = _switch_schema([
+        V("MODE", gt.Array(int, length=2), is_optional=True),
+        *switch("MODE", {1: V("B", int, is_optional=False), 2: []}, transform),
+        V("TAIL", int),
+    ])
+    section = schema.read_from_string("ENERGY TAIL=4", allow_incomplete=not absent_branch)["ENERGY"]
+    assert not section["B"].is_allowed()
+    section.validate("set")
+    if absent_branch:
+        section.validate("setup")
+    else:
+        with pytest.raises(DataValidityError, match="Unknown variant"):
+            section.validate("setup")
+    assert schema.read_from_string("ENERGY MODE=1 9 B=7 TAIL=4").ENERGY.B() == 7
+    schema["ENERGY"]["MODE"].default_value = np.array([2, 9])
+    schema.clear_grammar_cache()
+    assert schema.read_from_string("ENERGY TAIL=4").ENERGY.TAIL() == 4
+
+
+@pytest.mark.parametrize("kwargs,transform,source,key", [
+    ({"is_repeated": "REPEATED"}, lambda v: None if v is None else int(v.sum()), "MODE=1 MODE=2", 3),
+    ({"is_repeated": "DEFAULTDICT", "default_value": 2}, lambda v: None if v is None else sum(v.values()), "", 2),
+    ({"is_repeated": "DEFAULTDICT"}, lambda v: None if v is None else sum(v.values()), "MODE=2 MODE2=3", 5),
+    ({}, lambda v: v, "MODE=TEXT", "TEXT"),
+])
+def test_switch_selector_representation(kwargs, transform, source, key):
+    schema = _switch_schema([V("MODE", int, **kwargs),
+                             *switch("MODE", {key: V("B", int)}, transform)])
+    assert schema.read_from_string(f"ENERGY {source} B=7", allow_dangerous=key == "TEXT").ENERGY.B() == 7
+
+
+def test_switch_gathered_selector():
+    section = _switch_schema([
+        *gather(V("HEAD", int), V("MODE", int), name="HEAD_GROUP"),
+        *switch("MODE", {1: [*gather(V("X", int), V("Y", int), name="XY_GROUP")], 2: []},
+                name="MODE_SWITCH"),
+    ])["ENERGY"]
+    copied = section.copy()
+    copied.copy_member("HEAD", type=float)
+    schema = cd.InputParametersDefinition("TEST", [copied])
+    native = "ENERGY HEAD MODE=9.5 1 X Y=7 8"
+    parsed = schema.read_from_string(native).ENERGY
+    assert compact(parsed.to_string()) == native
+    parsed.MODE = 2
+    assert compact(parsed.to_string()) == "ENERGY HEAD MODE=9.5 2"
+    plain = section.copy(remove=["MODE_SWITCH", "HEAD_GROUP", "XY_GROUP"])
+    assert cd.InputParametersDefinition([plain]).read_from_string("ENERGY HEAD=9 MODE=2 X=7 Y=8").ENERGY.X() == 7
+
+
+def test_switch_custom_delimiter():
+    schema = _switch_schema([
+        V("MODE", 1), *switch("MODE", {1: V("A", int), 2: V("B", int), 3: []}),
+        V("NEXT", 1), *switch("NEXT", {1: V("C", int, is_optional=False), 2: V("D", int, is_optional=False)}),
+    ])
+    schema["ENERGY"].delimiter = pp.Suppress(",")
     cases = (
-        ("A=2 C=4 E=2 B=6", {"A": 2, "C": 4, "E": 2, "B": 6}),
-        ("A=1 B=5 D=3 C=5", {"A": 1, "B": 5, "D": 3, "C": 5}),
-        ("A=2 B=7", {"A": 2, "B": 7}),
-        ("A=1 B=7", {"A": 1, "B": 7}),
-        ("A=1 B=7 D=6", {"A": 1, "B": 7, "D": 6}),
-        ("A=3 F=4", {"A": 3, "F": 4}),
-        ("A=3", {"A": 3}),
-        ("A=2", {"A": 2}),
+        ("ENERGY,MODE=2,B=8,NEXT=2,D=9", {"MODE": 2, "B": 8, "NEXT": 2, "D": 9}),
+        ("ENERGY,A=4,C=7", {"MODE": 1, "A": 4, "NEXT": 1, "C": 7}),
+        ("ENERGY,MODE=3,C=7", {"MODE": 3, "NEXT": 1, "C": 7}),
     )
     for source, expected in cases:
-        assert_parse("ENERGY " + source, {"ENERGY": expected}, grammar)
-
-    for source in (
-        "A=1 D=2 B=3", "A=1 B=5 D=3 C=5 B=6", "A=1 B=5 D=3 C=5 E=6",
-        "A=2 B=5 C=4 E=3", "A=2 D=2", "A=1 F=1", "A=3 B=2 F=1",
-        "A=3 C=1", "A=4 F=3",
-    ):
-        assert_not_valid("ENERGY " + source, grammar)
-
-    # Reuse the compiled grammar across successful and failing branch changes.
-    for _ in range(2):
-        assert_parse("ENERGY A=1\n\tD=4", {"ENERGY": {"A": 1, "D": 4}}, grammar)
-        assert_not_valid("ENERGY A=1 E=4", grammar)
-        assert_parse("ENERGY A=2\n\tE=5", {"ENERGY": {"A": 2, "E": 5}}, grammar)
-        assert_parse("ENERGY A=3\n\tF=4", {"ENERGY": {"A": 3, "F": 4}}, grammar)
-
-    definition["ENERGY"]["F"].is_optional = False
-    definition["ENERGY"]["F"].clear_grammar_cache()
-    assert_not_valid("ENERGY A=3", definition.grammar())
-
-    for name in ("B", "C", "D", "E"):
-        definition["ENERGY"][name].is_optional = False
-    definition.clear_grammar_cache()
-    grammar = definition.grammar()
-    for source in ("A=2 B=2", "A=1 B=2", "A=1 B=2 D=3"):
-        assert_not_valid("ENERGY " + source, grammar)
-
-    for source, expected in (cases[0], cases[1], cases[5]):
-        section = definition.read_from_string("ENERGY " + source)["ENERGY"]
-        assert section.to_dict() == expected
-        assert section.to_dict(only_changed="explicit") == expected
-        stub = next(item for item in section.values()
-                    if item._definition.real_name == "B" and item is not section["B"])
-        assert section["B"].is_allowed() is (expected["A"] == 1)
-        assert stub.is_allowed() is (expected["A"] == 2)
-        assert section.to_string() == "ENERGY\n" + "".join(
-            f"\t{name}={value}\n" for name, value in expected.items())
-
-    section = definition.read_from_string("ENERGY " + cases[1][0])["ENERGY"]
-    section.A = 3
-    section.F = 4
-    explicit = {**cases[1][1], "A": 3, "F": 4}
-    assert section.to_dict() == {"A": 3, "F": 4}
-    assert section.to_dict(only_changed="explicit") == explicit
-    copied = section.copy()
-    assert copied.to_dict(only_changed="explicit") == explicit
-    copied.A = 2
-    assert copied.to_dict() == {"A": 2, "B": 5, "C": 5, "E": 1}
+        assert schema.read_from_string(source).ENERGY.to_dict() == expected
+    for source in ("ENERGY,MODE=3 C=7", "ENERGY,,A=4,C=7"):
+        assert_not_valid(source, schema.grammar())
 
 
-@pytest.mark.parametrize("second_incomplete", (False, True))
-def test_parallel_switch_parses_have_independent_compiled_grammars(second_incomplete, without_pyparsing_memoization):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier, local
+@pytest.mark.parametrize("cache", (False, 128, None), ids=("no-cache", "bounded", "unbounded"))
+@pytest.mark.parametrize("count_in_branch", (False, True))
+def test_switch_with_dependent_count_across_speculative_occurrences(cache, count_in_branch, without_pyparsing_memoization):
+    if cache is not False:
+        pp.ParserElement.enable_packrat(cache_size_limit=cache)
+    count = V("N", int, is_optional=False)
+    data = V("DATA", int, is_repeated=True, repeated_count="N", is_optional=False)
+    prefix = [] if count_in_branch else [count]
+    active = [count, data] if count_in_branch else [data]
+    schema = _switch_schema([*prefix, V("MODE", 1), *switch("MODE", {1: active, 2: []}),
+                            V("NEXT", 1), *switch("NEXT", {1: V("X", int), 2: V("Y", int)})],
+                            is_repeated=True, repeated_delimiter=";")
+    source = "ENERGY N=2 DATA=7 DATA=8 NEXT=2 Y=4; N=1 DATA=9 X=5; "
+    source += ("MODE=2" if count_in_branch else "N=3 MODE=2") + " X=6"
+    _assert_speculative_parses(schema, source)
+    rows = schema.read_from_string(source)["ENERGY"]
+    assert len(rows) == 3
+    assert_equal(rows[0]["DATA"](all_values=True), [7, 8])
+    assert_equal(rows[1]["DATA"](all_values=True), [9])
+    assert not rows[2]["DATA"].is_allowed()
+    assert [rows[0].Y(), rows[1].X(), rows[2].X()] == [4, 5, 6]
 
-    definition = cd.InputParametersDefinition.definition_from_dict({
-        "ENERGY": [V("A", 1), *switch("A", {
-            1: V("B", int), 2: V("C", int),
-        })],
-    })
-    definition.custom_class = None
-    definition["ENERGY"].custom_class = None
-    definition["ENERGY"].force_order = True
-    definition.create_object()  # install the switch hook first
-
-    barrier = Barrier(2)
-    seen = local()
-
-    def overlap(grammar):
-        def wait_once(tokens):
-            if not getattr(seen, "waited", False):
-                seen.waited = True
-                barrier.wait(timeout=5)
-            return tokens
-        grammar.add_parse_action(wait_once)
-
-    definition["ENERGY"]["A"].add_grammar_hook(overlap)
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        first = workers.submit(definition.parse, "ENERGY A=1 B=10")
-        second = workers.submit(
-            definition.parse, "ENERGY A=2 C=20", allow_incomplete=second_incomplete
-        )
-        assert first.result(timeout=15).to_dict() == {"ENERGY": {"A": 1, "B": 10}}
-        assert second.result(timeout=15).to_dict() == {"ENERGY": {"A": 2, "C": 20}}

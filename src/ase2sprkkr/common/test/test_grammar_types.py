@@ -30,7 +30,7 @@ def test_keyword_trim_before_case_conversion(transform, value, expected):
 
 def test_keyword_trim_before_alias_lookup():
     keyword = gt.Keyword("ITERATING", aliases={"ITR": "ITERATING"}, trim=True)
-    assert keyword.convert("  itr\t") == "ITERATING"
+    assert keyword.convert("  itr\t") == keyword.parse("'  itr\t'") == "ITERATING"
     with pytest.raises(ValueError):
         keyword.validate(keyword.convert("  UNKNOWN  "))
 

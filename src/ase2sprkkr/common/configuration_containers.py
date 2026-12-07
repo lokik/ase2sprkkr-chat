@@ -9,6 +9,7 @@ and that are results of parsing of a configuration file.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from pyparsing import ParseException
 from .configuration import Configuration as BaseConfiguration, UnknownMemberPolicy
 from .native_preset_io import reading_preset
 from .file_utils import filename_from_file
@@ -60,19 +61,11 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
-    def has_any_value(self) -> bool:
-        """
-        Return True if any member of the section has value.
+    def _has_any_value(self, include_inactive):
+        return any(item.has_any_value(include_inactive=include_inactive) for item in self.values())
 
-        Return
-        ------
-          has_any_value: bool
-              True, if no value in the container is set, False otherwise
-        """
-        for i in self.values():
-            if i.has_any_value():
-                return True
-        return False
+    def _is_changed(self, include_inactive):
+        return any(item.is_changed(include_inactive=include_inactive) for item in self.values())
 
     def get_members(
         self,
@@ -93,16 +86,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
             yield self
             return
         if isinstance(name, str) and name.startswith(".."):
-            parent = self._container
-            # A concrete item of a repeated section is held in a technical
-            # collection carrying the same definition.  It must not add a
-            # level to explicit paths, because no such level exists in the
-            # definition tree.
-            if (
-                parent is not None
-                and parent._definition is self._definition
-            ):
-                parent = parent._container
+            parent = self._logical_parent()
             if parent is not None:
                 yield from parent.get_members(
                     name[2:],
@@ -675,10 +659,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Return the contained configuration values."""
         return self._members.values()
 
-    def _values(self):
-        """Iterate over all members of the container"""
-        yield from self.values()
-
     def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
@@ -690,11 +670,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
           This function will be applied to the options to (possible) obtain
           the values
         """
+        if not explicit and not self.is_allowed():
+            return None
         out = {}
-        for i in self._values():
+        for i in self.values():
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
-                out[i._definition.real_name] = value
+                out[i.name] = value
         return out or None
 
     def _find_members(self, name: str, is_option=None, lower: bool = False):
@@ -720,7 +702,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         if is_option is not True and name == (self.name.lower() if lower else self.name):
             yield self
-        for i in self._values():
+        for i in self.values():
             if i._definition.is_hidden:
                 continue
             yield from i._find_members(name, is_option, lower)
@@ -743,30 +725,6 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if iname not in self._lowercase_members:
                         self._lowercase_members[iname] = member
 
-    def is_changed(self):
-        for i in self._values():
-            if i.is_changed():
-                return True
-        return False
-
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
-        """Save the content of the container to the file (according to the definition)
-
-        Parameters
-        ----------
-        file: file
-          File object (open for writing), where the data should be written
-
-        always:
-          Do not consider conditions
-
-        Returns
-        -------
-        something_have_been_written
-          If any value have been written return True, otherwise return False.
-        """
-        return self._definition._save_to_file(file, self, always, name_in_grammar, delimiter)
-
     def __setattr__(self, name, value):
         """Setting the (unknown) attribute of a section sets the value of the member
         with a given name"""
@@ -775,6 +733,24 @@ class ConfigurationContainer(BaseConfigurationContainer):
         else:
             val = self._get_attribute_member(name)
             val.set(value)
+
+    def _validate_parsed_member(self, item, parsed):
+        """Check input presence deferred until the containing configuration exists.
+
+        Return True for a missing mandatory member accepted in incomplete input.
+        Static presence checks belong to the grammar.
+        """
+        definition = item._definition
+        if not definition.is_stored or not definition.deferred_presence:
+            return False
+        if parsed.has_member(item.name):
+            if not item.is_structurally_allowed():
+                raise ParseException(f"Input item {item._get_path()} is outside the selected variant")
+            return False
+        if item.is_allowed() and not definition.is_optional_for(item):
+            parsed.missing_required(item._get_path())
+            return True
+        return False
 
     def _validate(self, why: str):
         """Validate the configuration data. Raise an exception, if the validation fail.
@@ -787,13 +763,14 @@ class ConfigurationContainer(BaseConfigurationContainer):
           ``set`` - Validation on user input. Allow required values not to be set.
           ``parse`` - Validation during parsing - some check, that are enforced by the parser, can be skipped.
         """
-        if why == "save" and not self._definition.is_optional and not self.has_any_value():
+        if why == "save" and not self._definition.is_optional_for(self) and not self.has_any_value(include_inactive=False):
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
-        for item in self._values():
-            if (
-                not item._definition.is_option
-                and not item.is_allowed()
-            ):
+        parsed = ConfigurationTransaction.parsed_values(self)
+        for item in self.values():
+            missing = parsed is not None and self._validate_parsed_member(item, parsed)
+            if parsed is not None and item._definition.validate_parsed is not None:
+                item._definition.validate_parsed(item, parsed)
+            if not item._definition.is_option and (missing or not item.is_allowed()):
                 continue
             item._validate(why)
         self._definition.run_validators(self, why)

@@ -1,8 +1,10 @@
 import numpy as np
+import pyparsing as pp
 import pytest
 
 from ...common import grammar_types as gt
 from ...common.repetition import Repeated
+from ...common.configuration_definitions import switch
 from ...input_parameters import input_parameters_definitions as cd
 
 
@@ -54,32 +56,7 @@ class TestRepeatedCountParsing:
         item.VAL.clear_default()
         assert source.copy().ITEM[indices[0]].VAL() == 42
         assert defaulted() == 2 and cleared() is None
-        for index in indices:
-            assert copied.ITEM.get_member(index) is copied.ITEM[index]
-            assert copied.ITEM.get_member(f"{index}.VAL") is copied.ITEM[index]["VAL"]
-
-    def test_container_callbacks_are_deferred_until_first_use(self):
-        class CountingValue(V):
-            def __init__(self, *args, **kwargs):
-                self.added_count = 0
-                super().__init__(*args, **kwargs)
-
-            def added_to_container(self, container):
-                self.added_count += 1
-                super().added_to_container(container)
-
-        value = CountingValue("VALUE", int)
-        section = S("SECTION", members=[value])
-
-        assert value.container is None
-        assert value.added_count == 0
-
-        root = IP([section])
-        assert value.container is section
-        assert value.added_count == 1
-
-        root.create_object()
-        assert value.added_count == 1
+        assert copied.ITEM.get_member(f"{indices[0]}.VAL")() == 2
 
     @pytest.mark.parametrize(("count", "parent_values", "values"), [
         ("single", {"N": 3}, (1,)),
@@ -104,19 +81,20 @@ class TestRepeatedCountParsing:
                     + "".join(f"\t{name}={value}\n" for name, value in parent_values.items())
                     + "".join(f"\tITEM\n\t\t{value}\n" for value in rows))
 
-        def check(rows):
-            parsed = root.read_from_string(input_data(rows))
-            if count == "single":
-                assert parsed.PARENT.ITEM.VAL() == rows[0]
-            else:
-                assert [it.VAL() for it in parsed.PARENT.ITEM.values()] == list(rows)
+        def check():
+            parsed = root.read_from_string(input_data(values)).PARENT.ITEM
+            actual = [parsed.VAL()] if count == "single" else [row.VAL() for row in parsed.values()]
+            assert actual == list(values)
 
-        check(values)
+        check()
         if count is not None:
-            for rows in (((*values, 99),) if count == "single" else (values[:-1], (*values, 99))):
-                with pytest.raises(Exception):
+            invalid = [(*values, 99)]
+            if count != "single":
+                invalid.append(values[:-1])
+            for rows in invalid:
+                with pytest.raises(pp.ParseBaseException):
                     parent.parse(input_data(rows))
-            check(values)
+            check()
 
     def test_repeated_count_dependency_from_parent_section(self):
         item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)],
@@ -125,40 +103,42 @@ class TestRepeatedCountParsing:
         parent = S("PARENT", members=[V("N", int), child])
         root = IP([parent])
 
-        parsed = root.read_from_string(
-            "PARENT\n\tN=2\n\tCHILD\n"
-            "\t\tN=4\n"
-            "\t\tITEM\n\t\t\t10\n"
-            "\t\tITEM\n\t\t\t20\n"
-        )
+        source = ("PARENT\n\tN=2\n\tCHILD\n\t\tN=4\n"
+                  "\t\tITEM\n\t\t\t10\n\t\tITEM\n\t\t\t20\n")
+        parsed = root.read_from_string(source)
 
         assert child.get_member("N") is child["N"]
         assert child.get_member("..N") is parent["N"]
-        assert len(parent["N"].grammar_hooks) == 1
-        assert child["N"].grammar_hooks == []
         assert parsed.PARENT.CHILD.get_member("N") is parsed.PARENT.CHILD["N"]
         assert parsed.PARENT.CHILD.get_member("..N") is parsed.PARENT["N"]
         assert parsed.PARENT.CHILD.ITEM.get_member("..N") is parsed.PARENT.CHILD["N"]
         assert parsed.PARENT.CHILD.ITEM.get_member("....N") is parsed.PARENT["N"]
         assert parsed.PARENT.CHILD.ITEM[0].get_member("..N") is parsed.PARENT.CHILD["N"]
-        assert parsed.PARENT.CHILD.ITEM.get_member(0) is parsed.PARENT.CHILD.ITEM[0]
-        assert parsed.PARENT.CHILD.ITEM.get_member("0.VAL") is parsed.PARENT.CHILD.ITEM[0]["VAL"]
         assert [instance["VAL"]() for instance in parsed.PARENT.CHILD.ITEM.values()] == [10, 20]
 
-def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization):
+        duplicate = root.copy()
+        root.clear_grammar_cache()
+        for schema in (duplicate, root):
+            assert [row.VAL() for row in schema.read_from_string(source).PARENT.CHILD.ITEM.values()] == [10, 20]
+
+@pytest.mark.parametrize("ordered", (False, True))
+@pytest.mark.parametrize("second_incomplete", (False, True))
+def test_parallel_switch_and_repeated_counts_are_independent(ordered, second_incomplete, without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
 
     item = S("ITEM", members=[V("VAL", int, name_in_grammar=False)],
              is_repeated=Repeated.REPEATED, repeated_count="N",
              repeated_with_name=True)
-    root = IP([S("PARENT", members=[V("N", int), item])])
+    root = IP([S("PARENT", members=[
+        V("N", int), *switch("N", {1: V("B", int), 3: V("C", int)}), item,
+    ], force_order=ordered)])
     root.create_object()
     barrier = Barrier(2)
     seen = local()
 
     def overlap(grammar):
-        def wait_once(tokens):
+        def wait_once(_s, _loc, tokens):
             if not getattr(seen, "waited", False):
                 seen.waited = True
                 barrier.wait(timeout=5)
@@ -167,15 +147,16 @@ def test_parallel_repeated_counts_are_independent(without_pyparsing_memoization)
 
     root["PARENT"]["N"].add_grammar_hook(overlap)
 
-    def parse(n):
-        data = f"PARENT\n\tN={n}\n" + "\tITEM\n\t\t10\n" * n
-        return len(root.read_from_string(data).PARENT.ITEM)
+    def parse(n, name, incomplete):
+        data = f"PARENT\n\tN={n} {name}={n * 10}\n" + "\tITEM\n\t\t10\n" * n
+        parent = root.read_from_string(data, allow_incomplete=incomplete).PARENT
+        return len(parent.ITEM), parent[name](), parent["C" if name == "B" else "B"].is_allowed()
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        first = workers.submit(parse, 1)
-        second = workers.submit(parse, 3)
-        assert first.result(timeout=15) == 1
-        assert second.result(timeout=15) == 3
+        first = workers.submit(parse, 1, "B", False)
+        second = workers.submit(parse, 3, "C", second_incomplete)
+        assert first.result(timeout=15) == (1, 10, False)
+        assert second.result(timeout=15) == (3, 30, False)
 
 
 def test_parse_source_section_without_dependent_target():

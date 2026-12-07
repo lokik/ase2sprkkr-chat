@@ -176,6 +176,9 @@ class Values(dict):
         #These values needs postprocess
         self.process = []
 
+    def has_member(self, name):
+        return name in self or name in self.checks
+
     def missing_required(self, path):
         """Apply the presence policy captured when parsing this input."""
         message = f"Missing non-optional input item {path}"

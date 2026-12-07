@@ -63,7 +63,6 @@ class BaseGeneratedValueDefinition(RealItemDefinition):
         self,
         file,
         value,
-        always=False,
         name_in_grammar=None,
         delimiter="",
     ):
@@ -198,9 +197,7 @@ class Length(InheritingValueModifier):
 
     def validate_parsed(self, option: Option, parsed) -> None:
         """Check whether ``option`` was present as required by parse conditions."""
-        present = self.name in parsed or self.name in parsed.checks
-        allowed = option.is_allowed()
-        if present and not allowed:
+        if parsed.has_member(self.name) and not option.is_allowed():
             raise pp.ParseException(f"Option {self.get_path()} is not allowed for the current configuration")
 
     def _create_grammar(self, allow_dangerous, *, allow_incomplete=False):
@@ -251,6 +248,8 @@ class NumpyViewDefinition(BaseGeneratedValueDefinition):
     plot
      PlotInfo object that defines how the results are plotted
     """
+
+    _copy_excluded_args = BaseGeneratedValueDefinition._copy_excluded_args + ["transpose"]
 
     def data_description(self, verbose: Union[bool, str] = False, show_hidden=False, prefix: str = ""):
         if self.shape:
