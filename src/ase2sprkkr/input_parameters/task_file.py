@@ -19,8 +19,9 @@ class TaskFile:
     ``kind`` is a filesystem contract: a directory is never inferred from a suffix.
     ``collect=False`` retains producer-side write reservations and preflight cleanup
     but excludes the file from file collection and transfer.
-    A pathname may be a template or callback; a callback returning None means
-    the file is not declared for that parameter set.  An optional declared
+    A pathname may be a template or callback returning a literal path (not a
+    template), a TaskFile with a literal path, or None to omit the declaration.
+    An optional declared
     file may be absent even after successful execution.
     """
 

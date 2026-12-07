@@ -418,7 +418,8 @@ class InputParametersRegistry(ModuleRegistry):
         for value in templates:
             declaration = value if isinstance(value, TaskFile) else TaskFile(value)
             pathname = declaration.pathname
-            if callable(pathname):
+            callback = callable(pathname)
+            if callback:
                 pathname = pathname(parameters)
             if pathname is None:
                 continue
@@ -430,14 +431,15 @@ class InputParametersRegistry(ModuleRegistry):
                 raise TypeError("File callback must return a string/path or None")
             if not path:
                 raise ValueError("TaskFile pathname must not be empty")
-            try:
-                path = formatter.format(path)
-            except _MissingTaskFileValue as exc:
-                if declaration.optional:
-                    continue
-                raise ValueError(
-                    f"Required TaskFile template {path!r} has unset field {exc}"
-                ) from exc
+            if not callback:
+                try:
+                    path = formatter.format(path)
+                except _MissingTaskFileValue as exc:
+                    if declaration.optional:
+                        continue
+                    raise ValueError(
+                        f"Required TaskFile template {path!r} has unset field {exc}"
+                    ) from exc
             resolved = path if os.path.isabs(path) else os.path.join(directory, path)
             files.append(replace(declaration, pathname=resolved))
         return tuple(files)
