@@ -4,8 +4,6 @@ from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
-from ._sections import _map_filename, _map_tau_filename, _tau_directory_default
-from ._identifiers import _FilenameString
 from ._file_manifests import TAU_DIR, resolve_file
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -47,16 +45,7 @@ class ComptonInputParametersDefinition(InputParametersDefinition):
         energy = ENERGY(defaults={"GRID": [5, 5], "NE": [30, 50], "ImE": 0.01})
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         energy.copy_member("SPLITSS", default_value=True, is_always_added=True)
-        tau = TAU.copy(
-            add=[
-                V("TAUDIR", _FilenameString(), is_optional=True, value_mapping=_map_tau_filename,
-                  default_value=_tau_directory_default,
-                  info="Existing DATASET.tau.dir directory by default."),
-                V("TAUPATH", _FilenameString(), is_optional=True, value_mapping=_map_filename,
-                  info="Parent of TAUDIR; native default is current directory."),
-                TAU["BZINT"].copy(default_value="POINTS"),
-            ],
-        )
+        tau = TAU(directory=True).copy(add=[TAU(directory=True)["BZINT"].copy(default_value="POINTS")])
         members = [
             V("SPLITSS", True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
             V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),

@@ -31,7 +31,7 @@ class PshiftInputParametersDefinition(InputParameters):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = PshiftInputParametersDefinition(
             "pshift",
-            [CONTROL("PSHIFT"), TAU, MODE, STRCONST, energy, TASK("PSHIFT"), SITES],
+            [CONTROL("PSHIFT"), TAU(), MODE, STRCONST, energy, TASK("PSHIFT"), SITES],
             validators=_validate_pshift,
             info="Calculate single-site phase shifts and resonance diagnostics (ASA, serial).",
             description="All atomic types are evaluated; no task-specific options are read. "

@@ -46,7 +46,7 @@ def plot2d_parameters(task, *, task_definition=None):
     ])
     scf = Section("SCF", [V("FULLPOT", task == "PLOT2DRHO", is_always_added=task == "PLOT2DRHO")],
         is_optional=task != "PLOT2DRHO", is_expert=task != "PLOT2DRHO")
-    schema = InputParametersDefinition(task.lower(), [CONTROL(task), TAU,
+    schema = InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
         ENERGY(emin=None, emax=None, defaults={"GRID": 0, "NE": 1, "ImE": 0.0}), t, SITES, scf],
         validators=_validate_plot2d,
         info=f"{task}: native plane-window graphics from an existing potential. ASA supports potential only. "

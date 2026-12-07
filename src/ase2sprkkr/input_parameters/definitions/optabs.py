@@ -46,7 +46,7 @@ class OPTABSInputParametersDefinition(_BaseInputParametersDefinition):
     def create_definition(cls):
         schema = cls(
             "optabs",
-            [CONTROL("OPTABS"), TAU, MODE, CPA, STRCONST,
+            [CONTROL("OPTABS"), TAU(), MODE, CPA, STRCONST,
                 ENERGY(emin=None, emax=None, defaults={"GRID": [0], "NE": [1], "ImE": 0.01}),
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("OPTABS", add=[

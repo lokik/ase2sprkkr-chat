@@ -58,7 +58,7 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = SCFInputParametersDefinition(
             "scf",
-            [CONTROL("SCF"), TASK("SCF"), TAU, energy, scf, SITES, STRCONST, CPA, MODE],
+            [CONTROL("SCF"), TASK("SCF"), TAU(), energy, scf, SITES, STRCONST, CPA, MODE],
             info="Calculate a self-consistent potential",
             validators=_validate_scf,
         )

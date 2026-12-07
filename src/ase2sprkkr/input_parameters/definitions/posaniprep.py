@@ -34,9 +34,9 @@ class POSANIPREPInputParametersDefinition(_BaseInputParametersDefinition):
     @classmethod
     def create_definition(cls):
         energy = ENERGY(defaults={"GRID": [0], "NE": [1], "ImE": 0.0})
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value="POINTS"),
+                TAU()["BZINT"].copy(default_value="POINTS"),
             ],
         )
         schema = cls(

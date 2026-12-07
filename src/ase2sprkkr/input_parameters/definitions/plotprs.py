@@ -40,7 +40,7 @@ class PLOTPRSInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "plotprs",
-            [CONTROL("PLOTPRS"), TAU, MODE, STRCONST, energy, TASK("PLOTPRS"), SITES],
+            [CONTROL("PLOTPRS"), TAU(), MODE, STRCONST, energy, TASK("PLOTPRS"), SITES],
             validators=_validate_plotprs,
             info="Plot existing radial potentials, densities and full-potential shape functions (serial).",
             description="PLOTPRS enables all three plot groups. ASA writes spherical potentials and "

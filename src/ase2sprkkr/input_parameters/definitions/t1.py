@@ -44,7 +44,7 @@ class T1InputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "t1",
-            [control, TAU, MODE, STRCONST, energy, TASK("T1"), SITES],
+            [control, TAU(), MODE, STRCONST, energy, TASK("T1"), SITES],
             validators=_validate_t1,
             info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
             description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "

@@ -45,7 +45,7 @@ class FSCATInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "fscat",
-            [CONTROL("FSCAT"), TAU, MODE, STRCONST, energy, TASK("FSCAT"), SITES],
+            [CONTROL("FSCAT"), TAU(), MODE, STRCONST, energy, TASK("FSCAT"), SITES],
             validators=_validate_fscat,
             info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
             description="All atomic types are evaluated. Initial directions are [001], [100], "

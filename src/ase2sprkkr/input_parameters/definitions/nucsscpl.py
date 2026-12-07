@@ -38,9 +38,9 @@ class NUCSSCPLInputParametersDefinition(_BaseInputParametersDefinition):
     def create_definition(cls):
         control = CONTROL("NUCSSCPL").copy(add=[V("FINNUC", False, info="Finite nucleus; forbidden by this task.")])
         control.copy_member("NONMAG", default_value=True, is_always_added=True)
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value="POINTS"),
+                TAU()["BZINT"].copy(default_value="POINTS"),
             ],
         )
         energy = ENERGY(emax=(None, "GRID=5 uses the Fermi energy", None), defaults={"GRID": 5, "NE": 30, "ImE": 0.01})

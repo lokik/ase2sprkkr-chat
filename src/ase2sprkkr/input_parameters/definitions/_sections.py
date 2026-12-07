@@ -7,7 +7,7 @@ from ...common.grammar_types import SetOf, DefKeyword, flag, energy, Integer, Ke
 from ._filenames import dataset_adsi
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
-from functools import partial
+from functools import cache, partial
 from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ._energy import energy_bound
@@ -284,9 +284,10 @@ def _nktab_value(option):
     return option._container.NKTAB()
 
 
-TAU = TauSection(
-    "TAU",
-    [
+@cache
+def TAU(directory: bool = False):
+    """Create the TAU section, optionally including its on-disk directory."""
+    members = [
         V(
             "BZINT",
             Keyword(
@@ -379,9 +380,17 @@ regular mesh.
             info="Cluster type calculation but for a molecular system. The system is specified as for CLUSTER.",
         ),
         V("KKRMODE", Keyword("STANDARD", "TB", "IMPURITY", aliases={"TB-KKR": "TB"}), is_optional=True),
-    ],
-)
-"""The definition of the TAU section of the task input file """
+    ]
+    if directory:
+        members += [
+            V("TAUDIR", _FilenameString(), is_optional=True,
+              value_mapping=_map_tau_filename, default_value=_tau_directory_default,
+              info="Stored TAU directory; native default DATASET.tau.dir."),
+            V("TAUPATH", _FilenameString(), is_optional=True,
+              value_mapping=_map_filename,
+              info="Parent of TAUDIR; native default is current directory."),
+        ]
+    return TauSection("TAU", members)
 
 
 def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, add=[], defaults={}):

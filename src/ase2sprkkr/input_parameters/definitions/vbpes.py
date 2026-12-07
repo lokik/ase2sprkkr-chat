@@ -62,7 +62,7 @@ class VbpesInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("EMAX", is_optional=True)
         schema = VbpesInputParametersDefinition(
             "vbpes",
-            [CONTROL("VBPES"), TAU, MODE, STRCONST, energy,
+            [CONTROL("VBPES"), TAU(directory=True), MODE, STRCONST, energy,
             TASK("VBPES", [
                 V("EPHOT", float, 1253.6, is_always_added=False, info="Photon energy in eV; values rounding to 1/2 select 1253.6/1486.6 eV."),
                 V("DEFEP0", float, 0.0, is_always_added=False, info="Read and printed in eV; not used to shift energies in VBPES."),

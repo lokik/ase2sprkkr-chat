@@ -35,9 +35,9 @@ class BSDOSIJInputParametersDefinition(_BaseInputParametersDefinition):
         energy = ENERGY(emax=(None, "Omitted upper bound delegates to EF", None), defaults={"GRID": 3, "NE": 300, "ImE": 0.01})
         energy.copy_member("EMAX", is_optional=True)
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value="POINTS"),
+                TAU()["BZINT"].copy(default_value="POINTS"),
             ],
         )
         task = TASK("BSDOSIJ", add=[

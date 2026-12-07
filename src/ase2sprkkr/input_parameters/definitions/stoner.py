@@ -44,7 +44,7 @@ class STONERInputParametersDefinition(InputParametersDefinition):
             energy.copy_member(name, is_optional=True)
         schema = cls(
             "stoner",
-            [CONTROL("STONER"), TAU, MODE, STRCONST, energy, TASK("STONER"), SITES],
+            [CONTROL("STONER"), TAU(directory=True), MODE, STRCONST, energy, TASK("STONER"), SITES],
             validators=_validate_stoner,
             info="Stoner parameter from the DOS and radial wave functions at EF.",
             description="No task-specific input options. Uses the VWN susceptibility kernel. "

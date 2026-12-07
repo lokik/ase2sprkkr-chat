@@ -35,7 +35,7 @@ class JALFInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "jalf",
-            [CONTROL("JALF"), TAU, MODE, STRCONST, energy, TASK("JALF"), SITES],
+            [CONTROL("JALF"), TAU(), MODE, STRCONST, energy, TASK("JALF"), SITES],
             validators=_validate_jalf,
             info="Valence current density from Dirac alpha matrices, with magnetic moment.",
             description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "

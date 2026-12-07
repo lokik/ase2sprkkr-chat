@@ -38,9 +38,9 @@ class POSANITAUInputParametersDefinition(_BaseInputParametersDefinition):
         energy = ENERGY(emax=(None, "Upper integration bound in Ry; omitted native value is EF.", None),
                         defaults={"GRID": [5], "NE": [30], "ImE": 0.01})
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value="POINTS"),
+                TAU()["BZINT"].copy(default_value="POINTS"),
             ],
         )
         schema = cls(

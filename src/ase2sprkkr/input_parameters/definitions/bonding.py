@@ -26,11 +26,11 @@ class BONDINGInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value="CLUSTER"),
-                TAU["MOL"].copy(default_value=True, is_always_added=True),
-                TAU["NSHLCLU"].copy(default_value=0, is_always_added=True),
+                TAU()["BZINT"].copy(default_value="CLUSTER"),
+                TAU()["MOL"].copy(default_value=True, is_always_added=True),
+                TAU()["NSHLCLU"].copy(default_value=0, is_always_added=True),
             ],
         )
         energy = ENERGY(emax=(1.0, "Explicit upper scan bound in Ry", None), defaults={"GRID": 3, "NE": 300, "ImE": 0.01})

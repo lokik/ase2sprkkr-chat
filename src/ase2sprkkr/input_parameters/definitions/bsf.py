@@ -333,7 +333,7 @@ def bsf_definition():
         "bsf",
         [
             CONTROL("BLOCHSF"),
-            TAU,
+            TAU(directory=True),
             _task_definition(),
             _energy_definition(),
             MODE,

@@ -32,7 +32,7 @@ class JORBInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "jorb",
-            [CONTROL("JORB"), TAU, MODE, STRCONST, energy, TASK("JORB"), SITES],
+            [CONTROL("JORB"), TAU(), MODE, STRCONST, energy, TASK("JORB"), SITES],
             validators=_validate_jorb,
             info="Valence paramagnetic current density in the full-potential formalism.",
             description="No task-specific options are read. JORB becomes E-INTEGRAL internally. "

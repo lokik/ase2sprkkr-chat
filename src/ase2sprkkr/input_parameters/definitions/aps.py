@@ -53,7 +53,7 @@ class APSInputParametersDefinition(InputParametersDefinition):
         )
         schema = cls(
             "aps",
-            [CONTROL("APS"), TAU, mode, STRCONST,
+            [CONTROL("APS"), TAU(), mode, STRCONST,
             ENERGY(emin=None, defaults={"GRID": 1, "NE": 300, "ImE": 0.0}),
             TASK("APS", [
                 V("IT", Integer(min=1), 1, is_always_added=False),

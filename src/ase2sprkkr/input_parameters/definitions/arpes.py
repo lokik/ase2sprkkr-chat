@@ -30,7 +30,7 @@ class ArpesInputParametersDefinition(InputParameters):
             "arpes",
             [
                 CONTROL("ARPES"),
-                TAU,
+                TAU(),
                 ENERGY(
                     emin=(None, "Minimum of the energy window in Ry (absolute energy)", -8.0),
                     emax=(None, "Maximum of the energy window in Ry (absolute energy)", 5.0),

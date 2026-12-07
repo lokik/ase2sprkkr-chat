@@ -48,7 +48,7 @@ class SIGMAInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "sigma",
-            [CONTROL("SIGMA"), TAU, MODE, CPA, STRCONST, energy,
+            [CONTROL("SIGMA"), TAU(), MODE, CPA, STRCONST, energy,
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("SIGMA", add=[
                     V("SIGSPROJ", SetOf(Integer(min=1, max=16), min_length=1, max_length=16), is_optional=True,

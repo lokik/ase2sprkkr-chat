@@ -46,7 +46,7 @@ class CLXPSInputParametersDefinition(InputParametersDefinition):
              for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
         schema = CLXPSInputParametersDefinition(
             "clxps",
-            [CONTROL("CLXPS"), TAU, MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
+            [CONTROL("CLXPS"), TAU(), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
             validators=_validate_clxps,
             info="Core-level XPS (ASA, fully relativistic).",
             description="TASK sets core shell, photon energy and optional angular geometries. "

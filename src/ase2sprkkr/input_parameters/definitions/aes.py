@@ -32,7 +32,7 @@ class AESInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("EMAX", is_optional=True)
         schema = AESInputParametersDefinition(
             "aes",
-            [CONTROL("AES"), TAU, MODE, STRCONST, energy,
+            [CONTROL("AES"), TAU(directory=True), MODE, STRCONST, energy,
             TASK("AES", [
                 V("IT", Integer(min=1), 1, is_always_added=False),
                 V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),

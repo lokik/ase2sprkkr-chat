@@ -39,7 +39,7 @@ class CHILANDAUInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "chilandau",
-            [CONTROL("CHILANDAU"), TAU, MODE, CPA, STRCONST, energy,
+            [CONTROL("CHILANDAU"), TAU(), MODE, CPA, STRCONST, energy,
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("CHILANDAU", add=[
                     V("CLURAD", 2.2, info="Neighbour radius in ALAT units; explicit convergence choice, not a native default."),

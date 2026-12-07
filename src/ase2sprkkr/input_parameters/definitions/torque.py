@@ -59,7 +59,7 @@ class TORQUEInputParametersDefinition(_BaseInputParametersDefinition):
             "torque",
             [
                 CONTROL("TORQUE"),
-                TAU,
+                TAU(),
                 MODE.copy(add=[mmode]),
                 STRCONST,
                 energy,
