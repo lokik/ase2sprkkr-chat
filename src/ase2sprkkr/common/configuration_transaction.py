@@ -247,6 +247,11 @@ class ConfigurationTransaction:
         self._changes.append(change)
         return change
 
+    def has_changed(self, option: "BaseConfiguration") -> bool:
+        """Whether the option has a staged change not undone by a savepoint."""
+        self._require_active()
+        return any(getattr(change, "option", None) is option for change in self._changes)
+
     def savepoint(self) -> "ConfigurationTransaction._Savepoint":
         """Return a structural savepoint in the current transaction."""
         self._require_active()
