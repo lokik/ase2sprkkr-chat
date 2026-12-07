@@ -2,9 +2,9 @@
 
 import numpy as np
 from functools import cache
-from typing import Any, List, Optional
 
 from ..task_file import TaskFile
+from ...common.configuration_definitions import switch
 from ...common.generated_configuration_definitions import GeneratedValueDefinition, Length
 from ...common.configuration_expressions import Value, First, Equal, Greater, If, Not, And, Or
 from ..expressions import RequestedTask
@@ -19,9 +19,6 @@ from ._sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 EK = "EK"
 KK = "KK"
-
-EK_TASK_ITEMS = ("NK", "KPATH", "NKDIR", "KE")
-KK_TASK_ITEMS = ("NK1", "NK2", "K1", "K2")
 
 
 bsf_mode = Value("ENERGY.BSF_MODE")
@@ -41,32 +38,23 @@ def _validate_bsf_mode(option, why):
         )
 
 
-def _validate_bsf(
-    parameters: Any, why: str
-) -> Optional[List[DataValidityError]]:
-    issues = []
-    mode = bsf_mode(parameters)
-
+def _validate_kk_geometry(parameters, why):
+    if why == "set" or bsf_mode(parameters) != KK:
+        return
     task = parameters["TASK"]
-    incompatible = KK_TASK_ITEMS if mode == EK else EK_TASK_ITEMS
-    incompatible = [name for name in incompatible if task[name].is_set()]
-    if incompatible:
-        issues.append(
-            DataValidityError(
-                f"TASK.{', TASK.'.join(incompatible)} cannot be used in BSF-{mode} mode. "
-                 "The mode is chosen by setting number of energies in ENERGY.NE."
-            )
+    if any(task[name]() is None for name in ("K1", "K2")) or any(
+        task[name].is_dangerous() for name in ("KA", "K1", "K2")
+    ):
+        return
+    origin = task["KA"]()
+    origin = np.zeros(3) if origin is None else np.asarray(origin).reshape(-1, 3)[0]
+    first = np.asarray(task["K1"]()) - origin
+    second = np.asarray(task["K2"]()) - origin
+    if not np.all(np.isfinite(first)) or not np.all(np.isfinite(second)) or np.linalg.norm(np.cross(first, second)) == 0:
+        return DataValidityError(
+            "K1 and K2 are endpoints relative to KA and must span a finite nondegenerate plane.",
+            path=("TASK", "K1"),
         )
-
-    if (why != "set" and mode == KK and all(task[name]() is not None for name in KK_TASK_ITEMS)
-            and not any(task[name].is_dangerous() for name in ("KA", "K1", "K2"))):
-        origin = task["KA"]()
-        origin = np.zeros(3) if origin is None else np.asarray(origin).reshape(-1, 3)[0]
-        first = np.asarray(task["K1"]()) - origin
-        second = np.asarray(task["K2"]()) - origin
-        if not np.all(np.isfinite(first)) or not np.all(np.isfinite(second)) or np.linalg.norm(np.cross(first, second)) == 0:
-            issues.append(DataValidityError("K1 and K2 are endpoints relative to KA and must span a finite nondegenerate plane.", path=("TASK", "K1")))
-    return issues or None
 
 
 kpaths = {
@@ -217,77 +205,85 @@ def _task_definition():
 
     out = TASK(
         "BSF",
-        add=[
-            V("NK", Integer(min=2), 300, condition=EK_MODE, info="total number of k-points"),
-            V(
-                "KPATH",
-                Keyword(kpaths),
-                condition=EK_MODE,
-                info="Predefined path in k-space",
-                description=kpaths_cli_help(),
-                is_optional=True,
-            ),
-            V(
-                "NKDIR",
-                Length(
+        add=[*switch("ENERGY.BSF_MODE", {
+            EK: [
+                V("NK", Integer(min=2), 300, info="total number of k-points"),
+                V(
+                    "KPATH",
+                    Keyword(kpaths),
+                    info="Predefined path in k-space",
+                    description=kpaths_cli_help(),
+                    is_optional=True,
+                ),
+                V(
+                    "NKDIR",
+                    Length(
+                        "KA",
+                        "KE",
+                        type=Integer(min=0, max=9),
+                        resizable=True,
+                    ),
+                    condition=custom_path,
+                    info="Number of directions treated in k-spaces",
+                ),
+                V(
                     "KA",
+                    SetOf(float, length=3),
+                    condition=Or(KK_MODE, no_kpath),
+                    is_repeated=V.Repeated.NUMBERED_IF(EK_MODE),
+                    item_default=[0.0, 0.0, 0.0],
+                    info=(
+                        "First k-vector segment in k-space in multiples of 2π/a and "
+                        "rectangular coordinates with * = 1, ...,NKDIR"
+                    ),
+                    is_optional=KK_MODE,
+                    is_required=If(EK_MODE, vectors_required, False),
+                ),
+                V(
                     "KE",
-                    type=Integer(min=0, max=9),
-                    resizable=True,
+                    SetOf(float, length=3),
+                    condition=custom_path,
+                    is_repeated="NUMBERED",
+                    item_default=[1.0, 1.0, 1.0],
+                    info=(
+                        "Last k-vector segment in k-space in multiples of 2π/a and "
+                        "rectangular coordinates with * = 1, ...,NKDIR"
+                    ),
+                    is_required=vectors_required,
                 ),
-                condition=custom_path,
-                info="Number of directions treated in k-spaces",
-            ),
-            V(
+            ],
+            KK: [
                 "KA",
-                SetOf(float, length=3),
-                condition=Or(KK_MODE, no_kpath),
-                is_repeated=V.Repeated.NUMBERED_IF(EK_MODE),
-                item_default=[0.0, 0.0, 0.0],
-                info=(
-                    "First k-vector segment in k-space in multiples of 2π/a and "
-                    "rectangular coordinates with * = 1, ...,NKDIR"
+                V(
+                    "NK1",
+                    Integer(min=2),
+                    info="number of k-points along k1",
+                    is_optional=False,
+                    is_required=True,
                 ),
-                is_optional=KK_MODE,
-                is_required=If(EK_MODE, vectors_required, False),
-            ),
-            V(
-                "KE",
-                SetOf(float, length=3),
-                condition=custom_path,
-                is_repeated="NUMBERED",
-                item_default=[1.0, 1.0, 1.0],
-                info=(
-                    "Last k-vector segment in k-space in multiples of 2π/a and "
-                    "rectangular coordinates with * = 1, ...,NKDIR"
+                V(
+                    "NK2",
+                    Integer(min=2),
+                    info="number of k-points along k2",
+                    is_optional=False,
+                    is_required=True,
                 ),
-                is_required=vectors_required,
-            ),
-            V(
-                "NK1",
-                Integer(min=2),
-                condition=KK_MODE,
-                info="number of k-points along k1",
-            ),
-            V(
-                "NK2",
-                Integer(min=2),
-                condition=KK_MODE,
-                info="number of k-points along k2",
-            ),
-            V(
-                "K1",
-                SetOf(float, length=3),
-                condition=KK_MODE,
-                info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
-            ),
-            V(
-                "K2",
-                SetOf(float, length=3),
-                condition=KK_MODE,
-                info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
-            ),
-        ],
+                V(
+                    "K1",
+                    SetOf(float, length=3),
+                    is_optional=False,
+                    is_required=True,
+                    info="First endpoint of the K-K region; native subtracts KA, then orthogonalizes the second direction.",
+                ),
+                V(
+                    "K2",
+                    SetOf(float, length=3),
+                    is_optional=False,
+                    is_required=True,
+                    info="Second endpoint of the K-K region; native subtracts KA and orthogonalizes relative to K1-KA.",
+                ),
+            ],
+        }, strict=False, allow_inactive_values=False)],
     )
     out["KPATH"].choices_for_atoms = kpaths_for_atoms
     out.result_class = BSFTaskSection
@@ -352,7 +348,7 @@ def bsf_definition():
             SITES,
         ],
         info="BSF - Bloch spectral functions in the E-K or K-K plane",
-        validators=_validate_bsf,
+        validators=_validate_kk_geometry,
     )
 
 

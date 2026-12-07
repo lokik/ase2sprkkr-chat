@@ -311,7 +311,7 @@ class TestDefinitions:
         with pytest.raises(TaskMismatchError):
             registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
 
-        message = "cannot be used in BSF-EK" if ek else "cannot be used in BSF-KK"
+        message = "outside the selected variant"
         with pytest.raises(DataValidityError, match=message):
             if ek:
                 ip.TASK["K1"].set([1., 0., 0.])
@@ -319,8 +319,10 @@ class TestDefinitions:
                 ip.TASK["KPATH"].set(1)
         mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
                  else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
-        with pytest.warns(DataValidityError, match=message):
-            definition.read_from_string(mixed)
+        with pytest.warns(DataValidityError, match=message) as issues:
+            mixed_input = definition.read_from_string(mixed)
+        assert len(issues) == 1
+        assert mixed_input.TASK["NK1" if ek else "NK"].is_set()
 
         if ek:
             path_type = ip.TASK.KPATH._definition.type
