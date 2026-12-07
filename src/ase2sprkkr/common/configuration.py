@@ -59,8 +59,11 @@ class Configuration:
             return parent._container
         return parent
 
+    def excluding_control(self):
+        return self._definition.excluding_control(self._logical_parent())
+
     def is_structurally_allowed(self):
-        return self._definition.structurally_allowed(self._logical_parent())
+        return self.excluding_control() is None
 
     def has_any_value(self, *, include_inactive=True):
         """Whether the runtime item contains a value, including inactive state by default."""

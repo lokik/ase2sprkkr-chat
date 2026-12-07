@@ -9,7 +9,6 @@ and that are results of parsing of a configuration file.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from pyparsing import ParseException
 from .configuration import Configuration as BaseConfiguration, UnknownMemberPolicy
 from .native_preset_io import reading_preset
 from .file_utils import filename_from_file
@@ -734,23 +733,25 @@ class ConfigurationContainer(BaseConfigurationContainer):
             val = self._get_attribute_member(name)
             val.set(value)
 
-    def _validate_parsed_member(self, item, parsed):
-        """Check input presence deferred until the containing configuration exists.
-
-        Return True for a missing mandatory member accepted in incomplete input.
-        Static presence checks belong to the grammar.
-        """
+    def _validate_member(self, item, parsed, why):
+        """Validate structural activity and deferred input presence; skip inactive members."""
         definition = item._definition
-        if not definition.is_stored or not definition.deferred_presence:
-            return False
-        if parsed.has_member(item.name):
-            if not item.is_structurally_allowed():
-                raise ParseException(f"Input item {item._get_path()} is outside the selected variant")
-            return False
-        if item.is_allowed() and not definition.is_optional_for(item):
-            parsed.missing_required(item._get_path())
-            return True
-        return False
+        owner = item.excluding_control()
+        if owner is not None:
+            owner.validate_inactive_member(item, parsed is not None and parsed.has_member(item.name))
+            return
+        if parsed is not None:
+            missing = (definition.is_stored and definition.deferred_presence
+                       and not parsed.has_member(item.name)
+                       and item.is_allowed() and not definition.is_optional_for(item))
+            if missing:
+                parsed.missing_required(item._get_path())
+            if definition.validate_parsed is not None:
+                definition.validate_parsed(item, parsed)
+            if missing and not definition.is_option:
+                return
+        if definition.is_option or item.is_allowed():
+            item._validate(why)
 
     def _validate(self, why: str):
         """Validate the configuration data. Raise an exception, if the validation fail.
@@ -767,12 +768,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
         parsed = ConfigurationTransaction.parsed_values(self)
         for item in self.values():
-            missing = parsed is not None and self._validate_parsed_member(item, parsed)
-            if parsed is not None and item._definition.validate_parsed is not None:
-                item._definition.validate_parsed(item, parsed)
-            if not item._definition.is_option and (missing or not item.is_allowed()):
-                continue
-            item._validate(why)
+            self._validate_member(item, parsed, why)
         self._definition.run_validators(self, why)
 
 class BaseSection(ConfigurationContainer):

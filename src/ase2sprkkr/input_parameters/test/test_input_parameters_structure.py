@@ -674,6 +674,72 @@ def test_conditional_presence_and_structure(ordered, kind):
         assert supplied.to_dict() == {"MODE": 3}
 
 
+@pytest.mark.parametrize("selector_first", (False, True))
+def test_switch_cross_section_selector(selector_first):
+    task = cd.InputSectionDefinition("PARAMS", [
+        V("BASE", int),
+        *switch("ENERGY.MODE", {
+            1: V("A", int, is_optional=False),
+            2: V("B", int, is_optional=False),
+        }),
+    ])
+    energy = cd.InputSectionDefinition("ENERGY", [
+        V("N", int), GeneratedValueDefinition("MODE", lambda section: section.N()),
+    ])
+    schema = cd.InputParametersDefinition([task, energy])
+
+    def source(params, n=1):
+        sections = [f"PARAMS BASE=0 {params}", f"ENERGY N={n}"]
+        return "\n".join(reversed(sections) if selector_first else sections)
+
+    root = schema.read_from_string(source("A=7"))
+    assert root.PARAMS.A() == 7
+    with pytest.raises(DataValidityError, match="Unknown variant"):
+        root.ENERGY.N = 9
+    assert root.ENERGY.N() == 1
+    assert schema.copy().read_from_string(source("B=8", 2)).PARAMS.B() == 8
+    with pytest.raises(pp.ParseBaseException):
+        schema.read_from_string(source("A=7 B=8"))
+
+
+def test_non_strict_unordered_switch():
+    schema = _switch_schema([V("MODE", 1), *switch("MODE", {
+        1: V("A", int, is_optional=False),
+        2: [V("B", gt.Array(int)), V("N", Length("B"))],
+    }, strict=False)], ordered=False)
+    mixed = "ENERGY MODE=1 A=7 B=3 4"
+    with pytest.warns(DataValidityError, match="outside the selected variant") as issues:
+        section = schema.read_from_string(mixed + " N=2").ENERGY
+    assert len(issues) == 2
+    assert_equal(section["B"](), [3, 4])
+    native = section.to_string()
+    assert "B=" not in native and "N=" not in native
+    with pytest.raises(DataValidityError, match="outside the selected variant"):
+        schema.read_from_string(mixed, report_invalid="raise")
+    with pytest.raises(pp.ParseBaseException, match="Missing non-optional"):
+        schema.read_from_string("ENERGY MODE=1 B=3 4")
+
+
+def test_switch_rejects_stored_inactive_values():
+    schema = _switch_schema([V("MODE", 1), *switch("MODE", {
+        1: V("A", 0), 2: V("B", 0),
+    }, strict=False, allow_inactive_values=False)], ordered=False).copy()
+    section = schema.create_object().ENERGY
+    with pytest.raises(DataValidityError, match="outside the selected variant"):
+        section["B"].set(0)
+    assert not section["B"].is_set()
+    section.A = 0
+    with pytest.raises(DataValidityError, match="outside the selected variant"):
+        section.MODE = 2
+    assert section.MODE() == 1
+    with pytest.warns(DataValidityError, match="outside the selected variant") as issues:
+        section = schema.read_from_string("ENERGY MODE=1 B=0").ENERGY
+    assert len(issues) == 1 and section["B"].is_set()
+    with pytest.raises(DataValidityError, match="outside the selected variant"):
+        section.validate("setup")
+    section.MODE = 2
+
+
 def test_switch_absent_selector():
     schema = _switch_schema([V("MODE", int, is_required=False), *if_defined(
         "MODE", V("A", int, is_optional=False), V("B", int, is_optional=False)
