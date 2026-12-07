@@ -52,12 +52,19 @@ def test_written_name_is_only_a_native_name(explicit_native_alias):
 
 @pytest.mark.parametrize("ordered", (False, True))
 def test_gather(ordered):
+    def optional(item):
+        return item._container.C() == 3
+
     schema = _switch_schema([
-        *gather(V("A", int, is_optional=True), V("B", int, is_optional=True)),
+        *gather(V("A", int, is_optional=optional), V("B", int, is_optional=optional)),
         V("C", 3),
     ], ordered=ordered)
     section = schema.read_from_string("ENERGY C=3").ENERGY
     assert compact(section.to_string()) == "ENERGY C=3"
+    section.C = 4
+    with pytest.raises(NotImplementedError):
+        section.to_string(validate=False)
+    section.C = 3
     section.A = 1
     with pytest.raises(NotImplementedError):
         section.to_string(validate=False)

@@ -743,7 +743,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         if parsed is not None:
             missing = (definition.is_stored and definition.deferred_presence
                        and not parsed.has_member(item.name)
-                       and item.is_allowed() and not definition.is_optional_for(item))
+                       and not definition.is_optional_for(item))
             if missing:
                 parsed.missing_required(item._get_path())
             if definition.validate_parsed is not None:
