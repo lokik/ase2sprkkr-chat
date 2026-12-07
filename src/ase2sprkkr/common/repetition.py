@@ -278,34 +278,17 @@ class ValidatedRepeatedItemGrammar(RepeatedItemGrammar):
     def validate(self, item, count, why):
         lower, upper = self.limits(item)
 
-        if lower is not None and count < lower:
-            if upper is None:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur at least {lower} times"
-                )
-            elif lower == upper:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur exactly {lower} times"
-                )
-            else:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur between "
-                    f"{lower} and {upper} times"                )
-
-        if upper is not None and count > upper:
+        if (lower is not None and count < lower
+                or upper is not None and count > upper):
             if lower is None:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur at most {upper} times"
-                )
+                requirement = f"at most {upper}"
+            elif upper is None:
+                requirement = f"at least {lower}"
             elif lower == upper:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur exactly {lower} times"
-                )
+                requirement = f"exactly {lower}"
             else:
-                return DataValidityError(
-                    f"Item {item._get_path()} has to occur between "
-                    f"{lower} and {upper} times"
-                )
+                requirement = f"between {lower} and {upper}"
+            return DataValidityError(f"Item {item._get_path()} has to occur {requirement} times")
 
 
 class ConstRepeatedItemGrammar(ValidatedRepeatedItemGrammar):
