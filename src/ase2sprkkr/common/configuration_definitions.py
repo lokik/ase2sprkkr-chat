@@ -148,10 +148,12 @@ class BaseDefinition:
     def write_member(self, file, container, delimiter):
         return container[self.name]._save_to_file(file, delimiter=delimiter)
 
-    def structurally_allowed(self, container):
+    def excluding_control(self, container):
+        """Return the structural control that excludes this member, if any."""
         owner = self.structural_owner
-        return owner is None or (owner.structurally_allowed(container)
-                                 and self.name in owner.member_names(container))
+        if owner is not None:
+            return owner.excluding_control(container) or (
+                owner if self.name not in owner.member_names(container) else None)
 
     @property
     def has_conditional_owner(self):
@@ -883,7 +885,7 @@ def _identity(value):
     return value
 
 
-def switch(item, values, condition=_identity, name=None):
+def switch(item, values, condition=_identity, name=None, strict=True, allow_inactive_values=True):
     """Declare one definition per identity and ordered branches referencing them.
 
     The selector transformation receives None for an absent value; return a
@@ -920,7 +922,7 @@ def switch(item, values, condition=_identity, name=None):
         owned = {child for name in branch if isinstance(definitions[name], ControlDefinition)
                  for child in definitions[name].member_names()}
         branches[key] = tuple(name for name in branch if name not in owned)
-    return (Switch(item, branches, condition, name), *definitions.values())
+    return (Switch(item, branches, condition, name, strict, allow_inactive_values), *definitions.values())
 
 
 def _if_defined_helper(value):
@@ -958,17 +960,26 @@ class _SwitchGrammar(pp.ParseExpression):
 class Switch(ControlDefinition):
     """A variant structural sequence over the containing schema's definitions.
 
+    Dotted selector paths are root-relative and supported only in unordered
+    containers, where the selector may occur after the selected members.
     Unordered members must be recognizable independently of the selected branch.
+    In unordered containers, strict=False reports inactive input members
+    as semantic validation errors rather than parse errors.
+    Set allow_inactive_values=False to also validate stored inactive values.
     """
 
-    def __init__(self, selector_name, values, condition=_identity, name=None):
+    def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
+                 allow_inactive_values=True):
         super().__init__(name or f"_SWITCH_{selector_name}")
         self.selector_name = selector_name
         self._condition = condition
         self.values = dict(values)
+        self.strict = strict
+        self.allow_inactive_values = allow_inactive_values
 
     def _selector(self, container):
-        return container[self.selector_name]
+        return (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
+                if "." in self.selector_name else container[self.selector_name])
 
     def member_names(self, container=None):
         if container is not None:
@@ -1008,6 +1019,15 @@ class Switch(ControlDefinition):
         return _SwitchGrammar(members, self.values.values(), choose, allow_incomplete).set_name(
             f"<variant of {self.selector_name}>")
 
+    def validate_inactive_member(self, item, present):
+        if not present and (self.allow_inactive_values or item.as_dict(only_changed="stored") is None):
+            return
+        path = item._get_path()
+        message = f"Input item {path} is outside the selected variant"
+        if present and self.strict:
+            raise pp.ParseException(message)
+        ValidationResult.emit(DataValidityError(message, path=tuple(path.split("."))))
+
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:
             return
@@ -1022,6 +1042,8 @@ class Switch(ControlDefinition):
         super().added_to_container(container)
         if container is None:
             return
+        if "." in self.selector_name and container.force_order:
+            raise ValueError("Cross-section switch selectors require an unordered container")
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
 
