@@ -4,7 +4,7 @@ from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition, TaskFile
-from ._file_manifests import xray_shell_label
+from ._file_manifests import TAU_DIR, xray_shell_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -21,6 +21,7 @@ class CLXPSInputParametersDefinition(InputParametersDefinition):
     _task_definition = TaskDefinition(
         "CLXPS", supports={"3d", "2d"}, experimental=True,
         executable="kkrgen", mpi=False,
+        cache_files=(TAU_DIR,),
         result_files=(TaskFile(_clxps_filename),),
     )
 
@@ -46,7 +47,7 @@ class CLXPSInputParametersDefinition(InputParametersDefinition):
              for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
         schema = CLXPSInputParametersDefinition(
             "clxps",
-            [CONTROL("CLXPS"), TAU(), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
+            [CONTROL("CLXPS"), TAU(directory=True), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
             validators=_validate_clxps,
             info="Core-level XPS (ASA, fully relativistic).",
             description="TASK sets core shell, photon energy and optional angular geometries. "

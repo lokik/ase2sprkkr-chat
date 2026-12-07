@@ -222,7 +222,7 @@ def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
     assert restored == task
     assert restored.input_files[1].pathname is _optional_task_file
     dos = parameters.task_definition
-    assert dos.output_files == ()
+    assert tuple(map(str, parameters.output_files(str(tmp_path)))) == (str(tmp_path / "Fe_DOS.dos"),)
     assert tuple(map(str, dos.result_files)) == ("{DATASET_ADSI}.dos",)
 
 

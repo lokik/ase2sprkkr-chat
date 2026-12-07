@@ -2,7 +2,8 @@
 
 from ...common.grammar_types import Integer, SetOf
 from ._energy import validate_dos_energy as _validate_dos
-from ._sections import CONTROL, TAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
+from ._file_manifests import REQUESTED_TAU_CACHE, REQUESTED_TAU_OUTPUT
+from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 
@@ -17,6 +18,8 @@ class DOSInputParametersDefinition(_BaseInputParametersDefinition):
         supports={"3d", "2d", "embedded"},
         mpi=True,
         output_reader="DOS",
+        cache_files=(REQUESTED_TAU_CACHE,),
+        output_files=(REQUESTED_TAU_OUTPUT,),
         result_files=(TaskFile("{DATASET_ADSI}.dos", type="DOS", result_name="DOS"),),
     )
 
@@ -30,8 +33,8 @@ class DOSInputParametersDefinition(_BaseInputParametersDefinition):
         schema = cls(
             "dos",
             [
-                CONTROL("DOS"),
-                TAU(),
+                CONTROL("DOS").copy(add=[RDTAU, WRTAU]),
+                TAU(directory=True),
                 energy,
                 MODE,
                 CPA,

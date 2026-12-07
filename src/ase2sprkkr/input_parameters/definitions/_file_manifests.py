@@ -59,6 +59,20 @@ def tau_filename(parameters):
 TAU_DIR = TaskFile(tau_filename, kind="directory")
 
 
+def requested_tau_cache(parameters):
+    if parameters.CONTROL.RDTAU():
+        return tau_filename(parameters)
+
+
+def requested_tau_output(parameters):
+    if parameters.CONTROL.WRTAU() and not _optional_value(parameters.CONTROL, "RDTAU"):
+        return tau_filename(parameters)
+
+
+REQUESTED_TAU_CACHE = TaskFile(requested_tau_cache, kind="directory")
+REQUESTED_TAU_OUTPUT = TaskFile(requested_tau_output, kind="directory", optional=True)
+
+
 def xray_rate_filename(parameters):
     dataset = dataset_adsi(parameters)
     shell = xray_shell_label(parameters.TASK.CL())
