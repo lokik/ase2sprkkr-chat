@@ -190,6 +190,7 @@ class ValueDefinition(RealItemDefinition):
         delimiter_grammar=None,
         indent=None,
         value_mapping=None,
+        item_default=None,
     ):
         """
         Definition of a configuration value.
@@ -316,6 +317,9 @@ class ValueDefinition(RealItemDefinition):
         delimiter
            If not None, use the specified name_value_delimiter instead of common one
 
+        item_default
+           Fill value for each newly created element (literal or callback taking Option).
+
         value_mapping
            The set value is transformed by given callback before validation and/or writing
         """
@@ -364,6 +368,7 @@ class ValueDefinition(RealItemDefinition):
             default_value = self.type.default_value
 
         self._default_value = default_value
+        self.item_default = item_default
 
         assert isinstance(self.type, GrammarType), (
             "grammar_type (sprkkr.common.grammar_types.GrammarType descendat) required as a value type"

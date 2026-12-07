@@ -322,7 +322,19 @@ class Option(BaseOption):
         try:
             with conversion_diagnostics(self):
                 if repeated:
+                    values = () if current is None else DangerousValue.unwrap(current)
+                    keys = tuple(repeated.type.assignment_keys(values, key))
+                    if not keys:
+                        return True
                     converted = definition.prepare_single_value(self, value, validation)
+                    if len(keys) == 1 and isinstance(keys[0], (int, np.integer)) and keys[0] >= len(values):
+                        from .generated_configuration_definitions import Length
+                        size = int(keys[0]) + 1
+                        if issue := definition.repeated_count.validate(self, size, "grow"):
+                            raise issue
+                        with transaction.savepoint():
+                            Length.grow_related(self, transaction, size)
+                            return self._resize(transaction, size, current, append=(converted,))
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
                         raise DataValidityError("Set the whole option to replace a dangerous value")
@@ -342,7 +354,9 @@ class Option(BaseOption):
                     target = copy.deepcopy(current)
                 if repeated:
                     grammar.check_array_assignment(target, converted)
-                    updates = tuple((index, converted) for index in repeated.type.assignment_keys(target, key))
+                    if rebuild and not isinstance(keys[0], (int, np.integer)):
+                        keys = tuple(repeated.type.assignment_keys(target, keys[0]))
+                    updates = tuple((index, converted) for index in keys)
                 else:
                     updates = converted
                 with transaction.savepoint():
@@ -358,34 +372,33 @@ class Option(BaseOption):
         except DataValidityError as issue:
             validation.record_error(issue)
 
-    def _resize(self, transaction, length, default):
-        """Resize an array without converting its existing occurrences again."""
+    def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False):
+        """Resize a dense value using prepared appended occurrences, if supplied."""
         d = self._definition
-        repeated = d.is_repeated.is_array
-        current = self._value_or_default()
         validation = transaction.validation
-        if not repeated and isinstance(current, DangerousValue):
-            validation.discard(DataValidityError(f"Cannot resize dangerous value {self._get_path()}"))
-            return False
-        items = DangerousValue.unwrap(current)
-        items = [] if items is None else list(items[:length])
-        try:
-            with conversion_diagnostics(self):
-                extra = range(length - len(items))
-                if repeated:
-                    items.extend(d.prepare_single_value(self, default, validation) for _ in extra)
-                else:
-                    items.extend(d.type.prepare_item(default) for _ in extra)
-                value = d.assemble(items)
-                if not repeated:
-                    value = d.prepare_single_value(self, value, validation, parsed=True)
-        except DataValidityError as issue:
-            validation.discard(issue)
-        except _DiscardInvalidValue:
-            pass
-        else:
-            return self._stage_value(transaction, value)
-        return False
+        current = self._value_or_default() if current is self._NO_KEY else current
+        with conversion_diagnostics(self):
+            if d.is_repeated.is_dict or not d.is_repeated and isinstance(current, DangerousValue):
+                raise DataValidityError("Set the whole option to replace a non-array or dangerous whole value")
+            current = () if current is None else DangerousValue.unwrap(current)
+            count = len(current)
+            if count == size or grow_only and count > size:
+                return True
+            if size > count and (issue := d.repeated_count.validate(self, size, "grow")):
+                raise issue
+            items = list(current[:size])
+            default = d.item_default
+            for _ in range(size - len(items) - len(append)):
+                value = copy.deepcopy(default(self) if callable(default) else default)
+                if value is None:
+                    raise DataValidityError(f"Cannot resize {self._get_path()}: missing items have no item_default")
+                items.append(d.prepare_single_value(self, value, validation) if d.is_repeated
+                             else d.type.prepare_item(value))
+            items.extend(append)
+            value = d.assemble(items)
+            if not d.is_repeated:
+                value = d.prepare_single_value(self, value, validation, parsed=True)
+        return self._stage_value(transaction, value)
 
     def add_hook(self, hook):
         self._hook = hook

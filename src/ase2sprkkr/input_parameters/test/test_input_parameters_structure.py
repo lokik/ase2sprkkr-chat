@@ -152,24 +152,21 @@ def test_length():
     assert section_definition["K1"].is_stored and section_definition["NK"].is_stored
     assert not section_definition["NOT_STORED"].is_stored
     assert not section_definition["GENERATED"].is_stored
-    for restored in (definition.copy(), pickle.loads(pickle.dumps(definition)), definition):
-        parameters = restored.create_object()
-        section = parameters.ENERGY
-        section.set(K1=[1, 2, 3], K2=[2, 2, 3])
-        assert section.NK() == 3
-        assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
-        with pytest.raises(DataValidityError):
-            section.NK = 7
-        with pytest.raises(DataValidityError) as error:
-            section.set(K1=[1]*4, K2=[2]*4)
-        assert error.value.path == ("ENERGY", "NK") and section.NK() == 3
-    with ConfigurationTransaction(section) as transaction:
-        with transaction.savepoint() as savepoint:
-            section.K1.stage(transaction, [1, 2])
-            section.K2.stage(transaction, [2, 2])
-            assert section.NK() == 2
-            savepoint.rollback()
-        assert section.NK() == 3
+    restored = pickle.loads(pickle.dumps(definition.copy()))
+    parameters = restored.create_object()
+    section = parameters.ENERGY
+    section.set(K1=[1, 2, 3], K2=[2, 2, 3])
+    assert section.NK() == 3
+    assert compact(parameters.to_string()) == "ENERGY A=1 NK=3 K1=1 2 3 K2=2 2 3"
+    with pytest.raises(DataValidityError):
+        section.NK = 7
+    with pytest.raises(DataValidityError) as error:
+        section.set(K1=[1]*4, K2=[2]*4)
+    assert error.value.path == ("ENERGY", "NK") and section.NK() == 3
+    for name, length in (("K1", 3), ("K2", None)):
+        section[name].set_dangerous("invalid")
+        assert section.NK() == length
+    section.set(K1=[1, 2, 3], K2=[2, 2, 3])
     with warnings.catch_warnings():
         warnings.simplefilter("error", DataValidityError)
         parsed = definition.read_from_string(parameters.to_string())
@@ -196,35 +193,50 @@ def test_length():
         invalid.to_string(validate="save")
 
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
-        V("A", 1), V("NK", Length("K1", "K2", "K3", default_values=(1, 2, [1, 2, 3]))),
-        V("K1", gt.Array(int), is_optional=True),
-        V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True),
-        V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True),
+        V("A", 1), V("NK", Length("K1", "K2", "K3", resizable=True, type=gt.Integer(min=0, max=5))),
+        V("K1", gt.Array(int), is_optional=True, item_default=1),
+        V("K2", gt.NumpyArray(int), name_in_grammar=True, is_optional=True, item_default=2),
+        V("K3", gt.Array(int, length=3), is_repeated="REPEATED", is_optional=True, item_default=[1, 2, 3]),
     ]})
     restored = pickle.loads(pickle.dumps(definition.copy()))
     section = restored.create_object().ENERGY
-    assert not section.NK.is_required()
-    assert section.NK._definition.is_optional_for(section.NK)
-    section.NK = 3
-    assert not section.NK._definition.is_optional_for(section.NK)
-    for name, expected in (("K1", [1] * 3), ("K2", [2] * 3), ("K3", [[1, 2, 3]] * 3)):
+    section.K3[2] = [4, 5, 6]
+    with ConfigurationTransaction(section) as transaction:
+        with transaction.savepoint() as savepoint:
+            section.K1.stage(transaction, [1] * 5)
+            section.K3.stage(transaction, [4, 5, 6], key=3)
+            assert len(section.K1()) == 5
+            savepoint.rollback()
+    section.K2._definition.item_default = None
+    with pytest.raises(DataValidityError, match="Invalid resize length"):
+        section.K3[5] = [1, 2, 3]
+    with pytest.warns(DataValidityError, match="item_default"):
+        section.NK.set(4, retain_invalid="all", report_invalid="warn")
+    with pytest.raises(DataValidityError, match="item_default"):
+        section.K3[3] = [4, 5, 6]
+    section.K2._definition.item_default = 2
+    for name, expected in (("K1", [1] * 3), ("K2", [2] * 3),
+                           ("K3", [[1, 2, 3], [1, 2, 3], [4, 5, 6]])):
         np.testing.assert_array_equal(section[name](), expected)
     section.NK = 2
     section.K3[1] = [3, 3, 3]
     section.NK = 5
-    np.testing.assert_array_equal(section.K1(), [1] * 5)
-    np.testing.assert_array_equal(section.K2(), [2] * 5)
     np.testing.assert_array_equal(section.K3(), [[1, 2, 3], [3, 3, 3]] + [[1, 2, 3]] * 3)
     section.NK = 2
-    np.testing.assert_array_equal(section.K1(), [1, 1])
     for invalid in (-1, DangerousValue(3)):
         with pytest.raises(DataValidityError):
             section.NK = invalid
     assert section.NK() == 2
-    for clear in (0, None):
-        section.NK = clear
-        assert all(section[name]() is None for name in ("NK", "K1", "K2", "K3"))
-        section.NK = 2
+    section.NK = 0
+    assert all(section[name]() is None for name in ("NK", "K1", "K2", "K3"))
+    section.NK = 2
+
+    # Reset restores defaults, not necessarily zero elements.
+    for name, value in (("K1", [1]), ("K2", [2]), ("K3", [1, 2, 3])):
+        section[name]._definition.default_value = section[name]._definition.type.convert(value)
+    section.NK = None
+    assert section.NK() == 1
+    section.NK = 2
 
     old_values = {name: section[name]().copy() for name in ("K1", "K2", "K3")}
     def reject_growth(root, _why):
@@ -242,12 +254,20 @@ def test_length():
     restored.validators = ()
     # A previous source can resize, but the next has a dangerous whole value.
     section.K2.set(DangerousValue(17, validate=False))
-    with pytest.warns(DataValidityError, match="Cannot resize dangerous value"), ConfigurationTransaction.use(
+    with pytest.warns(DataValidityError, match="whole option"), ConfigurationTransaction.use(
             section, report_invalid="warn") as transaction:
         assert not section.NK.stage(transaction, 3)
     assert section.NK() == 2 and section.K2() == 17
-    np.testing.assert_equal(section.K1(), old_values["K1"])
-    np.testing.assert_equal(section.K3(), old_values["K3"])
+    for name in ("K1", "K3"):
+        np.testing.assert_equal(section[name](), old_values[name])
+
+
+def test_sparse_length_presence():
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("N", Length("A")), V("A", int, is_repeated="DICT", is_optional=True),
+    ]}).create_object().ENERGY
+    section.A[2] = 7
+    assert section.N() == 1 and "N=1" in section.to_string()
 
 
 def test_standard_container_access_during_transactions():

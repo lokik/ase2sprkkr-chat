@@ -233,7 +233,7 @@ def _task_definition():
                     "KA",
                     "KE",
                     type=Integer(min=0, max=9),
-                    default_values=[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
+                    resizable=True,
                 ),
                 condition=custom_path,
                 info="Number of directions treated in k-spaces",
@@ -243,6 +243,7 @@ def _task_definition():
                 SetOf(float, length=3),
                 condition=Or(KK_MODE, no_kpath),
                 is_repeated=V.Repeated.NUMBERED_IF(EK_MODE),
+                item_default=[0.0, 0.0, 0.0],
                 info=(
                     "First k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"
@@ -255,6 +256,7 @@ def _task_definition():
                 SetOf(float, length=3),
                 condition=custom_path,
                 is_repeated="NUMBERED",
+                item_default=[1.0, 1.0, 1.0],
                 info=(
                     "Last k-vector segment in k-space in multiples of 2π/a and "
                     "rectangular coordinates with * = 1, ...,NKDIR"

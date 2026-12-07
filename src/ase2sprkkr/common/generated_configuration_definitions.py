@@ -20,7 +20,7 @@ _NO_KEY = object()
 
 
 def _length_is_optional(option: Option) -> bool:
-    return all(option._container[name]() is None for name in option._definition._length_of)
+    return all(source(all_values=True) is None for source in option._definition.sources(option._container))
 
 
 def _validate_length(option: Option, why: str) -> List[DataValidityError]:
@@ -123,77 +123,74 @@ class Length(InheritingValueModifier):
     def _resolve_is_optional(self, is_optional):
         return _length_is_optional if is_optional is None else is_optional
 
-    _NO_DEFAULT = object()
-
     validators = (_validate_length,)
 
-    def __init__(self, *of, default_values=_NO_DEFAULT, type=None):
-        """Use an integer grammar type to constrain the generated count."""
-        self.type = Integer(min=0) if type is None else type
-        self._length_of = of
-        self._has_default_values = default_values is not self._NO_DEFAULT
-        if self._has_default_values:
-            if not isinstance(default_values, (list, tuple)) or (len(of) == 1 and len(default_values) != 1):
-                default_values = (default_values,) * len(of)
-            else:
-                assert len(default_values) == len(of)
-        self._default_values = default_values if self._has_default_values else None
+    def __init__(self, *of, type=None, resizable=False):
+        """A resizable length coordinates source arrays using their item_defaults.
 
-    def modify_definition(self, what):
-        what._length_of = self._length_of
-        what._length_has_default_values = self._has_default_values
-        what._length_defaults = self._default_values
-        return super().modify_definition(what)
-
-    def copy(self, **kwargs: Any) -> "Length":
-        """Copy this modifier while preserving length metadata overrides."""
-        out = super().copy(**kwargs)
-        out._length_of = self._length_of
-        out._length_has_default_values = self._length_has_default_values
-        out._length_defaults = self._length_defaults
-        return out
-
-    def stage_generated(
-        self,
-        option: Option,
-        transaction: ConfigurationTransaction,
-        value: Any,
-        key: Any = _NO_KEY,
-    ) -> None:
-        """Resize source arrays to ``value`` within ``transaction``.
-
-        ``key`` is accepted for the generated-value protocol but length
-        assignment always applies to whole values.
+        Assigning zero or None resets all sources to their declared defaults.
         """
-        if not self._length_has_default_values:
-            raise DataValidityError(
-                f"{self.get_path()} is the length of {' and '.join(self._length_of)}: so it is generated automatically "
-                "and can not be set."
-            )
-        # Zero and None clear the sources. An invalid resize request is
-        # never applied, even under a policy retaining invalid stored values.
-        if isinstance(value, DangerousValue):
-            transaction.validation.record_error(DataValidityError("A generated length cannot be dangerous"))
-        if value is not None and value != 0:
-            try:
-                value = self.convert_and_validate(option, value)
-            except DataValidityError as issue:
-                transaction.validation.record_error(issue)
+        self.type = Integer(min=0) if type is None else type
+        self.of = of
+        self.resizable = resizable
 
-        with transaction.savepoint():
-            for i, d in zip(self._length_of, self._length_defaults):
-                source = option._container[i]
-                changed = source._resize(transaction, value, d) if value else source.stage(transaction, None)
-                if not changed:
-                    raise _DiscardInvalidValue
+    @property
+    def _length(self):
+        return next(modifier for modifier in self._modifiers if isinstance(modifier, Length))
+
+    def sources(self, container):
+        return (container[name] for name in self._length.of)
 
     def _source_lengths(self, container):
-        for name in self._length_of:
-            source = container[name]
+        for source in self.sources(container):
             value = source(unpack=False, all_values=True)
             if source._definition.is_repeated or not isinstance(value, DangerousValue):
                 value = DangerousValue.unwrap(value)
-                yield name, None if value is None else len(value)
+                yield source.name, None if value is None else len(value)
+
+    @staticmethod
+    def grow_related(source, transaction, size):
+        """Grow applicable peers in declaration order, before the edited source."""
+        for option in source._container or ():
+            definition = option._definition
+            if (isinstance(definition, Length) and (length := definition._length).resizable
+                    and source.name in length.of and option.is_allowed()):
+                definition._resize_sources(option, transaction, size, exclude=source)
+
+    def stage_generated(self, option, transaction, value, key=_NO_KEY):
+        """Resize all sources atomically for an explicit length assignment."""
+        length = self._length
+        if not length.resizable:
+            raise DataValidityError(
+                f"{self.get_path()} is the length of {' and '.join(length.of)}: so it is generated automatically "
+                "and can not be set."
+            )
+        try:
+            if isinstance(value, DangerousValue):
+                raise DataValidityError("A generated length cannot be dangerous")
+            value = (0 if value is None or np.isscalar(value) and value == 0
+                     else self.convert_value(option, value))
+            with transaction.savepoint():
+                self._resize_sources(option, transaction, value)
+        except DataValidityError as issue:
+            transaction.validation.record_error(issue)
+
+    def _resize_sources(self, option, transaction, size, *, exclude=None):
+        """Apply a canonical size, checking allocation bounds before resizing."""
+        maximum = getattr(self.type, "max", None)
+        if (not isinstance(size, (int, np.integer)) or size < 0
+                or size and maximum is not None and size > maximum):
+            raise DataValidityError(f"Invalid resize length {size!r} for {option._get_path()}",
+                                    path=tuple(option._get_path().split(".")))
+
+        size = int(size)
+        for source in self.sources(option._container):
+            if source is exclude:
+                continue
+            if size:
+                source._resize(transaction, size, grow_only=exclude is not None)
+            elif not source.stage(transaction, None):
+                raise _DiscardInvalidValue
 
     def getter(self, container: Any, key: Any = None) -> Optional[int]:
         """Return the first source length that can be determined."""

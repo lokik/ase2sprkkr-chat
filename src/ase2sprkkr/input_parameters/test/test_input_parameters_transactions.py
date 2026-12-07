@@ -27,9 +27,9 @@ def test_transaction_converts_each_value_once():
         defaults.append(None)
         return [0, [len(defaults), 2]]
     definition = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
-        V("COUNT", Length("VALUE", "OTHER", default_values=([0, 0], 0)), is_optional=True, is_required=False),
-        V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED"),
-        V("OTHER", gt.SetOf(item_type)),
+        V("COUNT", Length("VALUE", "OTHER", resizable=True), is_optional=True, is_required=False),
+        V("VALUE", gt.SetOf(item_type, length=2), is_repeated="NUMBERED", item_default=[0, 0]),
+        V("OTHER", gt.SetOf(item_type), item_default=0),
         V("SCALAR", item_type),
         V("PAIR", gt.Sequence(item_type, item_type, names=("first", "second"))),
         V("NESTED", gt.Sequence(item_type, gt.SetOf(item_type)), default_value=default, is_optional=True),

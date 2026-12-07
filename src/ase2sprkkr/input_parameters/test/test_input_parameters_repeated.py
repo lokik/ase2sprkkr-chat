@@ -103,6 +103,10 @@ def test_repeated_collection_contract(mode, storage):
         assert_equal(option(), [6, 2])
         original = option()
     option[:] = 8
+    for key in (slice(0), [], np.array([], dtype=int), [False, False]):
+        option[key] = "invalid"
+    with pytest.raises(IndexError):
+        option[[2]] = 8
     assert option() is original
     assert_equal(option(), [8, 8])
     with ConfigurationTransaction(option) as transaction, transaction.savepoint() as savepoint:
@@ -154,6 +158,30 @@ def test_array_storage_boundaries():
     with pytest.raises(DataValidityError, match="whole option"):
         option[0] = [1, 2]
     assert option.is_dangerous() and option() == "invalid"
+
+
+def test_repeated_index_growth():
+    fills = iter((5, 6))
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("A", gt.Integer(after_convert=lambda _, value: value + 1),
+          is_repeated="LIST", default_value=1, item_default=lambda option: next(fills)),
+        V("B", int, is_repeated="NUMBERED", repeated_count=(2, 3)),
+    ]}).create_object().ENERGY
+    section.A[3] = 8
+    assert section.A() == [2, 6, 7, 9]
+
+    section.B[0,] = 1
+    with pytest.raises(DataValidityError, match="item_default"):
+        section.B[2] = 4
+    np.testing.assert_array_equal(section.B(), [1])
+    section.B[1] = DangerousValue("invalid")
+    section.B[2] = 3
+    assert section.B() == [1, "invalid", 3]
+    section.B[-2] = 2
+    np.testing.assert_array_equal(section.B(), [1, 2, 3])
+    with pytest.raises(DataValidityError, match="between 2 and 3"):
+        section.B[1000000] = 4
+    np.testing.assert_array_equal(section.B(), [1, 2, 3])
 
 
 def test_numbered_if():
