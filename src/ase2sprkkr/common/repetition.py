@@ -226,7 +226,7 @@ class RepeatedItemGrammar:
         if isinstance(count, (int, tuple)):
             return ConstRepeatedItemGrammar(count)
         if isinstance(count, RepeatedItemGrammar):
-            return count
+            return count.copy()
         return VariableRepeatedItemGrammar(count)
 
     def apply_hooks(self, container):

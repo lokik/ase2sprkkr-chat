@@ -764,22 +764,18 @@ class ValueDefinition(RealItemDefinition):
 
     def _create_grammar(
         self, allow_dangerous=False, name_in_grammar=None,
-        name_value_delimiter=None, original=False, *, allow_incomplete=False
+        name_value_delimiter=None, *, allow_incomplete=False
     ):
         """Return a grammar for the name-value pair"""
-        if self.output_definition is not self and not original:
-            g = self.output_definition._grammar
-            return g and g(allow_dangerous, allow_incomplete=allow_incomplete)
-
-        name_in_grammar = name_in_grammar if name_in_grammar is not None else self.name_in_grammar
-        if (name_value_delimiter is None and name_in_grammar) or name_value_delimiter is True:
-            name_value_delimiter = self.delimiter
-
-        # In unordered syntax, an unnamed independent item is identified by
-        # its value grammar. A generic fallback would also match other items.
-        if (not original and not name_in_grammar and self.type.is_independent_on_the_predecessor
+        # Only a standalone unnamed item in unordered syntax must identify
+        # itself by its value grammar. A group has already matched its names.
+        if (name_in_grammar is None and not self.name_in_grammar
+                and self.type.is_independent_on_the_predecessor
                 and self.container is not None and not self.container.force_order):
             allow_dangerous = False
+        name_in_grammar = self.name_in_grammar if name_in_grammar is None else name_in_grammar
+        if name_value_delimiter is True or (name_value_delimiter is None and name_in_grammar):
+            name_value_delimiter = self.delimiter
         body = self._grammar_of_value(name_value_delimiter, allow_dangerous)
 
         if name_in_grammar:
@@ -806,8 +802,8 @@ class ValueDefinition(RealItemDefinition):
         value = self.default_value
         return self.type.convert(value(option)) if callable(value) else value
 
-    def _save_to_file(self, file, option, always=False, name_in_grammar=None, delimiter=""):
-        value, write = option._written_value(always)
+    def _save_to_file(self, file, option, name_in_grammar=None, delimiter=""):
+        value, write = option._written_value()
         if write:
             return self.write(file, option, value, name_in_grammar, delimiter=delimiter)
         else:
@@ -926,6 +922,8 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
+        if "type" not in kwargs:
+            out["type"] = self.type.copy()
         if "default_value" in out and not kwargs.keys() & {"type", "default_value", "fixed_value", "expert"}:
             value = out["default_value"]
             if not callable(value):

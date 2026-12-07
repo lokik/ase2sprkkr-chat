@@ -1,5 +1,5 @@
 from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator
-from .grammar import as_delimiter, delimitedList
+from .grammar import as_delimiter, delimitedList, OrderedGrammar, OrderedMember
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
 from .configuration_containers import Section
@@ -77,6 +77,7 @@ class ContainerDefinition(RealItemDefinition):
         write_condition=None,
         warning_condition=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
+        condition=None,
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -113,11 +114,11 @@ class ContainerDefinition(RealItemDefinition):
             write_condition=write_condition,
             warning_condition=warning_condition,
             validators=validators,
+            condition=condition,
         )
 
         if not isinstance(members, dict):
             members = self._dict_from_named_values(members)
-
         if self.value_name_format:
             for i in members.values():
                 i.value_name_format = self.value_name_format
@@ -269,6 +270,15 @@ class ContainerDefinition(RealItemDefinition):
     def members(self):
         return self._members.values()
 
+    def structural_members(self):
+        return (member for member in self._members.values() if member.structural_owner is None)
+
+    def _native_members(self, container=None):
+        for member in self.structural_members():
+            yield from member.native_members(container)
+        if container is not None:
+            yield from (member._definition for member in container if member.name not in self._members)
+
     def names(self):
         return self._members.keys()
 
@@ -318,11 +328,8 @@ class ContainerDefinition(RealItemDefinition):
         added = self._dict_from_named_values(add)
         # Replacements are already supplied by the caller. Copy only members
         # that survive, retaining the original order of replaced members.
-        members = {
-            name: added[name] if name in added else member.copy()
-            for name, member in members.items()
-        }
-        members.update(added)
+        members = {name: member if name in added else member.copy()
+                   for name, member in (members | added).items()}
         for i, v in defaults.items():
             members[i].default_value = members[i].type.convert(v)
 
@@ -339,7 +346,7 @@ class ContainerDefinition(RealItemDefinition):
           The newly created member
         """
         out = self._members[name].copy(**kwargs)
-        self._members[name] = out
+        self[name] = out
         return out
 
     def _grammar_of_values(
@@ -352,94 +359,86 @@ class ContainerDefinition(RealItemDefinition):
         delimiter = delimiter or deepcopy(self.delimiter)
         repeated_limits = {}
 
-        def repeated_grammars():
-            """If the item can be repeated, do it here - we don't know, whether there is a fixed order in any way
-            (e.g. the item is followed by the items without name in grammar)
-            """
-            for i in self._members.values():
-                g = i._grammar and i._grammar(
-                    allow_dangerous, allow_incomplete=allow_incomplete
-                )
-                if not g:
-                    continue
-                if i.is_repeated and i.repeated_with_name:
-                    g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
-                    if not self.force_order:
-                        upper_bound = i.repeated_count.parsed_upper_bound()
-                        if upper_bound is not None:
-                            repeated_limits[i.name] = upper_bound
-                yield i, g
+        def member_grammar(i):
+            g = i._grammar and i._grammar(
+                allow_dangerous, allow_incomplete=allow_incomplete
+            )
+            if not g:
+                return None
+            if i.is_repeated and i.repeated_with_name:
+                g = i.repeated_count.grammar(g, deepcopy(i.repeated_delimiter) if i.repeated_delimiter is not None else delimiter)
+                if not self.force_order:
+                    upper_bound = i.repeated_count.parsed_upper_bound()
+                    if upper_bound is not None:
+                        repeated_limits[i.name] = upper_bound
+            return g
 
         def grammars():
-            """This function iterates over the items of the container, joining all the without name_in_grammar with the previous ones."""
-            it = iter(repeated_grammars())
-            head_item, grammar_chain = next(it)
+            """Join dependent members to their preceding unordered grammar.
 
-            for item, grammar in it:
-                if item.is_independent_on_the_predecessor:
-                    yield head_item, grammar_chain
-                    head_item, grammar_chain = item, grammar
+            Switch members in unordered grammars must be independent.
+            """
+            chain = None
+            for item in self._native_members():
+                grammar = member_grammar(item)
+                if grammar is None:
+                    continue
+                if chain is None or item.is_independent_on_the_predecessor:
+                    if chain is not None:
+                        yield chain
+                    chain = grammar
                 else:
                     add = delimiter + grammar
-                    if item.condition and self.force_order:
-                        add = item.condition.prepare_grammar(item, add)
-                    # Conditional optionality is checked on the runtime tree.
                     if allow_incomplete or item.is_optional:
                         add = pp.Optional(add)
-                    grammar_chain = grammar_chain + add
-            yield head_item, grammar_chain
+                    chain = chain + add
+            if chain is not None:
+                yield chain
 
         if self.force_order:
-            init = pp.Empty().set_name("<INIT>")
-
-            def set_loc(_s, loc, toks):
-                init.location = loc
-
-            init.set_parse_action(set_loc)
-
-            first = pp.Empty().add_condition(lambda _s, loc, toks: loc == init.location).set_name("<FIRST>")
+            first = pp.Empty()
+            after = delimiter
+            parts = []
             if custom_value:
                 cvs = pp.ZeroOrMore(custom_value + delimiter).set_name("<custom...>")
                 after = delimiter + cvs
-            else:
-                after = pp.Forward() << delimiter
-            after.add_condition(lambda _s, loc, toks: loc != init.location)
-            inter_cvs = (first | after).set_name("<?DELIM>")
-            inter = first | delimiter.copy().add_condition(lambda _s, loc, toks: loc != init.location)
+                if not self._first_section_has_to_be_first():
+                    parts.append(OrderedMember(cvs, cvs))
 
-            def sequence():
-                for head, g in repeated_grammars():
-                    if head.is_independent_on_the_predecessor:
-                        delim = inter_cvs
-                    else:
-                        delim = inter
-                    g = delim + g
-                    if head.condition:
-                        g = head.condition.prepare_grammar(head, g)
-                    # A callback cannot be resolved during grammar construction.
-                    if allow_incomplete or head.is_optional:
-                        g = pp.Optional(g)
-                    yield g
+            def occurrence(head):
+                grammar = member_grammar(head)
+                if grammar is None:
+                    return None
+                following = after if head.is_independent_on_the_predecessor else delimiter
+                initial = first + grammar
+                following = following + grammar
+                # Positional conditions require structural variants. Other
+                # conditions and callable optionality are checked after staging.
+                if allow_incomplete or head.is_optional or head.condition is not None:
+                    initial, following = pp.Optional(initial), pp.Optional(following)
+                return OrderedMember(initial, following)
 
-            values = pp.And([i for i in sequence()])
+            parts.extend(grammar for member in self.structural_members()
+                         if (grammar := member.ordered_grammar(occurrence, allow_incomplete)) is not None)
+            values = OrderedGrammar(parts)
 
             if custom_value:
-                if not self._first_section_has_to_be_first():
-                    values = cvs + values
                 values += pp.ZeroOrMore(delimiter + custom_value)
-            values = init + values
 
         else:
             it = grammars()
             # store the first fixed "chain of sections"
-            first = self._first_section_has_to_be_first() and next(it)[1]
-            # the rest has any order
-            values = pp.MatchFirst([i for head, i in it])
+            first = next(it, None) if self._first_section_has_to_be_first() else None
+            alternatives = list(it)
             if custom_value:
-                values |= custom_value
-            values = delimitedList(values, delimiter)
-            if first:
-                values = first + pp.Optional(delimiter + values)
+                alternatives.append(custom_value)
+            if alternatives:
+                values = delimitedList(pp.MatchFirst(alternatives), delimiter)
+                if first is not None:
+                    values = first + pp.Optional(delimiter + values)
+            else:
+                # The container owns its parse action, even with one child.
+                values = pp.And([first]) if first is not None else pp.Empty()
 
         def parse_values(_s, _loc, tokens):
             parsed = dict_from_parsed(tokens.asList(), allow_incomplete=allow_incomplete)
@@ -459,9 +458,8 @@ class ContainerDefinition(RealItemDefinition):
                     if (
                         member.is_stored
                         and not member.is_optional
-                        and member.condition is None
-                        and member.name not in parsed
-                        and member.name not in parsed.checks
+                        and not member.deferred_presence
+                        and not parsed.has_member(member.name)
                     ):
                         parsed.missing_required(member.get_path())
             return parsed
@@ -471,7 +469,6 @@ class ContainerDefinition(RealItemDefinition):
             values = values + pp.Optional(delimiter)
         if self.is_repeated and not self.repeated_with_name:
             values = self.repeated_count.grammar(values, deepcopy(self.repeated_delimiter))
-            #values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
             values = pp.Group(values, aslist=True).set_name(f"<{self.name}[]>")
         return values
 
@@ -531,7 +528,7 @@ class ContainerDefinition(RealItemDefinition):
 
     def _first_section_has_to_be_first(self):
         """Has/ve the first child(s) in an unordered sequence fixed position?"""
-        return not dict_first_item(self._members).is_independent_on_the_predecessor
+        return bool(self._members) and not dict_first_item(self._members).is_independent_on_the_predecessor
 
     def parse_file(self, file, return_value_only=True, allow_dangerous=False,
                    allow_incomplete=False):
@@ -618,7 +615,13 @@ class ContainerDefinition(RealItemDefinition):
             return self.repeated_class(self, container)
         return super().create_object(container)
 
-    def _save_to_file(self, file, value, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _will_write(self, value):
+        if not self.write_condition(value) or not value.is_allowed():
+            return False
+        return (value.is_changed(include_inactive=False) if self.is_expert
+                else value.has_any_value(include_inactive=False))
+
+    def _save_to_file(self, file, value, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)
 
         Parameters
@@ -626,24 +629,13 @@ class ContainerDefinition(RealItemDefinition):
         file: file
           File object (open for writing), where the data should be written
 
-        always:
-          Do not consider conditions
-
         Returns
         -------
         something_have_been_written
           If any value have been written return True, otherwise return False.
         """
-        if not always:
-            if not self.write_condition(value) or not value.is_allowed():
-                return
-
-        if self.is_expert:
-            if not value.is_changed():
-                return False
-        else:
-            if not value.has_any_value():
-                return False
+        if not self._will_write(value):
+            return False
         if name_in_grammar is None:
             name_in_grammar = self.name_in_grammar
 
@@ -653,14 +645,12 @@ class ContainerDefinition(RealItemDefinition):
             file.write(self.formated_name)
             file.write(str(self.delimiter))
 
-        if self.write_last_delimiter:
-            for o in value:
-                if o._save_to_file(file, always):
+        delimiter = ""
+        for member in self._native_members(value):
+            if member.write_member(file, value, delimiter):
+                if self.write_last_delimiter:
                     file.write(str(self.delimiter))
-        else:
-            delimiter = ""
-            for o in value:
-                if o._save_to_file(file, always, delimiter=delimiter):
+                else:
                     delimiter = self.delimiter
 
         return True

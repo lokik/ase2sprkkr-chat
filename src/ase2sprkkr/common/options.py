@@ -29,11 +29,6 @@ class BaseOption(Configuration):
     dummy ones (Dummy)
     """
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter=""):
-        """Write the name-value pair to the given file, if the value
-        is set."""
-        return self._definition.output_definition._save_to_file(file, self, always, name_in_grammar, delimiter)
-
     def _find_members(self, name, is_option=None, lower_case=True):
         if self._definition.has_name(name, lower_case) and is_option is not False:
             yield self
@@ -57,19 +52,8 @@ class Dummy(BaseOption):
         """Accept validation phase ``why`` because a dummy has no value."""
         return True
 
-    def has_any_value(self):
-        return False
-
     def __repr__(self):
         return f"<DUMMY {self._definition.name}>"
-
-
-class DummyStub(Dummy):
-    def _as_dict(self, get, *, explicit=False):
-        # Explicit state is exported by the real option, not its aliases.
-        if explicit or not self.is_allowed():
-            return None
-        return get(self._container[self._definition.item])
 
 
 class Option(BaseOption):
@@ -479,8 +463,7 @@ class Option(BaseOption):
         d = self._definition
         return self.stage(transaction, None) if d.is_generated or d.type.has_value else False
 
-    def is_changed(self) -> bool:
-        """True, if the value is set and the value differs from the default"""
+    def _is_changed(self, include_inactive) -> bool:
         return self.value_and_changed()[1]
 
     def is_being_edited(self) -> bool:
@@ -492,13 +475,8 @@ class Option(BaseOption):
         """True, if the value is set (even equal to the default value)"""
         return self._value is not None
 
-    def _written_value(self, always=False):
+    def _written_value(self):
         """
-        Parameters
-        ----------
-        always:
-          Skip all condition checking
-
         Returns
         -------
         write value: Any
@@ -510,9 +488,8 @@ class Option(BaseOption):
         if not d.is_stored:
             return None, False
 
-        if not always:
-            if not self.is_allowed():
-                return None, False
+        if not self.is_allowed():
+            return None, False
         if not d.write_condition(self):
             return None, False
 
@@ -541,20 +518,6 @@ class Option(BaseOption):
         """Validate this option for phase ``why``."""
         d = self._definition
 
-        parsed = ConfigurationTransaction.parsed_values(self._container)
-        if parsed is not None:
-            if d.validate_parsed:
-                d.validate_parsed(self, parsed)
-            if (
-                d.is_stored
-                and not d.is_optional_for(self)
-                and self.name not in parsed
-                and self.name not in parsed.checks
-                # In incomplete mode the grammar already reported unconditional omissions.
-                and (not parsed.allow_incomplete
-                     or d.condition is not None or callable(d.is_optional))
-            ):
-                parsed.missing_required(self._get_path())
         if not self.is_allowed():
             return
 
@@ -621,7 +584,7 @@ class Option(BaseOption):
             value = value["def" if d.is_repeated.is_dict else 0]
         return d.type.is_the_same_value(value, default)
 
-    def has_any_value(self):
+    def _has_any_value(self, include_inactive):
         return self.result is not None
 
     def __len__(self):

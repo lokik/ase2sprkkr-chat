@@ -311,11 +311,17 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
     def values(self):
         return self._raw_values()
 
+    def is_allowed(self):
+        # The collection is not a native occurrence; its rows evaluate conditions.
+        return self.is_structurally_allowed()
+
     def _as_dict(self, get, *, explicit=False):
         """
         Return the content of the container as a dictionary.
         Nested containers will be transformed to dictionaries as well.
         """
+        if not explicit and not self.is_allowed():
+            return None
         if self._definition.is_repeated == BaseDefinition.Repeated.LIST_SECTION:
             # An empty occurrence still carries its position and defaults.
             out = [v._as_dict(get, explicit=explicit) or {} for v in self._raw_values()]
@@ -325,41 +331,31 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
                 out[k] = v._as_dict(get, explicit=explicit) or {}
         return out or None
 
-    def is_changed(self):
-        for i in self._raw_values():
-            if i.is_changed():
-                return True
-        return False
-
     def __repr__(self):
         return super().__repr__() + "[]"
 
-    def _save_to_file(self, file, always=False, name_in_grammar=None, delimiter="") -> bool:
+    def _save_to_file(self, file, name_in_grammar=None, delimiter="") -> bool:
         """Save the content of the container to the file (according to the definition)."""
         out = False
-        for i in self._raw_values():
-            d = self._definition
-            if d._save_to_file(file, i, always, name_in_grammar, delimiter=delimiter):
+        for item in self._raw_values():
+            if item._save_to_file(file, name_in_grammar, delimiter=delimiter):
                 name_in_grammar = False
-                delimiter = d.repeated_delimiter
+                delimiter = self._definition.repeated_delimiter
                 out = True
         return out
 
     def _validate(self, why: str):
         """Validate the configuration data."""
-        if why == "save" and not self._definition.is_optional and not self.has_any_value():
-            DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
-
+        definition = self._definition
         values = self._raw_values()
-        if len(self) or not self._definition.is_optional_for(self):
-            ValidationResult.emit(
-                self._definition.repeated_count.validate(self, len(self), why)
-            )
+        count = sum(definition._will_write(item) for item in values) if why == "save" else len(self)
+        if count or not definition.is_optional_for(self):
+            if why == "save" and not count:
+                DataValidityError.warn(f"Non-optional section {definition.name} has no value to save")
+            ValidationResult.emit(definition.repeated_count.validate(self, count, why))
         for item in values:
-            item._validate(why)
-
-    def has_any_value(self) -> bool:
-        return any(item.has_any_value() for item in self._raw_values())
+            if item.is_allowed():
+                item._validate(why)
 
     def values_of(self, name):
         values = self._raw_values()
