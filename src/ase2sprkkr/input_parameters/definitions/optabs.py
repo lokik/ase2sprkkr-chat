@@ -2,6 +2,7 @@
 import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
+from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
@@ -40,13 +41,13 @@ def _validate_optabs(p, why):
 from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
 
 class OPTABSInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=("sig_?????_ISPR??_NV.dat", "sig_?????_ISPR??_VC.dat"))
+    _task_definition = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, cache_files=(TAU_DIR,), result_files=("sig_?????_ISPR??_NV.dat", "sig_?????_ISPR??_VC.dat"))
 
     @classmethod
     def create_definition(cls):
         schema = cls(
             "optabs",
-            [CONTROL("OPTABS"), TAU(), MODE, CPA, STRCONST,
+            [CONTROL("OPTABS"), TAU(directory=True), MODE, CPA, STRCONST,
                 ENERGY(emin=None, emax=None, defaults={"GRID": [0], "NE": [1], "ImE": 0.01}),
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("OPTABS", add=[

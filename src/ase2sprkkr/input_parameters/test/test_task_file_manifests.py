@@ -153,6 +153,7 @@ def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, di
     ("STONER", "cache"), ("TDOBS", "cache"), ("XAS", "cache"),
     ("XES", "cache"), ("XRS", "cache"), ("AES", "input"),
     ("COMPTON", "input"), ("POSANI", "input"), ("VBPES", "input"),
+    ("CLXPS", "cache"), ("OPTABS", "cache"),
 ])
 def test_tau_directory_role(task, role, tmp_path):
     p = InputParameters.create(task)
@@ -168,3 +169,24 @@ def test_tau_directory_role(task, role, tmp_path):
     assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
     p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
     assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
+
+@pytest.mark.parametrize("task", ["SCF", "DOS"])
+def test_requested_tau_files(task, tmp_path):
+    p = InputParameters.create(task)
+    p.CONTROL.DATASET = "Fe"
+    p.TAU.TAUDIR = "custom.tau.dir"
+    directory = str(tmp_path)
+    expected = str(tmp_path / "custom.tau.dir")
+
+    def roles():
+        return {role for role, files in p.file_declarations(directory, "cache", "output").items()
+                if any(file.pathname == expected for file in files)}
+
+    assert not roles()
+    p.CONTROL.WRTAU = True
+    assert roles() == {"output"}
+    if task == "DOS":
+        p.CONTROL.RDTAU = True
+        assert roles() == {"cache"}
+        p.CONTROL.WRTAU = False
+        assert roles() == {"cache"}

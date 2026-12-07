@@ -3,8 +3,8 @@
 import numpy as np
 from ...common.grammar_types import Integer, SetOf, Keyword
 from ...common.warnings import DataValidityError
-from ._file_manifests import resolve_file
-from ._sections import CONTROL, TAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
+from ._file_manifests import REQUESTED_TAU_OUTPUT, resolve_file
+from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 
@@ -25,6 +25,7 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         mpi=True,
         output_reader="SCF",
         cache_files=(TaskFile(_sfn_cache),),
+        output_files=(REQUESTED_TAU_OUTPUT,),
     )
 
     def output_files(self, parameters, directory):
@@ -58,7 +59,7 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = SCFInputParametersDefinition(
             "scf",
-            [CONTROL("SCF"), TASK("SCF"), TAU(), energy, scf, SITES, STRCONST, CPA, MODE],
+            [CONTROL("SCF").copy(add=[WRTAU]), TASK("SCF"), TAU(directory=True), energy, scf, SITES, STRCONST, CPA, MODE],
             info="Calculate a self-consistent potential",
             validators=_validate_scf,
         )

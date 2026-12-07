@@ -393,6 +393,10 @@ regular mesh.
     return TauSection("TAU", members)
 
 
+WRTAU = V("WRTAU", False, info="Write scattering-path matrices to the TAU directory.")
+RDTAU = V("RDTAU", False, info="Reuse a compatible TAU directory, or calculate it if unavailable.")
+
+
 def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, add=[], defaults={}):
     """Define energy meshes and paired bounds.
 
