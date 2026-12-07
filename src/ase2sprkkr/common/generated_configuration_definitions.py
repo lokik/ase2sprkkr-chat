@@ -5,13 +5,14 @@ from .configuration_definitions import RealItemDefinition
 from .value_definitions import InheritingValueModifier
 from .decorators import add_to_signature
 from .options import Option
+from .dangerous_values import DangerousValue
 from .grammar_types import Integer
 import copy
 import numpy as np
 import pyparsing as pp
 from .parsing_results import ValidateKey
 from typing import Any, Callable, List, Optional, Union
-from .warnings import DataValidityError
+from .warnings import DataValidityError, _DiscardInvalidValue
 from .configuration_transaction import ConfigurationTransaction
 
 
@@ -24,28 +25,19 @@ def _length_is_optional(option: Option) -> bool:
 
 def _validate_length(option: Option, why: str) -> List[DataValidityError]:
     """Validate the derived length and agreement with all sources."""
-    container = option._container
-    parsed = ConfigurationTransaction.parsed_values(container)
-    length = False if parsed is None else parsed.checks.get(option.name, False)
-    first = None
-    issues = []
-    for name in option._definition._length_of:
-        source = container[name]
-        if source.is_dangerous():
-            continue
-        value = source()
-        current_length = None if value is None else len(value)
-        if length is False:
-            length = current_length
-            first = name
+    sources = option._definition._source_lengths(option._container)
+    parsed = ConfigurationTransaction.parsed_values(option._container)
+    if parsed is not None and option.name in parsed.checks:
+        first, length = None, parsed.checks[option.name]
+    else:
+        first, length = next(sources, (None, None))
+        if first is not None:
             option._definition.validate(option, length, why)
-        elif length != current_length:
-            if first is None:
-                message = f"Lengths of {name} should be {length}"
-            else:
-                message = f"Lengths of {first} and {name} should not differ"
-            issues.append(DataValidityError(message))
-    return issues
+    return [
+        DataValidityError(f"Lengths of {name} should be {length}" if first is None
+                          else f"Lengths of {first} and {name} should not differ")
+        for name, current_length in sources if length != current_length
+    ]
 
 
 class BaseGeneratedValueDefinition(RealItemDefinition):
@@ -180,41 +172,32 @@ class Length(InheritingValueModifier):
             )
         # Zero and None clear the sources. An invalid resize request is
         # never applied, even under a policy retaining invalid stored values.
+        if isinstance(value, DangerousValue):
+            transaction.validation.record_error(DataValidityError("A generated length cannot be dangerous"))
         if value is not None and value != 0:
             try:
                 value = self.convert_and_validate(option, value)
             except DataValidityError as issue:
-                transaction.validation.discard(issue)
-                return
+                transaction.validation.record_error(issue)
 
-        for i, d in zip(self._length_of, self._length_defaults):
-            source = option._container[i]
-            if value is None or value == 0:
-                source.stage(transaction, None)
-                continue
-            val = source()
-            if val is None:
-                source.stage(transaction, [d] * value)
-                continue
-            ln = len(val)
-            if ln > value:
-                source.stage(transaction, val[:value])
-            else:
-                if isinstance(val, np.ndarray):
-                    extra = len(val.shape) - 1
-                    shape = ((0, value - ln),) + ((0, 0),) * extra
-                    val = np.pad(val, shape)
-                    val[ln:] = d
-                else:
-                    val = val + [d] * (value - ln)
-                source.stage(transaction, val)
+        with transaction.savepoint():
+            for i, d in zip(self._length_of, self._length_defaults):
+                source = option._container[i]
+                changed = source._resize(transaction, value, d) if value else source.stage(transaction, None)
+                if not changed:
+                    raise _DiscardInvalidValue
+
+    def _source_lengths(self, container):
+        for name in self._length_of:
+            source = container[name]
+            value = source(unpack=False, all_values=True)
+            if source._definition.is_repeated or not isinstance(value, DangerousValue):
+                value = DangerousValue.unwrap(value)
+                yield name, None if value is None else len(value)
 
     def getter(self, container: Any, key: Any = None) -> Optional[int]:
-        """Return the length of the first source value in ``container``."""
-        val = container[self._length_of[0]]()
-        if val is None:
-            return None
-        return len(val)
+        """Return the first source length that can be determined."""
+        return next((length for _, length in self._source_lengths(container)), None)
 
     def validate_parsed(self, option: Option, parsed) -> None:
         """Check whether ``option`` was present as required by parse conditions."""

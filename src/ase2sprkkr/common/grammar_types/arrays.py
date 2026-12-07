@@ -6,7 +6,6 @@ import pyparsing as pp
 import itertools
 import copy
 from typing import List, Optional, Union
-from ..alternative_types import numpy_types
 
 from ..grammar import generate_grammar, delimitedList, line_end, White, Forward
 from .grammar_type import GrammarType, compare_numpy_values, type_from_type, type_from_default_value, TypedGrammarType
@@ -33,18 +32,6 @@ def _named_sequence_type(names):
         value_type.__reduce__ = _reduce
         _named_sequence_types[names] = value_type
     return value_type
-
-
-def _array_dtype_condition_always_true(_type, _shape):
-    return True
-
-
-def _array_dtype_condition_not_object(value_type, _shape):
-    return value_type is not object
-
-
-def _array_dtype_condition_not_object_and_scalar(value_type, shape):
-    return value_type is not object and not len(shape)
 
 
 class Array(GrammarType):
@@ -156,13 +143,12 @@ class Array(GrammarType):
         self._build_grammar()
 
     def _set_convert_action(self, grammar):
-        if self.as_list:
-            if callable(self.as_list):
-                grammar = grammar.add_parse_action(lambda _s, _loc, x: self.as_list(x.asList()))
-            else:
-                grammar = grammar.add_parse_action(lambda _s, _loc, x: [x.asList()])
-        else:
-            grammar.add_parse_action(lambda _s, _loc, x: self.convert(x.asList()))
+        def assemble(s, loc, tokens):
+            try:
+                return [self.assemble(map(self.check_item, tokens))]
+            except (TypeError, ValueError, OverflowError) as error:
+                raise pp.ParseException(s, loc, str(error)) from error
+        grammar.add_parse_action(assemble)
 
     def __str__(self):
         if self.min_length == self.max_length:
@@ -198,7 +184,7 @@ class Array(GrammarType):
             out += self.type.string(i)
         return out
 
-    def _validate(self, value, why="set"):
+    def _validate(self, value, why="set", updates=None):
         if callable(self.as_list):
             cls = self.as_list
         elif self.as_list:
@@ -208,9 +194,9 @@ class Array(GrammarType):
         if not isinstance(value, cls):
             return f"A value of the {cls} type is required, a {value.__class__} is given"
 
-        for i, v in enumerate(value):
+        for i, v in enumerate(value) if updates is None else updates:
             try:
-                self.type.validate(v, why="set")
+                self.type.validate(v, why=why)
             except ValueError as e:
                 raise ValueError("Value {} in the set is incorrect: {}".format(i, str(e))) from e
         if self.min_length is not None and len(value) < self.min_length:
@@ -219,64 +205,62 @@ class Array(GrammarType):
             return f"The array can not have more than {self.max_length} items, it has {len(value)} items"
         return True
 
-    @cached_property
-    def _dtype_condition(self):
-
-        if np.__version__ >= "1.23":
-            return _array_dtype_condition_always_true
-        if np.__version__ >= "1.20":
-            return _array_dtype_condition_not_object
-        else:
-            return _array_dtype_condition_not_object_and_scalar
-
-    def convert(self, value):
-        if isinstance(value, abc.Mapping):
-            raise ValueError(
-                f"An array-like value is required, mapping "
-                f"{type(value).__name__} is not allowed"
-            )
-
+    def assemble(self, values):
+        """Assemble canonical child values without converting them again."""
         if self.as_list:
-            if callable(self.as_list):
-                value = value if isinstance(value, self.as_list) else self.as_list(value)
-                return self.as_list(self.type.convert(item) for item in value)
-            else:
-                value = list(value) if isinstance(value, tuple) else value
-                return [self.type.convert(item) for item in value]
+            return self.as_list(values) if callable(self.as_list) else list(values)
 
-        type, shape = self.type.numpy_dtype()
-        type = numpy_types.get(type, type)
+        return self.type.array_from_values(values)
 
-        if not isinstance(value, np.ndarray):
+    def check_item(self, value):
+        return value if self.as_list else self.type.check_array_item(value)
+
+    def prepare_item(self, value):
+        return self.check_item(self.type.convert(value))
+
+    def indexed_updates(self, current, key, value):
+        value = self.check_array_assignment(current, self.prepare_item(value))
+        if isinstance(current, list) and isinstance(key, slice):
+            for index in range(*key.indices(len(current))):
+                yield index, value
+        else:
+            yield key, value
+
+    def validate_indexed(self, value, updates, **kwargs):
+        """Validate changed items; subclasses overriding validate must override this too."""
+        if (self.condition or type(self)._validate is not Array._validate
+                or any(not isinstance(key, (int, np.integer)) or isinstance(key, bool)
+                       for key, _ in updates)):
+            return self.validate(value, **kwargs)
+        result = self._validate(value, kwargs.get("why", "set"),
+                                ((key, value[key]) for key, _ in updates))
+        if result is not True:
+            raise ValueError(result)
+
+    def _convert(self, value):
+        if isinstance(value, abc.Mapping):
+            raise ValueError(f"An array-like value is required, mapping {type(value).__name__} is not allowed")
+        if not self.as_list:
+            if self.type.can_reuse_array(value):
+                return value
             if not hasattr(value, "__iter__"):
                 value = [value]
-                ln = 1
-            else:
-                ln = len(value)
+        return self.assemble(map(self.prepare_item, value))
 
-            if self._dtype_condition(type, shape):
-
-                value = (self.type.convert(i) for i in value)
-                out = np.fromiter(value, dtype=(type, shape), count=ln)
-            else:
-                value = [self.type.convert(i) for i in value]
-                out = np.asarray(value)
-            return out
-        elif type is not value.dtype and np.dtype(type) is not value.dtype:
-            value = value.astype((type, shape))
-        return value
-
+    _dtype_preserving_convert = _convert
     is_the_same_value = staticmethod(compare_numpy_values)
 
+    copy_value = staticmethod(copy.deepcopy)
+
     @property
-    def is_numpy_array(self):
-        return not self.as_list
+    def preserves_dtype_values(self):
+        return super().preserves_dtype_values and self.type.preserves_dtype_values
 
     def numpy_dtype(self):
-        dtype, shape = self.type.numpy_dtype()
-        if self.min_length and self.min_length == self.max_length:
+        if not self.as_list and self.min_length and self.min_length == self.max_length:
+            dtype, shape = self.type.numpy_dtype()
             return dtype, (self.min_length,) + shape
-        return object
+        return object, ()
 
     def additional_description(self, prefix):
         if self.type:
@@ -319,6 +303,7 @@ class SetOf(Array):
             # Keep the restriction local to this SetOf rather than changing
             # scalar QString parsing throughout the application.
             item = pp.Word(pp.printables, exclude_chars='",;{}[]()') | pp.QuotedString('"')
+            item.add_parse_action(lambda _s, _loc, x: self.type._finish_conversion(x[0]))
             g = delimitedList(item, self.delimiter)
             self._set_convert_action(g)
         else:
@@ -337,10 +322,6 @@ class SetOf(Array):
 
     def _string(self, val):
         return '{' + super()._string(val) + '}'
-
-    def copy_value(self, value):
-        return copy.deepcopy(value)
-
 
 class Complex(TypedGrammarType):
     numpy_type = complex
@@ -366,8 +347,10 @@ class Complex(TypedGrammarType):
         self.__dict__.update(state)
         self._build_grammar()
 
-    def convert(self, value):
+    def _convert(self, value):
         return complex(value)
+
+    _dtype_preserving_convert = _convert
 
     def _validate(self, value, why="set"):
         return isinstance(value, (complex, np.complexfloating)) or "A complex value required, {value} given."
@@ -450,13 +433,16 @@ class Sequence(GrammarType):
         if not isinstance(value, (self.value_type)) or len(value) != len(self.types):
             return f"A tuple of {len(self.types)} values is required"
         for i, j in zip(self.types, value):
-            i.validate(j, why=why)
+            # A declared omitted field must remain valid after parsing.
+            reason = ("parse" if self.default_values and i.default_value is not None
+                      and i.is_the_same_value(j, i.default_value) else why)
+            i.validate(j, why=reason)
         return True
 
-    def convert(self, value):
-        if not isinstance(value, self.value_type):
-            return self.value_constructor(*value)
-        return value
+    def _convert(self, value):
+        if len(value) != len(self.types):
+            raise ValueError(f"A sequence of {len(self.types)} values is required")
+        return self.value_constructor(*(t.convert(v) for t, v in zip(self.types, value)))
 
     def grammar_name(self):
         return " ".join((f"{j.grammar_name()}" for j in self.types))
@@ -473,18 +459,28 @@ class Sequence(GrammarType):
             return self.names[key]
         return key
 
-    def get_option_index(self, option, key):
-        return option()[self._option_index(key)]
+    def get_option_index(self, value, key):
+        return value[self._option_index(key)]
 
-    def set_option_index(self, option, key, value):
-        values = list(option())
-        values[self._option_index(key)] = value
-        option.set(values)
+    def value_with_updated_item(self, current, key, value):
+        key = self._option_index(key)
+        values = list(current)
+        if isinstance(key, slice):
+            types, value = self.types[key], list(value)
+            if len(types) != len(value):
+                raise ValueError("A sequence slice must retain its length")
+            values[key] = [t.convert(v) for t, v in zip(types, value)]
+        else:
+            values[key] = self.types[key].convert(value)
+        return self.value_constructor(*values)
 
     def option_attribute_index(self, name):
         if self.names:
             return self.names.get(name)
         return None
+
+    def copy_value(self, value):
+        return None if value is None else self.value_constructor(*(t.copy_value(v) for t, v in zip(self.types, value)))
 
     is_the_same_value = staticmethod(compare_numpy_values)
 
@@ -734,130 +730,65 @@ class Table(GrammarType):
                     header = i.add_header_grammar(header)
                 grammar = pp.Suppress(header + pp.LineEnd()) + grammar
 
+        def numbered_rows(s, loc, entries, free=False):
+            rows = []
+            for index, (number, row) in enumerate(entries, 1):
+                if not free and number != index:
+                    raise pp.ParseException(s, loc, f"Row number {number}, expected {index}")
+                rows.append(row)
+            return expand_sparse(s, loc, rows)
+
         def data_numbering(s, loc, x):
-            datas = x[1::2]
-            if not self.free_numbering:
-                should_be = [*range(1, len(datas) + 1)]
-                if not x[::2] == should_be:
-                    raise pp.ParseException(s, loc, "The first column should contain row numbering")
-            return tabelize(datas)
+            return self.assemble(numbered_rows(s, loc, zip(x[::2], x[1::2]), self.free_numbering))
 
         def data_grouping(s, loc, data):
-            group_size = data[0]
-            data = data[1:]
-            out = []
-            curr = []
-            c = 0
-            if len(data) % (2 * group_size):
-                raise pp.ParseException(
-                    s, loc, f"The data in the table should be grouped by groups of length {group_size}."
-                )
-            for i in range(0, len(data), 2):
-                c += 1
-                if c > group_size:
-                    out.append(tabelize(curr))
-                    curr = []
-                    c = 1
-                if data[i] != c:
-                    raise pp.ParseException(
-                        s,
-                        loc,
-                        "The value in the first column should "
-                        "be a row numbering within a group of a length {group_size}."
-                        f"{data[i]} encountered, {c} expected.",
-                    )
-                curr.append(data[i + 1])
-            out.append(tabelize(curr))
-            if self.groups_as_list:
-                return [out]
+            size = None
+            if self.group_size or not self.numbering:
+                size, data = data[0], data[1:]
+            if self.numbering:
+                entries = zip(data[::3], data[1::3], data[2::3])
             else:
-                return np.asarray(out, dtype=self._numpy_type)
-
-        def data_numbering_grouping(s, loc, data):
-            if self.group_size:
-                group_size = data[0]
-                data = data[1:]
-            if len(data) == 0:
-                return data
-
-            def numbering_error(i, expected):
-                raise pp.ParseException(
-                    s,
-                    loc,
-                    "The value in the first column should "
-                    "be a monotone numbering of a groups. "
-                    "On the {i//3+1}th row, {data[i]} encountered, {expected} expected.",
-                )
-
-            val = data[0]
-            if val != 1:
-                numbering_error(0, "1")
+                if len(data) % (2 * size):
+                    raise pp.ParseException(s, loc, f"The data in the table should be grouped by groups of length {size}.")
+                entries = ((i // size + 1, n, row) for i, (n, row) in enumerate(zip(data[::2], data[1::2])))
             out = []
-            curr = []
-            grp = 0
-            for i in range(0, len(data), 3):
-                if data[i] != val:
-                    if data[i] != val + 1:
-                        numbering_error(i, f"'{val}' or '{val + 1}'")
-                    out.append(tabelize(curr))
-                    curr = []
-                    val = data[i]
-                    grp = 0
-                grp += 1
-                if data[i + 1] != grp:
-                    raise pp.ParseException(
-                        s,
-                        loc,
-                        "The value in the second column should "
-                        "be a row numbering within a group. "
-                        f"{data[1 + 1]} encountered, {grp} expected.",
-                    )
-                curr.append(data[i + 2])
-            out.append(tabelize(curr))
-            if self.group_size:
-                for i, g in enumerate(out):
-                    if len(g) != group_size:
-                        raise pp.ParseException(
-                            s,
-                            loc,
-                            f"The group {i // 3 + 1} should have {group_size} members, it has {len(g)}.",
-                        )
-            if self.groups_as_list:
-                return [out]
-            else:
-                return np.asarray(out, dtype=self._numpy_type)
+            groups = itertools.groupby(entries, key=lambda row: row[0])
+            for index, (number, group) in enumerate(groups, 1):
+                if number != index:
+                    raise pp.ParseException(s, loc, f"Group number {number}, expected {index}")
+                rows = numbered_rows(s, loc, ((n, row) for _, n, row in group))
+                if size is not None and len(rows) != size:
+                    raise pp.ParseException(s, loc, f"The group {index} should have {size} members, it has {len(rows)}.")
+                out.append(rows)
+            return [self.assemble(out)]
 
-        def tabelize(x):
+        def expand_sparse(s, loc, x):
             if self.repeat_sparse and len(x):
-                ln = len(self.repeat_sparse)
-                vals = iter(x)
-                prev = next(vals)
+                rows = iter(x)
+                prev = next(rows)
                 out = [prev]
-                for line in vals:
-                    if len(line) == ln:
-                        add = list(prev)
-                        for si, di in enumerate(self.repeat_sparse):
-                            add[di] = line[si]
-                        out.append(tuple(add))
+                for line in rows:
+                    if len(line) == len(self.repeat_sparse):
+                        row = list(prev)
+                        for index, cell in zip(self.repeat_sparse, line):
+                            row[index] = cell
+                        line = tuple(row)
                     else:
-                        out.append(line)
                         prev = line
+                    out.append(line)
                 x = out
 
-            out = np.array(x, dtype=self._numpy_type)
-            if self.flatten:
-                out = out.ravel()
-            return out
+            try:
+                return [self.check_item(row) for row in x]
+            except (TypeError, ValueError, OverflowError) as error:
+                raise pp.ParseException(s, loc, str(error)) from error
 
-        if self.numbering:
-            if self.grouping:
-                grammar.add_parse_action(data_numbering_grouping)
-            else:
-                grammar.add_parse_action(data_numbering)
-        elif self.grouping:
+        if self.grouping:
             grammar.add_parse_action(data_grouping)
+        elif self.numbering:
+            grammar.add_parse_action(data_numbering)
         else:
-            grammar.add_parse_action(lambda _s, _loc, x: tabelize(x))
+            grammar.add_parse_action(lambda s, loc, x: self.assemble(expand_sparse(s, loc, x)))
         return grammar
 
     def _string(self, data):
@@ -881,19 +812,9 @@ class Table(GrammarType):
                 line = prefix + line
             out.append(line)
 
-        def unflatten(val):
-            if val.ndim == 1 and not isinstance(self._numpy_type, list):
-                ln = len(self.sequence)
-                val = val.reshape(len(val) // ln, ln)
-            return val
-
-        if self.grouping:
-            for n, group in enumerate(data, 1):
-                for g, d in enumerate(unflatten(group), 1):
-                    line(d, self.grouping.format_string(n) + self.numbering.format_string(g))
-        else:
-            for n, d in enumerate(unflatten(data), 1):
-                line(d, self.numbering.format_string(n))
+        for n, group in enumerate(data if self.grouping else (data,), 1):
+            for g, d in enumerate(self._rows(group), 1):
+                line(d, self.grouping.format_string(n) + self.numbering.format_string(g))
 
         return "\n".join(out)
 
@@ -909,36 +830,112 @@ class Table(GrammarType):
                 return f"The data type of the value should be {dtype}, it is {value.dtype}"
             if dim == 2 and value.shape[1] != len(self.sequence.types):
                 return f"The array is required to have {len(self.sequence.types)} columns, it has {value.shape[1]}"
+            if self.fast_numeric:
+                for name, codes in self.value_codes.items():
+                    if not np.isin(value[name], tuple(codes)).all():
+                        return f"Invalid coded values in column {name}"
+            elif why != "parse":
+                for row in self._rows(value):
+                    self.sequence.validate(tuple(row.tolist()), why=why)
             return True
 
-        if not self.grouping:
-            out = validate(value)
+        if self.grouping and not isinstance(value, (list, np.ndarray)):
+            return f"The grouped table accepts list of table data as a value, {value.__class__} have been given."
+        for i, d in enumerate(value if self.grouping else (value,), 1):
+            out = validate(d)
             if out is not True:
-                return out
-        else:
-            if not isinstance(value, (list, np.ndarray)):
-                return f"The grouped table accepts list of table data as a value, {value.__class__} have been given."
-            for i, d in enumerate(value):
-                out = validate(d)
-                if out is not True:
-                    return f"The {i + 1}th table has invalid data: {out}"
-            size = None
-            if self.group_size:
-                for i, d in enumerate(value):
-                    if size is None:
-                        size = len(d)
-                    else:
-                        if size != len(d):
-                            return f"Size of the {i + 1}th table should be same as of the first one, i.e. {size}"
+                return f"The {i}th table has invalid data: {out}" if self.grouping else out
+            if self.group_size and len(d) != len(value[0]):
+                return f"Size of the {i}th table should be same as of the first one, i.e. {len(value[0])}"
 
         if self.length is not None and self.length != len(value):
             return f"The array is required to have {self.length} rows, it has {len(value)}"
         return True
 
-    def convert(self, value):
-        if self.groups_as_list:
-            value = [np.asarray(v, dtype=self._numpy_type) for v in value]
-        return np.asarray(value, dtype=self._numpy_type)
+    def assemble(self, values):
+        def rows(values):
+            out = np.asarray(values, dtype=self._numpy_type)
+            if not out.size and not out.dtype.names:
+                out = out.reshape(-1, len(self.sequence))
+            return out.ravel() if self.flatten else out
+
+        if not self.grouping:
+            return rows(values)
+        groups = [rows(group) for group in values]
+        return groups if self.groups_as_list else np.asarray(groups, dtype=self._numpy_type)
+
+    def _rows(self, values):
+        if self.flatten and not isinstance(self._numpy_type, list):
+            return np.asarray(values).reshape(-1, len(self.sequence))
+        return values
+
+    def check_item(self, row, dtype=None):
+        dtypes = self._column_dtypes if dtype is None else (
+            tuple(dtype.fields[name][0] for name in dtype.names) if dtype.names
+            else (dtype,) * len(self.sequence.types))
+        for field, dtype, cell in zip(self.sequence.types, dtypes, row):
+            field.check_array_item(cell, (dtype, ()))
+        return row
+
+    def prepare_item(self, row):
+        return self.check_item(self.sequence.convert(row))
+
+    def _convert(self, values):
+        dtype = np.dtype(self._numpy_type)
+        ndim = 1 if dtype.names or self.flatten else 2
+        if (isinstance(values, np.ndarray) and not dtype.hasobject and values.dtype == dtype
+                and values.ndim == ndim + bool(self.grouping) and not self.groups_as_list
+                and self.sequence.after_convert is None
+                and all(field.preserves_dtype_values for field in self.sequence.types)):
+            return values
+
+        def rows(group):
+            return list(map(self.prepare_item, self._rows(group)))
+
+        return self.assemble([rows(group) for group in values] if self.grouping else rows(values))
+
+    copy_value = staticmethod(copy.deepcopy)
+
+    def get_option_index(self, value, key):
+        if isinstance(key, tuple) and not self.grouping and not self.flatten:
+            row, column = key
+            if isinstance(column, str):
+                column = (self.names or ()).index(column)
+            if value.dtype.names and isinstance(column, (int, np.integer)):
+                return value[value.dtype.names[column]][row]
+            key = row, column
+        return value[key]
+
+    def indexed_updates(self, current, key, value):
+        """Prepare replacements for the selected rows or cells."""
+        if self.grouping or self.flatten:
+            raise ValueError("Indexed assignment requires an ungrouped, unflattened table")
+        key, column = key if isinstance(key, tuple) else (key, None)
+        if isinstance(column, str):
+            column = (self.names or ()).index(column)
+        if column is not None and not isinstance(column, (int, np.integer)):
+            raise TypeError("Expected a single table column")
+        if isinstance(key, slice):
+            indices, values = range(*key.indices(len(current))), list(value)
+            if len(indices) != len(values):
+                raise ValueError("A table slice must retain its length")
+        else:
+            indices, values = (key,), (value,)
+        for index, item in zip(indices, values):
+            if not isinstance(index, (int, np.integer)) or isinstance(index, (bool, np.bool_)):
+                raise TypeError("Expected an integer table row index")
+            if column is None:
+                yield index, self.check_item(self.sequence.convert(item), current.dtype)
+            else:
+                field = self.sequence.types[column]
+                dtype = current.dtype[current.dtype.names[column]] if current.dtype.names else current.dtype
+                item = field.check_array_item(field.convert(item), (dtype, ()))
+                if current.dtype.names:
+                    row = current[index].copy()
+                    row[column] = item
+                    yield index, row
+                else:
+                    yield (index, column), item
 
     @cached_property
     def numpy_type(self):
@@ -947,21 +944,22 @@ class Table(GrammarType):
         return self._numpy_type
 
     @cached_property
+    def _column_dtypes(self):
+        return tuple(object if shape else dtype for dtype, shape in
+                     (field.numpy_dtype() for field in self.sequence.types))
+
+    @cached_property
     def _numpy_type(self):
-        types = self.sequence.types
+        dtypes = self._column_dtypes
         if not self.named_result:
-            dtype = types[0].numpy_type
-            for t in types[1:]:
-                if t.numpy_type != dtype:
-                    if self.named_result is False:
-                        raise ValueError(
-                            "The table should not have structured dtype, but has columns have different types"
-                        )
-                    break
-            else:
-                return dtype
-        names = self.names or itertools.repeat("")
-        return list(zip(names, (i.numpy_type for i in types)))
+            if all(dtype == dtypes[0] for dtype in dtypes):
+                return dtypes[0]
+            if self.named_result is False:
+                raise ValueError("The table should not have structured dtype, but has columns have different types")
+        return list(zip(self.names or itertools.repeat(""), dtypes))
+
+    def numpy_dtype(self):
+        return object, ()
 
     def number_of_columns(self):
         return len(self.sequence.types)

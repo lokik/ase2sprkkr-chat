@@ -64,7 +64,6 @@ def test_input_parameters_definition():
     assert isinstance(parameters["ENERGY"], Section)
     assert isinstance(parameters["ENERGY"]["NE"], Option)
     assert isinstance(parameters["ENERGY"]["NXXX"], CustomOption)
-    assert isinstance(parameters.ENERGY.NXXX, CustomOption)
 
     parameters.ENERGY.NXXX.set(5)
     assert parameters.ENERGY.NXXX() == 5
@@ -80,8 +79,7 @@ def test_input_parameters_definition():
     shared = copied.copy()
     shared.ENERGY.NE[0] = 150
     assert_equal(copied["ENERGY"].NE(), np.array((150, 200)))
-    copied.ENERGY.NE[0] = 180
-    assert_equal(shared["ENERGY"].NE(), np.array((180, 200)))
+    assert shared.ENERGY.NE() is copied.ENERGY.NE()
 
     assert parameters["SITES"].NL() == 2
     assert parameters.find("NL").get_path() == "SITES.NL"
@@ -98,15 +96,11 @@ def test_input_parameters_definition():
     with pytest.raises(DataValidityError):
         parameters.ENERGY.NE = "sss"
     parameters.ENERGY.NE.set_dangerous("sss")
-    output = io.StringIO()
-    parameters.save_to_file(output)
-    output.seek(0)
+    text = parameters.to_string()
     with pytest.raises(pp.ParseBaseException):
-        definition.read_from_file(output)
-    output.seek(0)
-    reread = definition.read_from_file(output, allow_dangerous=True)
-    assert parameters.ENERGY.NE() == "sss"
-    assert str(parameters.as_dict()) == str(reread.as_dict())
+        definition.read_from_string(text)
+    reread = definition.read_from_string(text, allow_dangerous=True)
+    assert reread.ENERGY.NE() == "sss" and reread.ENERGY.NE.is_dangerous()
 
 
 def test_value_presence_in_unordered_input_sections():

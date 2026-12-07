@@ -33,9 +33,9 @@ V = cd.InputValueDefinition
     ("not-an-integer", "none", "ignore", 1, False, "unsigned integer"),
 ])
 def test_invalid_value_policy(value, retain, report, expected, dangerous, message):
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", gt.Unsigned(), 1), V("VALID", 1)]}
-    ).create_object()
+    parameters = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("VALUE", gt.Unsigned(), 1), V("VALID", 1),
+    ]}).create_object()
     diagnostic = pytest.raises if report == "raise" else pytest.warns
     with (nullcontext() if report == "ignore" else diagnostic(DataValidityError, match=message)):
         parameters.set(VALUE=value, VALID=2, retain_invalid=retain, report_invalid=report)
@@ -46,68 +46,39 @@ def test_invalid_value_policy(value, retain, report, expected, dangerous, messag
     if dangerous:
         assert "VALUE=not-an-integer" in parameters.to_string(validate=False)
         copied = parameters.copy(copy_values=True)
-        assert copied.CONTROL.VALUE() == expected
-        assert copied.CONTROL.VALUE.is_dangerous()
+        assert copied.CONTROL.VALUE() == expected and copied.CONTROL.VALUE.is_dangerous()
 
 
 @pytest.mark.parametrize("value,expected", [([-1], [-1]), (["not-an-integer"], [1])])
 def test_array_invalid_value_policy(value, expected):
-    parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUES", gt.Array(gt.Unsigned()), [1])]}
-    ).create_object()
+    option = cd.InputParametersDefinition.definition_from_dict({
+        "CONTROL": [V("VALUES", gt.Array(gt.Unsigned()), [1])],
+    }).create_object().CONTROL.VALUES
     with pytest.warns(DataValidityError, match="positive" if value == [-1] else None):
-        parameters.set(VALUES=value, retain_invalid="typed", report_invalid="warn")
-    assert np.array_equal(parameters.CONTROL.VALUES(), expected)
+        option.set(value, retain_invalid="typed", report_invalid="warn")
+    np.testing.assert_equal(option(), expected)
 
 
 def test_strict_batch_and_repeated_dictionary_collect_all_errors_atomically():
-    parameters = cd.InputParametersDefinition.definition_from_dict({
-        "CONTROL": [
-            V("FIRST", gt.Unsigned(), 1), V("SECOND", gt.Unsigned(), 2),
-            V("THIRD", int, 3), V("FOURTH", int, 4),
-            V("VALUES", gt.Unsigned(), is_optional=True, is_repeated=V.Repeated.DICT),
-        ]
-    }).create_object()
-    section = parameters.CONTROL
+    section = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("FIRST", gt.Unsigned(), 1), V("SECOND", 2),
+        V("VALUES", gt.Unsigned(), is_optional=True, is_repeated=V.Repeated.DICT),
+    ]}).create_object().CONTROL
     with pytest.raises(DataValidityErrors) as caught:
-        section.set(FIRST=-1, SECOND=-2, THIRD="not-an-integer", FOURTH="also-not-an-integer")
+        section.set(FIRST=-1, SECOND="invalid", VALUES={1: -1, 2: -2})
     assert len(caught.value.exceptions) == 4
-    assert (section.FIRST(), section.SECOND(), section.THIRD(), section.FOURTH()) == (1, 2, 3, 4)
-
-    with pytest.raises(DataValidityErrors) as caught:
-        section.VALUES = {1: -1, 2: -2}
-    assert len(caught.value.exceptions) == 2
-    assert section.VALUES(all_values=True) is None
+    assert (section.FIRST(), section.SECOND(), section.VALUES(all_values=True)) == (1, 2, None)
 
 
 def test_repeated_values_use_invalid_value_policy():
-    definition = cd.InputParametersDefinition(
-        [
-            cd.InputSectionDefinition(
-                "ROWS",
-                [V("VALUE", gt.Unsigned(), 1)],
-                is_repeated=True,
-            )
-        ]
-    )
-    parameters = definition.create_object()
-
-    with pytest.warns(DataValidityError, match="positive"):
-        parameters.ROWS.set(
-            [{"VALUE": -1}],
-            retain_invalid="typed",
-            report_invalid="warn",
-        )
-    assert parameters.ROWS[0].VALUE() == -1
-
-    with pytest.warns(DataValidityError, match="unsigned integer"):
-        parameters.ROWS.set(
-            [{"VALUE": "not-an-integer"}],
-            retain_invalid="all",
-            report_invalid="warn",
-        )
-    assert parameters.ROWS[0].VALUE() == "not-an-integer"
-    assert parameters.ROWS[0].VALUE.is_dangerous()
+    rows = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("ROWS", [V("VALUE", gt.Unsigned(), 1)], is_repeated=True)
+    ]).create_object().ROWS
+    for value, retain, message in ((-1, "typed", "positive"), ("not-an-integer", "all", "unsigned integer")):
+        with pytest.warns(DataValidityError, match=message):
+            rows.set([{"VALUE": value}], retain_invalid=retain, report_invalid="warn")
+        assert rows[0].VALUE() == value
+        assert rows[0].VALUE.is_dangerous() == (retain == "all")
 
 
 def test_clear_is_validated_and_rolled_back():
@@ -115,29 +86,14 @@ def test_clear_is_validated_and_rolled_back():
         if option() is None:
             return DataValidityError("missing value rejected")
 
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V(
-                    "FIRST",
-                    int,
-                    None,
-                    is_optional=True,
-                    is_required=False,
-                    validators=reject_missing,
-                ),
-                V("SECOND", 1),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-    parameters.CONTROL.FIRST = 1
-
-    for clear in (parameters.CONTROL.FIRST.clear, parameters.CONTROL.clear):
+    section = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("FIRST", int, is_optional=True, is_required=False, validators=reject_missing), V("SECOND", 1),
+    ]}).create_object().CONTROL
+    section.FIRST = 1
+    for clear in (section.FIRST.clear, section.clear):
         with pytest.raises(DataValidityError, match="missing value rejected"):
             clear()
-        assert parameters.CONTROL.FIRST() == 1
-        assert parameters.CONTROL.SECOND() == 1
+        assert (section.FIRST(), section.SECOND()) == (1, 1)
 
     # A required value is checked on save, not on unrelated assignments.
     disabled = cd.InputSectionDefinition("DISABLED", [V("REQUIRED", int, None)])
@@ -157,10 +113,9 @@ def test_clear_is_validated_and_rolled_back():
         clear()
         assert option() is None
         required.validate("set")
-        with pytest.raises(DataValidityError, match="REQUIRED"):
-            required.validate("setup")
-        with pytest.raises(DataValidityError, match="REQUIRED"):
-            required.validate("save")
+        for reason in ("setup", "save"):
+            with pytest.raises(DataValidityError, match="REQUIRED"):
+                required.validate(reason)
 
 
 def test_container_clear_skips_generated_setters():
@@ -174,30 +129,18 @@ def test_container_clear_skips_generated_setters():
         transaction = ConfigurationTransaction.current(section)
         section["SOURCE"].stage(transaction, value)
 
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {
-            "CONTROL": [
-                V("SOURCE", int, None, is_optional=True),
-                GeneratedValueDefinition("GENERATED", get_generated, set_generated),
-            ]
-        }
-    )
-    parameters = definition.create_object()
-    assert parameters.CONTROL.GENERATED() is None
-    parameters.CONTROL.GENERATED.set(1)
-    assert parameters.CONTROL.SOURCE() == 1
-    assert parameters.CONTROL.GENERATED() == 1
+    section = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [
+        V("SOURCE", int, is_optional=True), GeneratedValueDefinition("GENERATED", get_generated, set_generated),
+    ]}).create_object().CONTROL
+    assert section.GENERATED() is None
+    section.GENERATED.set(1)
+    assert section.SOURCE() == section.GENERATED() == 1
     assert generated_clears == [1]
-    generated_clears.clear()
-
-    parameters.CONTROL.clear()
-    assert parameters.CONTROL.SOURCE() is None
-    assert generated_clears == []
-
-    parameters.CONTROL.SOURCE = 2
-    parameters.CONTROL.GENERATED.clear()
-    assert parameters.CONTROL.SOURCE() is None
-    assert generated_clears == [None]
+    section.clear()
+    assert section.SOURCE() is None and generated_clears == [1]
+    section.SOURCE = 2
+    section.GENERATED.clear()
+    assert section.SOURCE() is None and generated_clears == [1, None]
 
 
 @pytest.mark.parametrize("dictionary", [False, True])

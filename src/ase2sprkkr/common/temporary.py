@@ -18,7 +18,7 @@ def temporary_option_value(option, value):
     temporary value is active.
     """
     change = option.Change(option)
-    option.result = option._pack_value(value)
+    option.result = option._definition.convert_and_validate(option, value)
     try:
         yield option
     finally:

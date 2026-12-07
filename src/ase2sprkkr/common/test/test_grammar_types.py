@@ -231,6 +231,7 @@ class TestGrammar:
         expected = np.array([(1, "dog", 2.5), (3, "cat", 3e-2)], dtype=dtype)
         type = gt.Table(X=int, YY=str, ZZZ=float)
         test(header + "\n" + rows, expected)
+        assert not np.shares_memory(type.copy_value(expected), expected)
         test("XX YY ZZZ\n" + rows, Error)
         test(header + "\n" + rows.replace("1 dog", "1.1 dog"), Error)
 
@@ -256,6 +257,9 @@ class TestGrammar:
         type = gt.Table(X=int, YY=str, ZZZ=float, numbering=True, grouping=True)
         text = grouped(groups, True)
         test(text, groups)
+        converted = type.convert(groups)
+        assert isinstance(converted, list)
+        _assert_equal(converted, groups)
         test(text.replace("\n3 ", "\n4 "), Error)
         test(text.replace("\n3 1 ", "\n3 2 ").replace("\n3 2 6 ", "\n3 3 6 "), Error)
 
@@ -271,7 +275,16 @@ class TestGrammar:
 
         for flatten in (False, True):
             type = gt.Table(X=int, numbering="Y", flatten=flatten)
-            test("Y X\n1 1\n2 3", np.array([1, 3]) if flatten else np.array([[1], [3]]))
+            expected = np.array([1, 3]) if flatten else np.array([[1], [3]])
+            test("Y X\n1 1\n2 3", expected)
+            _assert_equal(type.convert(expected), expected)
+        type = gt.Table({"X": int, "Y": gt.String(default_value="")}, default_values=True)
+        test("X Y\n1", type.assemble([(1, "")]))
+        type = gt.Table({"X": gt.Array(int, length=2), "Y": int})
+        converted = type.convert([([1], 2)])
+        np.testing.assert_equal(converted["X"][0], [1])
+        with pytest.raises(ValueError):
+            type.validate(converted)
 
         for type in (gt.PotMixed.I, gt.Mixed.I):
             for val, res in [
@@ -353,9 +366,18 @@ def test_grammar_type_dispatch_for_strings_and_restricted_sequences():
     assert gt.type_from_value("Fe Co") is gt.QString.I
     assert gt.type_from_value("Fe,Co") is gt.QString.I
 
-    restricted = gt.CustomMixed((gt.Integer.I, gt.SetOf(int)))
+    short, pair = gt.SetOf(int, length=1), gt.SetOf(int, length=2)
+    restricted = gt.CustomMixed((gt.Integer.I, short, pair))
     assert restricted.convert(2) == 2
-    np.testing.assert_array_equal(restricted.convert([2, 3]), [2, 3])
+    converted = restricted.convert([2, 3])
+    assert restricted.get_type(converted) is pair
+    np.testing.assert_array_equal(converted, [2, 3])
+    assert gt.Array(int).convert([2**40])[0] == 2**40
+    vector = gt.Array(int, length=2, after_convert=lambda _, value: value.astype(np.uint64))
+    with pytest.raises(ValueError, match="cannot be stored"):
+        gt.Array(vector).convert([[-1, 2]])
+    with pytest.raises(pyparsing.ParseBaseException):
+        gt.Array(int).parse(str(2**100))
     with pytest.raises(ValueError):
         restricted.convert(["Fe", "Co"])
 
@@ -511,3 +533,54 @@ def test_numpy_array_separate_records():
         assert [len(line.split()) for line in text.splitlines()] == [5, 2, 5, 2]
         np.testing.assert_array_equal(array.parse(text), values)
         np.testing.assert_array_equal(array.parse(text.replace("e", "D")), values)
+
+
+@pytest.mark.parametrize("dtype,value", [
+    (float, "12.5"), (float, 1 + 2j),
+    (np.float32, np.array([1.1], dtype=np.float64)),
+    (np.int8, np.array([128], dtype=np.int64)),
+])
+def test_unrepresentable_array_value(dtype, value):
+    with pytest.raises(ValueError, match="cannot be stored"):
+        gt.NumpyArray(dtype).convert(value)
+
+
+def test_safe_array_conversion():
+    values = np.array([1, 2], dtype=np.int64)
+    np.testing.assert_array_equal(gt.NumpyArray(np.int8).convert(values), values)
+    values = np.array([1.1], dtype=np.float32)
+    np.testing.assert_array_equal(gt.NumpyArray(np.float64).convert(values), values)
+
+
+def test_canonical_numpy_arrays_are_reused():
+    values = np.arange(6, dtype=int)
+    item = gt.Integer(after_convert=lambda _, value: value + 1)
+    assert gt.Array(int).convert(values) is values
+    np.testing.assert_equal(gt.Array(item).convert(values), values + 1)
+    class IncrementedInteger(gt.Integer):
+        def _convert(self, value):
+            return super()._convert(value) + 1
+
+    np.testing.assert_array_equal(gt.Array(IncrementedInteger()).convert(values), values + 1)
+    vectors = values.reshape(3, 2)
+    assert gt.Array(gt.Array(int, length=2)).convert(vectors) is vectors
+    np.testing.assert_equal(gt.Array(gt.Array(item, length=2)).convert(vectors), vectors + 1)
+    assert gt.Table({"X": int, "Y": int}).convert(vectors) is vectors
+    table = gt.Table({"X": item, "Y": int})
+    expected = vectors.copy()
+    expected[:, 0] += 1
+    np.testing.assert_equal(table.convert(vectors), expected)
+    empty = table.convert(np.empty((0, 2), dtype=np.int16))
+    assert empty.shape == (0, 2)
+    assert table.validate(empty)
+
+
+def test_table_uses_occurrence_dtype():
+    class ObjectInteger(gt.Integer):
+        def numpy_dtype(self):
+            return object, ()
+
+    table = gt.Table({"X": ObjectInteger(), "Y": int})
+    values = table.convert([(2, 3)])
+    assert values.dtype["X"] == np.dtype(object)
+    table.validate(values)

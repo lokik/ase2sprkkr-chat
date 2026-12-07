@@ -44,6 +44,7 @@ class RegexNumericTable(pp.Token):
                 not isinstance(special.column, (Integer, Unsigned))
                 or special.column.prefix or special.column.postfix
                 or special.column.min is not None or special.column.max is not None
+                or special.column.after_convert is not None
             ):
                 raise ValueError("fast_numeric requires plain integer group/row numbers")
 
@@ -51,7 +52,7 @@ class RegexNumericTable(pp.Token):
         self.fields = []
         row_columns = []
         for name, item in zip(table.names, table.sequence.types):
-            if item.prefix or item.postfix or item.condition:
+            if item.prefix or item.postfix or item.condition or item.after_convert is not None:
                 raise ValueError(f"fast_numeric requires plain column tokens: {name}")
             if isinstance(item, (Integer, Real)) and (
                 item.min is not None or item.max is not None

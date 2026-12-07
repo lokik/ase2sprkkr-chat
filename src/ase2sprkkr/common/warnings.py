@@ -157,6 +157,21 @@ class DataValidityError(DataValidityWarning):
         self.path = path
 
 
+@contextmanager
+def conversion_diagnostics(option):
+    """Report conversion failures with the affected option's path."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DataValidityError)
+        try:
+            yield
+        except DataValidityError as error:
+            if error.path is None:
+                error.path = tuple(option._get_path().split("."))
+            raise
+        except (TypeError, ValueError, OverflowError) as error:
+            raise DataValidityError(str(error), path=tuple(option._get_path().split("."))) from error
+
+
 class DataValidityErrors(DataValidityError, ExceptionGroup):
     """An exception group containing at least one validity error."""
 
@@ -169,6 +184,10 @@ class DataValidityErrors(DataValidityError, ExceptionGroup):
         if any(isinstance(error, DataValidityError) for error in exceptions):
             return type(self)(self.message, exceptions)
         return ExceptionGroup(self.message, exceptions)
+
+
+class _DiscardInvalidValue(Exception):
+    """The proposed value was reported but must not be staged."""
 
 
 class ValidationContext:
@@ -227,6 +246,23 @@ class ValidationContext:
             and self.report_invalid == "raise"
         ):
             self.rollback_required = True
+
+    def record_error(self, issue: DataValidityError, *, retain=False) -> None:
+        """Record a retained error or reject the proposed value."""
+        if not retain:
+            self.discard(issue)
+            raise _DiscardInvalidValue from issue
+        self.add(issue)
+
+    def retain_converted(self, results: Sequence[ValidationResult]) -> bool:
+        """Record converted-value diagnostics; return whether the retained value is invalid."""
+        invalid = any(isinstance(result, DataValidityError) for result in results)
+        if invalid and not self.retain_typed:
+            for result in results:
+                self.discard(result)
+            raise _DiscardInvalidValue
+        self.results.extend(results)
+        return invalid
 
     def add_semantic(self, results: Sequence[ValidationResult]) -> None:
         """Record semantic ``results`` and request rollback when required."""

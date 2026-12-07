@@ -238,7 +238,7 @@ class RawData(GrammarType):
             out._line_dependency = self._line_dependency.copy()
         return out
 
-    def convert(self, val):
+    def _convert(self, val):
         return str(val)
 
 
@@ -416,8 +416,26 @@ class NumpyArray(RawData):
             )
         return True
 
-    def convert(self, value):
-        return np.asarray(value)
+    @property
+    def _fixed_dtype(self):
+        if self.dtypes != "line" and len(self.dtypes) == 1 and self.dtypes[0] is not None:
+            dtype = np.dtype(self.dtypes[0])
+            if dtype.kind in "iufcb":
+                return dtype
+        return None
+
+    def assemble(self, values):
+        return np.asarray(values, dtype=self._fixed_dtype)
+
+    def prepare_item(self, value):
+        dtype = self._fixed_dtype
+        return value if dtype is None else self.check_array_item(value, (dtype, None))
+
+    def _convert(self, values):
+        return self.assemble(self.prepare_item(values))
+
+    def indexed_updates(self, current, key, value):
+        yield key, self.check_array_assignment(current, value)
 
     def _string(self, value, *, item_format=None):
         item_format = self.item_format if item_format is None else item_format

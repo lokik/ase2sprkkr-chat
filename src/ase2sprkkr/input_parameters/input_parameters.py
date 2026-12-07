@@ -76,13 +76,12 @@ class InputValue(ConfigurationValue):
 
     def set_default(self, value):
         """Override this instance's definition default without setting a value."""
-        if self._definition.is_generated:
+        definition = self._definition
+        if definition.is_generated:
             raise TypeError("Generated options cannot have instance defaults")
-        if self._definition.default_value is None:
-            raise ValueError(
-                "An instance default can only override an existing definition default"
-            )
-        self._default_override = None if value is None else self._pack_value(value)
+        if definition.default_value is None:
+            raise ValueError("An instance default can only override an existing definition default")
+        self._default_override = None if value is None else definition.convert_and_validate(self, value)
 
     def clear_default(self):
         """Restore the default supplied by the input-parameter definition."""
@@ -241,17 +240,16 @@ class InputParameters(ConfigurationFile):
             return
         value = source._default_override
         if copy_values and value is not None:
-            value = source._definition.copy_value(value, all_values=True)
+            value = source._definition.copy_value(value)
         target._default_override = value
 
     def copy(self, copy_values: bool = False):
         """Copy parameters, including instance-specific defaults."""
-        values = self.as_dict(copy=copy_values, only_changed="explicit")
         out = self.__class__(
             definition=self._definition,
             requested_task_name=self.requested_task_name,
         )
-        out.set(values, unknown="add", retain_invalid="all", report_invalid="ignore")
+        self._copy_values_to(out, copy_values)
         self._copy_instance_defaults(self, out, copy_values)
         return out
 
