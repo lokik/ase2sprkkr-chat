@@ -5,19 +5,17 @@ from __future__ import annotations
 import copy
 from enum import Enum
 import numpy as np
-import pyparsing as pp
 from typing import Any, Optional, Union
 from collections.abc import Mapping
 
 from ..common.grammar_types import mixed
 from .configuration import Configuration, UnknownMemberPolicy
-from .native_preset_io import reading_preset
 from ..common.misc import as_integer
 from .dangerous_values import DangerousValue
 from .configuration_transaction import ConfigurationTransaction
 from .warnings import (
     DataValidityError,
-    InvalidValuePolicy,
+    ValidationContext,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
     ValidationResult,
@@ -270,9 +268,9 @@ class Option(BaseOption):
         ``unknown`` is accepted for the common container/option assignment
         interface; leaf options do not perform member lookup.
         """
-        with self._mutation(
-            "set", retain_invalid, report_invalid
-        ) as (transaction, _policy):
+        with ConfigurationTransaction.use(
+            self, retain_invalid=retain_invalid, report_invalid=report_invalid
+        ) as transaction:
             if value is None and not self._definition.is_generated:
                 self.stage_clear(transaction)
             else:
@@ -290,24 +288,23 @@ class Option(BaseOption):
     ) -> bool:
         """Stage ``value`` or indexed ``key`` in ``transaction``.
 
-        Conversion and validation issues are recorded in the policy owned by
+        Conversion and validation issues are recorded in the validation context owned by
         ``transaction``. ``unknown`` is accepted for compatibility with
         container staging.
         """
-        policy = transaction.policy
+        validation = transaction.validation
         definition = self._definition
         if definition.is_generated:
             if key is self._NO_KEY:
                 definition.stage_generated(self, transaction, value)
             else:
                 definition.stage_generated(self, transaction, value, key)
-            transaction._finish_stage()
             return True
         if key is not self._NO_KEY:
             return self._stage_item(transaction, key, value)
 
         def pack(item: Any) -> Any:
-            return self._pack_proposed_value(item, policy)
+            return self._pack_proposed_value(item, validation)
 
         try:
             if value is None:
@@ -355,14 +352,12 @@ class Option(BaseOption):
             else:
                 converted = pack(value)
         except _DiscardInvalidValue:
-            transaction._finish_stage()
             return False
 
         change = self.Change(self)
         self._value = converted
         self.clear_result()
         transaction.push(change)
-        transaction._finish_stage()
         return True
 
     def _stage_item(
@@ -372,15 +367,14 @@ class Option(BaseOption):
     ) -> bool:
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
-        policy = transaction.policy
+        validation = transaction.validation
         try:
             converted = self._pack_proposed_value(
                 value,
-                policy,
+                validation,
                 item=not definition.is_repeated and definition.type.array_access,
             )
         except _DiscardInvalidValue:
-            transaction._finish_stage()
             return False
 
         if self._value is None or self._result is not _OptionState.MISSING:
@@ -401,7 +395,6 @@ class Option(BaseOption):
             raise
 
         transaction.push(change)
-        transaction._finish_stage()
         return True
 
     def add_hook(self, hook):
@@ -412,14 +405,14 @@ class Option(BaseOption):
         return self._definition.check_array_acces(self)
 
     def _set_indexed_value(self, key, value):
-        with self._mutation("set") as (transaction, _policy):
+        with ConfigurationTransaction.use(self) as transaction:
             self.stage(transaction, value, key=key)
 
     def __setitem__(self, name, value):
         """Set an item of a numbered array. If the Option is not a numbered array, throw an Exception."""
         d = self._definition
         if d.is_generated:
-            with self._mutation("set") as (transaction, _policy):
+            with ConfigurationTransaction.use(self) as transaction:
                 self.stage(transaction, value, key=name)
             return
 
@@ -528,32 +521,32 @@ class Option(BaseOption):
     def _pack_proposed_value(
         self,
         value: Any,
-        policy: InvalidValuePolicy,
+        validation: ValidationContext,
         *,
         item: bool = False,
     ) -> Any:
-        """Pack ``value`` according to the transaction's policy."""
+        """Pack ``value`` according to the transaction's validation rules."""
         if isinstance(value, DangerousValue):
             return value
         definition = self._definition
         try:
             converted = definition.convert_value(self, value, item=item)
         except DataValidityError as issue:
-            if policy.retain_all:
-                policy.add(issue)
+            if validation.retain_all:
+                validation.add(issue)
                 return DangerousValue(
                     value,
                     definition.type_of_dangerous,
                     validate=False,
                 )
-            policy.discard(issue)
+            validation.discard(issue)
             raise _DiscardInvalidValue from issue
 
         issues = definition.validate_converted(self, converted, item=item)
-        retain = policy.retain_typed or not any(
+        retain = validation.retain_typed or not any(
             isinstance(issue, DataValidityError) for issue in issues
         )
-        record = policy.add if retain else policy.discard
+        record = validation.add if retain else validation.discard
         for issue in issues:
             record(issue)
         if not retain:
@@ -669,29 +662,21 @@ class Option(BaseOption):
         """Validate this option for phase ``why``."""
         d = self._definition
 
-        container = self._container
-        if why == "parse":
+        parsed = ConfigurationTransaction.parsed_values(self._container)
+        if parsed is not None:
             if d.validate_parsed:
-                d.validate_parsed(self)
-            parsed = container._parsed_values if container is not None else None
+                d.validate_parsed(self, parsed)
             if (
-                parsed is not None
-                and d.is_stored
+                d.is_stored
                 and self.is_allowed()
                 and not d.is_optional_for(self)
                 and self.name not in parsed
                 and self.name not in parsed.checks
+                # In incomplete mode the grammar already reported unconditional omissions.
+                and (not parsed.allow_incomplete
+                     or d.condition is not None or callable(d.is_optional))
             ):
-                # Conditions and callable optionality are resolved here, once
-                # all sections have been staged. Absence is a parse error,
-                # unlike semantic validation of an explicitly supplied value.
-                message = f"Missing non-optional input item {self._get_path()}"
-                if not parsed.allow_incomplete:
-                    raise pp.ParseException(message)
-                # The grammar already reported unconditional omissions.
-                # Runtime-dependent presence is resolved only at this stage.
-                if (d.condition is not None or callable(d.is_optional)) and not reading_preset():
-                    DataValidityError.warn(message)
+                parsed.missing_required(self._get_path())
         if not self.is_allowed():
             return
 

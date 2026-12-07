@@ -260,6 +260,15 @@ def test_scoped_storage_and_contextual_discovery(tmp_path):
     assert ip.task_name == "BSFEK" and ip.requested_task_name is None
     assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 3
     assert ip.CONTROL.POTFIL() == "keep.pot"
+    from ...common.configuration_transaction import ConfigurationTransaction
+
+    with pytest.raises(RuntimeError, match="rollback"):
+        with ConfigurationTransaction(ip):
+            ip.load_preset("task:bsfkk.mesh", store=store)
+            assert ip.requested_task_name == "BSFKK"
+            raise RuntimeError("rollback")
+    assert ip.task_name == "BSFEK" and ip.requested_task_name is None
+
     ip.load_preset("task:bsfkk.mesh", store=store)
     assert ip.task_name == ip.requested_task_name == "BSFKK"
     assert int(np.asarray(ip.ENERGY.NE()).flat[0]) == 1

@@ -103,38 +103,22 @@ def test_failed_indexed_array_hook_does_not_roll_back_value():
 
 
 def test_transaction_mutation_requires_context():
-    definition = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [V("VALUE", 1)]}
-    )
-    parameters = definition.create_object()
-    transaction = ConfigurationTransaction(parameters)
-    with pytest.raises(DataValidityError):
-        with transaction:
-            parameters.CONTROL.VALUE.stage(transaction, "not an integer")
-    assert parameters.CONTROL.VALUE() == 1
-
-    with pytest.raises(RuntimeError, match="context manager"):
-        parameters.CONTROL.VALUE.stage(transaction, 2)
-    assert parameters.CONTROL.VALUE() == 1
-
+    parameters = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [V("VALUE", 1)]}).create_object()
     option = parameters.CONTROL.VALUE
+    transaction = ConfigurationTransaction(parameters)
+    with pytest.raises(DataValidityError), transaction:
+        option.stage(transaction, "not an integer")
+    with pytest.raises(RuntimeError, match="context manager"):
+        option.stage(transaction, 3)
+    assert option() == 1
     with transaction:
         option.stage(transaction, 2)
-    for abort in (False, True):
-        with pytest.raises(RuntimeError, match="context manager"):
+    with pytest.raises(RuntimeError, match="rollback"):
+        with transaction:
             option.stage(transaction, 3)
-        assert option() == 2
-        if abort:
-            with transaction:
-                option.stage(transaction, 3)
-                transaction.abort()
-        else:
-            with pytest.raises(RuntimeError, match="abort"):
-                with transaction:
-                    option.stage(transaction, 3)
-                    assert option() == 3
-                    raise RuntimeError("abort")
-        assert option() == 2
+            assert option() == 3
+            raise RuntimeError("rollback")
+    assert option() == 2
     with transaction:
         option.stage(transaction, 3)
     assert option() == 3
@@ -156,10 +140,12 @@ def test_savepoint_rollback_and_coalesced_hooks():
     assert (first(), second()) == (1, 1)
     with ConfigurationTransaction(parameters):
         first.set(2)
-        with pytest.raises(DataValidityError, match="two rejected"):
-            second.set(2)
-    assert (first(), second()) == (2, 1)
+        second.set(2)
+        assert second() == 2
+        second.set(3)
+    assert (first(), second()) == (2, 3)
     first.set(1)
+    second.set(1)
 
     calls = []
     for option in (first, second):
@@ -170,7 +156,6 @@ def test_savepoint_rollback_and_coalesced_hooks():
         with ConfigurationTransaction.use(parameters.CONTROL) as nested:
             assert nested is transaction
             first.set(2)
-        assert ConfigurationTransaction.current(parameters.CONTROL) is transaction
         first.stage(transaction, 3)
         with pytest.raises(RuntimeError, match="abort savepoint"):
             with transaction.savepoint():

@@ -11,8 +11,6 @@ from .parsing_results import dict_from_parsed
 import pyparsing as pp
 from typing import Iterable, Mapping, Optional, Union
 
-from .warnings import DataValidityError
-from .native_preset_io import reading_preset
 import re
 import inspect
 from copy import deepcopy
@@ -465,12 +463,7 @@ class ContainerDefinition(RealItemDefinition):
                         and member.name not in parsed
                         and member.name not in parsed.checks
                     ):
-                        message = f"Missing non-optional input item {member.get_path()}"
-                        if allow_incomplete:
-                            if not reading_preset():
-                                DataValidityError.warn(message)
-                        else:
-                            raise pp.ParseException(message)
+                        parsed.missing_required(member.get_path())
             return parsed
 
         values.set_parse_action(parse_values)
