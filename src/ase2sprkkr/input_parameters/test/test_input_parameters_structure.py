@@ -34,6 +34,26 @@ def _generated_one(section):
     return 1
 
 
+@pytest.mark.parametrize("explicit_native_alias", (False, True))
+def test_written_name_is_only_a_native_name(explicit_native_alias):
+    names = ("INTERNAL", "ALIAS", "NATIVE") if explicit_native_alias else ("INTERNAL", "ALIAS")
+    schema = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [V(names, int, written_name="NATIVE")]})
+    for name in ("INTERNAL", "ALIAS", "NATIVE"):
+        section = schema.read_from_string(f"ENERGY {name}=7").ENERGY
+        assert section["INTERNAL"]() == 7 and "NATIVE=7" in section.to_string()
+    assert section.get_member("ALIAS") is section.ALIAS is section["INTERNAL"]
+    for reserved in ("ALIAS", "native"):
+        with pytest.raises(TypeError):
+            section.add(reserved, 8)
+    if explicit_native_alias:
+        assert section.get_member("NATIVE") is section.NATIVE is section["INTERNAL"]
+    else:
+        with pytest.raises(KeyError):
+            section.get_member("NATIVE", unknown=None)
+        with pytest.raises(AttributeError):
+            section.NATIVE
+
+
 def test_gather():
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("GRID", gt.SetOf(int, length=1), fixed_value=3), *gather(V("A", 1), V("B", 2)), V("C", 3),

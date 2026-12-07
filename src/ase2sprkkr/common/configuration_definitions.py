@@ -417,7 +417,8 @@ class RealItemDefinition(BaseDefinition):
            Name of the value/section
 
          written_name: str or None
-           Name to write to the input file. Default None means use the name.
+           Native file name, accepted by the parser and used when writing.
+           It does not create a runtime alias. Default None means use the name.
 
          is_optional: bool or callable
            If True, the section/value may be omitted from input. A callable
@@ -492,8 +493,6 @@ class RealItemDefinition(BaseDefinition):
             name = name[0]
         else:
             self.all_names = (name,)
-        if written_name:
-            self.all_names = ( *self.all_names, written_name )
         super().__init__(name, is_optional, condition)
         self.written_name = written_name or self.name
 
@@ -616,6 +615,8 @@ class RealItemDefinition(BaseDefinition):
         if not self.name_in_grammar:
             return
         yield from self.all_names
+        if self.written_name not in self.all_names:
+            yield self.written_name
 
     def unpack_value(self, value):
         """Expose a stored value without interpreting dangerous whole values as collections."""
