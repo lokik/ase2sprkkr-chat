@@ -50,7 +50,7 @@ class SOCPARInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "socpar",
-            [CONTROL("SOCPAR"), TAU, MODE, STRCONST, energy, TASK("SOCPAR"), SITES],
+            [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, energy, TASK("SOCPAR"), SITES],
             validators=_validate_socpar,
             info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
             description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "

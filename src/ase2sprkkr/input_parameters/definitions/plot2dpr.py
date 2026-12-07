@@ -75,7 +75,7 @@ class PLOT2DPRInputParametersDefinition(_BaseInputParametersDefinition):
         task.copy_member("TASK", type=Keyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"), default_value="PLOT2DPR")
         schema = cls(
             "plot2dpr",
-            [CONTROL("PLOT2DPR"), TAU, MODE, STRCONST, energy, task, SITES],
+            [CONTROL("PLOT2DPR"), TAU(), MODE, STRCONST, energy, task, SITES],
             validators=_validate_plot2dpr,
             info="2D windows for stored potential/density data (serial).",
             description="Select PLOT2DPOT or PLOT2DRHO through TASK.TASK. The ASA routine writes "

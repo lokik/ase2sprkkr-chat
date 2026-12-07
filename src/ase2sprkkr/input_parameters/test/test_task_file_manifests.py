@@ -164,10 +164,7 @@ def test_tau_directory_role(task, role, tmp_path):
     assert expected not in files["input" if role == "cache" else "cache"]
 
 
-def test_tau_directory_path(tmp_path):
-    p = InputParameters.create("COMPTON")
-    p.CONTROL.DATASET = "Fe"
     p.TAU.set(TAUPATH="shared", TAUDIR="custom.tau.dir")
-    assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.input_files(str(tmp_path))
+    assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
     p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
-    assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.input_files(str(tmp_path))
+    assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]

@@ -52,7 +52,7 @@ class MeplotInputParametersDefinition(InputParameters):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = MeplotInputParametersDefinition(
             "meplot",
-            [CONTROL("MEPLOT"), TAU, MODE, STRCONST, energy,
+            [CONTROL("MEPLOT"), TAU(), MODE, STRCONST, energy,
              TASK("MEPLOT", [
                  V("ITSEL", Integer(min=1), 1, is_always_added=False,
                    info="One-based atomic-type index. SPR-KKR defaults to 1."),

@@ -32,7 +32,7 @@ class FMAGInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "fmag",
-            [CONTROL("FMAG"), TAU, MODE, STRCONST, energy, TASK("FMAG"), SITES],
+            [CONTROL("FMAG"), TAU(), MODE, STRCONST, energy, TASK("FMAG"), SITES],
             validators=_validate_fmag,
             info="Magnetic form factor from charge, spin and orbital densities (ASA).",
             description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "

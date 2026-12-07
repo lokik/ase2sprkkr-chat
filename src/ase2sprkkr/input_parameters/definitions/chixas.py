@@ -50,7 +50,7 @@ class ChixasInputParametersDefinition(InputParameters):
         energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
         schema = ChixasInputParametersDefinition(
             "chixas",
-            [CONTROL("CHIXAS"), TAU, MODE, CPA, STRCONST, energy,
+            [CONTROL("CHIXAS"), TAU(), MODE, CPA, STRCONST, energy,
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("CHIXAS", add=[
                     V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),

@@ -31,7 +31,7 @@ class DOSInputParametersDefinition(_BaseInputParametersDefinition):
             "dos",
             [
                 CONTROL("DOS"),
-                TAU,
+                TAU(),
                 energy,
                 MODE,
                 CPA,

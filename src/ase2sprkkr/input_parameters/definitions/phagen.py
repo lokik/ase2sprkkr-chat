@@ -36,7 +36,7 @@ class PhagenInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = PhagenInputParametersDefinition(
             "phagen",
-            [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU, energy, SCF, MODE],
+            [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), energy, SCF, MODE],
             info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",
             description="Requires an existing non-spin-polarized ASA VWN potential with NT=1, no CPA/NLCPA "
                         "and no thermal fluctuations. Native export runs one Hartree SCF step with NITER=1 "

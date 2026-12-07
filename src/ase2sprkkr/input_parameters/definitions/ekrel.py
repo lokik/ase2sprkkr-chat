@@ -57,7 +57,7 @@ class EKRELInputParametersDefinition(_BaseInputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "ekrel",
-            [CONTROL("EKREL"), TAU, MODE, STRCONST, energy,
+            [CONTROL("EKREL"), TAU(), MODE, STRCONST, energy,
             TASK("EKREL", [
                 V("NK", Integer(min=2), 1000, is_always_added=False, info="Requested number of k-points; path/grid construction may change it."),
                 V("EMIN", float, 0.01, is_always_added=False, info="Search lower energy in absolute Ry (TASK, not ENERGY)."),

@@ -30,7 +30,7 @@ class GilbertInputParametersDefinition(InputParametersDefinition):
             "gilbert",
             [
                 CONTROL("GILBERT"),
-                TAU,
+                TAU(directory=True),
                 MODE,
                 CPA,
                 STRCONST,

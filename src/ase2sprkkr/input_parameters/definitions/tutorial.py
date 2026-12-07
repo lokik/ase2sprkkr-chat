@@ -147,10 +147,10 @@ class TUTORIALInputParametersDefinition(_BaseInputParametersDefinition):
             ],
             is_expert=False, is_optional=False,
         )
-        tau = TAU.copy(
+        tau = TAU().copy(
             add=[
-                TAU["BZINT"].copy(default_value=_tutorial_bzint),
-                TAU["KKRMODE"].copy(default_value=_tutorial_kkrmode, is_always_added=True),
+                TAU()["BZINT"].copy(default_value=_tutorial_bzint),
+                TAU()["KKRMODE"].copy(default_value=_tutorial_kkrmode, is_always_added=True),
             ],
         )
         energy = ENERGY(emin=(_tutorial_emin, "Absolute lower energy in Ry; RWF ignores relative eV bounds", None),

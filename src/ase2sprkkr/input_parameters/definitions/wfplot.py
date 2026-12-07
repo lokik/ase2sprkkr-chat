@@ -45,7 +45,7 @@ class WfplotInputParametersDefinition(InputParameters):
             "wfplot",
             [
                 CONTROL("WFPLOT"),
-                TAU,
+                TAU(),
                 MODE,
                 STRCONST,
                 energy,

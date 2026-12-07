@@ -44,7 +44,7 @@ class XASInputParametersDefinition(InputParametersDefinition):
         energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
         schema = cls(
             "xas",
-            [CONTROL("XAS"), TAU, MODE, energy,
+            [CONTROL("XAS"), TAU(directory=True), MODE, energy,
             TASK("XAS", add=[
                 V("IT", Integer(min=1), 1, info="Atom type index, not site index."),
                 V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", info="Initial core shell."),

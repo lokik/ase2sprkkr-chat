@@ -46,7 +46,7 @@ class CHIInputParametersDefinition(_BaseInputParametersDefinition):
                    info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
         schema = cls(
             "chi",
-            [CONTROL("CHI"), TAU, mode, CPA, STRCONST, energy,
+            [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, energy,
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("CHI", add=[
                     V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
