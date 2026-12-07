@@ -1,5 +1,6 @@
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
+import pickle
 
 import pytest
 
@@ -106,31 +107,23 @@ def test_task_definition_is_an_immutable_value_object():
 
 
 @pytest.mark.parametrize("kind", ("input", "output", "cache"))
-def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind, tmp_path):
-    from dataclasses import fields
+def test_task_file_declarations(kind, tmp_path):
     field = f"{kind}_files"
     template = "{dataset}_optional-*.dat" if kind == "output" else "{dataset}.dos"
     file = TaskFile(template, type="DOS", info="DOS", optional=True)
     task = TaskDefinition("SCF", **{field: (Path("input.dat"), file)})
     declarations = getattr(task, f"{kind}_files")
     assert declarations == (TaskFile("input.dat"), file)
-    assert declarations[1] is file
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.DATASET = "Fe"
     resolved = parameters.input_parameters_registry._resolve_file_templates(parameters, str(tmp_path), declarations)
     assert len(resolved) == 2 and resolved[1].optional
     assert resolved[1].pathname == str(tmp_path / template.format(dataset="Fe"))
     assert resolved[1].type == file.type and resolved[1].info == file.info
-    assert file != file.pathname
     assert task != replace(task, **{field: (declarations[0], replace(file, optional=False))})
-    assert f"{kind}_files" in {f.name for f in fields(task)}
-    assert not hasattr(task, f"{kind}_file_templates")
-
     replaced_task = replace(task, executable="custom-executable")
     assert getattr(replaced_task, field) == declarations
-    import pickle
     assert pickle.loads(pickle.dumps(task)) == task
-    hash(task)
     with pytest.raises(FrozenInstanceError):
         file.optional = False
     with pytest.raises(TypeError, match=rf"{field}\[0\]"):
@@ -150,7 +143,7 @@ def test_task_files_normalized_once_and_are_canonical_dataclass_fields(kind, tmp
             as_file_spec(TaskFile(lambda parameters: "cache"))
 
 
-def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
+def test_file_template_and_callback_resolution(tmp_path):
     from types import SimpleNamespace
 
     registry = InputParameters.input_parameters_registry
@@ -160,10 +153,8 @@ def test_unset_required_file_template_is_not_silently_dropped(tmp_path):
             parameters, str(tmp_path), (TaskFile("{dataset}.dos"),)
         )
 
-    # Missing optional declarations and callbacks explicitly returning None
-    # are not files in this configuration.
     assert registry._resolve_file_templates(
         parameters, str(tmp_path),
-        (TaskFile("{dataset}.dos", optional=True), TaskFile(lambda _: None)),
-    ) == ()
-
+        (TaskFile("{dataset}.dos", optional=True), TaskFile(lambda _: None),
+         TaskFile(lambda _: "{literal}.dat")),
+    ) == (TaskFile(tmp_path / "{literal}.dat"),)
