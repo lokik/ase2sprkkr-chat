@@ -1,11 +1,13 @@
 """Definitions of the supported configuration-item repetition modes."""
 
+from collections.abc import Mapping
 from enum import Enum, nonmember
 from numbers import Integral
 from typing import Callable, TYPE_CHECKING, Union
 from pyparsing import DelimitedList, Empty, Optional
 import numpy as np
 
+from .misc import as_integer
 from .dependencies import DependentValue
 from .parsing_results import ArrayKey, DefArrayKey, DefDictKey, DictKey, IgnoredKey, Key, RepeatedKey
 from .grammar import dependent_forward, generate_grammar, TokenConverter
@@ -28,7 +30,32 @@ class Repeated(Enum):
         DICT = dict
 
         def __bool__(self):
-            return self.value
+            return self.value is not None
+
+        @staticmethod
+        def assignment_keys(values, key):
+            """Select whole occurrences, preserving native vectorized assignment when possible."""
+            if isinstance(key, tuple) and len(key) == 1:
+                key = key[0]
+            if (key is None or isinstance(key, (tuple, bool, np.bool_))
+                    or isinstance(key, (list, np.ndarray)) and np.ndim(key) != 1):
+                raise IndexError("Repeated option indices select whole occurrences")
+            if (isinstance(key, (int, np.integer)) or isinstance(values, np.ndarray)
+                    and (values.ndim > 1 or values.dtype != object)):
+                return (key,)
+            return np.atleast_1d(np.arange(len(values))[key]).flat
+
+        def is_collection(self, value):
+            """Whether an explicit dangerous value describes separate occurrences."""
+            if self is self.DICT:
+                return isinstance(value, Mapping)
+            return self in (self.ARRAY, self.LIST) and isinstance(value, (list, tuple, np.ndarray))
+
+        def map(self, values, function):
+            """Apply a function to each occurrence, preserving its key."""
+            if self is self.DICT:
+                return {k: function(v) for k, v in values.items()}
+            return [function(v) for v in values]
 
     @nonmember
     class Numbering(Enum):
@@ -101,13 +128,41 @@ class Repeated(Enum):
 
     NO = Type.NO
     IGNORED = (Type.NO, IgnoredKey)
-    REPEATED = (Type.LIST, RepeatedKey)
+    LIST = (Type.LIST, RepeatedKey)
     ARRAY = (Type.ARRAY, RepeatedKey)
+    REPEATED = ARRAY
     LIST_SECTION = (Type.LIST, Key.NONE, Numbering.NO, False)
     DICT_SECTION = (Type.DICT, Key.NONE, Numbering.NO, False)
     NUMBERED = (Type.ARRAY, ArrayKey, Numbering.YES)
     DICT = (Type.DICT, DictKey, Numbering.YES)
     DEFAULTDICT = (Type.DICT, DefDictKey, Numbering.WITH_DEFAULT)
+
+    def dictionary_updates(self, name, value):
+        """Expand a dictionary assignment and normalize its native keys."""
+        if isinstance(name, slice):
+            start, step = name.start or 1, name.step or 1
+            try:
+                stop = name.stop or start + step * len(value)
+                entries = zip(range(start, stop, step), value)
+            except (TypeError, ValueError):
+                if name.stop is None:
+                    raise KeyError("To set a numbered array slice to one value, the slice end has to be specified")
+                entries = ((key, value) for key in range(start, name.stop, step))
+        else:
+            entries = ((key, value) for key in (name if isinstance(name, (list, tuple)) else (name,)))
+
+        return dict(entries)
+
+    def dictionary_key(self, key):
+        if self.is_numbered.has_default and key == "def":
+            return key
+        try:
+            key = as_integer(key)
+        except TypeError as exc:
+            raise KeyError("Numbered array indexes can be only integers, lists or slices") from exc
+        if key < 1:
+            raise KeyError("Numbered array indexes has to be greater than zero")
+        return key
 
 
 class RepeatedNumberedIf:

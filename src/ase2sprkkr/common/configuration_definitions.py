@@ -26,6 +26,7 @@ from .grammar import (as_delimiter, generate_grammar, Suppress, TokenConverter,
 from .grammar_types.basic import Separator, KeywordSeparator
 from .repetition import Repeated, RepeatedItemGrammar
 from .warnings import DataValidityWarning, ValidationResult
+from .dangerous_values import DangerousValue, DangerousOccurrences
 
 
 Validator = Callable[[Any, str], Any]
@@ -615,6 +616,12 @@ class RealItemDefinition(BaseDefinition):
         if not self.name_in_grammar:
             return
         yield from self.all_names
+
+    def unpack_value(self, value):
+        """Expose a stored value without interpreting dangerous whole values as collections."""
+        if isinstance(value, DangerousOccurrences):
+            return self.is_repeated.type.map(value(), DangerousValue.unwrap)
+        return DangerousValue.unwrap(value)
 
     def allow_duplication(self):
         """Can be the item repeated in the output file"""

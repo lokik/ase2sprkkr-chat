@@ -69,7 +69,7 @@ class _SFNRadialValue(_SFNValueDefinition):
     def write_value(self, file, option, value, delimiter=""):
         if value is not None and option._get_root_container().IFMTSFN() == 0:
             file.write(str(delimiter))
-            file.write(self.grammar_type._string(value, legacy=True))
+            file.write(self.type._string(value, legacy=True))
             return True
         return super().write_value(file, option, value, delimiter)
 

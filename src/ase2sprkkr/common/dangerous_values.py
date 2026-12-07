@@ -45,6 +45,10 @@ class DangerousValue:
         self.value = value
         self.value_type = value_type
 
+    @staticmethod
+    def unwrap(value):
+        return value.value if isinstance(value, DangerousValue) else value
+
     def __call__(self) -> Any:
         """Return the actual value."""
         return self.value
@@ -55,3 +59,7 @@ class DangerousValue:
             self.value_type.write(file, self.value)
         else:
             file.write(str(self.value))
+
+
+class DangerousOccurrences(DangerousValue):
+    """Stored repeated value containing individually marked dangerous occurrences."""

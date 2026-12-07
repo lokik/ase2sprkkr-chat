@@ -303,6 +303,10 @@ class TestDefinitions:
             parsed.TASK.K2.set([4., 2., 0.])
             with pytest.raises(DataValidityError, match="nondegenerate plane"):
                 parsed.validate("setup")
+            parsed.TASK.KA.set_dangerous("invalid", index=0)
+            dangerous_text = parsed.to_string(validate=True)
+            assert "\n\tKA=invalid" in dangerous_text
+            assert definition.read_from_string(dangerous_text, allow_dangerous=True).TASK.KA.is_dangerous()
 
         with pytest.raises(TaskMismatchError):
             registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
