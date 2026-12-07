@@ -361,7 +361,10 @@ class TestDefinitions:
             with pytest.warns(DataValidityError):
                 ip.TASK.NKDIR.set(10, retain_invalid="typed", report_invalid="warn")
             assert ip.TASK.NKDIR() == 9
-            ip.TASK.NKDIR = 2
+            ip.TASK.NKDIR = 1
+            ip.TASK.KA[1] = [.25, 0., 0.]
+            assert ip.TASK.NKDIR() == 2
+            np.testing.assert_equal(ip.TASK.KE()[1], [1., 1., 1.])
             text = ip.to_string(validate=True)
             assert "\n\tKA1=" in text and "\n\tKE1=" in text
             np.testing.assert_equal(ip.to_dict(), definition.read_from_string(text).to_dict())

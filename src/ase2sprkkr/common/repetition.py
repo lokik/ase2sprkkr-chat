@@ -40,8 +40,17 @@ class Repeated(Enum):
             if (key is None or isinstance(key, (tuple, bool, np.bool_))
                     or isinstance(key, (list, np.ndarray)) and np.ndim(key) != 1):
                 raise IndexError("Repeated option indices select whole occurrences")
+            if isinstance(key, slice) and not range(*key.indices(len(values))):
+                return ()
             if (isinstance(key, (int, np.integer)) or isinstance(values, np.ndarray)
                     and (values.ndim > 1 or values.dtype != object)):
+                if isinstance(key, list) and not key:
+                    return ()
+                if isinstance(key, (list, np.ndarray)):
+                    key = np.asarray(key)
+                    if (key.dtype.kind in "biu" and not key.size
+                            or key.dtype.kind == "b" and len(key) == len(values) and not key.any()):
+                        return ()
                 return (key,)
             return np.atleast_1d(np.arange(len(values))[key]).flat
 
@@ -276,9 +285,11 @@ class ValidatedRepeatedItemGrammar(RepeatedItemGrammar):
         raise NotImplementedError()
 
     def validate(self, item, count, why):
+        if why == "grow" and not isinstance(self, ConstRepeatedItemGrammar):
+            return  # Dynamic bounds are checked only after dependent values settle.
         lower, upper = self.limits(item)
 
-        if (lower is not None and count < lower
+        if (why != "grow" and lower is not None and count < lower
                 or upper is not None and count > upper):
             if lower is None:
                 requirement = f"at most {upper}"
