@@ -10,6 +10,7 @@ from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.configuration_definitions import switch
+from ...common.generated_configuration_definitions import Length
 from ...common.configuration_expressions import And, Equal
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
@@ -457,6 +458,19 @@ def test_switch_equivalence_single_occurrence(values):
     assert task.B.is_set() == moved
     assert task["A"].is_set() != moved
     assert_equal((task.B if moved else task["A"])(), values)
+
+
+def test_switch_equivalence_respects_source_length():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0), V("N", Length("A", "B")),
+        V("B", int, is_optional=True, is_repeated=True),
+        *switch("MODE", {0: V("A", int, is_optional=True, is_repeated=True),
+                         1: V("C", int, is_optional=True)}, equivalence=[("A", "C")]),
+    ]}).create_object().TASK
+    task.set(A=[2], B=[3])
+    task.MODE = 1
+    assert not task.C.is_set()
+    assert_equal(task["A"](), [2])
 
 
 def test_switch_equivalence_respects_shared_members_and_inactive_policy():

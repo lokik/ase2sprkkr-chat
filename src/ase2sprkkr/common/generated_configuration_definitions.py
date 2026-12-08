@@ -148,13 +148,16 @@ class Length(InheritingValueModifier):
                 yield source.name, None if value is None else len(value)
 
     @staticmethod
+    def related(container, *names):
+        return (option for option in container if isinstance(option._definition, Length)
+                and any(name in option._definition._length.of for name in names) and option.is_allowed())
+
+    @staticmethod
     def grow_related(source, transaction, size):
         """Grow applicable peers in declaration order, before the edited source."""
-        for option in source._container or ():
-            definition = option._definition
-            if (isinstance(definition, Length) and (length := definition._length).resizable
-                    and source.name in length.of and option.is_allowed()):
-                definition._resize_sources(option, transaction, size, exclude=source)
+        for option in Length.related(source._container or (), source.name):
+            if option._definition._length.resizable:
+                option._definition._resize_sources(option, transaction, size, exclude=source)
 
     def stage_generated(self, option, transaction, value, key=_NO_KEY):
         """Resize all sources atomically for an explicit length assignment."""

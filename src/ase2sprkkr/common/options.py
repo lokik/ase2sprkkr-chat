@@ -294,7 +294,7 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _stage_move_to(self, target, transaction, checks=()):
+    def _stage_move_to(self, target, transaction):
         """Try to move a single stored occurrence into an untouched, unset option."""
         if (not self.is_set() or self.is_dangerous() or target.is_set()
                 or target.is_being_edited() or target._definition.is_generated):
@@ -304,6 +304,7 @@ class Option(BaseOption):
             return
         value = self._definition.copy_value(self._value[0] if a else self._value)
 
+        from .generated_configuration_definitions import Length
         validation = ValidationContext("set")
         with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint() as point:
             with conversion_diagnostics(target):
@@ -312,7 +313,8 @@ class Option(BaseOption):
                 return
             target._stage_value(transaction, value)
             self.stage(transaction, None)
-            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
+            if any(isinstance(issue, DataValidityError)
+                   for option in (target, *Length.related(self._container, self.name, target.name))
                    for issue in ValidationResult.collect(option._validate, "set")):
                 point.rollback()
             else:
