@@ -413,6 +413,10 @@ def test_switch_equivalence_moves_only_on_branch_change():
     definition["TASK"].validators += (
         lambda task, why: DataValidityError("Unrelated error") if task.BLOCK() else None,
     )
+    definition["TASK"]["MANY"].validators += (
+        lambda option, why: DataValidityError("Rejected destination")
+        if option.is_set() and 4 in option() else None,
+    )
     task = definition.copy().create_object().TASK
     with ConfigurationTransaction(task):
         task.SINGLE = 2
@@ -438,6 +442,10 @@ def test_switch_equivalence_moves_only_on_branch_change():
         task.MODE.set(1, **policies)
         assert task["SINGLE"]() == -1 and not task.MANY.is_set()
         task.MODE = 0
+    task.SINGLE = 4
+    task.MODE = 1
+    assert task["SINGLE"]() == 4 and not task.MANY.is_set()
+    task.MODE = 0
     task.SINGLE = 2
     with ConfigurationTransaction(task):
         task.MODE = 1

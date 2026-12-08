@@ -15,7 +15,7 @@ from .warnings import (
     DataValidityError, _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
-    ValidationContext, ValidationResult, conversion_diagnostics,
+    ValidationResult, conversion_diagnostics,
 )
 
 
@@ -308,24 +308,27 @@ class Option(BaseOption):
         if bool(a) != bool(b):
             value = value[0] if a else [value]
 
-        definition, old = target._definition, target._value
-        validation = ValidationContext("set")
-        try:
-            with conversion_diagnostics(target):
-                value = definition.prepare_value(target, value, validation)
-        except (DataValidityError, _DiscardInvalidValue):
-            return
-        if value is None or isinstance(value, DangerousValue):
-            return
-        if old is not None:
-            equal = definition.type.is_the_same_value
-            if not (len(old) == len(value) and all(map(equal, old, value)) if b else equal(old, value)):
-                return
-        else:
-            target._stage_value(transaction, value)
-            transaction.validation.results.extend(validation.results)
-        self._stage_value(transaction, None)
-        return True
+        old = target._value
+        diagnostics = transaction.validation.results
+        position = len(diagnostics)
+        with transaction.savepoint() as point:
+            try:
+                with conversion_diagnostics(target):
+                    staged = target.stage(transaction, value)
+            except DataValidityError:
+                staged = False
+            if (not staged or not target.is_set() or target.is_dangerous()
+                    or any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
+                point.rollback(diagnostics=True)
+                return False
+            if old is not None:
+                equal = target._definition.type.is_the_same_value
+                new = target._value
+                same = len(old) == len(new) and all(map(equal, old, new)) if b else equal(old, new)
+                point.rollback(diagnostics=True)
+                if not same:
+                    return False
+        return self.stage(transaction, None)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
