@@ -282,6 +282,12 @@ class Option(BaseOption):
                 value = definition.prepare_dictionary(self, updates, transaction.validation, update=True)
             elif _source != "stored" and value is not None:
                 value = definition.prepare_value(self, value, transaction.validation, parsed=_source == "parsed")
+            if value is None and _source == "user" and transaction.validation.why == "set":
+                with transaction.savepoint():
+                    self._stage_value(transaction, None)
+                    if self._container is not None:
+                        self._container._resize_related(self, transaction, 0)
+                return True
             return self._stage_value(transaction, value)
         except _DiscardInvalidValue:
             return False
@@ -313,12 +319,12 @@ class Option(BaseOption):
                         return True
                     converted = definition.prepare_single_value(self, value, validation)
                     if len(keys) == 1 and isinstance(keys[0], (int, np.integer)) and keys[0] >= len(values):
-                        from .generated_configuration_definitions import Length
                         size = int(keys[0]) + 1
                         if issue := definition.repeated_count.validate(self, size, "grow"):
                             raise issue
                         with transaction.savepoint():
-                            Length.grow_related(self, transaction, size)
+                            if self._container is not None:
+                                self._container._resize_related(self, transaction, size)
                             return self._resize(transaction, size, current, append=(converted,))
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
