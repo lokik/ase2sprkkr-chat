@@ -30,7 +30,8 @@ class BaseOption(Configuration):
     """
 
     def _find_members(self, name, is_option=None, lower_case=True):
-        if self._definition.has_name(name, lower_case) and is_option is not False:
+        if (self._definition.has_name(name, lower_case) and is_option is not False
+                and (self._container is None or self._container._resolve_alias(name, self) is self)):
             yield self
 
     def get_path(self):

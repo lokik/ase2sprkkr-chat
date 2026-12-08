@@ -800,7 +800,10 @@ class ValueDefinition(RealItemDefinition):
         configuration objects.
         """
         value = self.default_value
-        return self.type.convert(value(option)) if callable(value) else value
+        if callable(value):
+            value = value(option)
+            return self.type.convert(value) if value is not None else None
+        return value
 
     def _save_to_file(self, file, option, name_in_grammar=None, delimiter=""):
         value, write = option._written_value()
