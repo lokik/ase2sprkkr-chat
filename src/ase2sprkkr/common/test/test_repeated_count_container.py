@@ -167,3 +167,38 @@ def test_parse_source_section_without_dependent_target():
     root = IP([source, S("CHILD", members=[item])])
     root.create_object()
     assert source.parse("SOURCE N=2").to_dict() == {"N": 2}
+
+
+@pytest.mark.parametrize("repeated, initial, index", [
+    (Repeated.NUMBERED, [10, 20], 1),
+    (Repeated.DICT, {12: 20}, 12),
+    (Repeated.DEFAULTDICT, {"def": 20}, 1),
+    (Repeated.NUMBERED_IF(lambda _: False), [20], 0),
+])
+def test_numbered_attribute_access(repeated, initial, index):
+    section = IP([S("ITEM", members=[
+        V("A", int, is_repeated=repeated, is_optional=True),
+    ])]).create_object().ITEM
+    section.A = initial
+    name = f"A{index}"
+    assert getattr(section, name) == section.A[index] == 20
+    setattr(section, name, 42)
+    assert section.A[index] == 42
+
+
+def test_numbered_attribute_lookup_precedence():
+    section = IP([S("ITEM", members=[
+        V("A", int, is_repeated=Repeated.NUMBERED, is_optional=True),
+        V("A1", int, 7),
+        V("A2", int, 8, is_hidden=True),
+        V("B", int, is_repeated=Repeated.ARRAY, is_optional=True),
+    ])]).create_object().ITEM
+    section.A = [10, 20, 30]
+    section.A1 = 9
+    assert section.A1() == 9
+    for name in ("A2", "B1"):
+        with pytest.raises(AttributeError):
+            getattr(section, name)
+        with pytest.raises(AttributeError):
+            setattr(section, name, 99)
+    np.testing.assert_equal(section.A(), [10, 20, 30])
