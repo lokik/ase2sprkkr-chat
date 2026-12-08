@@ -162,10 +162,10 @@ class RegexNumericTable(pp.Token):
             if not np.array_equal(numbers, expected):
                 raise pp.ParseException(text, loc, "Invalid row numbering", self)
 
-        dtype_spec = self.table._numpy_type
-        structured = isinstance(dtype_spec, list)
+        dtype = self.table._numpy_type
+        structured = dtype.names is not None
         result = np.empty(
-            nrows if structured else (nrows, len(self.fields)), dtype=dtype_spec
+            nrows if structured else (nrows, len(self.fields)), dtype=dtype
         )
         inverse = {code: label for label, code in self._codes.items()}
         for column, (name, kind) in enumerate(self.fields):

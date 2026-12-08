@@ -611,7 +611,9 @@ class Table(GrammarType):
         default_values : bool, optional
             Permit column grammar defaults.
         named_result : bool, optional
-            Use a NumPy structured array with named columns; detected if omitted.
+            True requires a structured array; False requires a homogeneous array.
+            If None (default), use a homogeneous array when all column NumPy
+            dtypes match, otherwise a structured array.
         group_size : str, optional
             Header option specifying the required number of rows in each group.
         group_size_format : str, optional
@@ -823,7 +825,7 @@ class Table(GrammarType):
             if not isinstance(value, np.ndarray):
                 return f"Numpy array as a value required {value.__class__} given"
             dtype = self._numpy_type
-            dim = 1 if isinstance(dtype, list) or self.flatten else 2
+            dim = 1 if dtype.names is not None or self.flatten else 2
             if len(value.shape) != dim:
                 return f"The array should have dimension={dim}, it has dimension {len(value.shape)}"
             if value.dtype != dtype:
@@ -855,7 +857,7 @@ class Table(GrammarType):
     def assemble(self, values):
         def rows(values):
             out = np.asarray(values, dtype=self._numpy_type)
-            if not out.size and not out.dtype.names:
+            if not out.size and out.dtype.names is None:
                 out = out.reshape(-1, len(self.sequence))
             return out.ravel() if self.flatten else out
 
@@ -865,13 +867,13 @@ class Table(GrammarType):
         return groups if self.groups_as_list else np.asarray(groups, dtype=self._numpy_type)
 
     def _rows(self, values):
-        if self.flatten and not isinstance(self._numpy_type, list):
+        if self.flatten and self._numpy_type.names is None:
             return np.asarray(values).reshape(-1, len(self.sequence))
         return values
 
     def check_item(self, row, dtype=None):
-        dtypes = self._column_dtypes if dtype is None else (
-            tuple(dtype.fields[name][0] for name in dtype.names) if dtype.names
+        dtypes = self._column_dtypes if dtype is None or dtype == self._numpy_type else (
+            tuple(dtype.fields[name][0] for name in dtype.names) if dtype.names is not None
             else (dtype,) * len(self.sequence.types))
         for field, dtype, cell in zip(self.sequence.types, dtypes, row):
             field.check_array_item(cell, (dtype, ()))
@@ -881,8 +883,8 @@ class Table(GrammarType):
         return self.check_item(self.sequence.convert(row))
 
     def _convert(self, values):
-        dtype = np.dtype(self._numpy_type)
-        ndim = 1 if dtype.names or self.flatten else 2
+        dtype = self._numpy_type
+        ndim = 1 if dtype.names is not None or self.flatten else 2
         if (isinstance(values, np.ndarray) and not dtype.hasobject and values.dtype == dtype
                 and values.ndim == ndim + bool(self.grouping) and not self.groups_as_list
                 and self.sequence.after_convert is None
@@ -937,15 +939,13 @@ class Table(GrammarType):
                 else:
                     yield (index, column), item
 
-    @cached_property
+    @property
     def numpy_type(self):
-        if self.groups_as_list:
-            return object
-        return self._numpy_type
+        return object if self.groups_as_list else self._numpy_type
 
     @cached_property
     def _column_dtypes(self):
-        return tuple(object if shape else dtype for dtype, shape in
+        return tuple(np.dtype(object if shape else dtype) for dtype, shape in
                      (field.numpy_dtype() for field in self.sequence.types))
 
     @cached_property
@@ -956,7 +956,7 @@ class Table(GrammarType):
                 return dtypes[0]
             if self.named_result is False:
                 raise ValueError("The table should not have structured dtype, but has columns have different types")
-        return list(zip(self.names or itertools.repeat(""), dtypes))
+        return np.dtype(list(zip(self.names or itertools.repeat(""), dtypes)))
 
     def numpy_dtype(self):
         return object, ()
@@ -968,11 +968,8 @@ class Table(GrammarType):
         """Return array of zeros with the given number of rows and
         with the dtype of the table
         """
-        dtype = self.numpy_type
-        if isinstance(dtype, list):
-            return np.zeros(length, dtype)
-        else:
-            return np.zeros((length, self.number_of_columns()), dtype)
+        dtype = np.dtype(self.numpy_type)
+        return np.zeros(length if dtype.names is not None else (length, self.number_of_columns()), dtype)
 
     def grammar_name(self):
         if self.names:

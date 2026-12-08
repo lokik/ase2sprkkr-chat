@@ -508,7 +508,10 @@ def test_canonical_numpy_arrays_are_reused():
     vectors = values.reshape(3, 2)
     assert gt.Array(gt.Array(int, length=2)).convert(vectors) is vectors
     np.testing.assert_equal(gt.Array(gt.Array(item, length=2)).convert(vectors), vectors + 1)
-    assert gt.Table({"X": int, "Y": int}).convert(vectors) is vectors
+    homogeneous = gt.Table({"X": int, "Y": int})
+    assert homogeneous.convert(vectors) is vectors
+    assert homogeneous.zero_data(0).shape == (0, 2)
+    assert isinstance(homogeneous.numpy_type, np.dtype)
     table = gt.Table({"X": item, "Y": int})
     expected = vectors.copy()
     expected[:, 0] += 1
@@ -525,5 +528,18 @@ def test_table_uses_occurrence_dtype():
 
     table = gt.Table({"X": ObjectInteger(), "Y": int})
     values = table.convert([(2, 3)])
+    assert isinstance(table.numpy_type, np.dtype) and values.dtype == table.numpy_type
     assert values.dtype["X"] == np.dtype(object)
+    assert table.zero_data(0).shape == (0,) and table.zero_data(0).dtype == values.dtype
     table.validate(values)
+
+
+def test_table_representation_uses_numpy_dtype():
+    row = (datetime.date(2026, 12, 7), "Fe")
+    for named_result in (None, False, True):
+        table = gt.Table({"DATE": gt.Date(), "LABEL": str}, named_result=named_result)
+        values = table.convert([row])
+        assert values.shape == ((1,) if named_result else (1, 2))
+        assert values.dtype.names == (("DATE", "LABEL") if named_result else None)
+        assert tuple(values[0]) == row
+        assert table.validate(values)
