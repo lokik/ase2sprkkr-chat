@@ -338,7 +338,8 @@ class Option(BaseOption):
                 if not rebuild and not in_place:
                     target = copy.deepcopy(current)
                 if repeated:
-                    grammar.check_array_assignment(target, converted)
+                    if self._result is not _OptionState.MISSING:
+                        grammar.check_array_assignment(target, converted)
                     if rebuild and not isinstance(keys[0], (int, np.integer)):
                         keys = tuple(repeated.type.assignment_keys(target, keys[0]))
                     updates = tuple((index, converted) for index in keys)
