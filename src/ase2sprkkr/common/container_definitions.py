@@ -78,6 +78,7 @@ class ContainerDefinition(RealItemDefinition):
         warning_condition=None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
         condition=None,
+        assignment_priority=(),
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -90,6 +91,10 @@ class ContainerDefinition(RealItemDefinition):
 
         force_order: bool
           If True, the items has to retain the order, if False, the items can be in the input file in any order.
+
+        assignment_priority: iterable of str
+          Names whose assignments are staged first, including dotted paths beginning with them.
+          Applies to a single bulk assignment, not native file ordering.
 
         validators: callable or iterable of callables
           Semantic validators passed to :class:`RealItemDefinition`.
@@ -123,6 +128,7 @@ class ContainerDefinition(RealItemDefinition):
             for i in members.values():
                 i.value_name_format = self.value_name_format
         self._members = members
+        self.assignment_priority = tuple(name.upper() for name in assignment_priority)
 
         self.has_hidden_members = has_hidden_members
         if force_order is not None:

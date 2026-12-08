@@ -327,3 +327,46 @@ def test_sparse_numbered():
             definition.read_from_string(out)
         parameters = definition.read_from_string(out, allow_dangerous=True)
         assert parameters.ENERGY.Ime(all_values=True) == expected
+
+
+def test_switch_shared_alias_and_assignment_priority():
+    from ...common.configuration_definitions import switch
+
+    def default(option):
+        source = option._container["SINGLE"]
+        return source() if source.is_set() else None
+
+    definition = cd.InputParametersDefinition("variant", [
+        cd.InputSectionDefinition("TASK", [*switch("ENERGY.NE", {
+            1: V(("SINGLE", "X"), int, written_name="X", is_optional=True),
+            5: V(("ARRAY", "X"), int, written_name="X", is_repeated="NUMBERED",
+                 default_value=default),
+            3: [],
+        })]),
+        cd.InputSectionDefinition("ENERGY", [V("NE", 1)]),
+    ], assignment_priority=("ENERGY", "NE"))
+    p = definition.create_object()
+    p.ENERGY.NE = 5
+    assert p.TASK.X() is None
+    p.set(X=1, NE=1)
+    p.ENERGY.NE = 5
+    p.TASK.X1 = 2
+    assert_equal(p.TASK.X(), [1, 2])
+
+    for expected, values in (
+        (3, {"X": [3], "NE": 5}),
+        (4, {"TASK.X": [4], "ENERGY.NE": 5}),
+        (5, {"TASK": {"X": [5]}, "ENERGY": {"NE": 5}}),
+    ):
+        p.ENERGY.NE = 1
+        p.set(values)
+        assert_equal(p.TASK["X"](), [expected])
+    with pytest.raises(DataValidityError):
+        p.set(X=[3, 4], NE=1)
+    assert p.ENERGY.NE() == 5
+    assert_equal(definition.read_from_string(p.to_string()).TASK.X(), [5])
+    p.ENERGY.NE = 3
+    with pytest.raises(KeyError):
+        p.get_member("X")
+    p.ENERGY.NE = 1
+    assert p.TASK.X() == 1

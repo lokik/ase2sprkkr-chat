@@ -215,6 +215,12 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         return self._members
 
+    def _resolve_alias(self, name, member):
+        """Resolve a shared alias using the selected branch of its owner."""
+        if name.lower() != member.name.lower() and (owner := member.excluding_control()) is not None:
+            return owner.resolve_alias(self, name)
+        return member
+
     def _resolve_attribute_member(self, name: str) -> tuple[BaseConfiguration, int | None]:
         """
         Return an accessible member and optional numbered occurrence index.
@@ -222,14 +228,13 @@ class ConfigurationContainer(BaseConfigurationContainer):
         Search both the original and sanitized interactive names, and reject
         members which are hidden or disabled by their condition.
         """
-        members = self.__dict__.get("_members")
-        if members is None:
+        if "_members" not in self.__dict__:
             raise AttributeError(name)
         index = None
-        out = members.get(name, self._interactive_members.get(name))
+        out = self._get(name)
         if out is None:
             if match := re.fullmatch(r"(.+?)([0-9]+)", name):
-                out = members.get(match[1], self._interactive_members.get(match[1]))
+                out = self._get(match[1])
             if out is None or not out._definition.is_repeated.is_numbered:
                 raise AttributeError(f"No {name} member of {self._definition}")
             index = int(match[2])
@@ -286,18 +291,19 @@ class ConfigurationContainer(BaseConfigurationContainer):
         if isinstance(name, tuple):
             if not name:
                 raise KeyError("An empty tuple not allowed as a key.")
-            out = self._members[name[0]]
-            ll = len(name)
-            if ll == 1:
-                return out
-            if ll == 2:
-                return out[name[1]]
-            return out[name[1:]]
+            member = self[name[0]]
+            return member if len(name) == 1 else member[name[1] if len(name) == 2 else name[1:]]
 
-        return self._members[name]
+        if (member := self._get(name)) is None:
+            raise KeyError(name)
+        return member
 
-    def _get(self, name, default=None):
-        return self._members.get(name, default)
+    def _get(self, name, default=None, *, lower_case=False):
+        if (member := self._members.get(name)) is not None:
+            return member
+        member = (self._lowercase_members.get(name.lower()) if lower_case
+                  else self._interactive_members.get(name))
+        return default if member is None else self._resolve_alias(name, member)
 
     def __dir__(self):
         """
@@ -312,20 +318,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
     def __contains__(self, name):
         """The check for existence of a member with the given name."""
         if isinstance(name, tuple):
-            ll = len(name)
-            if ll == 0:
+            if not name or (member := self._get(name[0])) is None:
                 return False
-            n = name[0]
-            if n not in self._members:
-                return False
-            if ll == 1:
-                return True
-            member = self._members[n]
-            if ll == 2:
-                return name[1] in member
-            else:
-                return name[1:] in member
-        return name in self._members
+            return len(name) == 1 or (name[1] if len(name) == 2 else name[1:]) in member
+        return self._get(name) is not None
 
     def stage_clear(
         self,
@@ -396,9 +392,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 )
             return
 
-        member = self._members.get(name)
-        if member is None and lower_case:
-            member = self._lowercase_members.get(name.lower())
+        member = self._get(name, lower_case=lower_case)
 
         if (
             member is not None
@@ -539,7 +533,10 @@ class ConfigurationContainer(BaseConfigurationContainer):
             assignments.update(kwargs)
 
         changed = False
-        for name, assignment in assignments.items():
+        items = assignments.items()
+        if priority := self._definition.assignment_priority:
+            items = sorted(items, key=lambda item: item[0].split(".", 1)[0].upper() not in priority)
+        for name, assignment in items:
             changed = self.stage_value(
                 transaction,
                 name,

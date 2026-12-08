@@ -971,6 +971,8 @@ class Switch(ControlDefinition):
     In unordered containers, strict=False reports inactive input members
     as semantic validation errors rather than parse errors.
     Set allow_inactive_values=False to also validate stored inactive values.
+    Aliases select active members; use internal names to access inactive members.
+    Shared aliases must have distinguishable native grammars in unordered containers.
     """
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
@@ -994,6 +996,14 @@ class Switch(ControlDefinition):
     def native_members(self, container=None):
         for name in self.member_names(container):
             yield from self.container[name].native_members(container)
+
+    def resolve_alias(self, container, name):
+        """Select a visible member of the active branch exposing the given alias."""
+        name = name.lower()
+        for member in self.native_members(container):
+            if not member.is_hidden and (member.has_name(name, True)
+                                        or name in map(str.lower, member.interactive_names())):
+                return container[member.name]
 
     def select_branch(self, value):
         """Transform the selector (including None); distinguish no branch from ()."""
