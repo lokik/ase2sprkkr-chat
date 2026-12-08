@@ -40,10 +40,13 @@ class Repeated(Enum):
             if (key is None or isinstance(key, (tuple, bool, np.bool_))
                     or isinstance(key, (list, np.ndarray)) and np.ndim(key) != 1):
                 raise IndexError("Repeated option indices select whole occurrences")
-            if isinstance(key, slice) and not range(*key.indices(len(values))):
-                return ()
-            if (isinstance(key, (int, np.integer)) or isinstance(values, np.ndarray)
-                    and (values.ndim > 1 or values.dtype != object)):
+            native = isinstance(values, np.ndarray) and (values.ndim > 1 or values.dtype != object)
+            if isinstance(key, slice):
+                indices = range(*key.indices(len(values)))
+                if not indices:
+                    return ()
+                return (key,) if native else indices
+            if isinstance(key, (int, np.integer)) or native:
                 if isinstance(key, list) and not key:
                     return ()
                 if isinstance(key, (list, np.ndarray)):

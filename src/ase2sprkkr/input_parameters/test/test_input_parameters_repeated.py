@@ -110,17 +110,18 @@ def test_repeated_collection_contract(mode, storage):
         assert option() is not original and option().flags.writeable
         assert_equal(option(), [6, 2])
         original = option()
-    option[:] = 8
+    expected = [option()[0], 8]
+    option[:0:-1] = 8
     for key in (slice(0), [], np.array([], dtype=int), [False, False]):
         option[key] = "invalid"
     with pytest.raises(IndexError):
         option[[2]] = 8
     assert option() is original
-    assert_equal(option(), [8, 8])
+    assert_equal(option(), expected)
     with ConfigurationTransaction(option) as transaction, transaction.savepoint() as savepoint:
         option[[0, 1]] = 4
         savepoint.rollback()
-    assert_equal(option(), [8, 8])
+    assert_equal(option(), expected)
     option.set_dangerous("bad", index=0)
     option[:] = 9
     assert not option.is_dangerous()
