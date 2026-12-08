@@ -96,6 +96,14 @@ def test_repeated_collection_contract(mode, storage):
     if mode is True:
         with pytest.raises(DataValidityError):
             option.set([2**100])
+        with pytest.raises(DataValidityError):
+            option[0] = 2**100
+        # A result override need not have the canonical occurrence dtype.
+        option.result = np.array([1, 2], dtype=np.float32)
+        with pytest.raises(DataValidityError, match="cannot be stored"):
+            option[0] = 2**24 + 1
+        assert_equal(option(), [1, 2])
+        option.clear_result()
         assert_equal(option(), [5, 2])
         original.flags.writeable = False
         option[0] = 6
