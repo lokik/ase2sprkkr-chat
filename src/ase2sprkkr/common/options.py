@@ -15,7 +15,7 @@ from .warnings import (
     DataValidityError, _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
-    ValidationResult, conversion_diagnostics,
+    ValidationContext, ValidationResult, conversion_diagnostics,
 )
 
 
@@ -292,6 +292,39 @@ class Option(BaseOption):
         self.clear_result()
         transaction.push(change)
         return True
+
+    def _stage_move_to(self, target, transaction):
+        """Move an explicit occurrence or dense collection without overwriting a different value."""
+        if (not self.is_set() or self.is_dangerous() or target.is_dangerous()
+                or target._definition.is_generated
+                or not target.is_set() and transaction.has_changed(target)):
+            return
+        a, b = self._definition.is_repeated, target._definition.is_repeated
+        if a.is_dict or b.is_dict:
+            return
+        if a and not b and len(self._value) != 1:
+            return
+        value = self._definition.copy_value(self._value, all_values=True)
+        if bool(a) != bool(b):
+            value = value[0] if a else [value]
+
+        definition, old = target._definition, target._value
+        validation = ValidationContext("set")
+        try:
+            with conversion_diagnostics(target):
+                value = definition.prepare_value(target, value, validation)
+        except (DataValidityError, _DiscardInvalidValue):
+            return
+        if value is None or isinstance(value, DangerousValue):
+            return
+        if old is not None:
+            equal = definition.type.is_the_same_value
+            if not (len(old) == len(value) and all(map(equal, old, value)) if b else equal(old, value)):
+                return
+        else:
+            target._stage_value(transaction, value)
+            transaction.validation.results.extend(validation.results)
+        self._stage_value(transaction, None)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

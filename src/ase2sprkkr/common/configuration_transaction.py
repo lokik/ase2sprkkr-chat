@@ -45,7 +45,7 @@ class ConfigurationTransaction:
     """
 
     class _Savepoint:
-        """A position in the change log, independent of validation."""
+        """A position in the change log and validation diagnostics."""
 
         def __init__(self, transaction: "ConfigurationTransaction") -> None:
             self._transaction = transaction
@@ -56,6 +56,8 @@ class ConfigurationTransaction:
                 raise RuntimeError("The savepoint is already active")
             self._transaction._require_active()
             self._position = len(self._transaction._changes)
+            validation = self._transaction.validation
+            self._diagnostics = len(validation.results), validation.rollback_required
             return self
 
         def __exit__(self, exception_type, exception, traceback) -> bool:
@@ -66,11 +68,15 @@ class ConfigurationTransaction:
                 self._position = None
             return False
 
-        def rollback(self):
-            """Undo changes since entry without discarding diagnostics."""
+        def rollback(self, *, diagnostics=False):
+            """Undo changes since entry; optionally discard new diagnostics."""
             if self._position is None:
                 raise RuntimeError("The savepoint is not active")
             self._transaction._rollback_after(self._position)
+            if diagnostics:
+                validation = self._transaction.validation
+                position, validation.rollback_required = self._diagnostics
+                del validation.results[position:]
 
     class _AssignmentChange:
         """A reversible assignment without a post-change hook."""
@@ -93,12 +99,14 @@ class ConfigurationTransaction:
         why: ValidationReason = "set",
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
+        transfer_equivalences: Optional[bool] = None,
     ) -> None:
-        """Create a root-scoped transaction with its own validation rules."""
+        """Create a root-scoped transaction; disable transfers for exact state restoration."""
         self._container = configuration._get_root_container()
         self._rules = (why, retain_invalid, report_invalid)
         self._validation = None
         self._changes = []
+        self._transfer_equivalences = why == "set" and transfer_equivalences is not False
 
     @property
     def validation(self) -> ValidationContext:
@@ -147,13 +155,15 @@ class ConfigurationTransaction:
         why: Optional[ValidationReason] = None,
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
+        transfer_equivalences: Optional[bool] = None,
     ):
-        """Join a transaction, inheriting any unspecified validation rules."""
+        """Join a transaction, inheriting any unspecified mutation rules."""
         transaction = cls.current(configuration)
         if transaction is None:
             with cls(
                 configuration, why="set" if why is None else why,
                 retain_invalid=retain_invalid, report_invalid=report_invalid,
+                transfer_equivalences=transfer_equivalences,
             ) as transaction:
                 yield transaction
         else:
@@ -162,6 +172,8 @@ class ConfigurationTransaction:
                 (why is not None and why != validation.why)
                 or (retain_invalid is not None and retain_invalid != validation.retain_invalid)
                 or (report_invalid is not None and report_invalid != validation.report_invalid)
+                or (validation.why == "set" and transfer_equivalences is not None
+                    and transfer_equivalences != transaction._transfer_equivalences)
             ):
                 raise ValueError("Mutation rules must match the active transaction")
             with transaction.savepoint():
@@ -172,8 +184,13 @@ class ConfigurationTransaction:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
         if self._container._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
+        root = self._container
+        switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
+        self._switches = [(switch, section, state)
+                          for path, switch in switches for section in (root[path] if path else root,)
+                          if (state := switch.transition_state(section))]
         self._validation = ValidationContext(*self._rules)
-        self._container._active_transaction = self
+        root._active_transaction = self
         return self
 
     def __exit__(
@@ -187,9 +204,7 @@ class ConfigurationTransaction:
         hooks = {}
         try:
             if exception_type is None:
-                validation.add_semantic(
-                    ValidationResult.collect(self._container._validate, validation.why)
-                )
+                validation.add_semantic(self._validate_changes())
             if exception_type is not None or validation.rollback_required:
                 self._rollback_after(0)
             else:
@@ -199,12 +214,27 @@ class ConfigurationTransaction:
             raise
         finally:
             self._changes.clear()
+            self._switches.clear()
             self._validation = None
             self._container._active_transaction = None
 
         if exception_type is None:
             self._report(validation, hooks)
         return False
+
+    def _validate_changes(self):
+        def collect():
+            return ValidationResult.collect(self._container._validate, self.validation.why)
+
+        if self._switches and not self.validation.rollback_required:
+            with self.savepoint() as point:
+                for switch, section, state in self._switches:
+                    switch.transfer_equivalences(section, state, self)
+                results = collect()
+                if len(self._changes) == point._position or not any(isinstance(issue, DataValidityError) for issue in results):
+                    return results
+                point.rollback(diagnostics=True)
+        return collect()
 
     def _report(self, validation, hooks):
         """Report diagnostics and post-commit hook failures once."""

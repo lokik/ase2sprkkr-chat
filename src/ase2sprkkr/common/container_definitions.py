@@ -1,10 +1,10 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator, Switch
 from .grammar import as_delimiter, delimitedList, OrderedGrammar, OrderedMember
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
 from .configuration_containers import Section
 from .repetition import Repeated
-from .decorators import add_to_signature, cache
+from .decorators import add_to_signature, cache, cached_property
 from .parsing_results import dict_from_parsed
 
 
@@ -275,6 +275,20 @@ class ContainerDefinition(RealItemDefinition):
 
     def members(self):
         return self._members.values()
+
+    @cached_property
+    def equivalence_switches(self):
+        """Relative paths to owners of equivalence declarations in this schema."""
+        out = []
+        for member in self.members():
+            if isinstance(member, Switch) and member.equivalence:
+                out.append(((), member))
+            elif isinstance(member, ContainerDefinition):
+                out.extend(((member.name, *path), switch)
+                           for path, switch in member.equivalence_switches)
+        if out and self.is_repeated:
+            raise ValueError("Switch equivalences require non-repeated containers")
+        return tuple(out)
 
     def structural_members(self):
         return (member for member in self._members.values() if member.structural_owner is None)

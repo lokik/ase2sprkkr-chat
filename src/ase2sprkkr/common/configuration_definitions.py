@@ -890,7 +890,8 @@ def _identity(value):
     return value
 
 
-def switch(item, values, condition=_identity, name=None, strict=True, allow_inactive_values=True):
+def switch(item, values, condition=_identity, name=None, strict=True, allow_inactive_values=True,
+           equivalence=()):
     """Declare one definition per identity and ordered branches referencing them.
 
     The selector transformation receives None for an absent value; return a
@@ -927,7 +928,8 @@ def switch(item, values, condition=_identity, name=None, strict=True, allow_inac
         owned = {child for name in branch if isinstance(definitions[name], ControlDefinition)
                  for child in definitions[name].member_names()}
         branches[key] = tuple(name for name in branch if name not in owned)
-    return (Switch(item, branches, condition, name, strict, allow_inactive_values), *definitions.values())
+    return (Switch(item, branches, condition, name, strict, allow_inactive_values,
+                   equivalence), *definitions.values())
 
 
 def _if_defined_helper(value):
@@ -973,16 +975,24 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
+    Equivalence pairs of direct leaf members move explicit values between
+    exclusive branches before final validation of user edits. A single dense
+    occurrence can be moved to/from a non-repeated option. Only the initial
+    and final branches of a transaction matter. Automatic transfers are accepted
+    together only if the resulting configuration passes semantic validation.
+    Repeated containers are unsupported. Equivalence pairs must be disjoint
+    and their values must not affect branch selection or member availability.
     """
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
-                 allow_inactive_values=True):
+                 allow_inactive_values=True, equivalence=()):
         super().__init__(name or (None if callable(selector_name) else f"_SWITCH_{selector_name}"))
         self.selector_name = selector_name
         self._condition = condition
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
+        self.equivalence = tuple(map(tuple, equivalence))
 
     def _selector(self, container):
         return (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
@@ -1013,6 +1023,22 @@ class Switch(ControlDefinition):
     def select_branch(self, value):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
+
+    def transition_state(self, container):
+        """Pairs directed from a locally allowed branch member to an excluded member."""
+        owner = container
+        while owner._container is not None:
+            if not owner.is_allowed():
+                return ()
+            owner = owner._container
+        branch = self.member_names(container)
+        return tuple((a, b) for pair in self.equivalence for a, b in (pair, pair[::-1])
+                     if a in branch and b not in branch and container[a].is_allowed())
+
+    def transfer_equivalences(self, container, previous, transaction):
+        for target, source in self.transition_state(container):
+            if (source, target) in previous:
+                container[source]._stage_move_to(container[target], transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
