@@ -198,8 +198,10 @@ class ConfigurationTransaction:
         try:
             if exception_type is None:
                 if not validation.rollback_required:
-                    for switch, section, state in self._switches:
-                        switch.transfer_equivalences(section, state, self)
+                    for switch, section, previous in self._switches:
+                        for target, source in switch.active_equivalences(section).items():
+                            if source in previous:
+                                source._stage_move_to(target, self)
                 validation.add_semantic(
                     ValidationResult.collect(self._container._validate, validation.why)
                 )

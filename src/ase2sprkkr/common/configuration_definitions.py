@@ -978,10 +978,8 @@ class Switch(ControlDefinition):
     Equivalence pairs of ordinary leaf members move a single stored occurrence
     between exclusive branches, whether scalar or densely repeated.
     Set destinations and destinations edited in the transaction are untouched.
-    Only the initial and final branches of a transaction matter. Additional names after an
-    equivalence pair specify additional local members whose validation may
-    veto the move, alongside the destination's own validation.
-    Other semantic errors follow the usual transaction validation policy.
+    Only the initial and final branches matter. Destination validation and dependent
+    lengths may veto a move; other errors follow ordinary transaction validation.
     Repeated containers are unsupported. Equivalence pairs must be disjoint
     and their values must not affect branch selection or member availability.
     """
@@ -1026,20 +1024,15 @@ class Switch(ControlDefinition):
         return self.values.get(self._condition(value))
 
     def active_equivalences(self, container):
-        """Map eligible members to their excluded alternatives and local checks."""
+        """Map eligible members to their excluded alternatives."""
         owner = container
         while owner._container is not None:
             if not owner.is_allowed():
                 return {}
             owner = owner._container
-        return {a: (b, checks) for first, second, *checks in self.equivalence
+        return {a: b for first, second in self.equivalence
                 for a, b in ((container[first], container[second]), (container[second], container[first]))
                 if a.is_allowed() and b.excluding_control() is self}
-
-    def transfer_equivalences(self, container, previous, transaction):
-        for target, (source, checks) in self.active_equivalences(container).items():
-            if source in previous:
-                source._stage_move_to(target, transaction, tuple(container[name] for name in checks))
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
