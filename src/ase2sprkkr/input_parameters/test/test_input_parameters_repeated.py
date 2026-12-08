@@ -9,6 +9,7 @@ from ...common.grammar import generate_grammar
 from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
+from ...common.generated_configuration_definitions import Length
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
 
@@ -191,6 +192,55 @@ def test_repeated_index_growth():
     with pytest.raises(DataValidityError, match="between 2 and 3"):
         section.B[1000000] = 4
     np.testing.assert_array_equal(section.B(), [1, 2, 3])
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_clearing_resizable_length_source(active):
+    def enabled(option):
+        return option._container.MODE() == 1
+
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("MODE", 1),
+        V("N", Length("A", "B", resizable=True), condition=enabled),
+        V("A", int, is_repeated="NUMBERED", item_default=1, is_optional=True, condition=enabled),
+        V("B", int, is_repeated="NUMBERED", item_default=2, is_optional=True, condition=enabled),
+    ]}).create_object().ENERGY
+    section.N = 2
+    section.MODE = int(active)
+    with pytest.raises(RuntimeError, match="abort"):
+        with ConfigurationTransaction(section):
+            section["A"].clear()
+            assert not section["B"].is_set()
+            raise RuntimeError("abort")
+    assert_equal(section["A"](), [1, 1])
+    assert_equal(section["B"](), [2, 2])
+
+    section["A"].clear()
+    assert not section["A"].is_set() and not section["B"].is_set()
+    section.MODE = 1
+    section.B[0] = 3
+    assert_equal(section.A(), [1])
+    section.B = None
+    assert not section.A.is_set() and not section.B.is_set()
+
+
+def test_clearing_source_clears_all_related_lengths():
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("N1", Length("A", "B", resizable=True)),
+        V("N2", Length("A", "C", resizable=True)),
+        V("A", int, is_repeated="NUMBERED", item_default=1, is_optional=True),
+        V("B", int, is_repeated="NUMBERED", item_default=2, is_optional=True),
+        V("C", int, is_repeated="NUMBERED", item_default=3, is_optional=True),
+    ]}).create_object().ENERGY
+
+    with ConfigurationTransaction(section):
+        section.N1 = 2
+        section.N2 = 2
+    section.A.clear()
+
+    assert not section.A.is_set()
+    assert not section.B.is_set()
+    assert not section.C.is_set()
 
 
 def test_numbered_if():

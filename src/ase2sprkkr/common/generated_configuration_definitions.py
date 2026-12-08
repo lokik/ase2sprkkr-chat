@@ -127,7 +127,8 @@ class Length(InheritingValueModifier):
     def __init__(self, *of, type=None, resizable=False):
         """A resizable length coordinates source arrays using their item_defaults.
 
-        Assigning zero or None resets all sources to their declared defaults.
+        Assigning zero or None, or clearing a source, resets all sources to their
+        declared defaults. Clearing propagates through explicitly set peers.
         """
         self.type = Integer(min=0) if type is None else type
         self.of = of
@@ -136,6 +137,12 @@ class Length(InheritingValueModifier):
     @property
     def _length(self):
         return next(modifier for modifier in self._modifiers if isinstance(modifier, Length))
+
+    def added_to_container(self, container):
+        super().added_to_container(container)
+        if container is not None and self._length.resizable:
+            for source in self._length.of:
+                container._register_length_source(source, self)
 
     def sources(self, container):
         return (container[name] for name in self._length.of)
@@ -146,15 +153,6 @@ class Length(InheritingValueModifier):
             if source._definition.is_repeated or not isinstance(value, DangerousValue):
                 value = DangerousValue.unwrap(value)
                 yield source.name, None if value is None else len(value)
-
-    @staticmethod
-    def grow_related(source, transaction, size):
-        """Grow applicable peers in declaration order, before the edited source."""
-        for option in source._container or ():
-            definition = option._definition
-            if (isinstance(definition, Length) and (length := definition._length).resizable
-                    and source.name in length.of and option.is_allowed()):
-                definition._resize_sources(option, transaction, size, exclude=source)
 
     def stage_generated(self, option, transaction, value, key=_NO_KEY):
         """Resize all sources atomically for an explicit length assignment."""
@@ -188,7 +186,7 @@ class Length(InheritingValueModifier):
                 continue
             if size:
                 source._resize(transaction, size, grow_only=exclude is not None)
-            elif not source.stage(transaction, None):
+            elif (exclude is None or source.is_set()) and not source.stage(transaction, None):
                 raise _DiscardInvalidValue
 
     def getter(self, container: Any, key: Any = None) -> Optional[int]:

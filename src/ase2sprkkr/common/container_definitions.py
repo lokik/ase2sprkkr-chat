@@ -141,9 +141,14 @@ class ContainerDefinition(RealItemDefinition):
     configuration_type_name = "SECTION"
     """ Name of the container type in the runtime documentation """
 
+    def _register_length_source(self, source, definition):
+        """Index a resizable Length by each source it coordinates."""
+        self._lengths_by_source.setdefault(source, []).append(definition)
+
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
+        self._lengths_by_source = {}
         for member in self._members.values():
             member.added_to_container(self)
 
