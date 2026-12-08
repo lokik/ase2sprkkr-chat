@@ -1033,10 +1033,9 @@ class Switch(ControlDefinition):
             if not owner.is_allowed():
                 return {}
             owner = owner._container
-        branch = self.member_names(container)
         return {a: (b, checks) for first, second, *checks in self.equivalence
                 for a, b in ((first, second), (second, first))
-                if a in branch and b not in branch and container[a].is_allowed()}
+                if container[a].is_allowed() and container[b].excluding_control() is self}
 
     def transfer_equivalences(self, container, previous, transaction):
         for target, (source, checks) in self.active_equivalences(container).items():

@@ -4,7 +4,7 @@ from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
 from .configuration_containers import Section
 from .repetition import Repeated
-from .decorators import add_to_signature, cache, cached_property
+from .decorators import add_to_signature, cache
 from .parsing_results import dict_from_parsed
 
 
@@ -144,8 +144,16 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
+        self.equivalence_switches = []
         for member in self._members.values():
             member.added_to_container(self)
+            if isinstance(member, Switch) and member.equivalence:
+                self.equivalence_switches.append(((), member))
+            elif isinstance(member, ContainerDefinition):
+                self.equivalence_switches.extend(((member.name, *path), switch)
+                                                 for path, switch in member.equivalence_switches)
+        if self.equivalence_switches and self.is_repeated:
+            raise ValueError("Switch equivalences require non-repeated containers")
 
     def allow_duplication(self):
         return self.is_repeated
@@ -275,20 +283,6 @@ class ContainerDefinition(RealItemDefinition):
 
     def members(self):
         return self._members.values()
-
-    @cached_property
-    def equivalence_switches(self):
-        """Relative paths to owners of equivalence declarations in this schema."""
-        out = []
-        for member in self.members():
-            if isinstance(member, Switch) and member.equivalence:
-                out.append(((), member))
-            elif isinstance(member, ContainerDefinition):
-                out.extend(((member.name, *path), switch)
-                           for path, switch in member.equivalence_switches)
-        if out and self.is_repeated:
-            raise ValueError("Switch equivalences require non-repeated containers")
-        return tuple(out)
 
     def structural_members(self):
         return (member for member in self._members.values() if member.structural_owner is None)
