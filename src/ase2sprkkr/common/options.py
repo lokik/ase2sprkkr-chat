@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import suppress
 from enum import Enum
 import numpy as np
 from typing import Any, Optional, Union
@@ -294,34 +295,28 @@ class Option(BaseOption):
         return True
 
     def _stage_move_to(self, target, transaction, checks=()):
-        """Try to move a stored value into an untouched, unset option."""
+        """Try to move a single stored occurrence into an untouched, unset option."""
         if (not self.is_set() or self.is_dangerous() or target.is_set()
                 or target.is_being_edited() or target._definition.is_generated):
             return
         a, b = self._definition.is_repeated, target._definition.is_repeated
-        if a.is_dict or b.is_dict or a and not b and len(self._value) != 1:
+        if a.is_dict or b.is_dict or a and len(self._value) != 1:
             return
-        value = self._definition.copy_value(self._value, all_values=True)
-        if bool(a) != bool(b):
-            value = value[0] if a else [value]
+        value = self._definition.copy_value(self._value[0] if a else self._value)
 
         validation = ValidationContext("set")
-        try:
+        with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint() as point:
             with conversion_diagnostics(target):
-                value = target._definition.prepare_value(target, value, validation)
-        except (DataValidityError, _DiscardInvalidValue):
-            return
-        if value is None or isinstance(value, DangerousValue):
-            return
-
-        with transaction.savepoint() as point:
+                value = target._definition.prepare_value(target, [value] if b else value, validation)
+            if value is None or isinstance(value, DangerousValue):
+                return
             target._stage_value(transaction, value)
             self.stage(transaction, None)
             if any(isinstance(issue, DataValidityError) for option in (target, *checks)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 point.rollback()
-                return
-        transaction.validation.retain_converted(validation.results)
+            else:
+                transaction.validation.retain_converted(validation.results)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

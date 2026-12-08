@@ -975,11 +975,10 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
-    Equivalence pairs of direct leaf members move explicit values between
-    exclusive branches before final validation of user edits. A single dense
-    occurrence can be moved to/from a non-repeated option. Explicitly set or
-    cleared destinations are never modified. Only the initial and final
-    branches of a transaction matter. Additional names after an
+    Equivalence pairs of ordinary leaf members move a single stored occurrence
+    between exclusive branches, whether scalar or densely repeated.
+    Set destinations and destinations edited in the transaction are untouched.
+    Only the initial and final branches of a transaction matter. Additional names after an
     equivalence pair specify additional local members whose validation may
     veto the move, alongside the destination's own validation.
     Other semantic errors follow the usual transaction validation policy.

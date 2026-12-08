@@ -443,6 +443,22 @@ def test_switch_equivalence_moves_only_on_branch_change():
     assert_equal(copied.MANY(), [2])
 
 
+@pytest.mark.parametrize("values", [[2], [2, 3]])
+def test_switch_equivalence_single_occurrence(values):
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {0: V("A", int, is_optional=True, is_repeated="NUMBERED"),
+                         1: V("B", int, is_optional=True, is_repeated="NUMBERED")},
+                equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.A = values
+    task.MODE = 1
+    moved = len(values) == 1
+    assert task.B.is_set() == moved
+    assert task["A"].is_set() != moved
+    assert_equal((task.B if moved else task["A"])(), values)
+
+
 def test_switch_equivalence_respects_shared_members_and_inactive_policy():
     ip = cd.InputParametersDefinition("test", [
         cd.InputSectionDefinition("CONTROL", [V("ENABLED", True)]),
