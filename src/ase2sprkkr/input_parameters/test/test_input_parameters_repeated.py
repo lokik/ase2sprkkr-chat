@@ -9,6 +9,8 @@ from ...common.grammar import generate_grammar
 from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
+from ...common.configuration_definitions import switch
+from ...common.configuration_expressions import And, Equal
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
 
@@ -379,3 +381,28 @@ def test_switch_shared_alias_and_assignment_priority():
         p.get_member("X")
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
+
+
+def test_switch_expression_selector():
+    selector = And(Equal("ENERGY.NE", 5), Equal("CONTROL.ENABLED", 1))
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "TASK": [*switch(selector, {
+            False: V("A", int, is_optional=True),
+            True: V("B", int, is_optional=True),
+        })],
+        "ENERGY": [V("NE", 1)],
+        "CONTROL": [V("ENABLED", 1)],
+    })
+    ip = definition.copy().create_object()
+    ip.TASK.A = 2
+    ip.ENERGY.NE = 5
+    assert ip.TASK.B.is_allowed() and not ip.TASK["A"].is_allowed()
+    ip.CONTROL.ENABLED = 0
+    assert ip.TASK.A.is_allowed() and not ip.TASK["B"].is_allowed()
+    assert definition.read_from_string(ip.to_string()).TASK.A() == 2
+    with pytest.raises(ValueError, match="unordered"):
+        cd.InputParametersDefinition("ordered", [
+            cd.InputSectionDefinition("TASK", [
+                *switch(selector, {True: V("X", int)})
+            ], force_order=True),
+        ]).create_object()
