@@ -382,24 +382,6 @@ def test_switch_shared_alias_and_assignment_priority():
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
 
-
-def test_savepoint_diagnostics_rollback():
-    option = cd.InputParametersDefinition.definition_from_dict(
-        {"TASK": [V("N", gt.Integer(min=1), default_value=2)]}
-    ).create_object().TASK.N
-    # Failed equivalence moves already cover successful diagnostic rollback.
-    # An earlier error must survive, without reporting the rejected trial.
-    with pytest.raises(DataValidityError) as error:
-        with ConfigurationTransaction(option) as transaction:
-            option.set(0)
-            with transaction.savepoint() as point:
-                option.set(0)
-                point.rollback(diagnostics=True)
-            option.set(4)
-    assert type(error.value) is DataValidityError
-    assert option() == 2
-
-
 def test_switch_equivalence_moves_only_on_branch_change():
     definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0), V("BLOCK", 0),

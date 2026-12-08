@@ -15,7 +15,7 @@ from .warnings import (
     DataValidityError, _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
-    ValidationResult, conversion_diagnostics,
+    ValidationContext, ValidationResult, conversion_diagnostics,
 )
 
 
@@ -305,21 +305,23 @@ class Option(BaseOption):
         if bool(a) != bool(b):
             value = value[0] if a else [value]
 
-        diagnostics = transaction.validation.results
-        position = len(diagnostics)
+        validation = ValidationContext("set")
+        try:
+            with conversion_diagnostics(target):
+                value = target._definition.prepare_value(target, value, validation)
+        except (DataValidityError, _DiscardInvalidValue):
+            return
+        if value is None or isinstance(value, DangerousValue):
+            return
+
         with transaction.savepoint() as point:
-            try:
-                with conversion_diagnostics(target):
-                    staged = target.stage(transaction, value)
-            except DataValidityError:
-                staged = False
-            if (staged and target.is_set() and not target.is_dangerous()
-                    and not any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
-                self.stage(transaction, None)
-                if not any(isinstance(issue, DataValidityError) for option in (target, *checks)
-                           for issue in ValidationResult.collect(option._validate, "set")):
-                    return
-            point.rollback(diagnostics=True)
+            target._stage_value(transaction, value)
+            self.stage(transaction, None)
+            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
+                   for issue in ValidationResult.collect(option._validate, "set")):
+                point.rollback()
+                return
+        transaction.validation.retain_converted(validation.results)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

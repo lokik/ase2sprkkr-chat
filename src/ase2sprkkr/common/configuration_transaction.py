@@ -45,7 +45,7 @@ class ConfigurationTransaction:
     """
 
     class _Savepoint:
-        """A position in the change log and validation diagnostics."""
+        """A position in the change log, independent of validation."""
 
         def __init__(self, transaction: "ConfigurationTransaction") -> None:
             self._transaction = transaction
@@ -56,8 +56,6 @@ class ConfigurationTransaction:
                 raise RuntimeError("The savepoint is already active")
             self._transaction._require_active()
             self._position = len(self._transaction._changes)
-            validation = self._transaction.validation
-            self._diagnostics = len(validation.results), validation.rollback_required
             return self
 
         def __exit__(self, exception_type, exception, traceback) -> bool:
@@ -68,15 +66,11 @@ class ConfigurationTransaction:
                 self._position = None
             return False
 
-        def rollback(self, *, diagnostics=False):
-            """Undo changes since entry; optionally discard new diagnostics."""
+        def rollback(self):
+            """Undo changes since entry without discarding diagnostics."""
             if self._position is None:
                 raise RuntimeError("The savepoint is not active")
             self._transaction._rollback_after(self._position)
-            if diagnostics:
-                validation = self._transaction.validation
-                position, validation.rollback_required = self._diagnostics
-                del validation.results[position:]
 
     class _AssignmentChange:
         """A reversible assignment without a post-change hook."""
