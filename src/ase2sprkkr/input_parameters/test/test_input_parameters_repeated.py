@@ -430,22 +430,20 @@ def test_switch_equivalence_moves_only_on_branch_change():
     task.MODE = 1
     task["SINGLE"].set(2)
     task.MODE = 0
-    assert task.SINGLE() == 2 and not task["MANY"].is_set()
+    assert task.SINGLE() == 2
+    assert_equal(task["MANY"](), [2])
     task["MANY"].set([3])
     task.MODE = 1
     assert_equal(task.MANY(), [3])
     assert task["SINGLE"]() == 2
     task.MODE = 0
-    task.SINGLE = -1
     task["MANY"].clear()
-    for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
-        task.MODE.set(1, **policies)
-        assert task["SINGLE"]() == -1 and not task.MANY.is_set()
-        task.MODE = 0
-    task.SINGLE = 4
-    task.MODE = 1
-    assert task["SINGLE"]() == 4 and not task.MANY.is_set()
-    task.MODE = 0
+    for invalid in (-1, 4):
+        task.SINGLE = invalid
+        for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
+            task.MODE.set(1, **policies)
+            assert task["SINGLE"]() == invalid and not task.MANY.is_set()
+            task.MODE = 0
     task.SINGLE = 2
     with ConfigurationTransaction(task):
         task.MODE = 1

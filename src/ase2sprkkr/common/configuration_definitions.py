@@ -977,8 +977,9 @@ class Switch(ControlDefinition):
     Shared aliases must have distinguishable native grammars in unordered containers.
     Equivalence pairs of direct leaf members move explicit values between
     exclusive branches before final validation of user edits. A single dense
-    occurrence can be moved to/from a non-repeated option. Only the initial
-    and final branches of a transaction matter. Additional names after an
+    occurrence can be moved to/from a non-repeated option. Explicitly set or
+    cleared destinations are never modified. Only the initial and final
+    branches of a transaction matter. Additional names after an
     equivalence pair specify additional local members whose validation may
     veto the move, alongside the destination's own validation.
     Other semantic errors follow the usual transaction validation policy.

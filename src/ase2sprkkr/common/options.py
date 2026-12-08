@@ -294,10 +294,9 @@ class Option(BaseOption):
         return True
 
     def _stage_move_to(self, target, transaction, checks=()):
-        """Try to move a stored value, preserving conflicting values and explicit clears."""
-        if (not self.is_set() or self.is_dangerous() or target.is_dangerous()
-                or target._definition.is_generated
-                or not target.is_set() and target.is_being_edited()):
+        """Try to move a stored value into an untouched, unset option."""
+        if (not self.is_set() or self.is_dangerous() or target.is_set()
+                or target.is_being_edited() or target._definition.is_generated):
             return
         a, b = self._definition.is_repeated, target._definition.is_repeated
         if a.is_dict or b.is_dict or a and not b and len(self._value) != 1:
@@ -306,7 +305,6 @@ class Option(BaseOption):
         if bool(a) != bool(b):
             value = value[0] if a else [value]
 
-        old = target._value
         diagnostics = transaction.validation.results
         position = len(diagnostics)
         with transaction.savepoint() as point:
@@ -319,13 +317,6 @@ class Option(BaseOption):
                     or any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
                 point.rollback(diagnostics=True)
                 return
-            if old is not None:
-                equal = target._definition.type.is_the_same_value
-                new = target._value
-                same = len(old) == len(new) and all(map(equal, old, new)) if b else equal(old, new)
-                point.rollback(diagnostics=True)
-                if not same:
-                    return
             self.stage(transaction, None)
             if any(isinstance(issue, DataValidityError) for option in (target, *checks)
                    for issue in option.validate("set", report_invalid="ignore")):
