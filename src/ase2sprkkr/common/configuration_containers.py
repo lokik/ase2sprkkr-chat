@@ -13,6 +13,7 @@ from .configuration import Configuration as BaseConfiguration, UnknownMemberPoli
 from .native_preset_io import reading_preset
 from .file_utils import filename_from_file
 import itertools
+import re
 from typing import Callable, Iterator, Mapping, Optional, Union, Any
 from .configuration_transaction import ConfigurationTransaction
 from .parsing_results import Values
@@ -214,9 +215,9 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """
         return self._members
 
-    def _get_attribute_member(self, name: str) -> BaseConfiguration:
+    def _resolve_attribute_member(self, name: str) -> tuple[BaseConfiguration, int | None]:
         """
-        Return a directly accessible member for attribute access.
+        Return an accessible member and optional numbered occurrence index.
 
         Search both the original and sanitized interactive names, and reject
         members which are hidden or disabled by their condition.
@@ -224,12 +225,14 @@ class ConfigurationContainer(BaseConfigurationContainer):
         members = self.__dict__.get("_members")
         if members is None:
             raise AttributeError(name)
-        if name in members:
-            out = members[name]
-        elif name in self._interactive_members:
-            out = self._interactive_members[name]
-        else:
-            raise AttributeError(f"No {name} member of {self._definition}")
+        index = None
+        out = members.get(name, self._interactive_members.get(name))
+        if out is None:
+            if match := re.fullmatch(r"(.+?)([0-9]+)", name):
+                out = members.get(match[1], self._interactive_members.get(match[1]))
+            if out is None or not out._definition.is_repeated.is_numbered:
+                raise AttributeError(f"No {name} member of {self._definition}")
+            index = int(match[2])
         d = out._definition
         if d.is_hidden:
             raise DisabledAttributeError(
@@ -255,7 +258,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 )
             else:
                 raise DisabledAttributeError(str(allowed))
-        return out
+        return out, index
 
     def __getattr__(self, name):
         """
@@ -265,7 +268,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         if name.startswith("_"):
             raise AttributeError(name)
         try:
-            out = self._get_attribute_member(name)
+            out, index = self._resolve_attribute_member(name)
         except AttributeError as e:
             if isinstance(e, DisabledAttributeError):
                 msg = str(e)
@@ -274,7 +277,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                 msg = f"There is no value with name {name} in {self}.\nMaybe, you want to add a custom value using the add method?"
                 cls = AttributeError
             raise cls(msg) from e
-        return out
+        return out if index is None else out[index]
 
     def __getitem__(self, name):
         """
@@ -730,8 +733,11 @@ class ConfigurationContainer(BaseConfigurationContainer):
         if name[0] == "_" or name in self.__dict__ or hasattr(getattr(self.__class__, name, None), "__set__"):
             super().__setattr__(name, value)
         else:
-            val = self._get_attribute_member(name)
-            val.set(value)
+            member, index = self._resolve_attribute_member(name)
+            if index is None:
+                member.set(value)
+            else:
+                member[index] = value
 
     def _validate_member(self, item, parsed, why):
         """Validate structural activity and deferred input presence; skip inactive members."""
