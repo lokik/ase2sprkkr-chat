@@ -976,12 +976,13 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
-    Equivalence pairs of ordinary leaf members move a single stored occurrence
-    between exclusive branches, whether scalar or densely repeated.
-    Set destinations and destinations edited in the transaction are untouched.
-    Only the initial and final branches of a transaction matter. Additional names after an
-    equivalence pair specify additional local members whose validation may
-    veto the move, alongside the destination's own validation.
+    Equivalences copy explicit values between exclusive branches, retaining
+    the source. An endpoint names a non-repeated ordinary option or uses
+    (name, 0) for the first occurrence of a dense repeated option.
+    A staged edit invalidates the entire alternative option; if both are
+    edited, the last staged edit wins. Copies require inactive values to be
+    allowed. Only initial and final branches matter for automatic copying.
+    Additional names specify local validators that may veto a copy.
     Other semantic errors follow the usual transaction validation policy.
     Repeated containers are unsupported. Equivalence pairs must be disjoint
     and their values must not affect branch selection or member availability.
@@ -995,7 +996,10 @@ class Switch(ControlDefinition):
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
-        self.equivalence = tuple(map(tuple, equivalence))
+        self.equivalence = tuple(
+            (a if isinstance(a, tuple) else (a, None),
+             b if isinstance(b, tuple) else (b, None), *checks)
+            for a, b, *checks in equivalence)
 
     def _selection(self, container):
         """Return the selector value and the item responsible for its diagnostics."""
@@ -1026,21 +1030,34 @@ class Switch(ControlDefinition):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
 
+    def _equivalence_options(self, container):
+        for (a, i), (b, j), *checks in self.equivalence:
+            yield container[a], i, container[b], j, checks
+
     def active_equivalences(self, container):
-        """Map eligible members to their excluded alternatives and local checks."""
+        """Options eligible to copy on a subsequent exclusive branch change."""
         owner = container
         while owner._container is not None:
             if not owner.is_allowed():
-                return {}
+                return set()
             owner = owner._container
-        return {a: (b, checks) for first, second, *checks in self.equivalence
-                for a, b in ((container[first], container[second]), (container[second], container[first]))
-                if a.is_allowed() and b.excluding_control() is self}
+        return {source for a, _, b, _, _ in self._equivalence_options(container)
+                for source, target in ((a, b), (b, a))
+                if source.is_allowed() and target.excluding_control() is self}
 
     def transfer_equivalences(self, container, previous, transaction):
-        for target, (source, checks) in self.active_equivalences(container).items():
-            if source in previous:
-                source._stage_move_to(target, transaction, tuple(container[name] for name in checks))
+        active = self.active_equivalences(container)
+        for a, i, b, j, checks in self._equivalence_options(container):
+            edited = transaction.last_changed(a, b)
+            if edited is not None:
+                other = b if edited is a else a
+                if other.is_set():
+                    other.stage(transaction, None)
+            if b in previous and a in active:
+                a, i, b, j = b, j, a, i
+            elif not (a in previous and b in active):
+                continue
+            a._stage_copy_to(b, transaction, i, j, tuple(container[name] for name in checks))
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()

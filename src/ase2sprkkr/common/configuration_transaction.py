@@ -180,8 +180,8 @@ class ConfigurationTransaction:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
         root = self._container
         switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
-        self._switches = [(switch, section, state) for path, switch in switches
-                          if (state := switch.active_equivalences(section := root[path] if path else root))]
+        self._switches = [(switch, section, switch.active_equivalences(section))
+                          for path, switch in switches for section in (root[path] if path else root,)]
         self._validation = ValidationContext(*self._rules)
         root._active_transaction = self
         return self
@@ -263,8 +263,13 @@ class ConfigurationTransaction:
 
     def has_changed(self, option: "BaseConfiguration") -> bool:
         """Whether the option has a staged change not undone by a savepoint."""
+        return self.last_changed(option) is not None
+
+    def last_changed(self, *options):
+        """Return the last staged option among the supplied options, if any."""
         self._require_active()
-        return any(getattr(change, "option", None) is option for change in self._changes)
+        return next((option for change in reversed(self._changes)
+                     if (option := getattr(change, "option", None)) in options), None)
 
     def savepoint(self) -> "ConfigurationTransaction._Savepoint":
         """Return a structural savepoint in the current transaction."""

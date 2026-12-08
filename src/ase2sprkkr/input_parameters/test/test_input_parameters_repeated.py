@@ -382,12 +382,12 @@ def test_switch_shared_alias_and_assignment_priority():
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
 
-def test_switch_equivalence_moves_only_on_branch_change():
+def test_switch_equivalence_copies_and_invalidates():
     definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0), V("BLOCK", 0),
         *switch("MODE", {0: V("SINGLE", int, is_optional=True),
                          1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED")},
-                equivalence=[("SINGLE", "MANY")])
+                equivalence=[("SINGLE", ("MANY", 0))])
     ]})
     definition["TASK"].validators += (
         lambda task, why: DataValidityError("Unrelated error") if task.BLOCK() else None,
@@ -401,20 +401,28 @@ def test_switch_equivalence_moves_only_on_branch_change():
         task.SINGLE = 2
         task.MODE = 1
     assert_equal(task.MANY(), [2])
+    assert task["SINGLE"]() == 2
+    copied = task._get_root_container().copy().TASK
+    assert_equal(copied.MANY(), [2])
+    assert copied["SINGLE"]() == 2
+
+    task.MANY = [3, 5]
     assert not task["SINGLE"].is_set()
     task.MODE = 0
-    assert task.SINGLE() == 2 and not task["MANY"].is_set()
+    assert task.SINGLE() == 3
+    assert_equal(task["MANY"](), [3, 5])
+    task.SINGLE = 2
+    assert not task["MANY"].is_set()
     task.MODE = 1
-    task["SINGLE"].set(2)
+    task.MANY[0] = 3
+    assert not task["SINGLE"].is_set()
     task.MODE = 0
-    assert task.SINGLE() == 2
-    assert_equal(task["MANY"](), [2])
-    task["MANY"].set([3])
-    task.MODE = 1
-    assert_equal(task.MANY(), [3])
-    assert task["SINGLE"]() == 2
-    task.MODE = 0
-    task["MANY"].clear()
+    assert task.SINGLE() == 3
+    with ConfigurationTransaction(task):
+        task.SINGLE = 2
+        task["MANY"].set([5])
+    assert not task.SINGLE.is_set() and task["MANY"].is_set()
+
     for invalid in (-1, 4):
         task.SINGLE = invalid
         for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
@@ -426,40 +434,18 @@ def test_switch_equivalence_moves_only_on_branch_change():
         task.MODE = 1
         task.MODE = 0
     assert task.SINGLE() == 2 and not task["MANY"].is_set()
-    # An explicit clear takes precedence over a possible transfer.
-    with ConfigurationTransaction(task):
-        task.MODE = 1
-        task.MANY.clear()
-    copied = task._get_root_container().copy().TASK
-    assert copied.MODE() == 1 and not copied.MANY.is_set()
-    assert task["SINGLE"]() == copied["SINGLE"]() == 2
-    copied.MODE = 0
     with pytest.raises(DataValidityError, match="Unrelated error"):
-        copied.set(MODE=1, BLOCK=1)
-    assert copied.MODE() == 0 and copied.SINGLE() == 2
-    copied.set(MODE=1, BLOCK=1, retain_invalid="all", report_invalid="ignore")
-    assert copied.MODE() == 1 and copied.BLOCK() == 1
-    assert not copied["SINGLE"].is_set()
-    assert_equal(copied.MANY(), [2])
+        task.set(MODE=1, BLOCK=1)
+    assert task.MODE() == 0 and task.SINGLE() == 2 and not task["MANY"].is_set()
+    task.set(MODE=1, BLOCK=1, retain_invalid="all", report_invalid="ignore")
+    assert task["SINGLE"]() == 2
+    assert_equal(task.MANY(), [2])
+    task.BLOCK = 0
+    task.MANY.clear()
+    assert not task["SINGLE"].is_set() and not task.MANY.is_set()
 
 
-@pytest.mark.parametrize("values", [[2], [2, 3]])
-def test_switch_equivalence_single_occurrence(values):
-    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
-        V("MODE", 0),
-        *switch("MODE", {0: V("A", int, is_optional=True, is_repeated="NUMBERED"),
-                         1: V("B", int, is_optional=True, is_repeated="NUMBERED")},
-                equivalence=[("A", "B")]),
-    ]}).create_object().TASK
-    task.A = values
-    task.MODE = 1
-    moved = len(values) == 1
-    assert task.B.is_set() == moved
-    assert task["A"].is_set() != moved
-    assert_equal((task.B if moved else task["A"])(), values)
-
-
-def test_switch_equivalence_respects_shared_members_and_inactive_policy():
+def test_switch_equivalence_respects_shared_members_and_disabled_sections():
     ip = cd.InputParametersDefinition("test", [
         cd.InputSectionDefinition("CONTROL", [V("ENABLED", True)]),
         cd.InputSectionDefinition("TASK", [
@@ -467,23 +453,22 @@ def test_switch_equivalence_respects_shared_members_and_inactive_policy():
             *switch("MODE", {0: V("A", int, is_optional=True),
                              1: ["A", V("B", int, is_optional=True)],
                              2: ["B"]},
-                    equivalence=[("A", "B")], allow_inactive_values=False),
+                    equivalence=[("A", "B")]),
         ], condition=lambda section: section._container.CONTROL.ENABLED()),
     ]).create_object()
     task = ip.TASK
     task.A = 2
     task.MODE = 2
-    assert task.B() == 2 and not task["A"].is_set()
+    assert task.B() == task["A"]() == 2
     task.MODE = 1
-    assert task.B() == 2 and not task.A.is_set()
-    with pytest.raises(DataValidityError, match="outside the selected variant"):
-        task.MODE = 0
-    assert task.MODE() == 1 and task.B() == 2
+    task.B = 3
+    assert not task.A.is_set()
+    task.MODE = 0
+    assert not task.A.is_set()
     task.MODE = 2
-    # A branch change inside a disabled section must not move stored values.
     ip.CONTROL.ENABLED = False
     task["MODE"].set(0)
-    assert task["B"]() == 2 and not task["A"].is_set()
+    assert task["B"]() == 3 and not task["A"].is_set()
 
 
 def test_switch_expression_selector():
