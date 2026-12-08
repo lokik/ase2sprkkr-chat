@@ -313,14 +313,13 @@ class Option(BaseOption):
                     staged = target.stage(transaction, value)
             except DataValidityError:
                 staged = False
-            if (not staged or not target.is_set() or target.is_dangerous()
-                    or any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
-                point.rollback(diagnostics=True)
-                return
-            self.stage(transaction, None)
-            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
-                   for issue in option.validate("set", report_invalid="ignore")):
-                point.rollback(diagnostics=True)
+            if (staged and target.is_set() and not target.is_dangerous()
+                    and not any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
+                self.stage(transaction, None)
+                if not any(isinstance(issue, DataValidityError) for option in (target, *checks)
+                           for issue in ValidationResult.collect(option._validate, "set")):
+                    return
+            point.rollback(diagnostics=True)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

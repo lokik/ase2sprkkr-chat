@@ -997,18 +997,17 @@ class Switch(ControlDefinition):
         self.allow_inactive_values = allow_inactive_values
         self.equivalence = tuple(map(tuple, equivalence))
 
-    def _selector(self, container):
-        return (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
-                if "." in self.selector_name else container[self.selector_name])
-
-    def _selector_value(self, container):
+    def _selection(self, container):
+        """Return the selector value and the item responsible for its diagnostics."""
         if callable(self.selector_name):
-            return self.selector_name(container)
-        return self._selector(container)(all_values=True)
+            return self.selector_name(container), container
+        selector = (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
+                    if "." in self.selector_name else container[self.selector_name])
+        return selector(all_values=True), selector
 
     def member_names(self, container=None):
         if container is not None:
-            return self.select_branch(self._selector_value(container)) or ()
+            return self.select_branch(self._selection(container)[0]) or ()
         return dict.fromkeys(itertools.chain.from_iterable(self.values.values()))
 
     def native_members(self, container=None):
@@ -1027,21 +1026,21 @@ class Switch(ControlDefinition):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
 
-    def transition_state(self, container):
-        """Pairs directed from a locally allowed branch member to an excluded member."""
+    def active_equivalences(self, container):
+        """Map eligible members to their excluded alternatives and local checks."""
         owner = container
         while owner._container is not None:
             if not owner.is_allowed():
-                return ()
+                return {}
             owner = owner._container
         branch = self.member_names(container)
-        return tuple((a, b, *checks) for first, second, *checks in self.equivalence
-                     for a, b in ((first, second), (second, first))
-                     if a in branch and b not in branch and container[a].is_allowed())
+        return {a: (b, checks) for first, second, *checks in self.equivalence
+                for a, b in ((first, second), (second, first))
+                if a in branch and b not in branch and container[a].is_allowed()}
 
     def transfer_equivalences(self, container, previous, transaction):
-        for target, source, *checks in self.transition_state(container):
-            if (source, target, *checks) in previous:
+        for target, (source, checks) in self.active_equivalences(container).items():
+            if source in previous:
                 container[source]._stage_move_to(
                     container[target], transaction, tuple(container[name] for name in checks))
 
@@ -1082,9 +1081,8 @@ class Switch(ControlDefinition):
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:
             return
-        value = self._selector_value(container)
+        value, selector = self._selection(container)
         if (value is not None or why in ("setup", "save")) and self.select_branch(value) is None:
-            selector = container if callable(self.selector_name) else self._selector(container)
             return DataValidityError(
                 f"Unknown variant of {self.name}: {value!r}", path=selector._get_path()
             )

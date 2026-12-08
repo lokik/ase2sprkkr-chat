@@ -188,7 +188,7 @@ class ConfigurationTransaction:
         switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
         self._switches = [(switch, section, state)
                           for path, switch in switches for section in (root[path] if path else root,)
-                          if (state := switch.transition_state(section))]
+                          if (state := frozenset(switch.active_equivalences(section)))]
         self._validation = ValidationContext(*self._rules)
         root._active_transaction = self
         return self
