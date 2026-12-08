@@ -23,8 +23,7 @@ def _validate_bsf_mode(option, why):
         return
     parameters = option._get_root_container()
     requested = parameters.requested_task_name
-    current = parameters.task_name
-    if requested and current != requested:
+    if requested and (current := parameters.task_name) != requested:
         return DataValidityWarning(
             f"ENERGY.NE selects {current}, although {requested} was requested"
         )

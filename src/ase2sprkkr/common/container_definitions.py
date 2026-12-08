@@ -1,4 +1,4 @@
-from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator, Switch
+from .configuration_definitions import RealItemDefinition, BaseDefinition, Validator
 from .grammar import as_delimiter, delimitedList, OrderedGrammar, OrderedMember
 from .misc import dict_first_item
 from .repeated_configuration_containers import RepeatedConfigurationContainer
@@ -144,16 +144,8 @@ class ContainerDefinition(RealItemDefinition):
     def added_to_container(self, container):
         """Attach this container and propagate the callback to its children."""
         super().added_to_container(container)
-        self.equivalence_switches = []
         for member in self._members.values():
             member.added_to_container(self)
-            if isinstance(member, Switch) and member.equivalence:
-                self.equivalence_switches.append(((), member))
-            elif isinstance(member, ContainerDefinition):
-                self.equivalence_switches.extend(((member.name, *path), switch)
-                                                 for path, switch in member.equivalence_switches)
-        if self.equivalence_switches and self.is_repeated:
-            raise ValueError("Switch equivalences require non-repeated containers")
 
     def allow_duplication(self):
         return self.is_repeated

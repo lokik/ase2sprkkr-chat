@@ -254,6 +254,7 @@ class BaseDefinition:
                 return
             root._tree_state = _TreeState.FINALIZING
             try:
+                root.equivalence_switches = []
                 root.added_to_container(None)
             except Exception:
                 root._tree_state = _TreeState.UNFINALIZED
@@ -1092,6 +1093,14 @@ class Switch(ControlDefinition):
             raise ValueError("Callable and cross-section switch selectors require an unordered container")
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
+        if self.equivalence:
+            path = []
+            while not container.is_repeated and container.container is not None:
+                path.append(container.name)
+                container = container.container
+            if container.is_repeated:
+                raise ValueError("Switch equivalences require non-repeated containers")
+            container.equivalence_switches.append((tuple(reversed(path)), self))
 
 class SeparatorDefinition(VirtualDefinition):
     """Basic class for separators"""

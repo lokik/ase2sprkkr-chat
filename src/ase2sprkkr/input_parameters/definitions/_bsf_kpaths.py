@@ -100,13 +100,10 @@ def kpaths_cli_help(width=88):
 
         for kpath, (description, path) in data["paths"].items():
             prefix = f"    {kpath:2}  {description}"
-            path_indent = " " * 8
-
             if len(prefix) + 2 + len(path) <= width:
                 lines.append(f"{prefix:<40}  {path}")
             else:
-                lines.append(prefix)
-                lines.append(f"{path_indent}{path}")
+                lines.extend((prefix, f"        {path}"))
 
         lines.append("")
 

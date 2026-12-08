@@ -316,7 +316,7 @@ class Option(BaseOption):
                    for issue in ValidationResult.collect(option._validate, "set")):
                 point.rollback()
             else:
-                transaction.validation.retain_converted(validation.results)
+                transaction.validation.results.extend(validation.results)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
