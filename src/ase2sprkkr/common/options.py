@@ -293,16 +293,14 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _stage_move_to(self, target, transaction):
-        """Move an explicit occurrence or dense collection without overwriting a different value."""
+    def _stage_move_to(self, target, transaction, checks=()):
+        """Try to move a stored value, preserving conflicting values and explicit clears."""
         if (not self.is_set() or self.is_dangerous() or target.is_dangerous()
                 or target._definition.is_generated
-                or not target.is_set() and transaction.has_changed(target)):
+                or not target.is_set() and target.is_being_edited()):
             return
         a, b = self._definition.is_repeated, target._definition.is_repeated
-        if a.is_dict or b.is_dict:
-            return
-        if a and not b and len(self._value) != 1:
+        if a.is_dict or b.is_dict or a and not b and len(self._value) != 1:
             return
         value = self._definition.copy_value(self._value, all_values=True)
         if bool(a) != bool(b):
@@ -320,15 +318,18 @@ class Option(BaseOption):
             if (not staged or not target.is_set() or target.is_dangerous()
                     or any(isinstance(issue, DataValidityError) for issue in diagnostics[position:])):
                 point.rollback(diagnostics=True)
-                return False
+                return
             if old is not None:
                 equal = target._definition.type.is_the_same_value
                 new = target._value
                 same = len(old) == len(new) and all(map(equal, old, new)) if b else equal(old, new)
                 point.rollback(diagnostics=True)
                 if not same:
-                    return False
-        return self.stage(transaction, None)
+                    return
+            self.stage(transaction, None)
+            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
+                   for issue in option.validate("set", report_invalid="ignore")):
+                point.rollback(diagnostics=True)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

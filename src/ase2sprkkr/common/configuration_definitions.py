@@ -1040,15 +1040,9 @@ class Switch(ControlDefinition):
 
     def transfer_equivalences(self, container, previous, transaction):
         for target, source, *checks in self.transition_state(container):
-            if (source, target, *checks) not in previous:
-                continue
-            with transaction.savepoint() as point:
-                if container[source]._stage_move_to(container[target], transaction) and any(
-                    isinstance(issue, DataValidityError)
-                    for name in (target, *checks)
-                    for issue in container[name].validate("set", report_invalid="ignore")
-                ):
-                    point.rollback(diagnostics=True)
+            if (source, target, *checks) in previous:
+                container[source]._stage_move_to(
+                    container[target], transaction, tuple(container[name] for name in checks))
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
