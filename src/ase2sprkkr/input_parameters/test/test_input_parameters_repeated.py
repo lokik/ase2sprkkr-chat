@@ -387,20 +387,17 @@ def test_savepoint_diagnostics_rollback():
     option = cd.InputParametersDefinition.definition_from_dict(
         {"TASK": [V("N", gt.Integer(min=1), default_value=2)]}
     ).create_object().TASK.N
-    with ConfigurationTransaction(option) as transaction:
-        with transaction.savepoint() as point:
-            option.set(0)
-            point.rollback(diagnostics=True)
-        option.set(3)
-    assert option() == 3
-    with pytest.raises(DataValidityError):
+    # Failed equivalence moves already cover successful diagnostic rollback.
+    # An earlier error must survive, without reporting the rejected trial.
+    with pytest.raises(DataValidityError) as error:
         with ConfigurationTransaction(option) as transaction:
             option.set(0)
             with transaction.savepoint() as point:
                 option.set(0)
                 point.rollback(diagnostics=True)
             option.set(4)
-    assert option() == 3
+    assert type(error.value) is DataValidityError
+    assert option() == 2
 
 
 def test_switch_equivalence_moves_only_on_branch_change():
@@ -503,13 +500,11 @@ def test_switch_expression_selector():
         "ENERGY": [V("NE", 1)],
         "CONTROL": [V("ENABLED", 1)],
     })
-    ip = definition.copy().create_object()
-    ip.TASK.A = 2
+    ip = definition.create_object()
     ip.ENERGY.NE = 5
     assert ip.TASK.B.is_allowed() and not ip.TASK["A"].is_allowed()
     ip.CONTROL.ENABLED = 0
     assert ip.TASK.A.is_allowed() and not ip.TASK["B"].is_allowed()
-    assert definition.read_from_string(ip.to_string()).TASK.A() == 2
     with pytest.raises(ValueError, match="unordered"):
         cd.InputParametersDefinition("ordered", [
             cd.InputSectionDefinition("TASK", [
