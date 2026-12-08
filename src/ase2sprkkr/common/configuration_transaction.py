@@ -204,7 +204,12 @@ class ConfigurationTransaction:
         hooks = {}
         try:
             if exception_type is None:
-                validation.add_semantic(self._validate_changes())
+                if not validation.rollback_required:
+                    for switch, section, state in self._switches:
+                        switch.transfer_equivalences(section, state, self)
+                validation.add_semantic(
+                    ValidationResult.collect(self._container._validate, validation.why)
+                )
             if exception_type is not None or validation.rollback_required:
                 self._rollback_after(0)
             else:
@@ -221,20 +226,6 @@ class ConfigurationTransaction:
         if exception_type is None:
             self._report(validation, hooks)
         return False
-
-    def _validate_changes(self):
-        def collect():
-            return ValidationResult.collect(self._container._validate, self.validation.why)
-
-        if self._switches and not self.validation.rollback_required:
-            with self.savepoint() as point:
-                for switch, section, state in self._switches:
-                    switch.transfer_equivalences(section, state, self)
-                results = collect()
-                if len(self._changes) == point._position or not any(isinstance(issue, DataValidityError) for issue in results):
-                    return results
-                point.rollback(diagnostics=True)
-        return collect()
 
     def _report(self, validation, hooks):
         """Report diagnostics and post-commit hook failures once."""

@@ -978,8 +978,9 @@ class Switch(ControlDefinition):
     Equivalence pairs of direct leaf members move explicit values between
     exclusive branches before final validation of user edits. A single dense
     occurrence can be moved to/from a non-repeated option. Only the initial
-    and final branches of a transaction matter. Automatic transfers are accepted
-    together only if the resulting configuration passes semantic validation.
+    and final branches of a transaction matter. Additional names after an
+    equivalence pair specify local members whose validation may veto the move.
+    Other semantic errors follow the usual transaction validation policy.
     Repeated containers are unsupported. Equivalence pairs must be disjoint
     and their values must not affect branch selection or member availability.
     """
@@ -1032,13 +1033,21 @@ class Switch(ControlDefinition):
                 return ()
             owner = owner._container
         branch = self.member_names(container)
-        return tuple((a, b) for pair in self.equivalence for a, b in (pair, pair[::-1])
+        return tuple((a, b, *pair[2:]) for pair in self.equivalence
+                     for a, b in (pair[:2], pair[:2][::-1])
                      if a in branch and b not in branch and container[a].is_allowed())
 
     def transfer_equivalences(self, container, previous, transaction):
-        for target, source in self.transition_state(container):
-            if (source, target) in previous:
-                container[source]._stage_move_to(container[target], transaction)
+        for target, source, *checks in self.transition_state(container):
+            if (source, target, *checks) not in previous:
+                continue
+            with transaction.savepoint() as point:
+                if container[source]._stage_move_to(container[target], transaction) and any(
+                    isinstance(issue, DataValidityError)
+                    for name in checks
+                    for issue in container[name].validate("set", report_invalid="ignore")
+                ):
+                    point.rollback(diagnostics=True)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()

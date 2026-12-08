@@ -325,6 +325,7 @@ class Option(BaseOption):
             target._stage_value(transaction, value)
             transaction.validation.results.extend(validation.results)
         self._stage_value(transaction, None)
+        return True
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

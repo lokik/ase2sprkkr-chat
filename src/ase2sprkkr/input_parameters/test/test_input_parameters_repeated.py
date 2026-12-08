@@ -451,9 +451,13 @@ def test_switch_equivalence_moves_only_on_branch_change():
     assert copied.MODE() == 1 and not copied.MANY.is_set()
     assert task["SINGLE"]() == copied["SINGLE"]() == 2
     copied.MODE = 0
+    with pytest.raises(DataValidityError, match="Unrelated error"):
+        copied.set(MODE=1, BLOCK=1)
+    assert copied.MODE() == 0 and copied.SINGLE() == 2
     copied.set(MODE=1, BLOCK=1, retain_invalid="all", report_invalid="ignore")
     assert copied.MODE() == 1 and copied.BLOCK() == 1
-    assert copied["SINGLE"]() == 2 and not copied["MANY"].is_set()
+    assert not copied["SINGLE"].is_set()
+    assert_equal(copied.MANY(), [2])
 
 
 def test_switch_equivalence_respects_shared_members_and_inactive_policy():
