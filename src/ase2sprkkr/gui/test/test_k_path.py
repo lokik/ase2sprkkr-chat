@@ -7,6 +7,9 @@ from ase import Atoms
 from ase.cell import Cell
 
 from ..k_path import brillouin_zone, k_path_gui
+from .. import k_path
+from ...input_parameters.input_parameters import InputParameters
+from ...common.warnings import DataValidityError
 
 
 @pytest.mark.parametrize(
@@ -51,3 +54,17 @@ def test_k_path_gui_normalizes_cell_without_modifying_atoms(cell, monkeypatch):
     finally:
         for number in set(plt.get_fignums()) - figures:
             plt.close(number)
+
+
+def test_bsf_shell_path_edit_is_atomic(monkeypatch):
+    task = InputParameters.create("BSFEK").TASK
+    task.KPATH = 1
+    path = {"NKDIR": 1, "NK": 1, "KA": [[0., 0., 0.]], "KE": [[1., 0., 0.]]}
+    monkeypatch.setattr(k_path, "k_path_gui", lambda *args, **kwargs: path)
+    with pytest.raises(DataValidityError):
+        task.k_path_gui(None)
+    assert task.KPATH() == "1"
+    path["NK"] = 42
+    task.k_path_gui(None)
+    assert task.KPATH() is None and task.NK() == 42
+    np.testing.assert_array_equal(task.KE(), path["KE"])

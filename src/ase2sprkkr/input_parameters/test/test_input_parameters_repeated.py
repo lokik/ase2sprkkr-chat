@@ -10,6 +10,8 @@ from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.generated_configuration_definitions import Length
+from ...common.configuration_definitions import switch
+from ...common.configuration_expressions import And, Equal
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import as_array, assert_equal, assert_not_valid, assert_parse
 
@@ -192,6 +194,36 @@ def test_repeated_index_growth():
     with pytest.raises(DataValidityError, match="between 2 and 3"):
         section.B[1000000] = 4
     np.testing.assert_array_equal(section.B(), [1, 2, 3])
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_clearing_resizable_length_source(active):
+    def enabled(option):
+        return option._container.MODE() == 1
+
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("MODE", 1),
+        V("N", Length("A", "B", resizable=True), condition=enabled),
+        V("A", int, is_repeated="NUMBERED", item_default=1, is_optional=True, condition=enabled),
+        V("B", int, is_repeated="NUMBERED", item_default=2, is_optional=True, condition=enabled),
+    ]}).create_object().ENERGY
+    section.N = 2
+    section.MODE = int(active)
+    with pytest.raises(RuntimeError, match="abort"):
+        with ConfigurationTransaction(section):
+            section["A"].clear()
+            assert not section["B"].is_set()
+            raise RuntimeError("abort")
+    assert_equal(section["A"](), [1, 1])
+    assert_equal(section["B"](), [2, 2])
+
+    section["A"].clear()
+    assert not section["A"].is_set() and not section["B"].is_set()
+    section.MODE = 1
+    section.B[0] = 3
+    assert_equal(section.A(), [1])
+    section.B = None
+    assert not section.A.is_set() and not section.B.is_set()
 
 
 @pytest.mark.parametrize("active", [True, False])
@@ -429,3 +461,155 @@ def test_switch_shared_alias_and_assignment_priority():
         p.get_member("X")
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
+
+def test_switch_equivalence_copies_and_invalidates():
+    definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0), V("BLOCK", 0),
+        *switch("MODE", {0: V("SINGLE", int, is_optional=True),
+                         1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED")},
+                equivalence=[("SINGLE", ("MANY", 0))])
+    ]})
+    definition["TASK"].validators += (
+        lambda task, why: DataValidityError("Unrelated error") if task.BLOCK() else None,
+    )
+    definition["TASK"]["MANY"].validators += (
+        lambda option, why: DataValidityError("Rejected destination")
+        if option.is_set() and 4 in option() else None,
+    )
+    task = definition.copy().create_object().TASK
+    task.SINGLE = 2
+    task.MODE = 1
+    assert_equal(task.MANY(), [2])
+    assert task["SINGLE"]() == 2
+    copied = task._get_root_container().copy().TASK
+    assert_equal(copied.MANY(), [2])
+    assert copied["SINGLE"]() == 2
+
+    task.MANY = [3, 5]
+    assert not task["SINGLE"].is_set()
+    task.MODE = 0
+    assert task.SINGLE() == 3
+    task.MODE = 1
+    assert_equal(task.MANY(), [3, 5])
+    task.MODE = 0
+    task.SINGLE = 2
+    assert not task["MANY"].is_set()
+    task.MODE = 1
+    task.MANY[0] = 3
+    assert not task["SINGLE"].is_set()
+    task.MODE = 0
+    assert task.SINGLE() == 3
+    with ConfigurationTransaction(task):
+        task.SINGLE = 2
+        task["MANY"].set([5])
+    assert not task.SINGLE.is_set() and task["MANY"].is_set()
+
+    for invalid in (-1, 4):
+        task.SINGLE = invalid
+        for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
+            task.MODE.set(1, **policies)
+            assert task["SINGLE"]() == invalid and not task.MANY.is_set()
+            task.MODE = 0
+    task.SINGLE = 2
+    with ConfigurationTransaction(task):
+        task.MODE = 1
+        task.MODE = 0
+    assert task.SINGLE() == 2 and not task["MANY"].is_set()
+    with pytest.raises(DataValidityError, match="Unrelated error"):
+        task.set(MODE=1, BLOCK=1)
+    assert task.MODE() == 0 and task.SINGLE() == 2 and not task["MANY"].is_set()
+    task.set(MODE=1, BLOCK=1, retain_invalid="all", report_invalid="ignore")
+    assert task["SINGLE"]() == 2
+    assert_equal(task.MANY(), [2])
+    task.BLOCK = 0
+    with pytest.raises(DataValidityError, match="Unrelated error"):
+        task.set(MANY=[6], BLOCK=1)
+    assert task["SINGLE"]() == 2
+    assert_equal(task.MANY(), [2])
+    with ConfigurationTransaction(task):
+        task.MODE = 0
+        task.SINGLE.clear()
+    assert not task.SINGLE.is_set() and not task["MANY"].is_set()
+
+
+def test_switch_equivalence_edit_and_branch_change_in_same_transaction():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {
+            0: V("SINGLE", int, is_optional=True),
+            1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED"),
+        }, equivalence=[("SINGLE", ("MANY", 0))]),
+    ]}).create_object().TASK
+
+    task.SINGLE = 2
+    with ConfigurationTransaction(task):
+        task.MODE = 1
+        task["SINGLE"].set(3)
+    assert task["SINGLE"]() == 3 and not task.MANY.is_set()
+
+    task.MANY = [4]
+    with ConfigurationTransaction(task):
+        task.MODE = 0
+        task["MANY"][0] = 5
+    assert task["MANY"]() == [5] and not task.SINGLE.is_set()
+
+
+
+@pytest.mark.parametrize("endpoint, allow_inactive, message", [
+    (("B", 1), True, "index 0"),
+    (("B", 0), False, "allow_inactive_values"),
+])
+def test_switch_equivalence_unsupported_declarations(endpoint, allow_inactive, message):
+    with pytest.raises(ValueError, match=message):
+        switch("MODE", {0: V("A", int), 1: V("B", int, is_repeated="NUMBERED")},
+               equivalence=[("A", endpoint)], allow_inactive_values=allow_inactive)
+
+
+
+def test_switch_equivalence_respects_shared_members_and_disabled_sections():
+    ip = cd.InputParametersDefinition("test", [
+        cd.InputSectionDefinition("CONTROL", [V("ENABLED", True)]),
+        cd.InputSectionDefinition("TASK", [
+            V("MODE", 0),
+            *switch("MODE", {0: V("A", int, is_optional=True),
+                             1: ["A", V("B", int, is_optional=True)],
+                             2: ["B"]},
+                    equivalence=[("A", "B")]),
+        ], condition=lambda section: section._container.CONTROL.ENABLED()),
+    ]).create_object()
+    task = ip.TASK
+    task.A = 2
+    task.MODE = 2
+    assert task.B() == task["A"]() == 2
+    task.MODE = 1
+    task.B = 3
+    assert not task.A.is_set()
+    task.MODE = 0
+    assert not task.A.is_set()
+    task.MODE = 2
+    ip.CONTROL.ENABLED = False
+    task["MODE"].set(0)
+    assert task["B"]() == 3 and not task["A"].is_set()
+
+
+def test_switch_expression_selector():
+    selector = And(Equal("ENERGY.NE", 5), Equal("CONTROL.ENABLED", 1))
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "TASK": [*switch(selector, {
+            False: V("A", int, is_optional=True),
+            True: V("B", int, is_optional=True),
+        })],
+        "ENERGY": [V("NE", 1)],
+        "CONTROL": [V("ENABLED", 1)],
+    })
+    ip = definition.create_object()
+    ip.ENERGY.NE = 5
+    assert ip.TASK.B.is_allowed() and not ip.TASK["A"].is_allowed()
+    ip.CONTROL.ENABLED = 0
+    assert ip.TASK.A.is_allowed() and not ip.TASK["B"].is_allowed()
+    with pytest.raises(ValueError, match="unordered"):
+        cd.InputParametersDefinition("ordered", [
+            cd.InputSectionDefinition("TASK", [
+                *switch(selector, {True: V("X", int)})
+            ], force_order=True),
+        ]).create_object()

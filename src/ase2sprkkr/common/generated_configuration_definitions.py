@@ -140,7 +140,7 @@ class Length(InheritingValueModifier):
 
     def added_to_container(self, container):
         super().added_to_container(container)
-        if container is not None and self._length.resizable:
+        if container is not None:
             for source in self._length.of:
                 container._register_length_source(source, self)
 

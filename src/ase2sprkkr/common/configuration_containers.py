@@ -53,7 +53,8 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         return out
 
     def _copy_values_to(self, target, copy_values):
-        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore") as transaction:
+        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore",
+                                          transfer_equivalences=False) as transaction:
             target.stage(transaction, self.as_dict(copy=copy_values, only_changed="stored"),
                          unknown="add", _source="stored")
 
@@ -658,12 +659,17 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Return the contained configuration values."""
         return self._members.values()
 
-    def _resize_related(self, source, transaction, size):
-        """Resize the Length definitions indexed for this source."""
+    def _related_lengths(self, source):
+        """Yield Length options tracking this source, including inactive ones."""
         lengths = getattr(self._definition, "_lengths_by_source", {})
         for definition in lengths.get(source.name, ()):
-            option = self[definition.name]
-            if not size or option.is_allowed():
+            yield self[definition.name]
+
+    def _resize_related(self, source, transaction, size):
+        """Resize the resizable Length definitions indexed for this source."""
+        for option in self._related_lengths(source):
+            definition = option._definition
+            if definition._length.resizable and (not size or option.is_allowed()):
                 definition._resize_sources(option, transaction, size, exclude=source)
 
     def _as_dict(self, get, *, explicit=False):
@@ -883,7 +889,7 @@ class RootConfigurationContainer(ConfigurationContainer):
         # Preset fragments allow missing required fields, but not invalid supplied values.
         reason = "set" if reading_preset() else "parse"
         with ConfigurationTransaction.use(
-            self, why=reason, report_invalid=report_invalid
+            self, why=reason, report_invalid=report_invalid, transfer_equivalences=False
         ) as transaction:
             transaction.validation.add_semantic(parse_issues)
             if clear_first:
