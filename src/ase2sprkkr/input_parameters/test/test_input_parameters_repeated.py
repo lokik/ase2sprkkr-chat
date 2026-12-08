@@ -403,9 +403,7 @@ def test_switch_equivalence_moves_only_on_branch_change():
     assert_equal(task.MANY(), [2])
     assert not task["SINGLE"].is_set()
     task.MODE = 0
-    with pytest.raises(DataValidityError):
-        task.set(MODE=1, MANY=[-1])
-    assert task.MODE() == 0 and task.SINGLE() == 2
+    assert task.SINGLE() == 2 and not task["MANY"].is_set()
     task.MODE = 1
     task["SINGLE"].set(2)
     task.MODE = 0

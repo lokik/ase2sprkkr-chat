@@ -1034,14 +1034,13 @@ class Switch(ControlDefinition):
                 return {}
             owner = owner._container
         return {a: (b, checks) for first, second, *checks in self.equivalence
-                for a, b in ((first, second), (second, first))
-                if container[a].is_allowed() and container[b].excluding_control() is self}
+                for a, b in ((container[first], container[second]), (container[second], container[first]))
+                if a.is_allowed() and b.excluding_control() is self}
 
     def transfer_equivalences(self, container, previous, transaction):
         for target, (source, checks) in self.active_equivalences(container).items():
             if source in previous:
-                container[source]._stage_move_to(
-                    container[target], transaction, tuple(container[name] for name in checks))
+                source._stage_move_to(target, transaction, tuple(container[name] for name in checks))
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()

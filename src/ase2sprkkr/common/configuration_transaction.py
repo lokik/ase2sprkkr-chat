@@ -180,9 +180,8 @@ class ConfigurationTransaction:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
         root = self._container
         switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
-        self._switches = [(switch, section, state)
-                          for path, switch in switches for section in (root[path] if path else root,)
-                          if (state := frozenset(switch.active_equivalences(section)))]
+        self._switches = [(switch, section, state) for path, switch in switches
+                          if (state := switch.active_equivalences(section := root[path] if path else root))]
         self._validation = ValidationContext(*self._rules)
         root._active_transaction = self
         return self
