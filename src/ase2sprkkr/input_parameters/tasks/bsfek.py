@@ -1,12 +1,13 @@
+from ...sprkkr.bsf import BSFEK
 from ..task_definition import TaskDefinition, TaskFile
 from ..definitions._file_manifests import TAU_DIR
 
 
-def task_definition():
+def task_definition(name=BSFEK):
     return TaskDefinition(
         "BSF",
         supports={"3d", "2d"},
-        name="BSFEK",
+        name=name,
         executable="kkrgen",
         mpi=True,
         output_reader="BSF",

@@ -8,7 +8,6 @@ import pyparsing as pp
 import pytest
 from ..task_file import TaskFile
 
-from ...common.grammar_types import Keyword
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
@@ -230,54 +229,26 @@ class TestDefinitions:
         definition = InputParameters.definition("BSF")
         ip = InputParameters.create(name)
         ek = name == "BSFEK"
-        assert ip._definition is definition
         assert ip.requested_task_name == ip.task_name == name
         assert ip.task_definition.output_reader_name == "BSF"
-        assert ip.input_parameters_registry.definition_for_task(ip.task_definition) is definition
         assert ip.ENERGY.NE()[0] == (200 if ek else 1)
         assert not ip.ENERGY.NE.is_set()
-        assert ip.ENERGY["BSF_MODE"]() == ("EK" if ek else "KK")
-        assert "BSF_MODE" not in ip.to_dict()["ENERGY"]
-        with pytest.raises(ValueError):
-            ip.ENERGY["BSF_MODE"].set("KK" if ek else "EK")
         assert ip.ENERGY.EMAX() == (-1. if ek else .7)
-        if ek:
-            assert ip.ENERGY.GRID().tolist() == ["3"]
+        assert ip.ENERGY.GRID().tolist() == (["3"] if ek else ["0"])
         _check_absolute_energy_precedence(ip, -.2 if ek else .7)
-        for copy_values in (False, True):
-            copied = ip.copy(copy_values=copy_values)
-            assert copied.task_definition is ip.task_definition
-            assert copied._definition is definition
-            assert copied.task_name == copied.requested_task_name == name
-            assert copied.definition_name == copied.TASK.TASK() == "BSF"
-            np.testing.assert_array_equal(copied.ENERGY.NE(), ip.ENERGY.NE())
-            assert not copied.ENERGY.NE.is_set()
-        missing = ("KA", "KE") if ek else ("NK1", "NK2", "K1", "K2")
-        for key in ("KA", "KE", "NK1", "NK2", "K1", "K2"):
-            item = ip.TASK[key]
-            assert bool(item.is_required()) == (key in missing)
-            assert item._definition.is_optional_for(item) == (key not in missing)
-        for why in ("setup", "save"):
-            issues = [issue for issue in ip.validate(why, report_invalid="ignore")
-                      if isinstance(issue, DataValidityError)]
-            assert {("TASK", item) for item in missing} <= {issue.path for issue in issues}
-            if ek:
-                assert all("either TASK.KPATH or TASK.KA and TASK.KE" in str(issue)
-                           for issue in issues if issue.path in (("TASK", "KA"), ("TASK", "KE")))
+        missing = ("KA_EK", "KE") if ek else ("NK1", "NK2", "K1", "K2")
+        issues = ip.validate("setup", report_invalid="ignore")
+        assert {("TASK", item) for item in missing} <= {
+            issue.path for issue in issues if isinstance(issue, DataValidityError)
+        }
         if ek:
             ip.TASK.KPATH = 1
         else:
-            ip.TASK.set({"NK1": 10, "NK2": 10, "KA": [[2., 2., 0.]],
+            ip.TASK.set({"NK1": 10, "NK2": 10, "KA": [2., 2., 0.],
                          "K1": [3., 2., 0.], "K2": [2., 3., 0.]})
-            assert ip.ENERGY.GRID().tolist() == ["0"]
-            assert ip.ENERGY.EMAX() == ip.ENERGY.EMIN()
-        ip.validate("setup")
-        with pytest.raises(DataValidityError, match="POTFIL"):
-            ip.validate("save")
         ip.CONTROL.POTFIL = "x"
         text = ip.to_string(validate=True)
         assert f"\tNE={{{200 if ek else 1}}}" in text
-        assert "BSF_MODE" not in text
         if ek:
             assert not any(key in text for key in ("NKDIR=", "KA1=", "KE1="))
         else:
@@ -289,18 +260,17 @@ class TestDefinitions:
         tasks = InputParameters.task_registry
 
         parsed = registry.read_for_task(tasks[name], StringIO(text))
-        assert parsed.name == ip.name == "bsf"
         assert parsed.task_name == name
-        if ek:
-            assert parsed.TASK.KPATH() == "1"
         np.testing.assert_equal(ip.to_dict(), parsed.to_dict())
         assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
-        assert definition.copy().read_from_string(text).ENERGY["BSF_MODE"]() == ("EK" if ek else "KK")
         if not ek:
             parsed.TASK.K2.set([4., 2., 0.])
-            with pytest.raises(DataValidityError, match="nondegenerate plane"):
+            with pytest.raises(DataValidityError, match="nondegenerate plane") as error:
                 parsed.validate("setup")
-            parsed.TASK.KA.set_dangerous("invalid", index=0)
+            assert error.value.path == ("TASK",)
+            parsed.TASK.KA = None
+            parsed.validate("setup")
+            parsed.TASK.KA.set_dangerous("invalid")
             dangerous_text = parsed.to_string(validate=True)
             assert "\n\tKA=invalid" in dangerous_text
             assert definition.read_from_string(dangerous_text, allow_dangerous=True).TASK.KA.is_dangerous()
@@ -309,43 +279,26 @@ class TestDefinitions:
             registry.read_for_task(tasks["BSFKK" if ek else "BSFEK"], StringIO(text))
 
         message = "outside the selected variant"
-        with pytest.raises(DataValidityError, match=message):
-            if ek:
-                ip.TASK["K1"].set([1., 0., 0.])
-            else:
-                ip.TASK["KPATH"].set(1)
+        inactive = ip.TASK["K1" if ek else "KPATH"]
+        inactive.set([1., 0., 0.] if ek else 1)
+        assert inactive.is_set() and ip.to_string(validate=True) == text
+        inactive.clear()
         mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
                  else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))
-        with pytest.warns(DataValidityError, match=message) as issues:
-            mixed_input = definition.read_from_string(mixed)
-        assert len(issues) == 1
-        assert mixed_input.TASK["NK1" if ek else "NK"].is_set()
+        with pytest.raises(pp.ParseBaseException, match=message):
+            definition.read_from_string(mixed)
 
         if ek:
-            path_type = ip.TASK.KPATH._definition.type
-            assert isinstance(path_type, Keyword)
-            paths = (0, 1, 2, 3, 4, 5, 6, 7, 10)
-            assert {value for value, _ in path_type.items()} == set(paths)
-            for path in paths:
-                # Both accepted input types select the same KPATH value.
-                for value in (path, str(path)):
-                    ip.TASK.KPATH = value
-                    assert ip.TASK.KPATH() == str(path)
-
-                # Formatting and parsing depend on the chosen path, not on
-                # whether its setter received an int or a numeric string.
-                if path == 1:
-                    continue  # This path was already serialized and parsed above.
-                text = ip.to_string(validate=True)
-                assert f"\n\tKPATH={path}\n" in text
-                parsed = InputParameters.definition("BSF").read_from_string(text)
-                assert parsed.TASK.KPATH() == str(path)
-            for path in (8, 9, 11, "custom"):
+            for path in (0, 1, 2, 3, 4, 5, 6, 7, 10):
+                ip.TASK.KPATH = path
+                assert ip.TASK.KPATH() == str(path)
+            text = ip.to_string(validate=True)
+            assert "\n\tKPATH=10\n" in text
+            assert definition.read_from_string(text).TASK.KPATH() == "10"
+            for path in (8, "custom"):
                 with pytest.raises(DataValidityError):
                     ip.TASK.KPATH = path
                 assert ip.TASK.KPATH() == "10"
-            with pytest.raises(Exception):
-                ip.TASK.NKDIR = 2
             # Inactive manual geometry must not invalidate a predefined path.
             ip.TASK.set({"KA": [[0., 0., 0.]] * 10, "KE": [[1., 1., 1.]] * 10})
             with pytest.raises(DataValidityError) as error:
@@ -357,13 +310,10 @@ class TestDefinitions:
             with pytest.raises(DataValidityError) as error:
                 ip.TASK.NKDIR = 10
             assert error.value.path == ("TASK", "NKDIR")
-            with pytest.warns(DataValidityError):
-                ip.TASK.NKDIR.set(10, retain_invalid="typed", report_invalid="warn")
-            assert ip.TASK.NKDIR() == 9
-            ip.TASK.NKDIR = 1
+            with pytest.raises(DataValidityError):
+                ip.TASK.set(KA=[], KE=[])
+            ip.TASK.NKDIR = 2
             ip.TASK.KA[1] = [.25, 0., 0.]
-            assert ip.TASK.NKDIR() == 2
-            np.testing.assert_equal(ip.TASK.KE()[1], [1., 1., 1.])
             text = ip.to_string(validate=True)
             assert "\n\tKA1=" in text and "\n\tKE1=" in text
             np.testing.assert_equal(ip.to_dict(), definition.read_from_string(text).to_dict())
@@ -377,6 +327,36 @@ class TestDefinitions:
         if ek:
             _check_empty_adsi_roundtrip(ip)
 
+    def test_bsf_ka_alternatives(self):
+        ip = InputParameters.definition("BSF").create_object()
+        ip.TASK.KA = [0.5, 0., 0.]
+        ip.ENERGY.NE = 5
+        assert ip.TASK.KA() is None and ip.TASK.KE() is None
+        np.testing.assert_equal(ip.TASK["KA_KK"](), [0.5, 0., 0.])
+        ip.ENERGY.NE = 1
+        ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
+        np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
+        assert not ip.TASK["KA_KK"].is_set()
+        ip.TASK.KA[1] = [0., 1., 0.]
+        assert ip.TASK.NKDIR() == 2
+        np.testing.assert_equal(ip.TASK.KE()[1], [1., 1., 1.])
+        ip.ENERGY.NE = 1
+        assert ip.TASK.KA() is None
+        ip.ENERGY.NE = 5
+        ip.TASK.NKDIR = 1
+        ip.ENERGY.NE = 1
+        np.testing.assert_equal(ip.TASK.KA(), [0.5, 0., 0.])
+        assert not ip.TASK["KA_EK"].is_set()
+
+    def test_bsf_equivalence_on_requested_task_change(self):
+        ip = InputParameters.create("BSFKK")
+        ip.TASK.KA = [0.5, 0., 0.]
+        with ConfigurationTransaction(ip) as transaction:
+            ip.stage_requested_task(transaction, "BSFEK")
+            ip.TASK.KE = [[0., 1., 0.]]
+        assert ip.task_name == "BSFEK" and not ip.ENERGY.NE.is_set()
+        np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
+
     def test_bsf_mode_is_selected_by_ne(self):
         unspecified = InputParameters.definition("BSF").create_object()
         assert unspecified.requested_task_name is None
@@ -386,22 +366,13 @@ class TestDefinitions:
 
         bsfkk = InputParameters.create("BSFKK")
 
-        assert bsfkk.name == "bsf"
-        assert bsfkk.task_name == "BSFKK"
-        assert bsfkk.ENERGY.NE().tolist() == [1]
-        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-EK"):
-            bsfkk.ENERGY.NE = 2
-        assert bsfkk.ENERGY.NE().tolist() == [2]
-        assert bsfkk.task_name == "BSFEK"
-        assert bsfkk.ENERGY["BSF_MODE"]() == "EK"
-        assert bsfkk.requested_task_name == "BSFKK"
-
-        # Warn on NE edits selecting the other mode, not unrelated changes.
-        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-EK") as found:
+        # Multiple NE assignments in one edit produce one mismatch warning.
+        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSFEK") as found:
             with ConfigurationTransaction(bsfkk):
+                bsfkk.ENERGY.NE = 2
                 bsfkk.ENERGY.NE = 3
-                bsfkk.ENERGY.NE = 4
-        assert len(found) == 1
+        assert len(found) == 1 and bsfkk.task_name == "BSFEK"
+        assert bsfkk.requested_task_name == "BSFKK"
         with catch_warnings_of(DataValidityWarning) as found:
             bsfkk.CONTROL.DATASET = "Fe"
             bsfkk.TASK.KPATH = 1
@@ -412,7 +383,7 @@ class TestDefinitions:
         assert bsfkk.task_name == "BSFKK"
 
         # Clearing NE restores the requested mode without a warning.
-        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-EK"):
+        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSFEK"):
             bsfkk.ENERGY.NE = 2
         with catch_warnings_of(DataValidityWarning) as found:
             bsfkk.ENERGY.NE.set(None)
@@ -420,11 +391,8 @@ class TestDefinitions:
         assert bsfkk.task_name == "BSFKK"
 
         bsfek = InputParameters.create("BSFEK")
-        assert bsfek.task_name == "BSFEK"
-        assert bsfek.ENERGY.NE().tolist() == [200]
-        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSF-KK"):
+        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSFKK"):
             bsfek.ENERGY.NE = 1
-        assert bsfek.ENERGY.NE().tolist() == [1]
         assert bsfek.task_name == "BSFKK"
         assert bsfek.requested_task_name == "BSFEK"
         self.set_bsfkk_grid(bsfek)

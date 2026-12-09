@@ -11,6 +11,7 @@ from ..progress import ProgressInfo
 from .default import DefaultOutputParser
 from ...common.process_output_reader import LineProgressParser, ObservedLineStream
 from ...common.decorators import cached_property
+from ...sprkkr.bsf import BSFEK, BSFKK
 
 
 class BsfResult(TaskResult):
@@ -121,9 +122,9 @@ class BsfOutputParser(DefaultOutputParser):
         if kind == "bsf_outer_krow":
             return f"Entering k-plane row {data} (row not yet complete)"
         if kind == "bsf_mode":
-            return "Calculating BSF in E–k mode" if data == "EK" else "Calculating BSF in k–k mode"
+            return "Calculating BSF in E–k mode" if data == BSFEK else "Calculating BSF in k–k mode"
         if kind == "bsf_grid":
-            if data.mode == "EK":
+            if data.mode == BSFEK:
                 return f"Energy/k-path grid: {data.energies} energies, {data.k_points} k-points"
             return f"Constant-energy k-plane: {data.nk1} × {data.nk2} k-points"
         if kind == "bsf_fixed_energy":
@@ -164,28 +165,28 @@ class BsfOutputParser(DefaultOutputParser):
             self._rank_total = None
             self._last_energy = None
             self.emit_info("bsf_energy_window", int(match[1]))
-        if self.mode == "KK" and (match := self._outer_krow.match(line)):
+        if self.mode == BSFKK and (match := self._outer_krow.match(line)):
             # Native wording says "done" but WRITE precedes the row's k-loop.
             self.emit_info("bsf_outer_krow", int(match[1]))
         if match := self._nprocs.search(line):
             self.nprocs = max(1, int(match[1]))
         if self._ek_mode.search(line):
-            self._set_mode("EK")
+            self._set_mode(BSFEK)
         elif self._kk_mode.search(line):
-            self._set_mode("KK")
+            self._set_mode(BSFKK)
 
         if match := self._ek_grid.search(line):
-            self._set_mode("EK")
-            self._set_grid(BsfGridInfo("EK", int(match[1]), int(match[2])))
-        elif self.mode == "KK":
+            self._set_mode(BSFEK)
+            self._set_grid(BsfGridInfo(BSFEK, int(match[1]), int(match[2])))
+        elif self.mode == BSFKK:
             if match := self._kk_nk1.search(line):
                 self._nk1 = int(match[1])
             if match := self._kk_nk2.search(line):
                 self._nk2 = int(match[1])
             if self._nk1 is not None and self._nk2 is not None:
-                self._set_grid(BsfGridInfo("KK", nk1=self._nk1, nk2=self._nk2))
+                self._set_grid(BsfGridInfo(BSFKK, nk1=self._nk1, nk2=self._nk2))
 
-        if self.mode == "KK" and (match := self._fixed_energy.match(line)):
+        if self.mode == BSFKK and (match := self._fixed_energy.match(line)):
             try:
                 self.emit_info("bsf_fixed_energy", self._to_float(match[1]))
             except ValueError:
@@ -197,7 +198,7 @@ class BsfOutputParser(DefaultOutputParser):
                     int(match[1]),
                     self._to_float(match[2]),
                     self._to_float(match[3]),
-                    self.grid.energies if self.grid and self.grid.mode == "EK" else None,
+                    self.grid.energies if self.grid and self.grid.mode == BSFEK else None,
                 )
             except ValueError:
                 pass
@@ -205,7 +206,7 @@ class BsfOutputParser(DefaultOutputParser):
                 if point != self._last_energy:
                     self._last_energy = point
                     self.emit_info("bsf_energy", point)
-                    if self.mode == "EK" and self.grid is not None and self.nprocs:
+                    if self.mode == BSFEK and self.grid is not None and self.nprocs:
                         if self._rank_start is None or point.index < self._rank_start:
                             self._rank_start = point.index
                         # MPI divides NE energy points across ranks. Rank 0
