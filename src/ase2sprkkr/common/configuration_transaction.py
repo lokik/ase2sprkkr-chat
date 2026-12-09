@@ -10,6 +10,7 @@ from .backward_compatibility import ExceptionGroup
 from .warnings import (
     DataValidityError,
     DataValidityErrors,
+    _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
     ValidationContext,
@@ -252,18 +253,22 @@ class ConfigurationTransaction:
 
     def mark_edited(self, option, position):
         """Tag changes to the directly edited option since staging began."""
-        for change in self._changes[position:]:
+        for change in reversed(self._changes[position:]):
             if getattr(change, "option", None) is option:
                 change.explicit = True
+                break
 
     @contextmanager
-    def strict_validation(self):
-        """Isolate diagnostics of a speculative operation from the caller's policy."""
+    def try_stage(self):
+        """Stage a speculative change, rolling back invalid proposals silently."""
         previous = self.validation
         self._validation = ValidationContext(previous.why)
         try:
-            yield
+            with self.savepoint():
+                yield
             previous.results.extend(self._validation.results)
+        except (DataValidityError, _DiscardInvalidValue):
+            pass
         finally:
             self._validation = previous
 

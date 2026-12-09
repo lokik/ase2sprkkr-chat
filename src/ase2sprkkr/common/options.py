@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-from contextlib import suppress
 from enum import Enum
 import numpy as np
 from typing import Any, Optional, Union
@@ -316,7 +315,7 @@ class Option(BaseOption):
                                             all_values=bool(a and b))
         related = tuple(option for option in target._container.values()
                         if isinstance(option._definition, Length) and target.name in option._definition._length.of)
-        with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint(), transaction.strict_validation():
+        with transaction.try_stage():
             if b and not a:
                 value = [value, *(target._value[1:] if target.is_set() else ())]
             if not target.stage(transaction, value, _source="equivalent") or not target.is_set():

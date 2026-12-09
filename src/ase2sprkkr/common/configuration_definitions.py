@@ -1031,10 +1031,10 @@ class Switch(ControlDefinition):
         owner = a._logical_parent()
         while owner._container is not None:
             if not owner.is_allowed():
-                return None
+                return
             owner = owner._container
-        return next((source for source, target in ((a, b), (b, a))
-                     if source.is_allowed() and target.excluding_control() is self), None)
+        return next((target for target, source in ((a, b), (b, a))
+                     if target.is_allowed() and source.excluding_control() is self), None)
 
     def normalize_equivalences(self, container, transaction):
         for a, b in self.equivalence:
