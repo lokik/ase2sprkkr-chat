@@ -102,7 +102,6 @@ class ConfigurationTransaction:
         self._validation = None
         self._changes = []
         self._transfer_equivalences = why == "set" and transfer_equivalences is not False
-        self._switches = getattr(self._container._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
 
     @property
     def validation(self) -> ValidationContext:
@@ -180,9 +179,11 @@ class ConfigurationTransaction:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
         if self._container._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
-        self._equivalence_states = [(switch, container, switch.equivalence_state(container))
-                                    for path, switch in self._switches
-                                    for container in (self._container[path] if path else self._container,)]
+        root = self._container
+        switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
+        self._equivalence_states = [(switch, section, switch.equivalence_state(section))
+                                    for path, switch in switches
+                                    for section in (root[path] if path else root,)]
         self._validation = ValidationContext(*self._rules)
         self._container._active_transaction = self
         return self

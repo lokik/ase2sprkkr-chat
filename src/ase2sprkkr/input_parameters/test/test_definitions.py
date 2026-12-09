@@ -358,20 +358,13 @@ class TestDefinitions:
         ip.TASK.KE.clear()
         assert not ip.TASK.KA.is_set() and not ip.TASK["KA_KK"].is_set()
 
-    @pytest.mark.parametrize("selector_first,indexed", [(True, True)])
-    def test_bsf_equivalence_preserves_related_length(self, selector_first, indexed):
+    def test_bsf_equivalence_preserves_related_length(self):
         ip = InputParameters.create("BSFKK")
         ke = [[1., 1., 1.], [0., 0., 1.]]
         with ConfigurationTransaction(ip):
             ip.TASK.KA = [0.5, 0., 0.]
-            if selector_first:
-                ip.ENERGY.NE = 5
-            if indexed:
-                ip.TASK["KE"][1] = ke[1]
-            else:
-                ip.TASK["KE"].set(ke)
-            if not selector_first:
-                ip.ENERGY.NE = 5
+            ip.ENERGY.NE = 5
+            ip.TASK.KE[1] = ke[1]
         np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.], [0., 0., 0.]])
         np.testing.assert_equal(ip.TASK.KE(), ke)
 

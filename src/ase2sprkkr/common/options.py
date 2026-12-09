@@ -302,8 +302,8 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _stage_copy_to(self, target, transaction):
-        """Try a branch transfer, retaining unrelated target items on success."""
+    def _stage_transfer_to(self, target, transaction):
+        """Move equivalent occurrences, retaining any untransferred source items."""
         if not self.is_set() or self.is_dangerous():
             return
         from .generated_configuration_definitions import Length, LengthMismatchWarning
@@ -323,7 +323,9 @@ class Option(BaseOption):
             if any(isinstance(issue, (DataValidityError, LengthMismatchWarning)) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 raise _DiscardInvalidValue
-            return True
+            if not a or b or len(self._value) == 1:
+                if not self.stage(transaction, None, _source="equivalent"):
+                    raise _DiscardInvalidValue
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

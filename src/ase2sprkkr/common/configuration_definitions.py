@@ -1040,13 +1040,12 @@ class Switch(ControlDefinition):
             a, b = container[a], container[b]
             target = self._active_equivalence(a, b)
             edited = transaction.last_changed(a, b, explicit=True)
-            if edited is not None and not edited.is_set():
-                if edited is target:
-                    (b if edited is a else a).stage(transaction, None)
-            elif source is not None and target is not None and source is not target and edited is not target:
-                if source._stage_copy_to(target, transaction):
-                    if not source._definition.is_repeated or target._definition.is_repeated or len(source._value) == 1:
-                        source.stage(transaction, None, _source="equivalent")
+            if edited is target:
+                if target is not None and not target.is_set():
+                    (b if target is a else a).stage(transaction, None)
+            elif source is not None and target is not None and source is not target:
+                if edited is None or edited.is_set():
+                    source._stage_transfer_to(target, transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
@@ -1074,19 +1073,16 @@ class Switch(ControlDefinition):
             f"<variant of {self.selector_name}>")
 
     def validate_inactive_member(self, item, present, why):
-        if not present:
-            if (why != "save" if self.equivalence else self.allow_inactive_values):
-                return
-            if item.as_dict(only_changed="stored") is None:
-                return
+        warn = not present and bool(self.equivalence)
+        if not present and ((why != "save" if warn else self.allow_inactive_values)
+                            or item.as_dict(only_changed="stored") is None):
+            return
         path = item._get_path()
         message = f"Input item {path} is outside the selected variant"
         if present and self.strict:
             raise pp.ParseException(message)
-        if not present and self.equivalence:
-            ValidationResult.emit(DataValidityWarning(message))
-        else:
-            ValidationResult.emit(DataValidityError(message, path=tuple(path.split("."))))
+        ValidationResult.emit(DataValidityWarning(message) if warn
+                              else DataValidityError(message, path=tuple(path.split("."))))
 
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:

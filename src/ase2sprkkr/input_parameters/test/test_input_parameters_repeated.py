@@ -487,8 +487,7 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
         V("MODE", 0),
         *switch("MODE", {
             0: V("A", int, is_optional=True),
-            1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED",
-                  item_default=lambda option: -1),
+            1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED"),
                 V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7),
                 V("N", Length("B", "C", resizable=True))],
         }, equivalence=[("A", "B")]),
