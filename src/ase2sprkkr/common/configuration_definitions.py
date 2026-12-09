@@ -1043,25 +1043,23 @@ class Switch(ControlDefinition):
             a, b = container[a], container[b]
             target = self._active_equivalence(a, b)
             edited = transaction.last_changed(a, b, explicit=True)
-            if edited is not None:
-                other = b if edited is a else a
-                cleared = not edited.is_set()
-                if (not cleared and not edited._definition.is_repeated
-                        and other._definition.is_repeated and other.is_set()
-                        and transaction.has_authoritative_value(other)):
-                    if not edited._stage_copy_to(other, transaction):
-                        raise DataValidityError("Cannot synchronize equivalent occurrences", path=other._get_path())
-                    continue
-                copy = other is target and not cleared
-                if not copy or transaction.has_authoritative_value(other):
-                    if (other.is_set() or cleared) and not other.stage(
-                            transaction, None, _source="user" if cleared else "equivalent"):
-                        raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
-                if not copy:
-                    continue
-            elif target is None or transaction.has_authoritative_value(target):
+            if edited is None:
+                if target is not None and not transaction.has_authoritative_value(target):
+                    (b if target is a else a)._stage_copy_to(target, transaction)
                 continue
-            (b if target is a else a)._stage_copy_to(target, transaction)
+            other = b if edited is a else a
+            cleared = not edited.is_set()
+            stored = transaction.has_authoritative_value(other)
+            preserve = (stored and other.is_set() and other._definition.is_repeated
+                        and not edited._definition.is_repeated)
+            if not cleared and (preserve or other is target):
+                if edited._stage_copy_to(other, transaction) or not stored:
+                    continue
+                if preserve:
+                    raise DataValidityError("Cannot synchronize equivalent occurrences", path=other._get_path())
+            if (other.is_set() or cleared) and not other.stage(
+                    transaction, None, _source="user" if cleared else "equivalent"):
+                raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
