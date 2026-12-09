@@ -303,14 +303,14 @@ class Option(BaseOption):
         """Move equivalent occurrences, retaining any untransferred source items."""
         if not self.is_set() or self.is_dangerous():
             return
-        from .generated_configuration_definitions import Length, LengthMismatchWarning
+        from .generated_configuration_definitions import LengthMismatchWarning
         a, b = self._definition.is_repeated, target._definition.is_repeated
         if (a and not b and not len(self._value)) or (b and not a and target.is_dangerous()):
             return
         value = self._definition.copy_value(self._value[0] if a and not b else self._value,
                                             all_values=bool(a and b))
-        related = tuple(option for option in target._container.values()
-                        if isinstance(option._definition, Length) and target.name in option._definition._length.of)
+        container = target._container
+        related = (container[d.name] for d in container._definition._lengths_by_source.get(target.name, ()))
         with transaction.try_stage():
             key = 0 if b and not a else target._NO_KEY
             if not target.stage(transaction, value, key=key, _source="equivalent") or not target.is_set():
@@ -320,9 +320,8 @@ class Option(BaseOption):
             if any(isinstance(issue, (DataValidityError, LengthMismatchWarning)) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 raise _DiscardInvalidValue
-            if not a or b or len(self._value) == 1:
-                if not self.stage(transaction, None, _source="equivalent"):
-                    raise _DiscardInvalidValue
+            if (not a or b or len(self._value) == 1) and not self.stage(transaction, None, _source="equivalent"):
+                raise _DiscardInvalidValue
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

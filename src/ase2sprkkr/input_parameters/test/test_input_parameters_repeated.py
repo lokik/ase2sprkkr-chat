@@ -486,17 +486,20 @@ def test_switch_equivalence_copies_repeated_values():
     assert_equal(task["A"](), [2, 4, 6])
 
 
-def test_switch_equivalence_respects_lengths():
+@pytest.mark.parametrize("resizable", [False, True])
+def test_switch_equivalence_respects_lengths(resizable):
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0),
         *switch("MODE", {
             0: V("A", int, is_optional=True),
             1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED"),
                 V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7),
-                V("N", Length("B", "C", resizable=True))],
+                V("N", Length("B", "C", resizable=resizable))],
         }, equivalence=[("A", "B")]),
     ]}).create_object().TASK
     task.A = 2
+    if not resizable:
+        task["C"].set([7])
     task.MODE = 1
     assert_equal(task.B(), [2])
     assert_equal(task.C(), [7])

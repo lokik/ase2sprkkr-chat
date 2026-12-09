@@ -660,11 +660,11 @@ class ConfigurationContainer(BaseConfigurationContainer):
         return self._members.values()
 
     def _resize_related(self, source, transaction, size):
-        """Resize the Length definitions indexed for this source."""
+        """Resize the resizable Length definitions indexed for this source."""
         lengths = getattr(self._definition, "_lengths_by_source", {})
         for definition in lengths.get(source.name, ()):
             option = self[definition.name]
-            if not size or option.is_allowed():
+            if definition._length.resizable and (not size or option.is_allowed()):
                 definition._resize_sources(option, transaction, size, exclude=source)
 
     def _as_dict(self, get, *, explicit=False):
