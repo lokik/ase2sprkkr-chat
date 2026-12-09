@@ -254,6 +254,7 @@ class BaseDefinition:
                 return
             root._tree_state = _TreeState.FINALIZING
             try:
+                root.equivalence_switches = []
                 root.added_to_container(None)
             except Exception:
                 root._tree_state = _TreeState.UNFINALIZED
@@ -890,7 +891,8 @@ def _identity(value):
     return value
 
 
-def switch(item, values, condition=_identity, name=None, strict=True, allow_inactive_values=True):
+def switch(item, values, condition=_identity, name=None, strict=True, allow_inactive_values=True,
+           equivalence=()):
     """Declare one definition per identity and ordered branches referencing them.
 
     The selector transformation receives None for an absent value; return a
@@ -927,7 +929,8 @@ def switch(item, values, condition=_identity, name=None, strict=True, allow_inac
         owned = {child for name in branch if isinstance(definitions[name], ControlDefinition)
                  for child in definitions[name].member_names()}
         branches[key] = tuple(name for name in branch if name not in owned)
-    return (Switch(item, branches, condition, name, strict, allow_inactive_values), *definitions.values())
+    return (Switch(item, branches, condition, name, strict, allow_inactive_values,
+                   equivalence), *definitions.values())
 
 
 def _if_defined_helper(value):
@@ -973,16 +976,26 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
+    Equivalence pairs of ordinary leaf members move a single stored occurrence
+    between exclusive branches, whether scalar or densely repeated.
+    Set destinations and destinations edited in the transaction are untouched.
+    Only the initial and final branches of a transaction matter. Additional names after an
+    equivalence pair specify additional local members whose validation may
+    veto the move, alongside the destination's own validation.
+    Other semantic errors follow the usual transaction validation policy.
+    Repeated containers are unsupported. Equivalence pairs must be disjoint
+    and their values must not affect branch selection or member availability.
     """
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
-                 allow_inactive_values=True):
+                 allow_inactive_values=True, equivalence=()):
         super().__init__(name or (None if callable(selector_name) else f"_SWITCH_{selector_name}"))
         self.selector_name = selector_name
         self._condition = condition
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
+        self.equivalence = tuple(map(tuple, equivalence))
 
     def _selection(self, container):
         """Return the selector value and the item responsible for its diagnostics."""
@@ -1012,6 +1025,22 @@ class Switch(ControlDefinition):
     def select_branch(self, value):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
+
+    def active_equivalences(self, container):
+        """Map eligible members to their excluded alternatives and local checks."""
+        owner = container
+        while owner._container is not None:
+            if not owner.is_allowed():
+                return {}
+            owner = owner._container
+        return {a: (b, checks) for first, second, *checks in self.equivalence
+                for a, b in ((container[first], container[second]), (container[second], container[first]))
+                if a.is_allowed() and b.excluding_control() is self}
+
+    def transfer_equivalences(self, container, previous, transaction):
+        for target, (source, checks) in self.active_equivalences(container).items():
+            if source in previous:
+                source._stage_move_to(target, transaction, tuple(container[name] for name in checks))
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
@@ -1064,6 +1093,14 @@ class Switch(ControlDefinition):
             raise ValueError("Callable and cross-section switch selectors require an unordered container")
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
+        if self.equivalence:
+            path = []
+            while not container.is_repeated and container.container is not None:
+                path.append(container.name)
+                container = container.container
+            if container.is_repeated:
+                raise ValueError("Switch equivalences require non-repeated containers")
+            container.equivalence_switches.append((tuple(reversed(path)), self))
 
 class SeparatorDefinition(VirtualDefinition):
     """Basic class for separators"""

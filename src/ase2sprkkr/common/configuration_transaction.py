@@ -93,12 +93,14 @@ class ConfigurationTransaction:
         why: ValidationReason = "set",
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
+        transfer_equivalences: Optional[bool] = None,
     ) -> None:
-        """Create a root-scoped transaction with its own validation rules."""
+        """Create a root-scoped transaction; disable transfers for exact state restoration."""
         self._container = configuration._get_root_container()
         self._rules = (why, retain_invalid, report_invalid)
         self._validation = None
         self._changes = []
+        self._transfer_equivalences = why == "set" and transfer_equivalences is not False
 
     @property
     def validation(self) -> ValidationContext:
@@ -147,13 +149,15 @@ class ConfigurationTransaction:
         why: Optional[ValidationReason] = None,
         retain_invalid: Optional[RetainInvalidPolicy] = None,
         report_invalid: Optional[ReportInvalidPolicy] = None,
+        transfer_equivalences: Optional[bool] = None,
     ):
-        """Join a transaction, inheriting any unspecified validation rules."""
+        """Join a transaction, inheriting any unspecified mutation rules."""
         transaction = cls.current(configuration)
         if transaction is None:
             with cls(
                 configuration, why="set" if why is None else why,
                 retain_invalid=retain_invalid, report_invalid=report_invalid,
+                transfer_equivalences=transfer_equivalences,
             ) as transaction:
                 yield transaction
         else:
@@ -162,6 +166,8 @@ class ConfigurationTransaction:
                 (why is not None and why != validation.why)
                 or (retain_invalid is not None and retain_invalid != validation.retain_invalid)
                 or (report_invalid is not None and report_invalid != validation.report_invalid)
+                or (validation.why == "set" and transfer_equivalences is not None
+                    and transfer_equivalences != transaction._transfer_equivalences)
             ):
                 raise ValueError("Mutation rules must match the active transaction")
             with transaction.savepoint():
@@ -172,8 +178,12 @@ class ConfigurationTransaction:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
         if self._container._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
+        root = self._container
+        switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
+        self._switches = [(switch, section, state) for path, switch in switches
+                          if (state := switch.active_equivalences(section := root[path] if path else root))]
         self._validation = ValidationContext(*self._rules)
-        self._container._active_transaction = self
+        root._active_transaction = self
         return self
 
     def __exit__(
@@ -187,6 +197,9 @@ class ConfigurationTransaction:
         hooks = {}
         try:
             if exception_type is None:
+                if not validation.rollback_required:
+                    for switch, section, state in self._switches:
+                        switch.transfer_equivalences(section, state, self)
                 validation.add_semantic(
                     ValidationResult.collect(self._container._validate, validation.why)
                 )
@@ -199,6 +212,7 @@ class ConfigurationTransaction:
             raise
         finally:
             self._changes.clear()
+            self._switches.clear()
             self._validation = None
             self._container._active_transaction = None
 

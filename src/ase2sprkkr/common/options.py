@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import suppress
 from enum import Enum
 import numpy as np
 from typing import Any, Optional, Union
@@ -15,7 +16,7 @@ from .warnings import (
     DataValidityError, _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
-    ValidationResult, conversion_diagnostics,
+    ValidationContext, ValidationResult, conversion_diagnostics,
 )
 
 
@@ -298,6 +299,30 @@ class Option(BaseOption):
         self.clear_result()
         transaction.push(change)
         return True
+
+    def _stage_move_to(self, target, transaction, checks=()):
+        """Try to move a single stored occurrence into an untouched, unset option."""
+        if (not self.is_set() or self.is_dangerous() or target.is_set()
+                or target.is_being_edited() or target._definition.is_generated):
+            return
+        a, b = self._definition.is_repeated, target._definition.is_repeated
+        if a.is_dict or b.is_dict or a and len(self._value) != 1:
+            return
+        value = self._definition.copy_value(self._value[0] if a else self._value)
+
+        validation = ValidationContext("set")
+        with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint() as point:
+            with conversion_diagnostics(target):
+                value = target._definition.prepare_value(target, [value] if b else value, validation)
+            if value is None or isinstance(value, DangerousValue):
+                return
+            target._stage_value(transaction, value)
+            self.stage(transaction, None, _source="equivalent")
+            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
+                   for issue in ValidationResult.collect(option._validate, "set")):
+                point.rollback()
+            else:
+                transaction.validation.results.extend(validation.results)
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
