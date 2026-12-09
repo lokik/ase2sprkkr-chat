@@ -489,11 +489,15 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
             0: V("A", int, is_optional=True),
             1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED",
                   item_default=lambda option: -1),
-                V("C", int, is_optional=True, is_repeated="NUMBERED"),
+                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7),
                 V("N", Length("B", "C", resizable=True))],
         }, equivalence=[("A", "B")]),
     ]}).create_object().TASK
     task.A = 2
+    task.MODE = 1
+    assert_equal(task.B(), [2])
+    assert_equal(task.C(), [7])
+    task.MODE = 0
     task["C"].set([3, 4])
     with pytest.warns(DataValidityError, match="Lengths"):
         task.MODE.set(1, retain_invalid="all", report_invalid="warn")

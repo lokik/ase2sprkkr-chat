@@ -154,13 +154,6 @@ class Length(InheritingValueModifier):
                 value = DangerousValue.unwrap(value)
                 yield source.name, None if value is None else len(value)
 
-    @staticmethod
-    def related_size(lengths):
-        """Return the largest size of active resizable length sources."""
-        return max((size or 0 for option in lengths
-                    if option.is_allowed() and option._definition._length.resizable
-                    for _, size in option._definition._source_lengths(option._container)), default=0)
-
     def stage_generated(self, option, transaction, value, key=_NO_KEY):
         """Resize all sources atomically for an explicit length assignment."""
         length = self._length

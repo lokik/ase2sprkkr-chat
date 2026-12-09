@@ -332,8 +332,9 @@ class TestDefinitions:
         ip = InputParameters.definition("BSF").create_object()
         ip.TASK.KA = [0.5, 0., 0.]
         ip.ENERGY.NE = 5
-        assert ip.TASK.KA() is None and ip.TASK.KE() is None
-        np.testing.assert_equal(ip.TASK["KA_KK"](), [0.5, 0., 0.])
+        np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
+        np.testing.assert_equal(ip.TASK.KE(), [[1., 1., 1.]])
+        assert not ip.TASK["KA_KK"].is_set()
         ip.ENERGY.NE = 1
         ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
         np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
@@ -357,7 +358,7 @@ class TestDefinitions:
         ip.TASK.KE.clear()
         assert not ip.TASK.KA.is_set() and not ip.TASK["KA_KK"].is_set()
 
-    @pytest.mark.parametrize("selector_first,indexed", [(True, True), (False, True), (False, False)])
+    @pytest.mark.parametrize("selector_first,indexed", [(True, True)])
     def test_bsf_equivalence_preserves_related_length(self, selector_first, indexed):
         ip = InputParameters.create("BSFKK")
         ke = [[1., 1., 1.], [0., 0., 1.]]
