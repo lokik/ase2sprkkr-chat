@@ -248,16 +248,6 @@ class ConfigurationTransaction:
                 "active context manager"
             )
 
-    def edit_position(self):
-        return len(self._changes) if self._switches else None
-
-    def mark_edited(self, option, position):
-        """Tag changes to the directly edited option since staging began."""
-        for change in reversed(self._changes[position:]):
-            if getattr(change, "option", None) is option:
-                change.explicit = True
-                break
-
     @contextmanager
     def try_stage(self):
         """Stage a speculative change, rolling back invalid proposals silently."""
@@ -293,9 +283,9 @@ class ConfigurationTransaction:
 
     def has_authoritative_value(self, option):
         """Distinguish stored or edited values from newly grown defaults."""
-        changes = [c for c in self._changes if getattr(c, "option", None) is option]
-        return (changes[0].old_value is not None or any(getattr(c, "explicit", False) for c in changes)
-                if changes else option.is_set())
+        return self.last_changed(option, explicit=True) is not None or next(
+            (change.old_value is not None for change in self._changes
+             if getattr(change, "option", None) is option), option.is_set())
 
     def savepoint(self) -> "ConfigurationTransaction._Savepoint":
         """Return a structural savepoint in the current transaction."""

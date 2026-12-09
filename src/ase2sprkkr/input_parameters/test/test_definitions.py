@@ -342,6 +342,9 @@ class TestDefinitions:
         np.testing.assert_equal(ip.TASK.KA(), [0.5, 0., 0.])
         ip.TASK.KA = [0.25, 0., 0.]
         assert not ip.TASK["KA_EK"].is_set()
+        cleared = ip.copy()
+        cleared.TASK.KA.clear()
+        assert not cleared.TASK["KE"].is_set()
         ip.ENERGY.NE = 5
         np.testing.assert_equal(ip.TASK.KA(), [[0.25, 0., 0.], [0., 0., 0.]])
         np.testing.assert_equal(ip.TASK.KE(), [[0., 1., 0.], [1., 1., 1.]])

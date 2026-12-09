@@ -84,9 +84,10 @@ class Option(BaseOption):
     class Change:
         """Original state and finalization of a staged option value."""
 
-        def __init__(self, option: "Option") -> None:
+        def __init__(self, option: "Option", explicit=True) -> None:
             """Capture the current state and hook of ``option``."""
             self.option = option
+            self.explicit = explicit
             self.hook = option._hook
             self.old_value = option._value
             self.old_result = option._result
@@ -266,7 +267,6 @@ class Option(BaseOption):
         ``transaction``. ``unknown`` is accepted for compatibility with
         container staging.
         """
-        position = transaction.edit_position() if _source == "user" else None
         definition = self._definition
         try:
             if definition.is_generated:
@@ -289,15 +289,12 @@ class Option(BaseOption):
                     self._stage_value(transaction, None)
                     self._container._resize_related(self, transaction, 0)
                 return True
-            return self._stage_value(transaction, value)
+            return self._stage_value(transaction, value, explicit=_source == "user")
         except _DiscardInvalidValue:
             return False
-        finally:
-            if position is not None:
-                transaction.mark_edited(self, position)
 
-    def _stage_value(self, transaction, value):
-        change = self.Change(self)
+    def _stage_value(self, transaction, value, *, explicit=True):
+        change = self.Change(self, explicit)
         self._value = value
         self.clear_result()
         transaction.push(change)
@@ -394,7 +391,7 @@ class Option(BaseOption):
             validation.record_error(issue)
 
     def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False):
-        """Resize a dense value using prepared appended occurrences, if supplied."""
+        """Resize a dense value; appended occurrences represent an explicit indexed edit."""
         d = self._definition
         validation = transaction.validation
         current = self._value_or_default() if current is self._NO_KEY else current
@@ -419,7 +416,7 @@ class Option(BaseOption):
             value = d.assemble(items)
             if not d.is_repeated:
                 value = d.prepare_single_value(self, value, validation, parsed=True)
-        return self._stage_value(transaction, value)
+        return self._stage_value(transaction, value, explicit=bool(append))
 
     def add_hook(self, hook):
         self._hook = hook
