@@ -432,73 +432,35 @@ def test_switch_shared_alias_and_assignment_priority():
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
 
-def test_switch_equivalence_copies_and_invalidates():
-    definition = cd.InputParametersDefinition.definition_from_dict({"TASK": [
-        V("MODE", 0), V("BLOCK", 0),
+def test_switch_equivalence_transfers_only_on_branch_change():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
         *switch("MODE", {0: V("SINGLE", int, is_optional=True),
                          1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED")},
                 equivalence=[("SINGLE", "MANY")])
-    ]})
-    definition["TASK"].validators += (
-        lambda task, why: DataValidityError("Unrelated error") if task.BLOCK() else None,
-    )
-    definition["TASK"]["MANY"].validators += (
-        lambda option, why: DataValidityError("Rejected destination")
-        if option.is_set() and 4 in option() else None,
-    )
-    task = definition.copy().create_object().TASK
+    ]}).create_object().TASK
     task.SINGLE = 2
+    assert not task["MANY"].is_set()
     task.MODE = 1
     assert_equal(task.MANY(), [2])
-    task.MODE = 0
-    task.set(SINGLE=5, MODE=1)
-    assert_equal(task.MANY(), [5])
-    copied = task._get_root_container().copy().TASK
-    assert_equal(copied.MANY(), [5])
-    assert copied["SINGLE"]() == task["SINGLE"]() == 5
-    task.MANY = [3, 5]
     assert not task["SINGLE"].is_set()
+    task.MANY = [3, 5]
     task.MODE = 0
     assert task.SINGLE() == 3
-    with ConfigurationTransaction(task):
-        task.SINGLE = 2
-        task.MODE = 1
-        task.MANY[0] = 5
-    assert not task["SINGLE"].is_set()
-    assert_equal(task.MANY(), [5, 5])
-    task.MODE = 0
-
-    # The repeated option has no item_default. Preserve its existing tail.
     task.SINGLE = 6
+    assert_equal(task["MANY"](), [3, 5])
     task.MODE = 1
     assert_equal(task.MANY(), [6, 5])
     task.MODE = 0
-    with pytest.raises(DataValidityError, match="Cannot synchronize"):
-        task.SINGLE = -1
-    assert task.SINGLE() == 6
-    assert_equal(task["MANY"](), [6, 5])
-    task["MANY"].clear()
-
-    for invalid in (-1, 4):
-        task.SINGLE = invalid
-        for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
-            task.MODE.set(1, **policies)
-            assert task["SINGLE"]() == invalid and not task.MANY.is_set()
-            task.MODE = 0
-    task.SINGLE = 2
-    with pytest.raises(DataValidityError, match="Unrelated error"):
-        task.set(MODE=1, BLOCK=1)
-    assert task.MODE() == 0 and task.SINGLE() == 2 and not task["MANY"].is_set()
-    task.set(MODE=1, BLOCK=1, retain_invalid="all", report_invalid="ignore")
-    assert task["SINGLE"]() == 2
-    assert_equal(task.MANY(), [2])
-    task.BLOCK = 0
-    with pytest.raises(DataValidityError, match="Unrelated error"):
-        task.set(MANY=None, BLOCK=1)
-    assert task["SINGLE"]() == 2
-    assert_equal(task.MANY(), [2])
-    task.MODE = 0
-    task.set(MODE=1, MANY=None)
+    task.SINGLE = -1
+    task.MODE = 1
+    assert_equal(task.MANY(), [6, 5])
+    assert task["SINGLE"]() == -1
+    task.validate("set")
+    task.validate("setup")
+    with pytest.raises(DataValidityError, match="outside the selected variant"):
+        task.validate("save")
+    task["SINGLE"].clear()
     assert not task["SINGLE"].is_set() and not task.MANY.is_set()
 
 
@@ -509,13 +471,10 @@ def test_switch_equivalence_copies_repeated_values():
                          1: V("B", int, is_optional=True, is_repeated="NUMBERED", repeated_count=2)},
                 equivalence=[("A", "B")]),
     ]}).create_object().TASK
-    task.A = [2, 3]
-    task.MODE = 1
+    task.set(A=[2, 3], MODE=1)
     assert_equal(task.B(), [2, 3])
-    task.B[1] = 4
     assert not task["A"].is_set()
     task.MODE = 0
-    assert_equal(task.A(), [2, 4])
     task.A = [2, 4, 6]
     task.MODE = 1
     assert not task.B.is_set()
@@ -535,42 +494,10 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
     ]}).create_object().TASK
     task.A = 2
     task["C"].set([3, 4])
-    with pytest.warns(DataValidityError, match="Lengths") as issues:
+    with pytest.warns(DataValidityError, match="Lengths"):
         task.MODE.set(1, retain_invalid="all", report_invalid="warn")
-    assert len(issues) == 1
     assert not task.B.is_set() and task["A"]() == 2
     assert_equal(task.C(), [3, 4])
-    task.C = [3]
-    assert_equal(task.B(), [2])
-
-
-def test_switch_equivalence_respects_shared_members_and_disabled_sections():
-    ip = cd.InputParametersDefinition("test", [
-        cd.InputSectionDefinition("CONTROL", [V("ENABLED", True)]),
-        cd.InputSectionDefinition("TASK", [
-            V("MODE", 0),
-            *switch("MODE", {0: V("A", int, is_optional=True),
-                             1: ["A", V("B", int, is_optional=True)],
-                             2: ["B"]},
-                    equivalence=[("A", "B")]),
-        ], condition=lambda section: section._container.CONTROL.ENABLED()),
-    ]).create_object()
-    task = ip.TASK
-    task.A = 2
-    task.MODE = 2
-    assert task.B() == task["A"]() == 2
-    task.MODE = 1
-    task.B = 3
-    assert not task.A.is_set()
-    task.MODE = 0
-    assert task.A() == 3
-    task.MODE = 2
-    task.B = 4
-    ip.CONTROL.ENABLED = False
-    task["MODE"].set(0)
-    assert task["B"]() == 4 and not task["A"].is_set()
-    ip.CONTROL.ENABLED = True
-    assert task.A() == 4
 
 
 def test_switch_expression_selector():

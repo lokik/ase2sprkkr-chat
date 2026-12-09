@@ -976,16 +976,12 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
-    Equivalences fill missing active values from their inactive alternatives.
-    Endpoints name ordinary options; dense repeated pairs copy the collection,
-    mixed pairs share the first occurrence. Last explicit edit wins.
-    Replacing a scalar updates an existing repeated alternative's first item
-    without losing the remaining items; an incompatible replacement is rejected.
-    Other edits invalidate the alternative; clearing also clears related Length
-    sources. Copies retain the source and require valid destination and lengths.
-    Inactive values must be allowed. Repeated containers are unsupported.
-    Pairs must be independent, including Length-driven clears, and must not
-    affect branch selection or member availability.
+    Equivalences transfer explicit values only on a change of active branch.
+    Dense repeated pairs transfer the whole collection; mixed pairs share the
+    first occurrence. Preserve unrelated occurrences and failed transfers.
+    Inactive stored values in equivalence switches are diagnosed only on save.
+    Repeated containers are unsupported; pairs must be independent and must
+    not affect branch selection or member availability.
     """
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
@@ -997,8 +993,6 @@ class Switch(ControlDefinition):
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
         self.equivalence = tuple(map(tuple, equivalence))
-        if self.equivalence and not allow_inactive_values:
-            raise ValueError("Switch equivalences require allow_inactive_values=True")
 
     def _selection(self, container):
         """Return the selector value and the item responsible for its diagnostics."""
@@ -1038,28 +1032,21 @@ class Switch(ControlDefinition):
         return next((target for target, source in ((a, b), (b, a))
                      if target.is_allowed() and source.excluding_control() is self), None)
 
-    def normalize_equivalences(self, container, transaction):
-        for a, b in self.equivalence:
+    def equivalence_state(self, container):
+        return tuple(self._active_equivalence(container[a], container[b]) for a, b in self.equivalence)
+
+    def transfer_equivalences(self, container, previous, transaction):
+        for (a, b), source in zip(self.equivalence, previous):
             a, b = container[a], container[b]
             target = self._active_equivalence(a, b)
             edited = transaction.last_changed(a, b, explicit=True)
-            if edited is None:
-                if target is not None and not transaction.has_authoritative_value(target):
-                    (b if target is a else a)._stage_copy_to(target, transaction)
-                continue
-            other = b if edited is a else a
-            cleared = not edited.is_set()
-            stored = transaction.has_authoritative_value(other)
-            preserve = (stored and other.is_set() and other._definition.is_repeated
-                        and not edited._definition.is_repeated)
-            if not cleared and (preserve or other is target):
-                if edited._stage_copy_to(other, transaction) or not stored:
-                    continue
-                if preserve:
-                    raise DataValidityError("Cannot synchronize equivalent occurrences", path=other._get_path())
-            if (other.is_set() or cleared) and not other.stage(
-                    transaction, None, _source="user" if cleared else "equivalent"):
-                raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+            if edited is not None and not edited.is_set():
+                other = b if edited is a else a
+                other.stage(transaction, None)
+            elif source is not None and target is not None and source is not target and edited is not target:
+                if source._stage_copy_to(target, transaction):
+                    if not source._definition.is_repeated or target._definition.is_repeated or len(source._value) == 1:
+                        source.stage(transaction, None, _source="equivalent")
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
@@ -1086,9 +1073,12 @@ class Switch(ControlDefinition):
         return _SwitchGrammar(members, self.values.values(), choose, allow_incomplete).set_name(
             f"<variant of {self.selector_name}>")
 
-    def validate_inactive_member(self, item, present):
-        if not present and (self.allow_inactive_values or item.as_dict(only_changed="stored") is None):
-            return
+    def validate_inactive_member(self, item, present, why):
+        if not present:
+            if (why != "save" if self.equivalence else self.allow_inactive_values):
+                return
+            if item.as_dict(only_changed="stored") is None:
+                return
         path = item._get_path()
         message = f"Input item {path} is outside the selected variant"
         if present and self.strict:

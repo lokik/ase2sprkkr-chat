@@ -750,7 +750,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         definition = item._definition
         owner = item.excluding_control()
         if owner is not None:
-            owner.validate_inactive_member(item, parsed is not None and parsed.has_member(item.name))
+            owner.validate_inactive_member(item, parsed is not None and parsed.has_member(item.name), why)
             return
         if parsed is not None:
             missing = (definition.is_stored and definition.deferred_presence

@@ -303,7 +303,7 @@ class Option(BaseOption):
         return True
 
     def _stage_copy_to(self, target, transaction):
-        """Try to copy equivalent occurrences, retaining unrelated target items."""
+        """Try a branch transfer, retaining unrelated target items on success."""
         if not self.is_set() or self.is_dangerous():
             return
         from .generated_configuration_definitions import Length

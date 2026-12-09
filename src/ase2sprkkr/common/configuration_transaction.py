@@ -180,6 +180,9 @@ class ConfigurationTransaction:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
         if self._container._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
+        self._equivalence_states = [(switch, container, switch.equivalence_state(container))
+                                    for path, switch in self._switches
+                                    for container in (self._container[path] if path else self._container,)]
         self._validation = ValidationContext(*self._rules)
         self._container._active_transaction = self
         return self
@@ -196,8 +199,8 @@ class ConfigurationTransaction:
         try:
             if exception_type is None:
                 if not validation.rollback_required:
-                    for path, switch in self._switches:
-                        switch.normalize_equivalences(self._container[path] if path else self._container, self)
+                    for switch, container, previous in self._equivalence_states:
+                        switch.transfer_equivalences(container, previous, self)
                 validation.add_semantic(
                     ValidationResult.collect(self._container._validate, validation.why)
                 )
@@ -210,6 +213,7 @@ class ConfigurationTransaction:
             raise
         finally:
             self._changes.clear()
+            self._equivalence_states.clear()
             self._validation = None
             self._container._active_transaction = None
 
@@ -280,12 +284,6 @@ class ConfigurationTransaction:
         return next((option for change in reversed(self._changes)
                      if (not explicit or getattr(change, "explicit", False))
                      and (option := getattr(change, "option", None)) in options), None)
-
-    def has_authoritative_value(self, option):
-        """Distinguish stored or edited values from newly grown defaults."""
-        return self.last_changed(option, explicit=True) is not None or next(
-            (change.old_value is not None for change in self._changes
-             if getattr(change, "option", None) is option), option.is_set())
 
     def savepoint(self) -> "ConfigurationTransaction._Savepoint":
         """Return a structural savepoint in the current transaction."""
