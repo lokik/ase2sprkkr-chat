@@ -351,7 +351,7 @@ class Option(BaseOption):
                         with transaction.savepoint():
                             if self._container is not None:
                                 self._container._resize_related(self, transaction, size)
-                            return self._resize(transaction, size, current, append=(converted,))
+                            return self._resize(transaction, size, current, append=(converted,), explicit=True)
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
                         raise DataValidityError("Set the whole option to replace a dangerous value")
@@ -390,8 +390,8 @@ class Option(BaseOption):
         except DataValidityError as issue:
             validation.record_error(issue)
 
-    def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False):
-        """Resize a dense value; appended occurrences represent an explicit indexed edit."""
+    def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False, explicit=False):
+        """Resize a dense value using prepared appended occurrences, if supplied."""
         d = self._definition
         validation = transaction.validation
         current = self._value_or_default() if current is self._NO_KEY else current
@@ -416,7 +416,7 @@ class Option(BaseOption):
             value = d.assemble(items)
             if not d.is_repeated:
                 value = d.prepare_single_value(self, value, validation, parsed=True)
-        return self._stage_value(transaction, value, explicit=bool(append))
+        return self._stage_value(transaction, value, explicit=explicit)
 
     def add_hook(self, hook):
         self._hook = hook
