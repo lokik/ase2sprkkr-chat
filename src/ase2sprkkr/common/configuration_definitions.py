@@ -979,8 +979,9 @@ class Switch(ControlDefinition):
     Equivalences fill missing active values from their inactive alternatives.
     Endpoints name ordinary options; dense repeated pairs copy the collection,
     mixed pairs share the first occurrence. Last explicit edit wins.
-    Copies retain the source and require valid destination, repetition counts
-    and Length values; other errors follow transaction policy.
+    Replacing a value invalidates its alternative alone; clearing also clears
+    related Length sources. Copies retain the source and require a valid
+    destination and lengths; other errors follow transaction policy.
     Inactive values must be allowed. Repeated containers are unsupported.
     Pairs must be independent, including Length-driven clears, and must not
     affect branch selection or member availability.
@@ -1044,13 +1045,13 @@ class Switch(ControlDefinition):
             if edited is not None:
                 other = b if edited is a else a
                 copy = other is target and edited.is_set()
-                if other.is_set() and (not copy or transaction.initially_set(other)
-                                       or transaction.last_changed(other, explicit=True)):
-                    if not other.stage(transaction, None, _source="equivalent" if copy else "user"):
+                if not copy or transaction.has_authoritative_value(other):
+                    if (other.is_set() or not edited.is_set()) and not other.stage(
+                            transaction, None, _source="equivalent" if edited.is_set() else "user"):
                         raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
                 if not copy:
                     continue
-            elif target is None or transaction.initially_set(target):
+            elif target is None or transaction.has_authoritative_value(target):
                 continue
             (b if target is a else a)._stage_copy_to(target, transaction)
 
