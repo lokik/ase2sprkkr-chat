@@ -979,9 +979,10 @@ class Switch(ControlDefinition):
     Equivalences fill missing active values from their inactive alternatives.
     Endpoints name ordinary options; dense repeated pairs copy the collection,
     mixed pairs share the first occurrence. Last explicit edit wins.
-    Replacing a value invalidates its alternative alone; clearing also clears
-    related Length sources. Copies retain the source and require a valid
-    destination and lengths; other errors follow transaction policy.
+    Replacing a scalar updates an existing repeated alternative's first item
+    without losing the remaining items; an incompatible replacement is rejected.
+    Other edits invalidate the alternative; clearing also clears related Length
+    sources. Copies retain the source and require valid destination and lengths.
     Inactive values must be allowed. Repeated containers are unsupported.
     Pairs must be independent, including Length-driven clears, and must not
     affect branch selection or member availability.
@@ -1045,6 +1046,12 @@ class Switch(ControlDefinition):
             if edited is not None:
                 other = b if edited is a else a
                 cleared = not edited.is_set()
+                if (not cleared and not edited._definition.is_repeated
+                        and other._definition.is_repeated and other.is_set()
+                        and transaction.has_authoritative_value(other)):
+                    if not edited._stage_copy_to(other, transaction):
+                        raise DataValidityError("Cannot synchronize equivalent occurrences", path=other._get_path())
+                    continue
                 copy = other is target and not cleared
                 if not copy or transaction.has_authoritative_value(other):
                     if (other.is_set() or cleared) and not other.stage(

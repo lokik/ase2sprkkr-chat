@@ -84,10 +84,11 @@ class Option(BaseOption):
     class Change:
         """Original state and finalization of a staged option value."""
 
-        def __init__(self, option: "Option", explicit=True) -> None:
+        explicit = True
+
+        def __init__(self, option: "Option") -> None:
             """Capture the current state and hook of ``option``."""
             self.option = option
-            self.explicit = explicit
             self.hook = option._hook
             self.old_value = option._value
             self.old_result = option._result
@@ -294,14 +295,15 @@ class Option(BaseOption):
             return False
 
     def _stage_value(self, transaction, value, *, explicit=True):
-        change = self.Change(self, explicit)
+        change = self.Change(self)
+        change.explicit = explicit
         self._value = value
         self.clear_result()
         transaction.push(change)
         return True
 
     def _stage_copy_to(self, target, transaction):
-        """Copy equivalent occurrences into a destination initially unset."""
+        """Try to copy equivalent occurrences, retaining unrelated target items."""
         if not self.is_set() or self.is_dangerous() or target.is_dangerous():
             return
         from .generated_configuration_definitions import Length
@@ -324,6 +326,7 @@ class Option(BaseOption):
             if any(isinstance(issue, DataValidityError) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 raise _DiscardInvalidValue
+            return True
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

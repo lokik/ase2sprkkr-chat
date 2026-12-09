@@ -468,6 +468,17 @@ def test_switch_equivalence_copies_and_invalidates():
     assert_equal(task.MANY(), [5, 5])
     task.MODE = 0
 
+    # The repeated option has no item_default. Preserve its existing tail.
+    task.SINGLE = 6
+    task.MODE = 1
+    assert_equal(task.MANY(), [6, 5])
+    task.MODE = 0
+    with pytest.raises(DataValidityError, match="Cannot synchronize"):
+        task.SINGLE = -1
+    assert task.SINGLE() == 6
+    assert_equal(task["MANY"](), [6, 5])
+    task["MANY"].clear()
+
     for invalid in (-1, 4):
         task.SINGLE = invalid
         for policies in ({}, {"retain_invalid": "all", "report_invalid": "ignore"}):
