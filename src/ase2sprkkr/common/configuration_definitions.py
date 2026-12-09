@@ -976,15 +976,15 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
-    Equivalence pairs of ordinary leaf members move a single stored occurrence
-    between exclusive branches, whether scalar or densely repeated.
-    Set destinations and destinations edited in the transaction are untouched.
-    Only the initial and final branches of a transaction matter. Additional names after an
-    equivalence pair specify additional local members whose validation may
-    veto the move, alongside the destination's own validation.
-    Other semantic errors follow the usual transaction validation policy.
-    Repeated containers are unsupported. Equivalence pairs must be disjoint
-    and their values must not affect branch selection or member availability.
+    Equivalences copy explicit values on branch changes, retaining the source.
+    Endpoints are ordinary options in exclusive branches: name for a scalar,
+    (name, 0) for the first occurrence of a dense repeated option.
+    Explicit edits invalidate the whole alternative (last edit wins).
+    Copies consider only initial/final branches and require valid destination
+    and Length values; other errors follow transaction policy.
+    Inactive values must be allowed. Repeated containers are unsupported.
+    Pairs must be independent, including Length-driven clears, and must not
+    affect branch selection or member availability.
     """
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
@@ -995,7 +995,11 @@ class Switch(ControlDefinition):
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
-        self.equivalence = tuple(map(tuple, equivalence))
+        self.equivalence = tuple(
+            tuple(endpoint if isinstance(endpoint, tuple) else (endpoint, None) for endpoint in (a, b))
+            for a, b in equivalence)
+        if self.equivalence and not allow_inactive_values:
+            raise ValueError("Switch equivalences require allow_inactive_values=True")
 
     def _selection(self, container):
         """Return the selector value and the item responsible for its diagnostics."""
@@ -1026,21 +1030,32 @@ class Switch(ControlDefinition):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
 
-    def active_equivalences(self, container):
-        """Map eligible members to their excluded alternatives and local checks."""
-        owner = container
+    def _active_equivalence(self, a, b):
+        owner = a._logical_parent()
         while owner._container is not None:
             if not owner.is_allowed():
-                return {}
+                return None
             owner = owner._container
-        return {a: (b, checks) for first, second, *checks in self.equivalence
-                for a, b in ((container[first], container[second]), (container[second], container[first]))
-                if a.is_allowed() and b.excluding_control() is self}
+        return next((source for source, target in ((a, b), (b, a))
+                     if source.is_allowed() and target.excluding_control() is self), None)
 
-    def transfer_equivalences(self, container, previous, transaction):
-        for target, (source, checks) in self.active_equivalences(container).items():
-            if source in previous:
-                source._stage_move_to(target, transaction, tuple(container[name] for name in checks))
+    def equivalence_state(self, container):
+        """Capture endpoints and the source eligible for an automatic copy."""
+        for (a, _), (b, _) in self.equivalence:
+            a, b = container[a], container[b]
+            source = self._active_equivalence(a, b)
+            if source is b:
+                a, b = b, a
+            yield a, b, source is a and not b.is_set()
+
+    def transfer_equivalences(self, state, transaction):
+        for a, b, can_copy in state:
+            if (edited := transaction.last_changed(a, b, explicit=True)) is not None:
+                other = b if edited is a else a
+                if other.is_set() and not other.stage(transaction, None):
+                    raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+            elif can_copy and self._active_equivalence(a, b) is b:
+                a._stage_copy_to(b, transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
@@ -1094,6 +1109,10 @@ class Switch(ControlDefinition):
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
         if self.equivalence:
+            for name, index in itertools.chain.from_iterable(self.equivalence):
+                repeated = container[name].is_repeated
+                if repeated.is_dict or index != (0 if repeated else None):
+                    raise ValueError("Specify index 0 for a dense repeated option, otherwise only its name")
             path = []
             while not container.is_repeated and container.container is not None:
                 path.append(container.name)

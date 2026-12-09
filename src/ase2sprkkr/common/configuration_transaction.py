@@ -100,6 +100,7 @@ class ConfigurationTransaction:
         self._rules = (why, retain_invalid, report_invalid)
         self._validation = None
         self._changes = []
+        self._editing = None
         self._transfer_equivalences = why == "set" and transfer_equivalences is not False
 
     @property
@@ -180,8 +181,8 @@ class ConfigurationTransaction:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
         root = self._container
         switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
-        self._switches = [(switch, section, state) for path, switch in switches
-                          if (state := switch.active_equivalences(section := root[path] if path else root))]
+        self._switches = [(switch, tuple(switch.equivalence_state(root[path] if path else root)))
+                          for path, switch in switches]
         self._validation = ValidationContext(*self._rules)
         root._active_transaction = self
         return self
@@ -198,8 +199,8 @@ class ConfigurationTransaction:
         try:
             if exception_type is None:
                 if not validation.rollback_required:
-                    for switch, section, state in self._switches:
-                        switch.transfer_equivalences(section, state, self)
+                    for switch, state in self._switches:
+                        switch.transfer_equivalences(state, self)
                 validation.add_semantic(
                     ValidationResult.collect(self._container._validate, validation.why)
                 )
@@ -251,20 +252,48 @@ class ConfigurationTransaction:
                 "active context manager"
             )
 
+    @contextmanager
+    def editing(self, option):
+        """Identify changes to the directly edited option, not its derived peers."""
+        previous, self._editing = self._editing, option
+        try:
+            yield
+        finally:
+            self._editing = previous
+
+    @contextmanager
+    def strict_validation(self):
+        """Isolate diagnostics of a speculative operation from the caller's policy."""
+        previous = self.validation
+        self._validation = ValidationContext(previous.why)
+        try:
+            yield
+            previous.results.extend(self._validation.results)
+        finally:
+            self._validation = previous
+
     def push(self, change: Any) -> Any:
-        """Push a staged change and return it; it must implement rollback."""
+        """Push a staged change and return it; mark explicitly edited options."""
         try:
             self._require_active()
         except RuntimeError:
             change.rollback()
             raise
+        if self._editing is not None and getattr(change, "option", None) is self._editing:
+            change.explicit = True
         self._changes.append(change)
         return change
 
     def has_changed(self, option: "BaseConfiguration") -> bool:
         """Whether the option has a staged change not undone by a savepoint."""
+        return self.last_changed(option) is not None
+
+    def last_changed(self, *options, explicit=False):
+        """Return the last staged option among the supplied options, if any."""
         self._require_active()
-        return any(getattr(change, "option", None) is option for change in self._changes)
+        return next((option for change in reversed(self._changes)
+                     if (not explicit or getattr(change, "explicit", False))
+                     and (option := getattr(change, "option", None)) in options), None)
 
     def savepoint(self) -> "ConfigurationTransaction._Savepoint":
         """Return a structural savepoint in the current transaction."""

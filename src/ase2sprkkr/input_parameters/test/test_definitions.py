@@ -336,17 +336,33 @@ class TestDefinitions:
         ip.ENERGY.NE = 1
         ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
         np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
-        assert not ip.TASK["KA_KK"].is_set()
         ip.TASK.KA[1] = [0., 1., 0.]
-        assert ip.TASK.NKDIR() == 2
-        np.testing.assert_equal(ip.TASK.KE()[1], [1., 1., 1.])
-        ip.ENERGY.NE = 1
-        assert ip.TASK.KA() is None
-        ip.ENERGY.NE = 5
-        ip.TASK.NKDIR = 1
+        assert ip.TASK.NKDIR() == 2 and not ip.TASK["KA_KK"].is_set()
         ip.ENERGY.NE = 1
         np.testing.assert_equal(ip.TASK.KA(), [0.5, 0., 0.])
-        assert not ip.TASK["KA_EK"].is_set()
+        ip.TASK.KA = [0.25, 0., 0.]
+        assert not ip.TASK["KA_EK"].is_set() and not ip.TASK["KE"].is_set()
+        ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
+        np.testing.assert_equal(ip.TASK.KA(), [[0.25, 0., 0.]])
+        ip.TASK.KE.clear()
+        assert not ip.TASK.KA.is_set() and not ip.TASK["KA_KK"].is_set()
+
+    @pytest.mark.parametrize("selector_first,indexed", [(True, True), (False, True), (False, False)])
+    def test_bsf_equivalence_preserves_related_length(self, selector_first, indexed):
+        ip = InputParameters.create("BSFKK")
+        ip.TASK.KA = [0.5, 0., 0.]
+        ke = [[1., 1., 1.], [0., 0., 1.]]
+        with ConfigurationTransaction(ip):
+            if selector_first:
+                ip.ENERGY.NE = 5
+            if indexed:
+                ip.TASK["KE"][1] = ke[1]
+            else:
+                ip.TASK["KE"].set(ke)
+            if not selector_first:
+                ip.ENERGY.NE = 5
+        np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.], [0., 0., 0.]])
+        np.testing.assert_equal(ip.TASK.KE(), ke)
 
     def test_bsf_equivalence_on_requested_task_change(self):
         ip = InputParameters.create("BSFKK")

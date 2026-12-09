@@ -16,7 +16,7 @@ from .warnings import (
     DataValidityError, _DiscardInvalidValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
-    ValidationContext, ValidationResult, conversion_diagnostics,
+    ValidationResult, conversion_diagnostics,
 )
 
 
@@ -267,31 +267,32 @@ class Option(BaseOption):
         ``transaction``. ``unknown`` is accepted for compatibility with
         container staging.
         """
-        definition = self._definition
-        try:
-            if definition.is_generated:
-                if key is self._NO_KEY:
-                    definition.stage_generated(self, transaction, value)
-                else:
-                    definition.stage_generated(self, transaction, value, key)
-                return True
-            if key is not self._NO_KEY:
-                definition.check_array_access()
-                if not definition.is_repeated.is_dict:
-                    return self._stage_item(transaction, key, value)
-                updates = definition.is_repeated.dictionary_updates(key, value)
-                value = definition.prepare_dictionary(self, updates, transaction.validation, update=True)
-            elif _source != "stored" and value is not None:
-                value = definition.prepare_value(self, value, transaction.validation, parsed=_source == "parsed")
-            if value is None and _source == "user" and transaction.validation.why == "set":
-                with transaction.savepoint():
-                    self._stage_value(transaction, None)
-                    if self._container is not None:
+        with transaction.editing(self if _source == "user" else None):
+            definition = self._definition
+            try:
+                if definition.is_generated:
+                    if key is self._NO_KEY:
+                        definition.stage_generated(self, transaction, value)
+                    else:
+                        definition.stage_generated(self, transaction, value, key)
+                    return True
+                if key is not self._NO_KEY:
+                    definition.check_array_access()
+                    if not definition.is_repeated.is_dict:
+                        return self._stage_item(transaction, key, value)
+                    updates = definition.is_repeated.dictionary_updates(key, value)
+                    value = definition.prepare_dictionary(self, updates, transaction.validation, update=True)
+                elif _source != "stored" and value is not None:
+                    value = definition.prepare_value(self, value, transaction.validation, parsed=_source == "parsed")
+                if (value is None and _source == "user" and transaction.validation.why == "set"
+                        and self._container is not None):
+                    with transaction.savepoint():
+                        self._stage_value(transaction, None)
                         self._container._resize_related(self, transaction, 0)
-                return True
-            return self._stage_value(transaction, value)
-        except _DiscardInvalidValue:
-            return False
+                    return True
+                return self._stage_value(transaction, value)
+            except _DiscardInvalidValue:
+                return False
 
     def _stage_value(self, transaction, value):
         change = self.Change(self)
@@ -300,29 +301,24 @@ class Option(BaseOption):
         transaction.push(change)
         return True
 
-    def _stage_move_to(self, target, transaction, checks=()):
-        """Try to move a single stored occurrence into an untouched, unset option."""
-        if (not self.is_set() or self.is_dangerous() or target.is_set()
-                or target.is_being_edited() or target._definition.is_generated):
+    def _stage_copy_to(self, target, transaction):
+        """Copy the first (or sole) occurrence into a destination initially unset."""
+        if (not self.is_set() or self.is_dangerous() or target.is_dangerous()
+                or self._definition.is_repeated and not len(self._value)):
             return
-        a, b = self._definition.is_repeated, target._definition.is_repeated
-        if a.is_dict or b.is_dict or a and len(self._value) != 1:
-            return
-        value = self._definition.copy_value(self._value[0] if a else self._value)
-
-        validation = ValidationContext("set")
-        with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint() as point:
-            with conversion_diagnostics(target):
-                value = target._definition.prepare_value(target, [value] if b else value, validation)
-            if value is None or isinstance(value, DangerousValue):
-                return
-            target._stage_value(transaction, value)
-            self.stage(transaction, None, _source="equivalent")
-            if any(isinstance(issue, DataValidityError) for option in (target, *checks)
+        from .generated_configuration_definitions import Length
+        value = self._definition.copy_value(self._value[0] if self._definition.is_repeated else self._value)
+        related = tuple(target._container._related_lengths(target))
+        with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint(), transaction.strict_validation():
+            if target._definition.is_repeated:
+                value = [value, *(target._value[1:] if target.is_set() else ())]
+            if not target.stage(transaction, value, _source="equivalent") or not target.is_set() or target.is_dangerous():
+                raise _DiscardInvalidValue
+            if target._definition.is_repeated and related:
+                target._resize(transaction, Length.related_size(related), grow_only=True)
+            if any(isinstance(issue, DataValidityError) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
-                point.rollback()
-            else:
-                transaction.validation.results.extend(validation.results)
+                raise _DiscardInvalidValue
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,

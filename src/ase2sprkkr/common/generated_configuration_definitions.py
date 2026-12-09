@@ -140,7 +140,7 @@ class Length(InheritingValueModifier):
 
     def added_to_container(self, container):
         super().added_to_container(container)
-        if container is not None and self._length.resizable:
+        if container is not None:
             for source in self._length.of:
                 container._register_length_source(source, self)
 
@@ -153,6 +153,14 @@ class Length(InheritingValueModifier):
             if source._definition.is_repeated or not isinstance(value, DangerousValue):
                 value = DangerousValue.unwrap(value)
                 yield source.name, None if value is None else len(value)
+
+    @staticmethod
+    def related_size(lengths):
+        """Return the largest size of active resizable length sources."""
+        return max((size for option in lengths
+                    if option.is_allowed() and option._definition._length.resizable
+                    for _, size in option._definition._source_lengths(option._container)
+                    if size is not None), default=0)
 
     def stage_generated(self, option, transaction, value, key=_NO_KEY):
         """Resize all sources atomically for an explicit length assignment."""

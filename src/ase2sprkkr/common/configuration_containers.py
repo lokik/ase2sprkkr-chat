@@ -659,12 +659,16 @@ class ConfigurationContainer(BaseConfigurationContainer):
         """Return the contained configuration values."""
         return self._members.values()
 
+    def _related_lengths(self, source):
+        """Return the Length options coordinated with source."""
+        lengths = getattr(self._definition, "_lengths_by_source", {})
+        return (self[definition.name] for definition in lengths.get(source.name, ()))
+
     def _resize_related(self, source, transaction, size):
         """Resize the Length definitions indexed for this source."""
-        lengths = getattr(self._definition, "_lengths_by_source", {})
-        for definition in lengths.get(source.name, ()):
-            option = self[definition.name]
-            if not size or option.is_allowed():
+        for option in self._related_lengths(source):
+            definition = option._definition
+            if definition._length.resizable and (not size or option.is_allowed()):
                 definition._resize_sources(option, transaction, size, exclude=source)
 
     def _as_dict(self, get, *, explicit=False):
