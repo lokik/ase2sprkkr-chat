@@ -318,10 +318,12 @@ class Option(BaseOption):
         with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint(), transaction.strict_validation():
             if b and not a:
                 value = [value, *(target._value[1:] if target.is_set() else ())]
-            if not target.stage(transaction, value, _source="equivalent") or not target.is_set() or target.is_dangerous():
+            if not target.stage(transaction, value, _source="equivalent") or not target.is_set():
                 raise _DiscardInvalidValue
             if b and not a and related:
                 target._resize(transaction, Length.related_size(related), grow_only=True)
+            if target.is_dangerous() or (b and target._definition.repeated_count.validate(target, len(target._value), "set")):
+                raise _DiscardInvalidValue
             if any(isinstance(issue, DataValidityError) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 raise _DiscardInvalidValue

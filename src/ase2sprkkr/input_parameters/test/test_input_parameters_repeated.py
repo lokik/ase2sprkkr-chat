@@ -493,11 +493,12 @@ def test_switch_equivalence_copies_and_invalidates():
     task.MANY.clear()
     assert not task["SINGLE"].is_set() and not task.MANY.is_set()
 
+
 def test_switch_equivalence_copies_repeated_values():
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0),
         *switch("MODE", {0: V("A", int, is_optional=True, is_repeated="NUMBERED"),
-                         1: V("B", int, is_optional=True, is_repeated="NUMBERED")},
+                         1: V("B", int, is_optional=True, is_repeated="NUMBERED", repeated_count=2)},
                 equivalence=[("A", "B")]),
     ]}).create_object().TASK
     task.A = [2, 3]
@@ -507,6 +508,9 @@ def test_switch_equivalence_copies_repeated_values():
     assert not task["A"].is_set()
     task.MODE = 0
     assert_equal(task.A(), [2, 4])
+    task.A = [2, 4, 6]
+    task.MODE = 1
+    assert not task.B.is_set() and task["A"]() == [2, 4, 6]
 
 
 def test_switch_equivalence_invalid_growth_is_not_retained():

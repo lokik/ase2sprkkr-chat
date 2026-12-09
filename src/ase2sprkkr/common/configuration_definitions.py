@@ -980,8 +980,8 @@ class Switch(ControlDefinition):
     Endpoints are names of ordinary options in exclusive branches.
     Dense repeated pairs copy the whole collection; mixed pairs share the first occurrence.
     Explicit edits invalidate the whole alternative (last edit wins).
-    Copies consider only initial/final branches and require valid destination
-    and Length values; other errors follow transaction policy.
+    Copies consider only initial/final branches and require valid destination,
+    repetition counts and Length values; other errors follow transaction policy.
     Inactive values must be allowed. Repeated containers are unsupported.
     Pairs must be independent, including Length-driven clears, and must not
     affect branch selection or member availability.
