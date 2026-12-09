@@ -281,7 +281,8 @@ class TestDefinitions:
         message = "outside the selected variant"
         inactive = ip.TASK["K1" if ek else "KPATH"]
         inactive.set([1., 0., 0.] if ek else 1)
-        assert inactive.is_set() and ip.to_string(validate=True) == text
+        with pytest.warns(DataValidityWarning, match=message):
+            assert inactive.is_set() and ip.to_string(validate=True) == text
         inactive.clear()
         mixed = (text.replace("\tKPATH=1", "\tKPATH=1\n\tNK1=10") if ek
                  else text.replace("\tNK1=10", "\tNK=300\n\tNK1=10"))

@@ -1083,7 +1083,10 @@ class Switch(ControlDefinition):
         message = f"Input item {path} is outside the selected variant"
         if present and self.strict:
             raise pp.ParseException(message)
-        ValidationResult.emit(DataValidityError(message, path=tuple(path.split("."))))
+        if not present and self.equivalence:
+            ValidationResult.emit(DataValidityWarning(message))
+        else:
+            ValidationResult.emit(DataValidityError(message, path=tuple(path.split("."))))
 
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:

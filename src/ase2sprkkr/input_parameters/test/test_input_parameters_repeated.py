@@ -6,7 +6,7 @@ import pytest
 
 from ...common import grammar_types as gt
 from ...common.grammar import generate_grammar
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityWarning
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.generated_configuration_definitions import Length
@@ -458,7 +458,7 @@ def test_switch_equivalence_transfers_only_on_branch_change():
     assert task["SINGLE"]() == -1
     task.validate("set")
     task.validate("setup")
-    with pytest.raises(DataValidityError, match="outside the selected variant"):
+    with pytest.warns(DataValidityWarning, match="outside the selected variant"):
         task.validate("save")
     task["SINGLE"].clear()
     assert_equal(task.MANY(), [6, 5])
