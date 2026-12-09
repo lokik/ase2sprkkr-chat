@@ -965,8 +965,8 @@ class _SwitchGrammar(pp.ParseExpression):
 class Switch(ControlDefinition):
     """A variant structural sequence over the containing schema's definitions.
 
-    Dotted selector paths are root-relative and supported only in unordered
-    containers, where the selector may occur after the selected members.
+    Dotted selector paths are root-relative. Callable selectors receive the
+    runtime container. Both are supported only in unordered containers.
     Unordered members must be recognizable independently of the selected branch.
     In unordered containers, strict=False reports inactive input members
     as semantic validation errors rather than parse errors.
@@ -977,20 +977,24 @@ class Switch(ControlDefinition):
 
     def __init__(self, selector_name, values, condition=_identity, name=None, strict=True,
                  allow_inactive_values=True):
-        super().__init__(name or f"_SWITCH_{selector_name}")
+        super().__init__(name or (None if callable(selector_name) else f"_SWITCH_{selector_name}"))
         self.selector_name = selector_name
         self._condition = condition
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
 
-    def _selector(self, container):
-        return (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
-                if "." in self.selector_name else container[self.selector_name])
+    def _selection(self, container):
+        """Return the selector value and the item responsible for its diagnostics."""
+        if callable(self.selector_name):
+            return self.selector_name(container), container
+        selector = (container._get_root_container().get_member(self.selector_name, unknown=None, lower_case=False)
+                    if "." in self.selector_name else container[self.selector_name])
+        return selector(all_values=True), selector
 
     def member_names(self, container=None):
         if container is not None:
-            return self.select_branch(self._selector(container)(all_values=True)) or ()
+            return self.select_branch(self._selection(container)[0]) or ()
         return dict.fromkeys(itertools.chain.from_iterable(self.values.values()))
 
     def native_members(self, container=None):
@@ -1046,8 +1050,7 @@ class Switch(ControlDefinition):
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:
             return
-        selector = self._selector(container)
-        value = selector(all_values=True)
+        value, selector = self._selection(container)
         if (value is not None or why in ("setup", "save")) and self.select_branch(value) is None:
             return DataValidityError(
                 f"Unknown variant of {self.name}: {value!r}", path=selector._get_path()
@@ -1057,8 +1060,8 @@ class Switch(ControlDefinition):
         super().added_to_container(container)
         if container is None:
             return
-        if "." in self.selector_name and container.force_order:
-            raise ValueError("Cross-section switch selectors require an unordered container")
+        if container.force_order and (callable(self.selector_name) or "." in self.selector_name):
+            raise ValueError("Callable and cross-section switch selectors require an unordered container")
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
 
