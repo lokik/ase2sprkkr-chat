@@ -79,7 +79,7 @@ def _TASK():
         "BSF",
         add=list(switch(
             ek_mode,
-            equivalence=[(("KA_EK", 0), "KA_KK")],
+            equivalence=[("KA_EK", "KA_KK")],
             values={
                 True: [
                     V("NK", Integer(min=2), 300, info="total number of k-points"),

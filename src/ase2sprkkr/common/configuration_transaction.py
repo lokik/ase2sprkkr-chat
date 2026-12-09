@@ -100,7 +100,6 @@ class ConfigurationTransaction:
         self._rules = (why, retain_invalid, report_invalid)
         self._validation = None
         self._changes = []
-        self._editing = None
         self._transfer_equivalences = why == "set" and transfer_equivalences is not False
 
     @property
@@ -252,14 +251,15 @@ class ConfigurationTransaction:
                 "active context manager"
             )
 
-    @contextmanager
-    def editing(self, option):
-        """Identify changes to the directly edited option, not its derived peers."""
-        previous, self._editing = self._editing, option
-        try:
-            yield
-        finally:
-            self._editing = previous
+    def edit_position(self):
+        return len(self._changes) if self._switches else None
+
+    def mark_edited(self, option, position):
+        """Tag changes to the directly edited option since staging began."""
+        if position is not None:
+            for change in self._changes[position:]:
+                if getattr(change, "option", None) is option:
+                    change.explicit = True
 
     @contextmanager
     def strict_validation(self):
@@ -273,14 +273,12 @@ class ConfigurationTransaction:
             self._validation = previous
 
     def push(self, change: Any) -> Any:
-        """Push a staged change and return it; mark explicitly edited options."""
+        """Push a staged change and return it."""
         try:
             self._require_active()
         except RuntimeError:
             change.rollback()
             raise
-        if self._editing is not None and getattr(change, "option", None) is self._editing:
-            change.explicit = True
         self._changes.append(change)
         return change
 

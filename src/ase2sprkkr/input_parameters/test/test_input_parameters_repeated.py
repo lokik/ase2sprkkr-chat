@@ -437,7 +437,7 @@ def test_switch_equivalence_copies_and_invalidates():
         V("MODE", 0), V("BLOCK", 0),
         *switch("MODE", {0: V("SINGLE", int, is_optional=True),
                          1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED")},
-                equivalence=[("SINGLE", ("MANY", 0))])
+                equivalence=[("SINGLE", "MANY")])
     ]})
     definition["TASK"].validators += (
         lambda task, why: DataValidityError("Unrelated error") if task.BLOCK() else None,
@@ -500,17 +500,20 @@ def test_switch_equivalence_copies_and_invalidates():
     assert task["MANY"]() == [5] and not task.SINGLE.is_set()
 
 
-@pytest.mark.parametrize("endpoint, repeated, allow_inactive, message", [
-    (("B", 1), "NUMBERED", True, "index 0"),
-    (("B", 0), "NUMBERED", False, "allow_inactive_values"),
-])
-def test_switch_equivalence_unsupported_declarations(endpoint, repeated, allow_inactive, message):
-    with pytest.raises(ValueError, match=message):
-        cd.InputParametersDefinition.definition_from_dict({"TASK": [
-            V("MODE", 0),
-            *switch("MODE", {0: V("A", int), 1: V("B", int, is_repeated=repeated)},
-                    equivalence=[("A", endpoint)], allow_inactive_values=allow_inactive),
-        ]}).create_object()
+def test_switch_equivalence_copies_repeated_values():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {0: V("A", int, is_optional=True, is_repeated="NUMBERED"),
+                         1: V("B", int, is_optional=True, is_repeated="NUMBERED")},
+                equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.A = [2, 3]
+    task.MODE = 1
+    assert_equal(task.B(), [2, 3])
+    task.B[1] = 4
+    assert not task["A"].is_set()
+    task.MODE = 0
+    assert_equal(task.A(), [2, 4])
 
 
 def test_switch_equivalence_invalid_growth_is_not_retained():
@@ -522,7 +525,7 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
                   item_default=lambda option: -1),
                 V("C", int, is_optional=True, is_repeated="NUMBERED"),
                 V("N", Length("B", "C", resizable=True))],
-        }, equivalence=[("A", ("B", 0))]),
+        }, equivalence=[("A", "B")]),
     ]}).create_object().TASK
     task.A = 2
     task["C"].set([3, 4])

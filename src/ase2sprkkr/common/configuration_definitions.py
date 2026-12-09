@@ -977,8 +977,8 @@ class Switch(ControlDefinition):
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
     Equivalences copy explicit values on branch changes, retaining the source.
-    Endpoints are ordinary options in exclusive branches: name for a scalar,
-    (name, 0) for the first occurrence of a dense repeated option.
+    Endpoints are names of ordinary options in exclusive branches.
+    Dense repeated pairs copy the whole collection; mixed pairs share the first occurrence.
     Explicit edits invalidate the whole alternative (last edit wins).
     Copies consider only initial/final branches and require valid destination
     and Length values; other errors follow transaction policy.
@@ -995,9 +995,7 @@ class Switch(ControlDefinition):
         self.values = dict(values)
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
-        self.equivalence = tuple(
-            tuple(endpoint if isinstance(endpoint, tuple) else (endpoint, None) for endpoint in (a, b))
-            for a, b in equivalence)
+        self.equivalence = tuple(map(tuple, equivalence))
         if self.equivalence and not allow_inactive_values:
             raise ValueError("Switch equivalences require allow_inactive_values=True")
 
@@ -1041,7 +1039,7 @@ class Switch(ControlDefinition):
 
     def equivalence_state(self, container):
         """Capture endpoints and the source eligible for an automatic copy."""
-        for (a, _), (b, _) in self.equivalence:
+        for a, b in self.equivalence:
             a, b = container[a], container[b]
             source = self._active_equivalence(a, b)
             if source is b:
@@ -1109,10 +1107,8 @@ class Switch(ControlDefinition):
         if self.validate_structure not in container.intrinsic_validators:
             container.intrinsic_validators += (self.validate_structure,)
         if self.equivalence:
-            for name, index in itertools.chain.from_iterable(self.equivalence):
-                repeated = container[name].is_repeated
-                if repeated.is_dict or index != (0 if repeated else None):
-                    raise ValueError("Specify index 0 for a dense repeated option, otherwise only its name")
+            if any(container[name].is_repeated.is_dict for pair in self.equivalence for name in pair):
+                raise ValueError("Switch equivalences require scalar or dense repeated options")
             path = []
             while not container.is_repeated and container.container is not None:
                 path.append(container.name)
