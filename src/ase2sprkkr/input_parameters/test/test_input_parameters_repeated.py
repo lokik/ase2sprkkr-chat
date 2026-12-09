@@ -510,7 +510,8 @@ def test_switch_equivalence_copies_repeated_values():
     assert_equal(task.A(), [2, 4])
     task.A = [2, 4, 6]
     task.MODE = 1
-    assert not task.B.is_set() and task["A"]() == [2, 4, 6]
+    assert not task.B.is_set()
+    assert_equal(task["A"](), [2, 4, 6])
 
 
 def test_switch_equivalence_invalid_growth_is_not_retained():
