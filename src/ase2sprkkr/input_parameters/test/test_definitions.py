@@ -350,9 +350,9 @@ class TestDefinitions:
     @pytest.mark.parametrize("selector_first,indexed", [(True, True), (False, True), (False, False)])
     def test_bsf_equivalence_preserves_related_length(self, selector_first, indexed):
         ip = InputParameters.create("BSFKK")
-        ip.TASK.KA = [0.5, 0., 0.]
         ke = [[1., 1., 1.], [0., 0., 1.]]
         with ConfigurationTransaction(ip):
+            ip.TASK.KA = [0.5, 0., 0.]
             if selector_first:
                 ip.ENERGY.NE = 5
             if indexed:

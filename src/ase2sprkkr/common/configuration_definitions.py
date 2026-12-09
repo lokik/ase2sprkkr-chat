@@ -979,7 +979,8 @@ class Switch(ControlDefinition):
     Equivalences copy explicit values on branch changes, retaining the source.
     Endpoints are names of ordinary options in exclusive branches.
     Dense repeated pairs copy the whole collection; mixed pairs share the first occurrence.
-    Explicit edits invalidate the whole alternative (last edit wins).
+    Explicit edits invalidate the whole alternative (last edit wins), but the
+    edited source may still be copied on a branch change.
     Copies consider only initial/final branches and require valid destination,
     repetition counts and Length values; other errors follow transaction policy.
     Inactive values must be allowed. Repeated containers are unsupported.
@@ -1038,21 +1039,28 @@ class Switch(ControlDefinition):
                      if source.is_allowed() and target.excluding_control() is self), None)
 
     def equivalence_state(self, container):
-        """Capture endpoints and the source eligible for an automatic copy."""
+        """Capture the initial branch and whether its alternative is stored."""
         for a, b in self.equivalence:
             a, b = container[a], container[b]
             source = self._active_equivalence(a, b)
             if source is b:
                 a, b = b, a
-            yield a, b, source is a and not b.is_set()
+            yield a, b, source is a, b.is_set()
 
     def transfer_equivalences(self, state, transaction):
-        for a, b, can_copy in state:
-            if (edited := transaction.last_changed(a, b, explicit=True)) is not None:
+        for a, b, was_active, was_set in state:
+            copy = was_active and self._active_equivalence(a, b) is b
+            edited = transaction.last_changed(a, b, explicit=True)
+            if edited is None:
+                copy = copy and not was_set
+            else:
                 other = b if edited is a else a
-                if other.is_set() and not other.stage(transaction, None):
-                    raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
-            elif can_copy and self._active_equivalence(a, b) is b:
+                copy = copy and edited is a and a.is_set()
+                # A newly grown destination is not a stale explicit alternative.
+                if other.is_set() and (not copy or was_set or transaction.last_changed(other, explicit=True)):
+                    if not other.stage(transaction, None):
+                        raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+            if copy:
                 a._stage_copy_to(b, transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
