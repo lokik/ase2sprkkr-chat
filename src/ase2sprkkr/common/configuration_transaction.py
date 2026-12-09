@@ -252,14 +252,13 @@ class ConfigurationTransaction:
             )
 
     def edit_position(self):
-        return len(self._changes) if self._switches else None
+        return len(self._changes) if getattr(self, "_switches", ()) else None
 
     def mark_edited(self, option, position):
         """Tag changes to the directly edited option since staging began."""
-        if position is not None:
-            for change in self._changes[position:]:
-                if getattr(change, "option", None) is option:
-                    change.explicit = True
+        for change in self._changes[position:]:
+            if getattr(change, "option", None) is option:
+                change.explicit = True
 
     @contextmanager
     def strict_validation(self):

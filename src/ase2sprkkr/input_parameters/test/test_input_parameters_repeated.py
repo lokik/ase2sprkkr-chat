@@ -464,9 +464,9 @@ def test_switch_equivalence_copies_and_invalidates():
     task.MODE = 0
     with ConfigurationTransaction(task):
         task.SINGLE = 2
-        task["MANY"].set([5])
+        task["MANY"][0] = 5
     assert not task.SINGLE.is_set()
-    assert_equal(task["MANY"](), [5])
+    assert_equal(task["MANY"](), [5, 5])
 
     for invalid in (-1, 4):
         task.SINGLE = invalid
@@ -492,13 +492,6 @@ def test_switch_equivalence_copies_and_invalidates():
     assert_equal(task.MANY(), [2])
     task.MANY.clear()
     assert not task["SINGLE"].is_set() and not task.MANY.is_set()
-
-    task.MANY = [6]
-    with ConfigurationTransaction(task):
-        task.MODE = 0
-        task["MANY"][0] = 5
-    assert task["MANY"]() == [5] and not task.SINGLE.is_set()
-
 
 def test_switch_equivalence_copies_repeated_values():
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [

@@ -297,7 +297,6 @@ class Option(BaseOption):
             if position is not None:
                 transaction.mark_edited(self, position)
 
-
     def _stage_value(self, transaction, value):
         change = self.Change(self)
         self._value = value
