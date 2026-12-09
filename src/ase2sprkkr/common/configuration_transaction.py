@@ -101,6 +101,7 @@ class ConfigurationTransaction:
         self._validation = None
         self._changes = []
         self._transfer_equivalences = why == "set" and transfer_equivalences is not False
+        self._switches = getattr(self._container._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
 
     @property
     def validation(self) -> ValidationContext:
@@ -178,10 +179,8 @@ class ConfigurationTransaction:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
         if self._container._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
-        root = self._container
-        self._switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
         self._validation = ValidationContext(*self._rules)
-        root._active_transaction = self
+        self._container._active_transaction = self
         return self
 
     def __exit__(
@@ -210,7 +209,6 @@ class ConfigurationTransaction:
             raise
         finally:
             self._changes.clear()
-            self._switches = ()
             self._validation = None
             self._container._active_transaction = None
 
@@ -250,7 +248,7 @@ class ConfigurationTransaction:
             )
 
     def edit_position(self):
-        return len(self._changes) if getattr(self, "_switches", ()) else None
+        return len(self._changes) if self._switches else None
 
     def mark_edited(self, option, position):
         """Tag changes to the directly edited option since staging began."""

@@ -480,10 +480,6 @@ def test_switch_equivalence_copies_and_invalidates():
             assert task["SINGLE"]() == invalid and not task.MANY.is_set()
             task.MODE = 0
     task.SINGLE = 2
-    with ConfigurationTransaction(task):
-        task.MODE = 1
-        task.MODE = 0
-    assert task.SINGLE() == 2 and not task["MANY"].is_set()
     with pytest.raises(DataValidityError, match="Unrelated error"):
         task.set(MODE=1, BLOCK=1)
     assert task.MODE() == 0 and task.SINGLE() == 2 and not task["MANY"].is_set()

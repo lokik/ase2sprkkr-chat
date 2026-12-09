@@ -1043,13 +1043,13 @@ class Switch(ControlDefinition):
             edited = transaction.last_changed(a, b, explicit=True)
             if edited is not None:
                 other = b if edited is a else a
-                if other is not target or not edited.is_set():
-                    if other.is_set() and not other.stage(transaction, None):
+                copy = other is target and edited.is_set()
+                if other.is_set() and (not copy or transaction.initially_set(other)
+                                       or transaction.last_changed(other, explicit=True)):
+                    if not other.stage(transaction, None, _source="equivalent" if copy else "user"):
                         raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+                if not copy:
                     continue
-                # Discard stale alternatives, not freshly grown defaults or Length peers.
-                if transaction.initially_set(other) or transaction.last_changed(other, explicit=True):
-                    other.stage(transaction, None, _source="equivalent")
             elif target is None or transaction.initially_set(target):
                 continue
             (b if target is a else a)._stage_copy_to(target, transaction)

@@ -314,13 +314,14 @@ class Option(BaseOption):
             return
         value = self._definition.copy_value(self._value[0] if a and not b else self._value,
                                             all_values=bool(a and b))
-        related = tuple(target._container._related_lengths(target))
+        related = tuple(option for option in target._container.values()
+                        if isinstance(option._definition, Length) and target.name in option._definition._length.of)
         with suppress(DataValidityError, _DiscardInvalidValue), transaction.savepoint(), transaction.strict_validation():
             if b and not a:
                 value = [value, *(target._value[1:] if target.is_set() else ())]
             if not target.stage(transaction, value, _source="equivalent") or not target.is_set():
                 raise _DiscardInvalidValue
-            if b and not a and related:
+            if b and not a:
                 target._resize(transaction, Length.related_size(related), grow_only=True)
             if target.is_dangerous() or (b and target._definition.repeated_count.validate(target, len(target._value), "set")):
                 raise _DiscardInvalidValue
