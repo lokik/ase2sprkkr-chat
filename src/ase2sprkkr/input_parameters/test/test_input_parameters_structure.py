@@ -15,7 +15,7 @@ from ...common.generated_configuration_definitions import GeneratedValueDefiniti
 from ...common.native_preset_io import preset_read_context
 from ...common.options import DangerousValue
 from ...common.value_definitions import ValueDefinition
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityWarning
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import assert_equal, assert_not_valid, assert_parse
 
@@ -179,9 +179,16 @@ def test_length():
     absent = definition.read_from_string("ENERGY A=1", report_invalid="raise")
     assert absent.ENERGY.NK() is None and "NK=" not in absent.to_string(validate=True)
 
-    with pytest.raises(DataValidityError):
+    with pytest.warns(DataValidityWarning, match="Lengths"):
         parsed.ENERGY.K2 = [2, 2]
-    assert np.array_equal(parsed.ENERGY.K2(), [2, 2, 3])
+    assert_equal(parsed.ENERGY.K2(), [2, 2])
+    with pytest.warns(DataValidityWarning, match="Lengths"):
+        parsed.validate("setup")
+    with pytest.raises(DataValidityError, match="Lengths"):
+        parsed.to_string(validate="save")
+    parsed.ENERGY.K1 = [1, 2]
+    assert parsed.ENERGY.NK() == 2
+    parsed.to_string(validate="save")
 
     with pytest.warns(DataValidityError):
         invalid = definition.read_from_string("ENERGY A=1 NK=3 K1=1 2 3 K2=2 2")
@@ -232,13 +239,11 @@ def test_length():
         if len(root["ENERGY"]["K1"]()) > 2:
             return DataValidityError("generated setter produced too many values")
 
-    for action, validators in ((lambda: section.set(K1=[1, 1, 1], K2=[2, 2]), ()),
-                               (lambda: section.NK.set(3), (reject_growth,))):
-        restored.validators = validators
-        with pytest.raises(DataValidityError):
-            action()
-        for name, old in old_values.items():
-            np.testing.assert_array_equal(section[name](), old)
+    restored.validators = (reject_growth,)
+    with pytest.raises(DataValidityError):
+        section.NK = 3
+    for name, old in old_values.items():
+        np.testing.assert_array_equal(section[name](), old)
 
     restored.validators = ()
     section.K2.set(DangerousValue(17, validate=False))

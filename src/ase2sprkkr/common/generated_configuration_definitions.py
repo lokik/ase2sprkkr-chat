@@ -12,7 +12,7 @@ import numpy as np
 import pyparsing as pp
 from .parsing_results import ValidateKey
 from typing import Any, Callable, List, Optional, Union
-from .warnings import DataValidityError, _DiscardInvalidValue
+from .warnings import DataValidityError, DataValidityWarning, _DiscardInvalidValue
 from .configuration_transaction import ConfigurationTransaction
 
 
@@ -23,8 +23,12 @@ def _length_is_optional(option: Option) -> bool:
     return all(source(all_values=True) is None for source in option._definition.sources(option._container))
 
 
-def _validate_length(option: Option, why: str) -> List[DataValidityError]:
-    """Validate the derived length and agreement with all sources."""
+class LengthMismatchWarning(DataValidityWarning):
+    """The sources of a derived length have temporarily inconsistent sizes."""
+
+
+def _validate_length(option: Option, why: str) -> List[DataValidityWarning]:
+    """Check length bounds and diagnose mismatches without blocking intermediate edits."""
     sources = option._definition._source_lengths(option._container)
     parsed = ConfigurationTransaction.parsed_values(option._container)
     if parsed is not None and option.name in parsed.checks:
@@ -33,9 +37,10 @@ def _validate_length(option: Option, why: str) -> List[DataValidityError]:
         first, length = next(sources, (None, None))
         if first is not None:
             option._definition.validate(option, length, why)
+    issue = LengthMismatchWarning if why in ("set", "setup") and parsed is None else DataValidityError
     return [
-        DataValidityError(f"Lengths of {name} should be {length}" if first is None
-                          else f"Lengths of {first} and {name} should not differ")
+        issue(f"Lengths of {name} should be {length}" if first is None
+              else f"Lengths of {first} and {name} should not differ")
         for name, current_length in sources if length != current_length
     ]
 
@@ -126,6 +131,9 @@ class Length(InheritingValueModifier):
 
     def __init__(self, *of, type=None, resizable=False):
         """A resizable length coordinates source arrays using their item_defaults.
+
+        Different source sizes warn during editing and setup; saving or parsing
+        inconsistent lengths reports an error.
 
         Assigning zero or None, or clearing a source, resets all sources to their
         declared defaults. Clearing propagates through explicitly set peers.

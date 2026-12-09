@@ -499,10 +499,12 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
     assert_equal(task.C(), [7])
     task.MODE = 0
     task["C"].set([3, 4])
-    with pytest.warns(DataValidityError, match="Lengths"):
-        task.MODE.set(1, retain_invalid="all", report_invalid="warn")
-    assert not task.B.is_set() and task["A"]() == 2
+    with pytest.warns(DataValidityWarning, match="Lengths"):
+        task.MODE = 1
+    assert task.MODE() == 1 and not task.B.is_set() and task["A"]() == 2
     assert_equal(task.C(), [3, 4])
+    with pytest.raises(DataValidityError, match="Lengths"):
+        task.validate("save")
 
 
 def test_switch_expression_selector():

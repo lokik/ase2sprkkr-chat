@@ -306,7 +306,7 @@ class Option(BaseOption):
         """Try a branch transfer, retaining unrelated target items on success."""
         if not self.is_set() or self.is_dangerous():
             return
-        from .generated_configuration_definitions import Length
+        from .generated_configuration_definitions import Length, LengthMismatchWarning
         a, b = self._definition.is_repeated, target._definition.is_repeated
         if (a and not b and not len(self._value)) or (b and not a and target.is_dangerous()):
             return
@@ -320,7 +320,7 @@ class Option(BaseOption):
                 raise _DiscardInvalidValue
             if target.is_dangerous() or (b and target._definition.repeated_count.validate(target, len(target._value), "set")):
                 raise _DiscardInvalidValue
-            if any(isinstance(issue, DataValidityError) for option in (target, *related)
+            if any(isinstance(issue, (DataValidityError, LengthMismatchWarning)) for option in (target, *related)
                    for issue in ValidationResult.collect(option._validate, "set")):
                 raise _DiscardInvalidValue
             return True
