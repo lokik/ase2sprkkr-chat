@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from types import TracebackType
 from typing import Any, Callable, Dict, Optional, Sequence, Type, TYPE_CHECKING
 
@@ -264,11 +264,9 @@ class ConfigurationTransaction:
         previous = self.validation
         self._validation = ValidationContext(previous.why)
         try:
-            with self.savepoint():
+            with suppress(DataValidityError, _DiscardInvalidValue), self.savepoint():
                 yield
-            previous.results.extend(self._validation.results)
-        except (DataValidityError, _DiscardInvalidValue):
-            pass
+                previous.results.extend(self._validation.results)
         finally:
             self._validation = previous
 
