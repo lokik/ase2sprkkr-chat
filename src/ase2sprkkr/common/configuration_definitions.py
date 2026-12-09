@@ -1023,29 +1023,24 @@ class Switch(ControlDefinition):
         """Transform the selector (including None); distinguish no branch from ()."""
         return self.values.get(self._condition(value))
 
-    def _active_equivalence(self, a, b):
-        owner = a._logical_parent()
+    def active_equivalences(self, container):
+        """Map active options to their excluded alternatives."""
+        owner = container
         while owner._container is not None:
             if not owner.is_allowed():
-                return
+                return {}
             owner = owner._container
-        return next((target for target, source in ((a, b), (b, a))
-                     if target.is_allowed() and source.excluding_control() is self), None)
-
-    def equivalence_state(self, container):
-        return tuple(self._active_equivalence(container[a], container[b]) for a, b in self.equivalence)
+        return {a: b for first, second in self.equivalence
+                for a, b in ((container[first], container[second]), (container[second], container[first]))
+                if a.is_allowed() and b.excluding_control() is self}
 
     def transfer_equivalences(self, container, previous, transaction):
-        for (a, b), source in zip(self.equivalence, previous):
-            a, b = container[a], container[b]
-            target = self._active_equivalence(a, b)
-            edited = transaction.last_changed(a, b, explicit=True)
-            if edited is target:
-                if target is not None and not target.is_set():
-                    (b if target is a else a).stage(transaction, None)
-            elif source is not None and target is not None and source is not target:
-                if edited is None or edited.is_set():
-                    source._stage_transfer_to(target, transaction)
+        for target, source in self.active_equivalences(container).items():
+            if transaction.last_explicit_edit(source, target) is target:
+                if not target.is_set():
+                    source.stage(transaction, None)
+            elif previous.get(source) is target:
+                source._stage_transfer_to(target, transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()

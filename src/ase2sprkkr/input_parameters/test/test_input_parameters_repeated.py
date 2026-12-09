@@ -440,6 +440,9 @@ def test_switch_equivalence_transfers_only_on_branch_change():
                 equivalence=[("SINGLE", "MANY")])
     ]}).create_object().TASK
     task.SINGLE = 2
+    with ConfigurationTransaction(task):
+        task.MODE = 1
+        task.MODE = 0
     assert not task["MANY"].is_set()
     task.MODE = 1
     assert_equal(task.MANY(), [2])
@@ -475,8 +478,9 @@ def test_switch_equivalence_copies_repeated_values():
     task.set(A=[2, 3], MODE=1)
     assert_equal(task.B(), [2, 3])
     assert not task["A"].is_set()
-    task.MODE = 0
-    task.A = [2, 4, 6]
+    task.set(MODE=0, A=[2, 4, 6])
+    assert_equal(task.A(), [2, 4, 6])
+    task["B"].clear()
     task.MODE = 1
     assert not task.B.is_set()
     assert_equal(task["A"](), [2, 4, 6])
