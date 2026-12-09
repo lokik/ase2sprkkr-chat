@@ -482,7 +482,7 @@ def test_switch_equivalence_copies_repeated_values():
     assert_equal(task["A"](), [2, 4, 6])
 
 
-def test_switch_equivalence_invalid_growth_is_not_retained():
+def test_switch_equivalence_respects_lengths():
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0),
         *switch("MODE", {

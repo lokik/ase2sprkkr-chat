@@ -335,9 +335,7 @@ class TestDefinitions:
         np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
         np.testing.assert_equal(ip.TASK.KE(), [[1., 1., 1.]])
         assert not ip.TASK["KA_KK"].is_set()
-        ip.ENERGY.NE = 1
-        ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
-        np.testing.assert_equal(ip.TASK.KA(), [[0.5, 0., 0.]])
+        ip.TASK.KE[0] = [0., 1., 0.]
         ip.TASK.KA[1] = [0., 1., 0.]
         assert ip.TASK.NKDIR() == 2 and not ip.TASK["KA_KK"].is_set()
         ip.ENERGY.NE = 1

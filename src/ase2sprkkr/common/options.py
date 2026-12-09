@@ -84,8 +84,6 @@ class Option(BaseOption):
     class Change:
         """Original state and finalization of a staged option value."""
 
-        explicit = True
-
         def __init__(self, option: "Option") -> None:
             """Capture the current state and hook of ``option``."""
             self.option = option
@@ -296,10 +294,9 @@ class Option(BaseOption):
 
     def _stage_value(self, transaction, value, *, explicit=True):
         change = self.Change(self)
-        change.explicit = explicit
         self._value = value
         self.clear_result()
-        transaction.push(change)
+        transaction.push(change, explicit=explicit)
         return True
 
     def _stage_transfer_to(self, target, transaction):
@@ -383,9 +380,8 @@ class Option(BaseOption):
                     updates = converted
                 with transaction.savepoint():
                     if in_place:
-                        change = self.IndexedChange(self, (index for index, _ in updates))
-                        change.explicit = explicit
-                        transaction.push(change)
+                        transaction.push(self.IndexedChange(self, (index for index, _ in updates)),
+                                         explicit=explicit)
                     for index, item in updates:
                         target[index] = item
                     if not repeated:

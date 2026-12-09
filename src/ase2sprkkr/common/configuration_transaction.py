@@ -265,13 +265,15 @@ class ConfigurationTransaction:
         finally:
             self._validation = previous
 
-    def push(self, change: Any) -> Any:
-        """Push a staged change and return it."""
+    def push(self, change: Any, *, explicit=False) -> Any:
+        """Record a reversible change, optionally marking an explicit edit."""
         try:
             self._require_active()
         except RuntimeError:
             change.rollback()
             raise
+        if explicit:
+            change.explicit = True
         self._changes.append(change)
         return change
 
