@@ -461,7 +461,8 @@ def test_switch_equivalence_transfers_only_on_branch_change():
     with pytest.raises(DataValidityError, match="outside the selected variant"):
         task.validate("save")
     task["SINGLE"].clear()
-    assert not task["SINGLE"].is_set() and not task.MANY.is_set()
+    assert_equal(task.MANY(), [6, 5])
+    task.validate("save")
 
 
 def test_switch_equivalence_copies_repeated_values():

@@ -1041,8 +1041,8 @@ class Switch(ControlDefinition):
             target = self._active_equivalence(a, b)
             edited = transaction.last_changed(a, b, explicit=True)
             if edited is not None and not edited.is_set():
-                other = b if edited is a else a
-                other.stage(transaction, None)
+                if edited is target:
+                    (b if edited is a else a).stage(transaction, None)
             elif source is not None and target is not None and source is not target and edited is not target:
                 if source._stage_copy_to(target, transaction):
                     if not source._definition.is_repeated or target._definition.is_repeated or len(source._value) == 1:
