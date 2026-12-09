@@ -1049,17 +1049,15 @@ class Switch(ControlDefinition):
 
     def transfer_equivalences(self, state, transaction):
         for a, b, was_active, was_set in state:
-            copy = was_active and self._active_equivalence(a, b) is b
             edited = transaction.last_changed(a, b, explicit=True)
-            if edited is None:
-                copy = copy and not was_set
-            else:
+            copy = (was_active and self._active_equivalence(a, b) is b
+                    and (not was_set if edited is None else edited is a and a.is_set()))
+            if edited is not None:
                 other = b if edited is a else a
-                copy = copy and edited is a and a.is_set()
                 # A newly grown destination is not a stale explicit alternative.
-                if other.is_set() and (not copy or was_set or transaction.last_changed(other, explicit=True)):
-                    if not other.stage(transaction, None):
-                        raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+                if (other.is_set() and (not copy or was_set or transaction.last_changed(other, explicit=True))
+                        and not other.stage(transaction, None)):
+                    raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
             if copy:
                 a._stage_copy_to(b, transaction)
 

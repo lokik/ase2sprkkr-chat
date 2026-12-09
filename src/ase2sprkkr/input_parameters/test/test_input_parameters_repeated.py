@@ -447,9 +447,7 @@ def test_switch_equivalence_copies_and_invalidates():
         if option.is_set() and 4 in option() else None,
     )
     task = definition.copy().create_object().TASK
-    with ConfigurationTransaction(task):
-        task.SINGLE = 2
-        task.MODE = 1
+    task.set(SINGLE=2, MODE=1)
     assert_equal(task.MANY(), [2])
     assert task["SINGLE"]() == 2
     copied = task._get_root_container().copy().TASK
@@ -457,9 +455,7 @@ def test_switch_equivalence_copies_and_invalidates():
     assert copied["SINGLE"]() == 2
 
     task.MODE = 0
-    with ConfigurationTransaction(task):
-        task.SINGLE = 5
-        task.MODE = 1
+    task.set(SINGLE=5, MODE=1)
     assert_equal(task.MANY(), [5])
     assert task["SINGLE"]() == 5
     task.MANY = [3, 5]
@@ -471,9 +467,11 @@ def test_switch_equivalence_copies_and_invalidates():
     task.MODE = 0
     with ConfigurationTransaction(task):
         task.SINGLE = 2
-        task["MANY"][0] = 5
-    assert not task.SINGLE.is_set()
-    assert_equal(task["MANY"](), [5, 5])
+        task.MODE = 1
+        task.MANY[0] = 5
+    assert not task["SINGLE"].is_set()
+    assert_equal(task.MANY(), [5, 5])
+    task.MODE = 0
 
     for invalid in (-1, 4):
         task.SINGLE = invalid
@@ -501,9 +499,7 @@ def test_switch_equivalence_copies_and_invalidates():
     assert not task["SINGLE"].is_set() and not task.MANY.is_set()
     task.MODE = 0
     task.SINGLE = 2
-    with ConfigurationTransaction(task):
-        task.MODE = 1
-        task.MANY.clear()
+    task.set(MODE=1, MANY=None)
     assert not task["SINGLE"].is_set() and not task.MANY.is_set()
 
 
