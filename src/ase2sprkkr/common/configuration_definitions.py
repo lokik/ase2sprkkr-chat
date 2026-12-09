@@ -976,13 +976,11 @@ class Switch(ControlDefinition):
     Set allow_inactive_values=False to also validate stored inactive values.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
-    Equivalences copy explicit values on branch changes, retaining the source.
-    Endpoints are names of ordinary options in exclusive branches.
-    Dense repeated pairs copy the whole collection; mixed pairs share the first occurrence.
-    Explicit edits invalidate the whole alternative (last edit wins), but the
-    edited source may still be copied on a branch change.
-    Copies consider only initial/final branches and require valid destination,
-    repetition counts and Length values; other errors follow transaction policy.
+    Equivalences fill missing active values from their inactive alternatives.
+    Endpoints name ordinary options; dense repeated pairs copy the collection,
+    mixed pairs share the first occurrence. Last explicit edit wins.
+    Copies retain the source and require valid destination, repetition counts
+    and Length values; other errors follow transaction policy.
     Inactive values must be allowed. Repeated containers are unsupported.
     Pairs must be independent, including Length-driven clears, and must not
     affect branch selection or member availability.
@@ -1038,28 +1036,23 @@ class Switch(ControlDefinition):
         return next((source for source, target in ((a, b), (b, a))
                      if source.is_allowed() and target.excluding_control() is self), None)
 
-    def equivalence_state(self, container):
-        """Capture the initial branch and whether its alternative is stored."""
+    def normalize_equivalences(self, container, transaction):
         for a, b in self.equivalence:
             a, b = container[a], container[b]
-            source = self._active_equivalence(a, b)
-            if source is b:
-                a, b = b, a
-            yield a, b, source is a, b.is_set()
-
-    def transfer_equivalences(self, state, transaction):
-        for a, b, was_active, was_set in state:
+            target = self._active_equivalence(a, b)
             edited = transaction.last_changed(a, b, explicit=True)
-            copy = (was_active and self._active_equivalence(a, b) is b
-                    and (not was_set if edited is None else edited is a and a.is_set()))
             if edited is not None:
                 other = b if edited is a else a
-                # A newly grown destination is not a stale explicit alternative.
-                if (other.is_set() and (not copy or was_set or transaction.last_changed(other, explicit=True))
-                        and not other.stage(transaction, None)):
-                    raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
-            if copy:
-                a._stage_copy_to(b, transaction)
+                if other is not target or not edited.is_set():
+                    if other.is_set() and not other.stage(transaction, None):
+                        raise DataValidityError("Cannot clear the equivalent option", path=other._get_path())
+                    continue
+                # Discard stale alternatives, not freshly grown defaults or Length peers.
+                if transaction.initially_set(other) or transaction.last_changed(other, explicit=True):
+                    other.stage(transaction, None, _source="equivalent")
+            elif target is None or transaction.initially_set(target):
+                continue
+            (b if target is a else a)._stage_copy_to(target, transaction)
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()

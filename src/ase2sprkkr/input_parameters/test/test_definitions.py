@@ -344,6 +344,11 @@ class TestDefinitions:
         assert not ip.TASK["KA_EK"].is_set() and not ip.TASK["KE"].is_set()
         ip.set({"NE": 5, "TASK.KE": [[0., 1., 0.]]})
         np.testing.assert_equal(ip.TASK.KA(), [[0.25, 0., 0.]])
+        ip.ENERGY.NE = 1
+        ke = [[1., 0., 0.], [0., 1., 0.]]
+        ip.set({"TASK.KA_KK": [0.75, 0., 0.], "NE": 5, "TASK.KE": ke})
+        np.testing.assert_equal(ip.TASK.KA(), [[0.75, 0., 0.], [0., 0., 0.]])
+        np.testing.assert_equal(ip.TASK.KE(), ke)
         ip.TASK.KE.clear()
         assert not ip.TASK.KA.is_set() and not ip.TASK["KA_KK"].is_set()
 

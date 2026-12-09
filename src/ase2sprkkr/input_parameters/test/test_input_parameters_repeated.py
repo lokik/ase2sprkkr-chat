@@ -541,6 +541,8 @@ def test_switch_equivalence_invalid_growth_is_not_retained():
     assert len(issues) == 1
     assert not task.B.is_set() and task["A"]() == 2
     assert_equal(task.C(), [3, 4])
+    task.C = [3]
+    assert_equal(task.B(), [2])
 
 
 def test_switch_equivalence_respects_shared_members_and_disabled_sections():
@@ -562,11 +564,14 @@ def test_switch_equivalence_respects_shared_members_and_disabled_sections():
     task.B = 3
     assert not task.A.is_set()
     task.MODE = 0
-    assert not task.A.is_set()
+    assert task.A() == 3
     task.MODE = 2
+    task.B = 4
     ip.CONTROL.ENABLED = False
     task["MODE"].set(0)
-    assert task["B"]() == 3 and not task["A"].is_set()
+    assert task["B"]() == 4 and not task["A"].is_set()
+    ip.CONTROL.ENABLED = True
+    assert task.A() == 4
 
 
 def test_switch_expression_selector():
