@@ -165,6 +165,10 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         ):
             yield member
 
+    def _find_members(self, name, is_option=None, lower=False):
+        for item in self.values():
+            yield from item._find_members(name, is_option, lower)
+
     def stage_clear(
         self,
         transaction: ConfigurationTransaction,

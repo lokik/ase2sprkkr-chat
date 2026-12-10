@@ -241,3 +241,21 @@ def test_repeated_member_paths(repeated, keys):
         with pytest.raises(DataValidityError) as error:
             row.VAL.set("invalid")
         assert error.value.path == (path, "VAL")
+
+
+@pytest.mark.parametrize("repeated, keys", [
+    (Repeated.LIST_SECTION, (None, None)),
+    (Repeated.DICT_SECTION, (2, 4)),
+])
+def test_find_members_through_repeated_sections(repeated, keys):
+    root = IP([
+        S("ITEM", members=[V("VAL", int, is_optional=True)], is_repeated=repeated),
+        S("AFTER", members=[V("OTHER", int, is_optional=True)]),
+    ]).create_object()
+
+    assert root.get_member("OTHER") is root.AFTER.OTHER
+    rows = [root.ITEM.add(key) for key in keys]
+    assert list(root.get_members("val", is_option=True)) == [row.VAL for row in rows]
+    assert root.get_member("OTHER") is root.AFTER.OTHER
+    with pytest.raises(KeyError):
+        root.get_member("MISSING")
