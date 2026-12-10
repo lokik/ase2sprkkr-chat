@@ -4,6 +4,7 @@ import pytest
 
 from ...common import grammar_types as gt
 from ...common.repetition import Repeated
+from ...common.warnings import DataValidityError
 from ...common.configuration_definitions import switch
 from ...input_parameters import input_parameters_definitions as cd
 
@@ -202,3 +203,41 @@ def test_numbered_attribute_lookup_precedence():
         with pytest.raises(AttributeError):
             setattr(section, name, 99)
     np.testing.assert_equal(section.A(), [10, 20, 30])
+
+
+@pytest.mark.parametrize("repeated, keys", [
+    (Repeated.LIST_SECTION, (None, None)),
+    (Repeated.DICT_SECTION, (2, "Fe")),
+])
+def test_repeated_member_paths(repeated, keys):
+    root = IP([S("ITEM", members=[
+        V("VAL", int, is_optional=True),
+        V("KA", int, is_repeated=True, is_optional=True),
+        S("INNER", members=[V("N", int, is_optional=True)],
+          is_repeated=Repeated.LIST_SECTION),
+    ], is_repeated=repeated)]).create_object()
+
+    for index, key in enumerate(keys):
+        row = root.ITEM.add(key)
+        key = index if key is None else key
+        path = f"ITEM[{key}]"
+        assert root.get_member(path) is row
+        assert root.get_member(path + ".VAL", is_option=True) is row.VAL
+        assert row.VAL.get_path() == path + ".VAL"
+        assert row.VAL._get_path(include_root=True) == f"{root.name}.{path}.VAL"
+        assert root.get_member(row.VAL.get_path()) is row.VAL
+        assert list(root.get_members(path, is_option=True)) == []
+        assert list(root.get_members(path, accept=lambda _: False)) == []
+        assert root.ITEM.get_member(f"[{key}].VAL") is row.VAL
+        assert root.get_member(f"ITEM.{key}.VAL") is row.VAL
+
+        inner = row.INNER.add()
+        assert inner.N.get_path() == path + ".INNER[0].N"
+        assert root.get_member(inner.N.get_path()) is inner.N
+        for invalid in (path + ".KA[0]", path + ".VAL[0]", path + ".VAL[0].N",
+                        path + ".", path + ".INNER[0].", "ITEM[", "ITEM[0]VAL", "ITEM[[]]"):
+            with pytest.raises(KeyError):
+                root.get_member(invalid)
+        with pytest.raises(DataValidityError) as error:
+            row.VAL.set("invalid")
+        assert error.value.path == (path, "VAL")

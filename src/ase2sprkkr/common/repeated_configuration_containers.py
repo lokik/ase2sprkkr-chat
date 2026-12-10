@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from .configuration_containers import BaseConfigurationContainer
 from .configuration import Configuration, UnknownMemberPolicy
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Union
@@ -89,6 +91,10 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
             return enumerate(self._values)
         return self._values.items()
 
+    def _key_of(self, child):
+        """Return the stored key of an occurrence, by identity."""
+        return next((key for key, item in self._raw_items() if item is child), "?")
+
     def _raw_values(self):
         """Return physically stored values, independent of public collection views."""
         if self._definition.is_repeated == BaseDefinition.Repeated.LIST_SECTION:
@@ -132,8 +138,11 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
     ) -> Iterator[Configuration]:
         """Return the repeated item selected by its index or key."""
         child_name = None
-        if isinstance(name, str) and "." in name:
-            name, child_name = name.split(".", 1)
+        if isinstance(name, str):
+            if name.startswith("["):
+                name = re.sub(r"^\[([^]]+)\](?=\.|$)", r"\1", name)
+            if "." in name:
+                name, child_name = name.split(".", 1)
         try:
             member = self._values[self._member_key(name)]
         except (IndexError, KeyError, TypeError):
