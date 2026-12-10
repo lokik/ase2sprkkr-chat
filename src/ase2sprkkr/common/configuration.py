@@ -52,12 +52,16 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_containers.ConfigurationContainer`
       """
 
+    @property
+    def _is_repeated_occurrence(self):
+        return (self._container is not None
+                and self._container._definition is self._definition)
+
     def _logical_parent(self):
         """Parent in the definition tree, skipping a repeated-section collection."""
-        parent = self._container
-        if parent is not None and parent._definition is self._definition:
-            return parent._container
-        return parent
+        if self._is_repeated_occurrence:
+            return self._container._container
+        return self._container
 
     def excluding_control(self):
         return self._definition.excluding_control(self._logical_parent())
@@ -85,6 +89,33 @@ class Configuration:
             return False
         condition = self._definition.condition
         return True if condition is None else condition(self)
+
+    def has_stored_value(self):
+        """Whether the item carries explicit stored state, including inactive state."""
+        return self.as_dict(only_changed="stored") is not None
+
+    def _validate(self, why, parsed=None):
+        """Validate activity and native presence before validating the active item."""
+        definition = self._definition
+        allowed = self.is_allowed()
+        owner = None if allowed else self.excluding_control()
+        if owner is not None:
+            if owner.validate_inactive_member(self, parsed is not None and parsed.has_member(self.name)):
+                return
+        elif parsed is not None:
+            missing = (definition.is_stored and definition.deferred_presence
+                       and not parsed.has_member(self.name)
+                       and not definition.is_optional_for(self))
+            if missing:
+                parsed.missing_required(self._get_path())
+            if definition.validate_parsed is not None:
+                definition.validate_parsed(self, parsed)
+            if missing and not definition.is_option:
+                return
+        if allowed:
+            self._validate_value(why)
+        elif why == "save" and self.has_stored_value():
+            DataValidityWarning.warn(f"Input item {self._get_path()} is inactive and will not be saved")
 
     def _get_path(self, include_root=False):
         """Return the dot-delimited path to the item in the configuration tree.

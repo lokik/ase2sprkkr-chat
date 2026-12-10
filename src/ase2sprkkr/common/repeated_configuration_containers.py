@@ -344,7 +344,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
                 out = True
         return out
 
-    def _validate(self, why: str):
+    def _validate_value(self, why: str):
         """Validate the configuration data."""
         definition = self._definition
         values = self._raw_values()
@@ -354,8 +354,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
                 DataValidityError.warn(f"Non-optional section {definition.name} has no value to save")
             ValidationResult.emit(definition.repeated_count.validate(self, count, why))
         for item in values:
-            if item.is_allowed():
-                item._validate(why)
+            item._validate(why)
 
     def values_of(self, name):
         values = self._raw_values()

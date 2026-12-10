@@ -49,7 +49,7 @@ class BaseOption(Configuration):
 
 
 class Dummy(BaseOption):
-    def _validate(self, why: str) -> bool:
+    def _validate_value(self, why: str) -> bool:
         """Accept validation phase ``why`` because a dummy has no value."""
         return True
 
@@ -522,12 +522,9 @@ class Option(BaseOption):
             return False
         return r(self) if callable(r) else r
 
-    def _validate(self, why: str) -> None:
-        """Validate this option for phase ``why``."""
+    def _validate_value(self, why: str) -> None:
+        """Validate this active option for phase ``why``."""
         d = self._definition
-
-        if not self.is_allowed():
-            return
 
         if (why in ("setup", "save") and not d.is_generated and d.type.has_value
                 and (d.is_validated is None or d.is_validated)):

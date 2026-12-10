@@ -15,7 +15,7 @@ from ...common.generated_configuration_definitions import GeneratedValueDefiniti
 from ...common.native_preset_io import preset_read_context
 from ...common.options import DangerousValue
 from ...common.value_definitions import ValueDefinition
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityWarning
 from .. import input_parameters_definitions as cd
 from ._pytest_helpers import assert_equal, assert_not_valid, assert_parse
 
@@ -552,8 +552,19 @@ def test_explicit_state_preserves_inactive_members(repeated, kind):
     assert value.has_any_value() and value.is_changed()
     assert not value.has_any_value(include_inactive=False) and not value.is_changed(include_inactive=False)
     assert not section.is_changed(include_inactive=False)
+    assert value.has_stored_value()
+    if kind != "section":
+        assert section["SAME"].has_stored_value() and not section["UNSET"].has_stored_value()
     explicit = wrapped({"MODE": 2, **values})
     assert root.as_dict(only_changed=False) == wrapped({"MODE": 2})
+    for why in ("set", "setup", "save"):
+        issues = root.validate(why, report_invalid="ignore")
+        inactive = [issue for issue in issues if "is inactive and will not be saved" in str(issue)]
+        assert len(inactive) == (len(values) if why == "save" else 0)
+        assert all(type(issue) is DataValidityWarning for issue in inactive)
+        direct = value.validate(why, report_invalid="ignore")
+        assert len(direct) == (1 if why == "save" else 0)
+        assert all(str(issue) in map(str, inactive) for issue in direct)
     assert ("CONTROL" if not repeated else "VALUE=") not in root.to_string(validate=False)
     copied = root.copy(copy_values=True)
     assert root.as_dict(only_changed="explicit") == copied.as_dict(only_changed="explicit") == explicit
@@ -580,11 +591,20 @@ def test_repeated_section_condition_applies_to_occurrences():
     assert root.as_dict(only_changed=False) == {"ROWS": [{}, {"VALUE": 3}]}
     native = root.to_string(validate=False)
     assert "VALUE=2" not in native and "VALUE=3" in native
-    with pytest.raises(DataValidityError, match="exactly 2"):
-        root.to_string(validate=True)
+    with pytest.warns(DataValidityWarning, match="is inactive and will not be saved"):
+        with pytest.raises(DataValidityError, match="exactly 2"):
+            root.to_string(validate=True)
     excluded = None
     with pytest.raises(DataValidityError, match="Invalid row"):
         root.validate("setup")
+
+    root.ROWS.set([{}, {"VALUE": 3}])
+    assert root.ROWS[0].as_dict("stored") == root.ROWS[0].as_dict("explicit") == {}
+    assert root.ROWS.as_dict("stored") == [{}, {"VALUE": 3}]
+    excluded = 1
+    assert not root.validate("setup", report_invalid="ignore")
+    issues = root.validate("save", report_invalid="ignore")
+    assert sum(type(issue) is DataValidityWarning for issue in issues) == 1
 
 
 def _switch_schema(members, *, ordered=True, name="ENERGY", **kwargs):
@@ -719,7 +739,8 @@ def test_non_strict_unordered_switch():
         section = schema.read_from_string(mixed + " N=2").ENERGY
     assert len(issues) == 2
     assert_equal(section["B"](), [3, 4])
-    native = section.to_string()
+    with pytest.warns(DataValidityWarning, match="is inactive and will not be saved"):
+        native = section.to_string(validate=True)
     assert "B=" not in native and "N=" not in native
     with pytest.raises(DataValidityError, match="outside the selected variant"):
         schema.read_from_string(mixed, report_invalid="raise")

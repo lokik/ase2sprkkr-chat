@@ -9,9 +9,9 @@ from ....common.grammar_types import Integer, NumpyArray
 
 
 class FullpotSection(PotentialSection):
-    def _validate(self, why):
+    def _validate_value(self, why):
         if self.has_any_value():
-            super()._validate(why)
+            super()._validate_value(why)
 
 
 class RadialBlockDefinition(PotSectionDefinition):

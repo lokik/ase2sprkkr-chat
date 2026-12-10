@@ -970,7 +970,7 @@ class Switch(ControlDefinition):
     Unordered members must be recognizable independently of the selected branch.
     In unordered containers, strict=False reports inactive input members
     as semantic validation errors rather than parse errors.
-    Set allow_inactive_values=False to also validate stored inactive values.
+    Stored inactive values warn on save; allow_inactive_values=False rejects them.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
     """
@@ -1035,13 +1035,15 @@ class Switch(ControlDefinition):
             f"<variant of {self.selector_name}>")
 
     def validate_inactive_member(self, item, present):
-        if not present and (self.allow_inactive_values or item.as_dict(only_changed="stored") is None):
-            return
+        """Return whether a structural violation was reported."""
+        if not present and (self.allow_inactive_values or not item.has_stored_value()):
+            return False
         path = item._get_path()
         message = f"Input item {path} is outside the selected variant"
         if present and self.strict:
             raise pp.ParseException(message)
         ValidationResult.emit(DataValidityError(message, path=tuple(path.split("."))))
+        return True
 
     def validate_structure(self, container, why):
         if self.excluding_control(container) is not None:
