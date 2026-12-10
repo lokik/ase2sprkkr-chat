@@ -146,6 +146,23 @@ def test_customized_spectroscopy_definitions_are_independent(task):
     assert not np.array_equal(first["ENERGY"]["NE"].default_value, second["ENERGY"]["NE"].default_value)
 
 
+def test_length_reports_all_mismatches_once():
+    definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("N", Length("A", "B", "C")),
+        *(V(name, gt.Array(int), is_optional=True) for name in ("A", "B", "C")),
+    ]})
+    section = definition.create_object().ENERGY
+    message = "Lengths differ: A=1, B=2, C=3"
+    with pytest.warns(DataValidityWarning, match=message) as issues:
+        section.set(A=[1], B=[1, 2], C=[1, 2, 3])
+    assert len(issues) == 1
+    with pytest.raises(DataValidityError, match=message):
+        section.validate("save")
+    with pytest.warns(DataValidityError, match="Lengths differ from N=2: A=1, B=2, C=3") as issues:
+        definition.read_from_string("ENERGY N=2 A=1 B=1 2 C=1 2 3")
+    assert len(issues) == 1
+
+
 def test_length():
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("A", 1),
@@ -179,9 +196,16 @@ def test_length():
     absent = definition.read_from_string("ENERGY A=1", report_invalid="raise")
     assert absent.ENERGY.NK() is None and "NK=" not in absent.to_string(validate=True)
 
-    with pytest.raises(DataValidityError):
+    with pytest.warns(DataValidityWarning, match="Lengths"):
         parsed.ENERGY.K2 = [2, 2]
-    assert np.array_equal(parsed.ENERGY.K2(), [2, 2, 3])
+    assert_equal(parsed.ENERGY.K2(), [2, 2])
+    with pytest.warns(DataValidityWarning, match="Lengths"):
+        parsed.validate("setup")
+    with pytest.raises(DataValidityError, match="Lengths"):
+        parsed.to_string(validate="save")
+    parsed.ENERGY.K1 = [1, 2]
+    assert parsed.ENERGY.NK() == 2
+    parsed.to_string(validate="save")
 
     with pytest.warns(DataValidityError):
         invalid = definition.read_from_string("ENERGY A=1 NK=3 K1=1 2 3 K2=2 2")
@@ -232,13 +256,11 @@ def test_length():
         if len(root["ENERGY"]["K1"]()) > 2:
             return DataValidityError("generated setter produced too many values")
 
-    for action, validators in ((lambda: section.set(K1=[1, 1, 1], K2=[2, 2]), ()),
-                               (lambda: section.NK.set(3), (reject_growth,))):
-        restored.validators = validators
-        with pytest.raises(DataValidityError):
-            action()
-        for name, old in old_values.items():
-            np.testing.assert_array_equal(section[name](), old)
+    restored.validators = (reject_growth,)
+    with pytest.raises(DataValidityError):
+        section.NK = 3
+    for name, old in old_values.items():
+        np.testing.assert_array_equal(section[name](), old)
 
     restored.validators = ()
     section.K2.set(DangerousValue(17, validate=False))
@@ -499,7 +521,7 @@ def test_conditional_length(cross_section):
 
     with preset_read_context():
         assert read("VALUES=1 2 3", 1, allow_incomplete=True, report_invalid="raise").NVALUES() == 3
-        with pytest.raises(DataValidityError, match="Lengths of VALUES should be 2"):
+        with pytest.raises(DataValidityError, match="Lengths differ from NVALUES=2: VALUES=3"):
             read("VALUES=1 2 3 NVALUES=2", 1, allow_incomplete=True, report_invalid="raise")
         with pytest.raises(pp.ParseBaseException, match="not allowed"):
             read("VALUES=1 2 3 NVALUES=3", 2, allow_incomplete=True, report_invalid="raise")
