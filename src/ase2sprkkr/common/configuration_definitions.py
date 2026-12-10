@@ -973,13 +973,13 @@ class Switch(ControlDefinition):
     Unordered members must be recognizable independently of the selected branch.
     In unordered containers, strict=False reports inactive input members
     as semantic validation errors rather than parse errors.
-    Set allow_inactive_values=False to also validate stored inactive values.
+    Stored inactive values warn on save; allow_inactive_values=False rejects them.
     Aliases select active members; use internal names to access inactive members.
     Shared aliases must have distinguishable native grammars in unordered containers.
     Equivalences transfer explicit values only on a change of active branch.
     Dense repeated pairs transfer the whole collection; mixed pairs share the
     first occurrence. Preserve unrelated occurrences and failed transfers.
-    Inactive stored values in equivalence switches are diagnosed only on save.
+    Explicit edits to an active option clear its entire inactive equivalent.
     Repeated containers are unsupported; pairs must be independent and must
     not affect branch selection or member availability.
     """
@@ -1037,8 +1037,7 @@ class Switch(ControlDefinition):
     def transfer_equivalences(self, container, previous, transaction):
         for target, source in self.active_equivalences(container).items():
             if transaction.last_explicit_edit(source, target) is target:
-                if not target.is_set():
-                    source.stage(transaction, None)
+                source.stage(transaction, None, _source="equivalent")
             elif previous.get(source) is target:
                 source._stage_transfer_to(target, transaction)
 
@@ -1068,8 +1067,8 @@ class Switch(ControlDefinition):
             f"<variant of {self.selector_name}>")
 
     def validate_inactive_member(self, item, present, why):
-        warn = not present and bool(self.equivalence)
-        if not present and ((why != "save" if warn else self.allow_inactive_values)
+        warn = not present and self.allow_inactive_values
+        if not present and ((warn and why != "save")
                             or item.as_dict(only_changed="stored") is None):
             return
         path = item._get_path()

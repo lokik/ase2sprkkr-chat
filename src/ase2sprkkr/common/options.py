@@ -277,7 +277,7 @@ class Option(BaseOption):
             if key is not self._NO_KEY:
                 definition.check_array_access()
                 if not definition.is_repeated.is_dict:
-                    return self._stage_item(transaction, key, value, explicit=_source == "user")
+                    return self._stage_item(transaction, key, value)
                 updates = definition.is_repeated.dictionary_updates(key, value)
                 value = definition.prepare_dictionary(self, updates, transaction.validation, update=True)
             elif _source != "stored" and value is not None:
@@ -327,8 +327,6 @@ class Option(BaseOption):
         self, transaction: ConfigurationTransaction,
         key: Any,
         value: Any,
-        *,
-        explicit=True,
     ) -> bool:
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
@@ -351,7 +349,7 @@ class Option(BaseOption):
                         with transaction.savepoint():
                             if self._container is not None:
                                 self._container._resize_related(self, transaction, size)
-                            return self._resize(transaction, size, current, append=(converted,), explicit=explicit)
+                            return self._resize(transaction, size, current, append=(converted,), explicit=True)
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
                         raise DataValidityError("Set the whole option to replace a dangerous value")
@@ -360,7 +358,7 @@ class Option(BaseOption):
                     if grammar.indexed_updates is None:
                         converted = grammar.value_with_updated_item(current, key, value)
                         validation.retain_converted(definition.validate_converted(self, converted))
-                        return self._stage_value(transaction, converted, explicit=explicit)
+                        return self._stage_value(transaction, converted)
                     converted = tuple(grammar.indexed_updates(current, key, value))
 
                 target = definition.indexed_repeated_target(current, converted) if repeated else current
@@ -380,14 +378,13 @@ class Option(BaseOption):
                 with transaction.savepoint():
                     if in_place:
                         transaction.push(self.IndexedChange(self, (index for index, _ in updates)),
-                                         explicit=explicit)
+                                         explicit=True)
                     for index, item in updates:
                         target[index] = item
                     if not repeated:
                         validation.retain_converted(definition.validate_converted(self, target, updates=updates))
                     if not in_place:
-                        return self._stage_value(transaction, definition.assemble(target) if rebuild else target,
-                                                 explicit=explicit)
+                        return self._stage_value(transaction, definition.assemble(target) if rebuild else target)
                 return True
         except DataValidityError as issue:
             validation.record_error(issue)

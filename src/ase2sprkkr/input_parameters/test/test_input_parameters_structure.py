@@ -724,7 +724,8 @@ def test_non_strict_unordered_switch():
         section = schema.read_from_string(mixed + " N=2").ENERGY
     assert len(issues) == 2
     assert_equal(section["B"](), [3, 4])
-    native = section.to_string()
+    with pytest.warns(DataValidityWarning, match="outside the selected variant"):
+        native = section.to_string(validate=True)
     assert "B=" not in native and "N=" not in native
     with pytest.raises(DataValidityError, match="outside the selected variant"):
         schema.read_from_string(mixed, report_invalid="raise")

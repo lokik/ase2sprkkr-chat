@@ -451,20 +451,20 @@ def test_switch_equivalence_transfers_only_on_branch_change():
     task.MODE = 0
     assert task.SINGLE() == 3
     task.SINGLE = 6
-    assert_equal(task["MANY"](), [3, 5])
+    assert not task["MANY"].is_set()
     task.MODE = 1
-    assert_equal(task.MANY(), [6, 5])
+    assert_equal(task.MANY(), [6])
     task.MODE = 0
     task.SINGLE = -1
     task.MODE = 1
-    assert_equal(task.MANY(), [6, 5])
+    assert not task.MANY.is_set()
     assert task["SINGLE"]() == -1
     task.validate("set")
     task.validate("setup")
     with pytest.warns(DataValidityWarning, match="outside the selected variant"):
         task.validate("save")
-    task["SINGLE"].clear()
-    assert_equal(task.MANY(), [6, 5])
+    task.MANY = [7, 8]
+    assert not task["SINGLE"].is_set()
     task.validate("save")
 
 
@@ -480,7 +480,7 @@ def test_switch_equivalence_copies_repeated_values():
     assert not task["A"].is_set()
     task.set(MODE=0, A=[2, 4, 6])
     assert_equal(task.A(), [2, 4, 6])
-    task["B"].clear()
+    assert not task["B"].is_set()
     task.MODE = 1
     assert not task.B.is_set()
     assert_equal(task["A"](), [2, 4, 6])

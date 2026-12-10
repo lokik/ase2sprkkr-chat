@@ -341,13 +341,14 @@ class TestDefinitions:
         ip.ENERGY.NE = 1
         np.testing.assert_equal(ip.TASK.KA(), [0.5, 0., 0.])
         ip.TASK.KA = [0.25, 0., 0.]
-        np.testing.assert_equal(ip.TASK["KA_EK"](), [[0.5, 0., 0.], [0., 1., 0.]])
-        cleared = ip.copy()
-        cleared.TASK.KA.clear()
-        assert not cleared.TASK["KE"].is_set()
-        ip.ENERGY.NE = 5
-        np.testing.assert_equal(ip.TASK.KA(), [[0.25, 0., 0.], [0., 1., 0.]])
-        np.testing.assert_equal(ip.TASK.KE(), [[0., 1., 0.], [1., 1., 1.]])
+        assert not ip.TASK["KA_EK"].is_set()
+        np.testing.assert_equal(ip.TASK["KE"](), [[0., 1., 0.], [1., 1., 1.]])
+        with pytest.warns(DataValidityWarning, match="Lengths"):
+            ip.ENERGY.NE = 5
+        assert not ip.TASK.KA.is_set()
+        np.testing.assert_equal(ip.TASK["KA_KK"](), [0.25, 0., 0.])
+        ip.TASK.KA = [[0.25, 0., 0.], [0., 1., 0.]]
+        assert not ip.TASK["KA_KK"].is_set()
         ip.ENERGY.NE = 1
         ke = [[1., 0., 0.], [0., 1., 0.]]
         ip.set({"TASK.KA_KK": [0.75, 0., 0.], "NE": 5, "TASK.KE": ke})
