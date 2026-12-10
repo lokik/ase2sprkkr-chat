@@ -85,6 +85,8 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         if name is None:
             yield self
             return
+        if isinstance(name, str) and not name:
+            return
         if isinstance(name, str) and name.startswith(".."):
             parent = self._logical_parent()
             if parent is not None:
@@ -352,7 +354,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
         Parameters
         ----------
         name: str
-          Name or dotted path of the requested member.
+          Name or dotted path of the requested member. Repeated sections can
+          be selected with a bracketed index or key.
 
         unknown: str or None
           If unknown == 'find' and there is no member with a given name,
@@ -373,8 +376,11 @@ class ConfigurationContainer(BaseConfigurationContainer):
         ------
         value: mixed
         """
-        if "." in name:
-            section_name, child_name = name.split(".", 1)
+        if "." in name or "[" in name:
+            section_name, child_name = (re.split(r"\.|(?=\[)", name, maxsplit=1)
+                                        if "[" in name else name.split(".", 1))
+            if not section_name:
+                return
             members = self.get_members(
                 section_name,
                 unknown,

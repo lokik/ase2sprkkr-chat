@@ -118,14 +118,13 @@ class Configuration:
             DataValidityWarning.warn(f"Input item {self._get_path()} is inactive and will not be saved")
 
     def _get_path(self, include_root=False):
-        """Return the dot-delimited path to the item in the configuration tree.
-
-        E.g. the ``ENERGY`` option in the ``CONTROL`` section has the path
-        ``CONTROL.ENERGY``
-        """
+        """Return the configuration path, including repeated-section indices."""
         name = self.name
-        if self._container and (include_root or self._container._container):
-            return f"{self._container._get_path()}.{name}"
+        parent = self._logical_parent()
+        if parent is not self._container:
+            name += f"[{self._container._key_of(self)}]"
+        if parent is not None and (include_root or parent._container is not None):
+            return f"{parent._get_path(include_root)}.{name}"
         return name
 
     def _get_root_container(self):
