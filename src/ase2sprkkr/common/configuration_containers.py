@@ -684,6 +684,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
             value = i._as_dict(get, explicit=explicit)
             if value is not None:
                 out[i.name] = value
+        if explicit and self._is_repeated_occurrence:
+            return out
         return out or None
 
     def _find_members(self, name: str, is_option=None, lower: bool = False):
@@ -744,27 +746,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             else:
                 member[index] = value
 
-    def _validate_member(self, item, parsed, why):
-        """Validate structural activity and deferred input presence; skip inactive members."""
-        definition = item._definition
-        owner = item.excluding_control()
-        if owner is not None:
-            owner.validate_inactive_member(item, parsed is not None and parsed.has_member(item.name))
-            return
-        if parsed is not None:
-            missing = (definition.is_stored and definition.deferred_presence
-                       and not parsed.has_member(item.name)
-                       and not definition.is_optional_for(item))
-            if missing:
-                parsed.missing_required(item._get_path())
-            if definition.validate_parsed is not None:
-                definition.validate_parsed(item, parsed)
-            if missing and not definition.is_option:
-                return
-        if definition.is_option or item.is_allowed():
-            item._validate(why)
-
-    def _validate(self, why: str):
+    def _validate_value(self, why: str):
         """Validate the configuration data. Raise an exception, if the validation fail.
 
         Parameters
@@ -779,7 +761,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
             DataValidityError.warn(f"Non-optional section {self._definition.name} has no value to save")
         parsed = ConfigurationTransaction.parsed_values(self)
         for item in self.values():
-            self._validate_member(item, parsed, why)
+            item._validate(why, parsed)
         self._definition.run_validators(self, why)
 
 class BaseSection(ConfigurationContainer):
