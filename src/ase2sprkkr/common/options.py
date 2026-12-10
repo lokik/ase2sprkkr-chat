@@ -277,32 +277,66 @@ class Option(BaseOption):
             if key is not self._NO_KEY:
                 definition.check_array_access()
                 if not definition.is_repeated.is_dict:
-                    return self._stage_item(transaction, key, value)
+                    return self._stage_item(transaction, key, value, explicit=_source == "user")
                 updates = definition.is_repeated.dictionary_updates(key, value)
                 value = definition.prepare_dictionary(self, updates, transaction.validation, update=True)
             elif _source != "stored" and value is not None:
                 value = definition.prepare_value(self, value, transaction.validation, parsed=_source == "parsed")
-            if value is None and _source == "user" and transaction.validation.why == "set":
+            if (value is None and _source == "user" and transaction.validation.why == "set"
+                    and self._container is not None):
                 with transaction.savepoint():
                     self._stage_value(transaction, None)
-                    if self._container is not None:
-                        self._container._resize_related(self, transaction, 0)
+                    self._container._resize_related(self, transaction, 0)
                 return True
-            return self._stage_value(transaction, value)
+            return self._stage_value(transaction, value, explicit=_source == "user")
         except _DiscardInvalidValue:
             return False
 
-    def _stage_value(self, transaction, value):
+    def _stage_value(self, transaction, value, *, explicit=True):
         change = self.Change(self)
         self._value = value
         self.clear_result()
-        transaction.push(change)
+        transaction.push(change, explicit=explicit)
         return True
+
+    def _stage_transfer_to(self, target, transaction):
+        """Return whether equivalent occurrences were transferred successfully."""
+        if not self.is_set() or self.is_dangerous():
+            return False
+        from .generated_configuration_definitions import LengthMismatchWarning
+        source_repeated = self._definition.is_repeated
+        target_repeated = target._definition.is_repeated
+        first_only = source_repeated and not target_repeated
+        indexed = target_repeated and not source_repeated
+        if (first_only and not len(self._value)) or (indexed and target.is_dangerous()):
+            return False
+        value = self._definition.copy_value(self._value[0] if first_only else self._value,
+                                            all_values=bool(source_repeated and target_repeated))
+        with transaction.try_stage() as savepoint:
+            key = 0 if indexed else target._NO_KEY
+            if not target.stage(transaction, value, key=key, _source="equivalent") or not target.is_set():
+                raise _DiscardInvalidValue
+            if target.is_dangerous() or (target_repeated and target._definition.repeated_count.validate(
+                    target, len(target._value), "set")):
+                raise _DiscardInvalidValue
+            if (not first_only or len(self._value) == 1) and not self.stage(transaction, None, _source="equivalent"):
+                raise _DiscardInvalidValue
+            changed = savepoint.changed_options()
+            related = (option._container[d.name] for option in changed
+                       for d in option._container._definition._lengths_by_source.get(option.name, ()))
+            if any(isinstance(issue, (DataValidityError, LengthMismatchWarning))
+                   for option in dict.fromkeys((*changed, *related))
+                   for issue in ValidationResult.collect(option._validate, "set")):
+                raise _DiscardInvalidValue
+            return True
+        return False
 
     def _stage_item(
         self, transaction: ConfigurationTransaction,
         key: Any,
         value: Any,
+        *,
+        explicit: bool,
     ) -> bool:
         """Stage converted ``value`` at ``key`` in ``transaction``."""
         definition = self._definition
@@ -325,7 +359,7 @@ class Option(BaseOption):
                         with transaction.savepoint():
                             if self._container is not None:
                                 self._container._resize_related(self, transaction, size)
-                            return self._resize(transaction, size, current, append=(converted,))
+                            return self._resize(transaction, size, current, append=(converted,), explicit=explicit)
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
                         raise DataValidityError("Set the whole option to replace a dangerous value")
@@ -334,7 +368,7 @@ class Option(BaseOption):
                     if grammar.indexed_updates is None:
                         converted = grammar.value_with_updated_item(current, key, value)
                         validation.retain_converted(definition.validate_converted(self, converted))
-                        return self._stage_value(transaction, converted)
+                        return self._stage_value(transaction, converted, explicit=explicit)
                     converted = tuple(grammar.indexed_updates(current, key, value))
 
                 target = definition.indexed_repeated_target(current, converted) if repeated else current
@@ -353,18 +387,20 @@ class Option(BaseOption):
                     updates = converted
                 with transaction.savepoint():
                     if in_place:
-                        transaction.push(self.IndexedChange(self, (index for index, _ in updates)))
+                        transaction.push(self.IndexedChange(self, (index for index, _ in updates)),
+                                         explicit=explicit)
                     for index, item in updates:
                         target[index] = item
                     if not repeated:
                         validation.retain_converted(definition.validate_converted(self, target, updates=updates))
                     if not in_place:
-                        return self._stage_value(transaction, definition.assemble(target) if rebuild else target)
+                        return self._stage_value(transaction, definition.assemble(target) if rebuild else target,
+                                                 explicit=explicit)
                 return True
         except DataValidityError as issue:
             validation.record_error(issue)
 
-    def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False):
+    def _resize(self, transaction, size, current=_NO_KEY, *, append=(), grow_only=False, explicit=False):
         """Resize a dense value using prepared appended occurrences, if supplied."""
         d = self._definition
         validation = transaction.validation
@@ -390,7 +426,7 @@ class Option(BaseOption):
             value = d.assemble(items)
             if not d.is_repeated:
                 value = d.prepare_single_value(self, value, validation, parsed=True)
-        return self._stage_value(transaction, value)
+        return self._stage_value(transaction, value, explicit=explicit)
 
     def add_hook(self, hook):
         self._hook = hook

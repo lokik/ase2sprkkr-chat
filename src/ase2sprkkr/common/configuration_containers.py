@@ -53,7 +53,8 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         return out
 
     def _copy_values_to(self, target, copy_values):
-        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore") as transaction:
+        with ConfigurationTransaction.use(target, retain_invalid="all", report_invalid="ignore",
+                                          transfer_equivalences=False) as transaction:
             target.stage(transaction, self.as_dict(copy=copy_values, only_changed="stored"),
                          unknown="add", _source="stored")
 
@@ -871,7 +872,7 @@ class RootConfigurationContainer(ConfigurationContainer):
         # Preset fragments allow missing required fields, but not invalid supplied values.
         reason = "set" if reading_preset() else "parse"
         with ConfigurationTransaction.use(
-            self, why=reason, report_invalid=report_invalid
+            self, why=reason, report_invalid=report_invalid, transfer_equivalences=False
         ) as transaction:
             transaction.validation.add_semantic(parse_issues)
             if clear_first:
