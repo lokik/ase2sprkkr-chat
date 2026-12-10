@@ -11,33 +11,16 @@ import copy
 import numpy as np
 import pyparsing as pp
 from .parsing_results import ValidateKey
-from typing import Any, Callable, List, Optional, Union
-from .warnings import DataValidityError, _DiscardInvalidValue
+from typing import Any, Callable, Optional, Union
+from .warnings import DataValidityError, DataValidityWarning, _DiscardInvalidValue
 from .configuration_transaction import ConfigurationTransaction
 
 
 _NO_KEY = object()
 
 
-def _length_is_optional(option: Option) -> bool:
-    return all(source(all_values=True) is None for source in option._definition.sources(option._container))
-
-
-def _validate_length(option: Option, why: str) -> List[DataValidityError]:
-    """Validate the derived length and agreement with all sources."""
-    sources = option._definition._source_lengths(option._container)
-    parsed = ConfigurationTransaction.parsed_values(option._container)
-    if parsed is not None and option.name in parsed.checks:
-        first, length = None, parsed.checks[option.name]
-    else:
-        first, length = next(sources, (None, None))
-        if first is not None:
-            option._definition.validate(option, length, why)
-    return [
-        DataValidityError(f"Lengths of {name} should be {length}" if first is None
-                          else f"Lengths of {first} and {name} should not differ")
-        for name, current_length in sources if length != current_length
-    ]
+class LengthMismatchWarning(DataValidityWarning):
+    """The sources of a derived length have temporarily inconsistent sizes."""
 
 
 class BaseGeneratedValueDefinition(RealItemDefinition):
@@ -119,13 +102,39 @@ class Length(InheritingValueModifier):
     is_validated = True
     is_stored = True
 
-    def _resolve_is_optional(self, is_optional):
-        return _length_is_optional if is_optional is None else is_optional
+    @staticmethod
+    def _length_is_optional(option: Option) -> bool:
+        return all(source(all_values=True) is None for source in option._definition.sources(option._container))
 
-    validators = (_validate_length,)
+    def _resolve_is_optional(self, is_optional):
+        return self._length_is_optional if is_optional is None else is_optional
+
+    @staticmethod
+    def _validate_length(option: Option, why: str) -> Optional[DataValidityWarning]:
+        """Check length bounds and report all inconsistent source lengths together."""
+        lengths = list(option._definition._source_lengths(option._container))
+        parsed = ConfigurationTransaction.parsed_values(option._container)
+        has_explicit_length = parsed is not None and option.name in parsed.checks
+        if has_explicit_length:
+            length = parsed.checks[option.name]
+        elif lengths:
+            length = lengths[0][1]
+            option._definition.validate(option, length, why)
+        else:
+            return
+        if any(size != length for _, size in lengths):
+            issue = LengthMismatchWarning if why in ("set", "setup") and parsed is None else DataValidityError
+            details = ", ".join(f"{name}={size}" for name, size in lengths)
+            reference = f" from {option.name}={length}" if has_explicit_length else ""
+            return issue(f"Lengths differ{reference}: {details}")
+
+    validators = (_validate_length.__func__,)
 
     def __init__(self, *of, type=None, resizable=False):
         """A resizable length coordinates source arrays using their item_defaults.
+
+        Different source sizes warn during editing and setup; saving or parsing
+        inconsistent lengths reports an error.
 
         Assigning zero or None, or clearing a source, resets all sources to their
         declared defaults. Clearing propagates through explicitly set peers.
@@ -140,7 +149,7 @@ class Length(InheritingValueModifier):
 
     def added_to_container(self, container):
         super().added_to_container(container)
-        if container is not None and self._length.resizable:
+        if container is not None:
             for source in self._length.of:
                 container._register_length_source(source, self)
 

@@ -142,7 +142,7 @@ class ContainerDefinition(RealItemDefinition):
     """ Name of the container type in the runtime documentation """
 
     def _register_length_source(self, source, definition):
-        """Index a resizable Length by each source it coordinates."""
+        """Index a Length by each source it constrains."""
         self._lengths_by_source.setdefault(source, []).append(definition)
 
     def added_to_container(self, container):
