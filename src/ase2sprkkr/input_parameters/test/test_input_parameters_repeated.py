@@ -6,7 +6,7 @@ import pytest
 
 from ...common import grammar_types as gt
 from ...common.grammar import generate_grammar
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityWarning
 from ...common.dangerous_values import DangerousValue
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.generated_configuration_definitions import Length
@@ -431,6 +431,168 @@ def test_switch_shared_alias_and_assignment_priority():
         p.get_member("X")
     p.ENERGY.NE = 1
     assert p.TASK.X() == 1
+
+def test_switch_equivalence_transfers_only_on_branch_change():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {0: V("SINGLE", int, is_optional=True),
+                         1: V("MANY", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED")},
+                equivalence=[("SINGLE", "MANY")])
+    ]}).create_object().TASK
+    changes = []
+    task["MANY"].add_hook(changes.append)
+    task.SINGLE = 2
+    assert not changes
+    task["MANY"].add_hook(None)
+    with ConfigurationTransaction(task):
+        task.MODE = 1
+        task.MODE = 0
+    assert not task["MANY"].is_set()
+    task.MODE = 1
+    assert_equal(task.MANY(), [2])
+    assert not task["SINGLE"].is_set()
+    task.MANY = [3, 5]
+    task.MODE = 0
+    assert task.SINGLE() == 3
+    task.SINGLE = 6
+    assert not task["MANY"].is_set()
+    task.MODE = 1
+    assert_equal(task.MANY(), [6])
+    task.MANY = [6, 8]
+    task.MODE = 0
+    assert_equal(task["MANY"](), [6, 8])
+    with ConfigurationTransaction(task):
+        task.SINGLE = -1
+        task.MODE = 1
+    assert not task.MANY.is_set()
+    assert task["SINGLE"]() == -1
+    task.validate("set")
+    task.validate("setup")
+    with pytest.warns(DataValidityWarning, match="is inactive and will not be saved"):
+        task.validate("save")
+    task.MANY = [7, 8]
+    assert not task["SINGLE"].is_set()
+    task.validate("save")
+
+
+def test_switch_equivalence_validates_complete_transfer_and_rolls_back():
+    def validate_target(option, why):
+        if option.is_set() and (option._container["A"].is_set() or option() == 3):
+            return DataValidityError("Invalid transferred value")
+
+    def validate_guard(option, why):
+        if option() and option._container["B"].is_set():
+            return DataValidityError("Transfer forbidden by guard")
+
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0), V("GUARD", 0, validators=validate_guard),
+        *switch("MODE", {0: V("A", int, is_optional=True),
+                         1: V("B", int, is_optional=True, validators=validate_target)},
+                equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.A = 3
+    task.MODE = 1
+    assert not task.B.is_set() and task["A"]() == 3
+
+    task.MODE = 0
+    task.A = 2
+    with pytest.raises(DataValidityError, match="Transfer forbidden by guard"):
+        with ConfigurationTransaction(task):
+            task.MODE = 1
+            task.GUARD = 1
+    assert task.MODE() == 0 and task.GUARD() == 0
+    assert task.A() == 2 and not task["B"].is_set()
+
+    task.MODE = 1
+    assert task.B() == 2 and not task["A"].is_set()
+
+
+def test_switch_equivalence_skips_inactive_ancestor():
+    ip = cd.InputParametersDefinition([
+        cd.InputSectionDefinition("CONTROL", [V("MODE", 0), V("ENABLED", 1)]),
+        cd.InputSectionDefinition("OUTER", [
+            cd.InputSectionDefinition("INNER", [
+                *switch("CONTROL.MODE", {
+                    0: V("A", int, is_optional=True),
+                    1: V("B", int, is_optional=True),
+                }, equivalence=[("A", "B")]),
+            ]),
+        ], condition=Equal("CONTROL.ENABLED", 1)),
+    ]).create_object()
+    inner = ip["OUTER"]["INNER"]
+    inner.A = 7
+    ip.CONTROL.set(MODE=1, ENABLED=0)
+    assert inner["A"]() == 7 and not inner["B"].is_set()
+    ip.CONTROL.MODE = 0
+    ip.CONTROL.ENABLED = 1
+    ip.CONTROL.MODE = 1
+    assert inner.B() == 7 and not inner["A"].is_set()
+
+
+def test_switch_equivalence_copies_repeated_values():
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {0: V("A", int, is_optional=True, is_repeated="NUMBERED"),
+                         1: V("B", int, is_optional=True, is_repeated="NUMBERED", repeated_count=2)},
+                equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.set(A=[2, 3], MODE=1)
+    assert_equal(task.B(), [2, 3])
+    assert not task["A"].is_set()
+    task.set(MODE=0, A=[2, 4, 6])
+    assert_equal(task.A(), [2, 4, 6])
+    assert not task["B"].is_set()
+    task.MODE = 1
+    assert not task.B.is_set()
+    assert_equal(task["A"](), [2, 4, 6])
+
+
+@pytest.mark.parametrize("resizable", [False, True])
+def test_switch_equivalence_respects_lengths(resizable):
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {
+            0: V("A", int, is_optional=True),
+            1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED"),
+                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7),
+                V("N", Length("B", "C", resizable=resizable))],
+        }, equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.A = 2
+    if not resizable:
+        task["C"].set([7])
+    task.MODE = 1
+    assert_equal(task.B(), [2])
+    assert_equal(task.C(), [7])
+    task.MODE = 0
+    task["C"].set([3, 4])
+    with pytest.warns(DataValidityWarning, match="Lengths"):
+        task.MODE = 1
+    assert task.MODE() == 1 and not task.B.is_set() and task["A"]() == 2
+    assert_equal(task.C(), [3, 4])
+    with pytest.raises(DataValidityError, match="Lengths"):
+        task.validate("save")
+
+
+def test_switch_equivalence_rejects_invalid_automatic_resize():
+    def validate_peer(option, why):
+        if option.is_set():
+            return DataValidityError("Cannot create C automatically")
+
+    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
+        V("MODE", 0),
+        *switch("MODE", {
+            0: V("A", int, is_optional=True),
+            1: [V("B", int, is_optional=True, is_repeated="NUMBERED"),
+                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7,
+                  validators=validate_peer),
+                V("N", Length("B", "C", resizable=True))],
+        }, equivalence=[("A", "B")]),
+    ]}).create_object().TASK
+    task.A = 2
+    task.MODE = 1
+    assert task.MODE() == 1 and task["A"]() == 2
+    assert not task.B.is_set() and not task.C.is_set()
 
 
 def test_switch_expression_selector():
