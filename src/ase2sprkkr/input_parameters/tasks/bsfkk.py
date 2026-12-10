@@ -1,16 +1,6 @@
-from ..task_definition import TaskDefinition, TaskFile
-from ..definitions._file_manifests import TAU_DIR
+from ...sprkkr.bsf import BSFKK
+from .bsfek import task_definition as _bsf_task_definition
 
 
 def task_definition():
-    return TaskDefinition(
-        "BSF",
-        supports={"3d", "2d"},
-        name="BSFKK",
-        executable="kkrgen",
-        mpi=True,
-        output_reader="BSF",
-        cache_files=(TAU_DIR,),
-        result_files=(TaskFile("{DATASET_ADSI}.bsf", result_name="Bloch-SF"),
-                      TaskFile("{DATASET_ADSI}_spol.bsf", optional=True)),
-    )
+    return _bsf_task_definition(BSFKK)

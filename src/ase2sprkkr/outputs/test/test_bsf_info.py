@@ -26,7 +26,7 @@ def test_bsf_kk_has_grid_fixed_energy_and_warnings_but_no_kpoint_progress():
         "         NK2 =  100    K2 =  (   0.000   1.000   0.000 )\n"
         "    IE=   1  E=    1.254D-01    2.0D-03    all matrices set up  -  enter k-loop\n"
     )
-    assert any(event == {"kind": "bsf_grid", "data": BsfGridInfo("KK", nk1=200, nk2=100)}
+    assert any(event == {"kind": "bsf_grid", "data": BsfGridInfo("BSFKK", nk1=200, nk2=100)}
                for event in events)
     assert any(event == {"kind": "bsf_fixed_energy", "data": 0.125439}
                for event in events)
@@ -64,8 +64,8 @@ def test_bsf_ek_rank_progress_from_partitioned_energy_indices(ranks, total, nk, 
     if ranks is not None:
         parser.feed(f"MPI calculation with NPROCS = {ranks}\n")
     parser.feed(f"E(k)-relation mode for:\nwith  NE = {total} NK = {nk}\n")
-    assert {"kind": "bsf_mode", "data": "EK"} in events
-    assert {"kind": "bsf_grid", "data": BsfGridInfo("EK", total, nk)} in events
+    assert {"kind": "bsf_mode", "data": "BSFEK"} in events
+    assert {"kind": "bsf_grid", "data": BsfGridInfo("BSFEK", total, nk)} in events
     for index in indices:
         energy = -1. if index == 200 else -.8079
         parser.feed(f"    IE= {index} E= {energy:.4f} 0.0010 all matrices set up - enter k-loop\n")
