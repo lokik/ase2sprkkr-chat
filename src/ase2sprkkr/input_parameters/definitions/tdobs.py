@@ -2,9 +2,9 @@
 
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
-from ._energy import validate_dos_energy as _validate_tdobs
-from ._file_manifests import TAU_DIR
-from ._sections import CONTROL, TAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
+from .sections.energy import validate_dos_energy as _validate_tdobs
+from .shared.file_manifests import TAU_DIR
+from .sections import CONTROL, TAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 
 
 task = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrgen", mpi=False, cache_files=(TAU_DIR,), output_files=("{DATASET_ADSI}.dos",))

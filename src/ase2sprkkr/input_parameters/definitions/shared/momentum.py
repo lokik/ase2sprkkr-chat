@@ -1,7 +1,7 @@
 """Validation shared by the electron and positron momentum-density tasks."""
 
 import numpy as np
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ....common.warnings import DataValidityError, DataValidityWarning
 
 
 def validate_momentum(task, *, sqq_2d=True):

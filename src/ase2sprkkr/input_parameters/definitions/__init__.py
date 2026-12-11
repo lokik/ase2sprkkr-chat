@@ -10,7 +10,8 @@ Existing class-based and legacy user factories are read for compatibility.
 
 Use InputValueDefinition as V and InputSectionDefinition as Section in
 definition modules. Import grammar types from common.grammar_types, task
-metadata from task_definition and shared sections from definitions._sections.
+metadata from task_definition and shared sections from definitions.sections.
+Only immediate modules are registered; put supporting code in packages.
 Callback arguments expose _parent, _root and _logical_parent for navigation.
 """
 

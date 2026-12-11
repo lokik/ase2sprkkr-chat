@@ -6,7 +6,7 @@ from ...common.warnings import DataValidityError, DataValidityWarning, only_comp
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 core_energy_scan = And(Equal("TASK.INITIALSTATE", "CORE"), Greater(First("ENERGY.NE"), 1))

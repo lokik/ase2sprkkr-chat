@@ -5,9 +5,9 @@ from ...common.warnings import DataValidityError, DataValidityWarning, only_comp
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._file_manifests import TAU_DIR, xray_shell_label
-from ._filenames import dataset_adsi
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .shared.file_manifests import TAU_DIR, xray_shell_label
+from .shared.filenames import dataset_adsi
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 def _clxps_filename(parameters):

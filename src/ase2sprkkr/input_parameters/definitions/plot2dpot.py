@@ -1,5 +1,5 @@
 from ..task_definition import TaskDefinition
-from ._plot2d_selectors import plot2d_parameters, _PLY_OUTPUTS
+from .shared.plot2d_selectors import plot2d_parameters, _PLY_OUTPUTS
 
 
 task = TaskDefinition(
