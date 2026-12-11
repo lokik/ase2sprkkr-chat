@@ -9,7 +9,7 @@ from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-core_energy_scan = And(Equal("TASK.INITIALSTATE", "CORE"), Greater(First("ENERGY.NE"), 1))
+core_energy_scan = And(Equal("TASK.INITIALSTATE", "CORE"), Greater(First("ENERGY.NE", fallback=1), 1))
 
 
 task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,

@@ -118,5 +118,5 @@ def momentum_density_files(extension, *, md2d_suffix, emd2d_suffix=None):
         TaskFile(partial(_momentum_spectra, extension, md2d_suffix, emd2d_suffix),
                  scientific=True),
         TaskFile("{DATASET_ADSI}_data." + extension,
-                 condition=And(Not(_MOMENTUM_2D), Greater("CONTROL.PRINT", 0))),
+                 condition=And(Not(_MOMENTUM_2D), Value("CONTROL.PRINT"), Greater("CONTROL.PRINT", 0))),
     )

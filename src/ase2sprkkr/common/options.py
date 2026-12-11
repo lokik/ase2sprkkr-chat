@@ -9,7 +9,7 @@ from typing import Any, Optional, Union
 
 from ..common.grammar_types import mixed
 from .configuration import Configuration, UnknownMemberPolicy
-from .dangerous_values import DangerousValue
+from .dangerous_values import DangerousValue, DangerousOccurrences
 from .configuration_transaction import ConfigurationTransaction
 from .warnings import (
     DataValidityError, _DiscardInvalidValue,
@@ -169,25 +169,39 @@ class Option(BaseOption):
             return self._value
         return d.normalize_default(self.default_value)
 
-    def __call__(self, all_values: bool = False, unpack=True):
+    def __call__(self, all_values: bool = False, unpack=True, *, allow_dangerous=True):
         """
         Return the value of the option.
 
         Parameters
         ----------
-        all_values: Control the behavior for the dict_like repeated values
-        (see `is_repeated` attribute of :class:`ConfigurationDefinition`).
-        Pass True as this argument to obtain dictionary
-        of all values. If False (the default) is given, only the 'wildcard' value
-        (i.e. the one without array index, which is used for the all values not explicitly specified)
-        is returned.
+        all_values : bool, optional
+            For dictionary-like repeated options, return the whole dictionary
+            if True, or only the wildcard value (used for unspecified indices)
+            if False.
+        unpack : bool, optional
+            Whether to unwrap dangerous values.
+        allow_dangerous : bool, optional
+            If False, return None instead of a dangerous value, including a
+            collection containing dangerous occurrences. A dictionary's wildcard
+            value is checked independently when all_values is False.
+            Applies to the effective value (including defaults and results),
+            independently of unpack, without revalidating the value.
+
+        Returns
+        -------
+        Any
+            The effective option value, or None if absent or excluded.
         """
         d = self._definition
         value = self._value_or_default()
         if d.is_repeated.is_dict and not all_values:
+            if not allow_dangerous and isinstance(value, DangerousValue) and not isinstance(value, DangerousOccurrences):
+                return None
             value = DangerousValue.unwrap(value)
             value = value["def"] if value is not None and "def" in value else self.default_value
-            return DangerousValue.unwrap(value) if unpack else value
+        if not allow_dangerous and isinstance(value, DangerousValue):
+            return None
         return d.unpack_value(value) if unpack else value
 
     def is_dangerous(self):
@@ -471,9 +485,14 @@ class Option(BaseOption):
         value = self._value if d.is_repeated.is_dict else self._value_or_default()
         return value is not None and (d.is_repeated or not isinstance(value, DangerousValue)) and name in d.unpack_value(value)
 
-    def get(self):
-        """Return the value of self"""
-        return self()
+    def get(self, all_values: bool = False, unpack=True, *, allow_dangerous=True):
+        """Return the effective option value.
+
+        See Also
+        --------
+        __call__ : Equivalent getter with the same arguments.
+        """
+        return self(all_values=all_values, unpack=unpack, allow_dangerous=allow_dangerous)
 
     @property
     def result(self):
@@ -485,6 +504,9 @@ class Option(BaseOption):
 
         In a such case, this property can be utilized: the value of the option is
         retained as is and the transformed value is stored in the result.
+
+        The setter expects canonical storage values, including DangerousOccurrences
+        for repeated collections containing dangerous items.
         """
         if self._result is not _OptionState.MISSING:
             if isinstance(self._result, DangerousValue):
