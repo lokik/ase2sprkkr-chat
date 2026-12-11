@@ -1,6 +1,5 @@
 from ...sprkkr.bsf import BSFKK
-from .bsfek import task_definition as _bsf_task_definition
+from ._bsf import bsf_task
 
 
-def task_definition():
-    return _bsf_task_definition(BSFKK)
+task = bsf_task(BSFKK)

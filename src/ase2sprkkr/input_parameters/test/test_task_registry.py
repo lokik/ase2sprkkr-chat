@@ -148,9 +148,16 @@ def _schema_source(name, *, task=False):
 def _task_source(schema, name):
     return (
         "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
-        "def task_definition():\n"
-        f"    return TaskDefinition({schema!r}, name={name!r})\n"
+        f"task = TaskDefinition({schema!r}, name={name!r})\n"
     )
+
+
+@pytest.mark.parametrize("name", ["BSFEK", "BSFKK", "JXC", "DMI"])
+def test_shared_task_metadata_is_module_declaration(name):
+    from importlib import import_module
+
+    module = import_module("..tasks." + name.lower(), __package__)
+    assert InputParameters.task_registry[name] is module.task
 
 
 def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
@@ -256,7 +263,7 @@ def test_task_enumeration_ignores_invalid_entries_but_rejects_collisions(tmp_pat
     tasks = _package(tmp_path, monkeypatch, f"_enumerated_extra_tasks_{collision}", {
         **({"good": _task_source("GOOD", "GOOD")} if collision else {
             "extra": _task_source("SHARED", "EXTRA"),
-            "invalid": "task_definition = object()\n",
+            "invalid": "task = object()\n",
         }),
     })
     registry = TaskRegistry(InputParametersRegistry(definitions), tasks)
