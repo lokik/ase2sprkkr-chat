@@ -28,7 +28,7 @@ task = TaskDefinition("PLOTPRS", supports={"3d", "2d"}, experimental=True, execu
 
 def definition():
     # INIT_MOD_ENERGY requires NEMAX>0 even though no energy loop is run.
-    energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
+    energy = ENERGY(contour_initialization="skip", allow_single_point=True, emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
                     grid=1, ne=1)
     return InputParametersDefinition(
         "plotprs",

@@ -35,7 +35,7 @@ task = TaskDefinition(
 def definition():
     return InputParametersDefinition(
         "scf",
-        [CONTROL("SCF", add=[WRTAU()]), TASK("SCF"), TAU(directory=True), ENERGY(), SCF(), SITES(), STRCONST(), CPA(), MODE()],
+        [CONTROL("SCF", add=[WRTAU()]), TASK("SCF"), TAU(directory=True), ENERGY(allow_grid11=True), SCF(), SITES(), STRCONST(), CPA(), MODE()],
         info="Calculate a self-consistent potential",
         validators=_validate_scf,
     )
@@ -48,7 +48,4 @@ def _validate_scf(p):
             yield DataValidityError(f"SCF.{name} must be finite" + (" and positive." if name != "EFGUESS" else "."))
     if p.SCF.FULLPOT() and p.SCF.ALG() == "TCHEBY":
         yield DataValidityError("Native TCHEBY is not available with FULLPOT.")
-    grid, ne = p.ENERGY.GRID().tolist(), p.ENERGY.NE().tolist()
-    if grid[0] in ("2", "3") and ne[0] < 2:
-        yield DataValidityError("GRID=2/3 requires NE>=2 to avoid native one-point integration defects.")
 

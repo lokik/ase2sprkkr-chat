@@ -16,7 +16,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(grid=5, ne=30, ime=0.01)
+    energy = ENERGY(single_contour=True, grid=5, ne=30, ime=0.01)
     tau = TAU(directory=True, bzint="POINTS")
     members = [
         V("SPLITSS", False, info="Excluded from this single-contour workflow."),
@@ -47,7 +47,7 @@ def definition():
 def _validate_posani(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
         yield DataValidityError("POSANI requires FREL.")
-    if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS() or p.TASK.SPLITSS():
+    if p.ENERGY.GRID()[0] != "5" or p.TASK.SPLITSS():
         yield DataValidityError("This POSANI workflow requires one GRID=5 contour without SPLITSS.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This periodic POSANI workflow requires BZINT=POINTS.")

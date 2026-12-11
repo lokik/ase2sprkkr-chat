@@ -16,7 +16,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(grid=[5, 5], ne=[30, 50], ime=0.01)
+    energy = ENERGY(contour_initialization="optional", grid=[5, 5], ne=[30, 50], ime=0.01)
     energy["SPLITSS"].default_value = True
     energy["SPLITSS"].is_always_added = True
     tau = TAU(directory=True, bzint="POINTS")
@@ -48,7 +48,7 @@ def definition():
 def _validate_compton(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
         yield DataValidityError("COMPTON requires FREL.")
-    if p.ENERGY.GRID().tolist() != ["5", "5"] or len(p.ENERGY.NE()) != 2 or not p.ENERGY.SPLITSS() or not p.TASK.SPLITSS():
+    if p.ENERGY.GRID().tolist() not in (["5"], ["5", "5"]) or not p.ENERGY.SPLITSS() or not p.TASK.SPLITSS():
         yield DataValidityError("This COMPTON workflow requires two GRID=5 contours and SPLITSS in ENERGY and TASK.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This periodic COMPTON workflow requires BZINT=POINTS.")

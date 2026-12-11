@@ -4,9 +4,10 @@
 from functools import partial
 import os
 
+from ...common.configuration_definitions import switch
 from ...common.dangerous_values import DangerousValue
 from ...common.grammar_types import SetOf, DefKeyword, flag, energy, Integer, Keyword
-from ...common.warnings import DataValidityError, only_complete
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 from ._energy import energy_bound
@@ -34,15 +35,97 @@ def _validate_energy_reference(section):
         )
 
 
-def _validate_single_site_contour(section, why):
-    if why not in ('setup', 'save') or not section._parent.uses_separate_single_site_contour():
+def _combined_energy_grid(section):
+    grids = section.GRID(unpack=False)
+    return (grids is not None and not isinstance(grids, DangerousValue)
+            and len(grids) > 0 and grids[0] == "11")
+
+
+def _split_grid_issue(parameters, initialization):
+    """Diagnose the native split-grid restriction according to contour initialization."""
+    message = "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second."
+    if callable(initialization):
+        initialization = initialization(parameters)
+    if initialization != "always":
+        control = parameters["CONTROL"] if "CONTROL" in parameters else ()
+        rd_tau = ("RDTAU" in control and control["RDTAU"]()
+                  or "TAU" in parameters and parameters.TAU.KKRMODE() == "IMPURITY")
+        if rd_tau or initialization == "optional":
+            return DataValidityWarning(message + " SPR-KKR stops if it initializes the split energy contours.")
+        if initialization == "skip" and not ("RUNELOOP" in control and control["RUNELOOP"]()):
+            return
+    return DataValidityError(message, path=("ENERGY", "GRID"))
+
+
+def _validate_energy_mesh(section, why, *, allow_single_point=False,
+                          single_contour=False, contour_initialization="normal"):
+    """Validate the structure and minimum sizes of native energy contours."""
+    if why == "set":
         return
-    for name in ("GRID", "NE"):
-        values = section[name](unpack=False)
-        if not isinstance(values, DangerousValue) and (values is None or len(values) < 2):
+    grids = section.GRID(unpack=False)
+    valid_grids = grids is not None and not isinstance(grids, DangerousValue) and len(grids)
+    split = section._parent.splitss_requested()
+    if valid_grids and "11" in grids:
+        if split or len(grids) != 1:
             yield DataValidityError(
-                f"ENERGY.{name} requires a second value for the separate single-site contour.",
-                path=("ENERGY", name, 1),
+                "GRID=11 requires a single energy contour without SPLITSS.",
+                path=("ENERGY", "GRID"),
+            )
+            return
+        # E53 is absolute, even when the bounds are relative. Compare only
+        # known absolute bounds, not the evolving Fermi energy.
+        e53 = section["E53"](unpack=False) if "E53" in section else None
+        if e53 is not None and not isinstance(e53, DangerousValue):
+            for name, valid in (("EMIN", lambda e: e < e53), ("EMAX", lambda e: e > e53)):
+                if name in section and (name + "EV" not in section or section[name + "EV"]() is None):
+                    bound = section[name](unpack=False)
+                    if bound is not None and not isinstance(bound, DangerousValue) and not valid(bound):
+                        yield DataValidityError(
+                            "GRID=11 requires EMIN < E53 < EMAX for known absolute bounds.",
+                            path=("ENERGY", "E53"),
+                        )
+        return
+
+    counts = section.NE(unpack=False)
+    if single_contour and split:
+        yield DataValidityError(
+            "This task requires a single energy contour without SPLITSS.",
+            path=("ENERGY", "GRID"),
+        )
+        split = False
+    elif split:
+        if valid_grids and grids[0] != "5" and grids[-1] != "3":
+            issue = _split_grid_issue(section._parent, contour_initialization)
+            if issue is not None:
+                yield issue
+    elif single_contour or why in ("setup", "save"):
+        for name, values in (("GRID", grids), ("NE", counts)):
+            if values is not None and not isinstance(values, DangerousValue) and len(values) != 1:
+                yield DataValidityError(
+                    "This task requires a single energy contour without SPLITSS." if single_contour else
+                    f"ENERGY.{name} requires exactly one value without SPLITSS.",
+                    path=("ENERGY", name),
+                )
+                if single_contour:
+                    break
+
+    if not valid_grids or counts is None or isinstance(counts, DangerousValue) or not len(counts):
+        return
+    # GRID=3 has zero integration weights for NE=1, but is valid for point tasks.
+    minimum = {"2": 4, "3": 1 if allow_single_point else 2, "4": 4,
+               "6": 3, "9": 3, "10": 12}
+    # Native SPLITSS repeats the last supplied value in either array.
+    n = max(len(grids), len(counts)) if split else 1
+    for i in range(n):
+        grid_index = min(i, len(grids) - 1)
+        grid = str(grids[grid_index])
+        index = min(i, len(counts) - 1)
+        required = minimum.get(grid, 1)
+        if counts[index] < required:
+            yield DataValidityError(
+                f"GRID={grid} requires NE>={required} "
+                f"(ENERGY.GRID[{grid_index}], ENERGY.NE[{index}]).",
+                path=("ENERGY", "NE", index),
             )
 
 
@@ -248,11 +331,6 @@ def CONTROL(ADSI, add=()):
                 False,
                 info="Calculate the relativistic decomposition of the hyperfine field into Fermi-contact, spin-dipolar, and orbital contributions. Sets SPLITSS automatically."
             ),
-            V(
-                "SPLITSS",
-                False,
-                info="Evaluate single-site contributions on a separate energy contour. GRID and NE must each contain two values.", description="Forced to true, if TASK=COMPTON or FSOHFF"
-            ),
             *add,
         ],
     )
@@ -403,7 +481,8 @@ def RDTAU():
 def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
            emin_info="The real part of the lowest E-value", emax_info=None,
            eminev_info=None, emaxev_info=None,
-           grid=5, ne=32, ime=0.0, ne_min=1, add=()):
+           grid=5, ne=32, ime=0.0, ne_min=1, allow_single_point=False,
+           allow_grid11=False, single_contour=False, contour_initialization="normal", add=()):
     """Define energy meshes and paired bounds.
 
     emin/emax are absolute defaults in Ry, eminev/emaxev relative defaults
@@ -415,7 +494,16 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     Defaults may be callable. Explicit absolute bounds suppress relative
     defaults; explicit relative bounds take precedence. The *_info arguments
     override the corresponding descriptions. grid/ne accept one value or a pair.
-    ne_min is the minimum explicit mesh size (normally one). Native SPLITSS
+    ne_min is an independent task-specific minimum mesh size (normally one).
+    Grid-dependent minima are checked separately; allow_single_point permits
+    one point on GRID=3 for tasks that do not need its integration weights.
+    allow_grid11 enables the combined contour with required NE3, NE5 and E53
+    in place of NE. GRID and active NE must each contain one value without
+    SPLITSS; with SPLITSS each accepts one value (used twice) or two.
+    single_contour disallows SPLITSS. contour_initialization describes the
+    native energy-loop initialization: normal (unless TAU is reused), always,
+    optional (native TAU reuse), or skip (normally no loop). It may be a
+    callback taking the input parameters. Native SPLITSS
     interprets a zero second count as 200; specify 200 directly here.
     """
     if emin is ...:
@@ -425,7 +513,7 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     if (emin is False and eminev is not None) or (emax is False and emaxev is not None):
         raise ValueError("An omitted energy bound cannot have a relative default.")
 
-    egrid = Keyword({
+    grids = {
        0:'only real energies -- Gauss integration mesh',
        1:'only real energies -- equidistant path',
        2:'rectangular complex path',
@@ -437,8 +525,23 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
        8:'arc in the complex plane (logarithim)',
        9:"arc in the complex plane (Akai's scheme)",
       10:'ellipse in the complex plain',
-      11:'semi circle (5) plus straight line (3)',
-      }, aliases={'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7})
+    }
+    if allow_grid11:
+        grids[11] = "semicircle (5) plus straight line (3)"
+    egrid = Keyword(grids, aliases={'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7})
+    count = V("NE", SetOf(Integer(min=ne_min), min_length=1, max_length=2), ne,
+              is_required=True, info="Number of points in energy-mesh")
+    counts = switch(_combined_energy_grid, values={
+        False: count,
+        True: [
+            V("NE3", Integer(min=2), is_required=True,
+              info="Number of points on the straight part of GRID=11."),
+            V("NE5", Integer(min=1), is_required=True,
+              info="Number of Gauss-Legendre points on the semicircle of GRID=11."),
+            V("E53", float, is_required=True,
+              info="Absolute real energy (Ry) joining the semicircle and the straight path. Keep it between EMIN and EMAX (the evolving Fermi energy in SCF)."),
+        ],
+    }) if allow_grid11 else (count,)
     vals = [
         V(
             "GRID",
@@ -447,9 +550,9 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
             is_required=True,
             info="Type of the grid for the energy-mesh",
         ),
-        V("NE", SetOf(Integer(min=ne_min), min_length=1, max_length=2), ne, is_required=True, info="Number of points in energy-mesh"),
+        *counts,
         V("ImE", energy, ime),
-        V("SPLITSS", False, info="Evaluate single-site contributions on a separate energy contour. GRID and NE must each contain two values.", description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF")
+        V("SPLITSS", False, info="Evaluate single-site contributions on a separate energy contour. GRID and NE each accept one value (used twice) or two values.", description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF")
     ]
 
     if emin is not False:
@@ -481,7 +584,10 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
                          if emax is None and emaxev is None else "The real part of the highest E-value")
         vals += energy_bound("EMAX", emax, emaxev, emax_info, emaxev_info)
     vals += add
-    return Section("ENERGY", vals, validators=(_validate_energy_reference, _validate_single_site_contour))
+    return Section("ENERGY", vals, validators=(_validate_energy_reference,
+                          partial(_validate_energy_mesh, allow_single_point=allow_single_point,
+                                  single_contour=single_contour,
+                                  contour_initialization=contour_initialization)))
 
 
 class XCValueDefinition(V):

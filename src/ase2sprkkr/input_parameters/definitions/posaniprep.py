@@ -13,7 +13,7 @@ def _validate_posaniprep(p):
         yield DataValidityError("POSANIPREP requires FREL.")
     if p.SCF.FULLPOT():
         yield DataValidityError("This POSANIPREP definition audits the ASA workflow only.")
-    if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "0" or p.ENERGY.NE()[0] != 1:
         yield DataValidityError("POSANIPREP requires one energy: GRID=0, NE=1, no SPLITSS.")
     if p.ENERGY.EMIN() is None or not np.isfinite(p.ENERGY.EMIN()) or p.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the chosen positron state, without EMINEV.")
@@ -30,7 +30,7 @@ def definition():
     tau = TAU(bzint="POINTS")
     return InputParametersDefinition(
         "posaniprep",
-        [CONTROL("POSANIPREP"), tau, MODE(), STRCONST(), CPA(), ENERGY(grid=0, ne=1), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+        [CONTROL("POSANIPREP"), tau, MODE(), STRCONST(), CPA(), ENERGY(single_contour=True, grid=0, ne=1), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANIPREP", add=[
                            V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
                              info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),

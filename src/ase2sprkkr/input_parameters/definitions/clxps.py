@@ -26,7 +26,7 @@ task = TaskDefinition(
 
 def definition():
     # Allocate enough space even for 4f (14 states); native CLXPS default is 18.
-    energy = ENERGY(emax=None, emax_info="Initialization bound; actual final energies come from core levels plus EPHOT",
+    energy = ENERGY(contour_initialization="optional", emax=None, emax_info="Initialization bound; actual final energies come from core levels plus EPHOT",
                     grid=3, ne=18, ime=0.01)
     values = [
         V("ME", Keyword("ADA"), "ADA", is_always_added=False, info="Only ADA reaches the implemented matrix-element branch."),

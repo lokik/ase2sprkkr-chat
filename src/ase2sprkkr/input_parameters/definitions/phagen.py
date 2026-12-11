@@ -23,7 +23,7 @@ task = TaskDefinition(
 def definition():
     return InputParametersDefinition(
         "phagen",
-        [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(), SCF(phagen=True), MODE()],
+        [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(allow_grid11=True, single_contour=True), SCF(phagen=True), MODE()],
         info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",
         description="Requires an existing non-spin-polarized ASA VWN potential with NT=1, no CPA/NLCPA "
                     "and no thermal fluctuations. Native export runs one Hartree SCF step with NITER=1 "
@@ -42,6 +42,4 @@ def _validate_phagen(parameters):
         return DataValidityError("PHAGEN requires a VWN starting potential.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
         return DataValidityError("PHAGEN does not support DMFT or LDA+U.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        return DataValidityError("PHAGEN Hartree SCF step requires a single energy path.")
     return None
