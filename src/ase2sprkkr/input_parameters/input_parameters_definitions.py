@@ -1,12 +1,12 @@
 """Definitions of SPR-KKR input-parameter file formats."""
 
 import os
-import pkgutil
 import re
 from io import StringIO
 
 import pyparsing as pp
 from ..common.warnings import DataValidityError
+from ..common.module_registry import iter_registry_modules
 from ..common.native_preset_io import reading_preset
 from ..common.container_definitions import dict_from_parsed
 from ..sprkkr.configuration import (
@@ -90,8 +90,7 @@ def _builtin_ipd_names():
     package = InputParameters.input_parameters_registry.package
     return tuple(sorted(
         entry.name.upper()
-        for entry in pkgutil.iter_modules(tuple(package.__path__)[:1])
-        if not entry.name.startswith("_") and entry.name != "sections"
+        for entry in iter_registry_modules(tuple(package.__path__)[:1])
     ))
 
 
@@ -112,10 +111,9 @@ def _user_task_selectors():
     builtin_names = set(_builtin_ipd_names())
     available = set(registry.names(include_aliases=False))
     selectors = {}
-    for entry in pkgutil.iter_modules(package_paths[1:]):
+    for entry in iter_registry_modules(package_paths[1:]):
         name = entry.name.upper()
-        if (entry.name.startswith("_") or entry.name == "sections"
-                or name in builtin_names or name not in available):
+        if name in builtin_names or name not in available:
             continue
         try:
             metadata = registry.definition_metadata(name)

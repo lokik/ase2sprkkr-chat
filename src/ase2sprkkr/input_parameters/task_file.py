@@ -7,7 +7,7 @@ import string
 from dataclasses import dataclass, replace
 from typing import Callable, Optional, Union
 
-from .definitions._filenames import dataset_adsi
+from .definitions.shared.filenames import dataset_adsi
 
 _FileTemplate = Union[str, os.PathLike, Callable]
 

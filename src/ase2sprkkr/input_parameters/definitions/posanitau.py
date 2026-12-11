@@ -4,7 +4,7 @@ from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
-from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
+from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 @only_complete

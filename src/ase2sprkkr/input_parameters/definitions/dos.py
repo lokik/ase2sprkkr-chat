@@ -3,9 +3,9 @@
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._energy import validate_dos_energy
-from ._file_manifests import TAU_CACHE, TAU_OUTPUT
-from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
+from .sections.energy import validate_dos_energy
+from .shared.file_manifests import TAU_CACHE, TAU_OUTPUT
+from .sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 
 
 task = TaskDefinition(

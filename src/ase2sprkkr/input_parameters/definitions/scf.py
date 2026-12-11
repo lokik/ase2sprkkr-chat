@@ -6,8 +6,8 @@ from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._file_manifests import TAU_OUTPUT
-from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
+from .shared.file_manifests import TAU_OUTPUT
+from .sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 
 
 def _new_potential(parameters):

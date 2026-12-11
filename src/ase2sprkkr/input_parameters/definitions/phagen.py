@@ -6,7 +6,7 @@ from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
+from .sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 
 
 task = TaskDefinition(

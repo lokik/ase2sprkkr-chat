@@ -11,8 +11,8 @@ from ...sprkkr.bsf import BSFEK, BSFKK
 from ..expressions import RequestedTask
 from ..input_parameters import InputSection
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ._bsf_kpaths import kpaths, kpaths_full, kpaths_for_atoms, kpaths_cli_help
-from ._sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .shared.bsf_kpaths import kpaths, kpaths_full, kpaths_for_atoms, kpaths_cli_help
+from .sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 # Native BSF selects E-K mode when the energy mesh has more than one point.

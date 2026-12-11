@@ -5,7 +5,7 @@ from functools import partial
 import pytest
 
 from ...potentials.definitions.potential import potential_definition
-from ..definitions._sections import ENERGY, TAU
+from ..definitions.sections import ENERGY, TAU
 from ..input_parameters import InputParameters
 
 

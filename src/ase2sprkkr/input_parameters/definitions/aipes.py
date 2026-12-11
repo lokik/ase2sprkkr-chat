@@ -1,7 +1,7 @@
 """Native AIPES local/incoherent angle-integrated PES workflow."""
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import spec_sections, SPEC_ENERGY, spec_task
+from .shared.spec import spec_sections, SPEC_ENERGY, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
 
 

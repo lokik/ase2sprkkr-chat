@@ -1,7 +1,7 @@
 """Shared task metadata for both BSF modes."""
 
-from ..task_definition import TaskDefinition, TaskFile
-from ..definitions._file_manifests import TAU_DIR
+from ...task_definition import TaskDefinition, TaskFile
+from ...definitions.shared.file_manifests import TAU_DIR
 
 
 def bsf_task(name):

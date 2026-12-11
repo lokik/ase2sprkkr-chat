@@ -2,9 +2,9 @@
 from ...common.grammar_types import Integer, Keyword
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import TAU_DIR, XRAY_RATE
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
-from ._xray import validate_xray
+from .shared.file_manifests import TAU_DIR, XRAY_RATE
+from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
+from .shared.xray import validate_xray
 
 
 task = TaskDefinition(

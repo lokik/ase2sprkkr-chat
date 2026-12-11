@@ -4,7 +4,7 @@ from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from ._spec import SPEC_ENERGY, spec_sections, spec_task
+from .shared.spec import SPEC_ENERGY, spec_sections, spec_task
 
 
 task = spec_task(
