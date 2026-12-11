@@ -314,3 +314,20 @@ def test_cli_and_input_autodetection_with_broken_user_schema(tmp_path):
             f"{command!r} failed: {completed.stderr}\n{completed.stdout}"
         )
         assert ("Skipping invalid registry entry" in completed.stderr) == should_warn
+
+
+def test_change_task_preserves_requested_schema(monkeypatch):
+    from ..input_parameters import TaskSchemaError
+
+    registry = InputParameters.input_parameters_registry
+    original = registry.definition_for_task
+    target = InputParameters.definition("SCF").copy(task_name="DOS")
+    parameters = InputParameters.create("DOS")
+    parameters.CONTROL.DATASET = "Fe"
+    monkeypatch.setattr(registry, "definition_for_task",
+                        lambda task: target if task.name == "SCF" else original(task))
+    parameters.change_task("SCF", retain_values=True)
+    assert parameters._definition is target
+    assert parameters.CONTROL.DATASET() == "Fe"
+    with pytest.raises(TaskSchemaError):
+        parameters.task_definition_required()
