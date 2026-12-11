@@ -2,7 +2,7 @@
 
 import numpy as np
 from ...common.grammar_types import real, Keyword, Integer
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._file_manifests import TAU_DIR, resolve_file
 from ._sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST
 from ._sections import _map_filename
@@ -83,46 +83,41 @@ def definition():
     return schema
 
 
-def _validate_gilbert(p, why):
-    if why == "set":
-        return None
-    issues = []
-    def error(message):
-        issues.append(DataValidityError(message))
+@only_complete
+def _validate_gilbert(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL") or p.CONTROL.NONMAG():
-        error("This GILBERT definition requires magnetic FREL.")
+        yield DataValidityError("This GILBERT definition requires magnetic FREL.")
     if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
-        error("GIL calculates at EF; use GRID=0, NE=1 without SPLITSS for initialization.")
+        yield DataValidityError("GIL calculates at EF; use GRID=0, NE=1 without SPLITSS for initialization.")
     if p.TAU.BZINT() != "POINTS":
-        error("This standard periodic GILBERT workflow requires BZINT=POINTS.")
+        yield DataValidityError("This standard periodic GILBERT workflow requires BZINT=POINTS.")
     task = p.TASK
     mode = task.SETFLUCT()
     for name in ("TMPMIN", "TMPMAX", "DMAGDT", "TDEBYE"):
         value = task[name]()
         if value is not None and (not np.isfinite(value) or value < 0):
-            error(f"{name} must be finite and nonnegative in this workflow.")
+            yield DataValidityError(f"{name} must be finite and nonnegative in this workflow.")
     if mode == "M_T":
         if not task.FLUCTFIL():
-            error("SETFLUCT=M_T requires FLUCTFIL.")
+            yield DataValidityError("SETFLUCT=M_T requires FLUCTFIL.")
         if any(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
-            error("M_T reads its temperature mesh from FLUCTFIL; omit TMPMIN/TMPMAX/NTMP.")
+            yield DataValidityError("M_T reads its temperature mesh from FLUCTFIL; omit TMPMIN/TMPMAX/NTMP.")
     elif mode == "MLIN":
         if task.TMPMIN() is None:
-            error("SETFLUCT=MLIN requires an explicit TMPMIN.")
+            yield DataValidityError("SETFLUCT=MLIN requires an explicit TMPMIN.")
         if task.NFPHI() is not None and task.NFPHI() > 1 and task.DMAGDT() is None:
-            error("MLIN with NFPHI>1 requires DMAGDT.")
+            yield DataValidityError("MLIN with NFPHI>1 requires DMAGDT.")
         if task.NTMP() is not None and task.TMPMAX() is None:
-            error("MLIN NTMP without TMPMAX would be ignored.")
+            yield DataValidityError("MLIN NTMP without TMPMAX would be ignored.")
     elif any(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
         if not all(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
-            error("Lattice-only temperatures require TMPMIN, TMPMAX and NTMP together.")
+            yield DataValidityError("Lattice-only temperatures require TMPMIN, TMPMAX and NTMP together.")
     if task.TMPMIN() is not None and task.TMPMAX() is not None and task.TMPMIN() > task.TMPMAX():
-        error("TMPMAX must not be below TMPMIN.")
+        yield DataValidityError("TMPMAX must not be below TMPMIN.")
     if mode != "M_T" and task.FLUCTFIL() is not None:
-        error("FLUCTFIL is only used by M_T in this definition.")
+        yield DataValidityError("FLUCTFIL is only used by M_T in this definition.")
     if mode != "MLIN" and task.DMAGDT() is not None:
-        error("DMAGDT is only used by MLIN.")
-    return issues or None
+        yield DataValidityError("DMAGDT is only used by MLIN.")
 
 
 """ The Gilbert damping input parameters definition"""

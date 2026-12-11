@@ -1,34 +1,31 @@
 """FSCAT input for the fixed backscattering geometries in SPR-KKR 9.7."""
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_fscat(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_fscat(parameters):
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("FSCAT does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("FSCAT does not support DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityWarning(
-            "FSCAT constructs relativistic kappa/spin channels; other MODE settings are unverified."))
+        yield DataValidityWarning(
+            "FSCAT constructs relativistic kappa/spin channels; other MODE settings are unverified.")
     energy = parameters.ENERGY
     if energy.ImE() != 0:
-        issues.append(DataValidityWarning("FSCAT resets ENERGY.ImE to zero."))
+        yield DataValidityWarning("FSCAT resets ENERGY.ImE to zero.")
     if energy.SPLITSS():
-        issues.append(DataValidityWarning("FSCAT disables ENERGY.SPLITSS."))
+        yield DataValidityWarning("FSCAT disables ENERGY.SPLITSS.")
     if len(energy.NE()) > 1 or len(energy.GRID()) > 1:
-        issues.append(DataValidityWarning("FSCAT uses only the first ENERGY path."))
+        yield DataValidityWarning("FSCAT uses only the first ENERGY path.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if max(nl) < 2:
-            issues.append(DataValidityError(
-                "FSCAT needs NL>=2: CALC_CHPLM writes l=1 entries even for an l_max=0 allocation."))
+            yield DataValidityError(
+                "FSCAT needs NL>=2: CALC_CHPLM writes l=1 entries even for an l_max=0 allocation.")
         if len(set(nl)) > 1:
-            issues.append(DataValidityWarning("FSCAT overwrites local cutoffs with the global maximum NL."))
-    return issues or None
+            yield DataValidityWarning("FSCAT overwrites local cutoffs with the global maximum NL.")
 
 
 task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET_ADSI}_GEO?_*.agr",))

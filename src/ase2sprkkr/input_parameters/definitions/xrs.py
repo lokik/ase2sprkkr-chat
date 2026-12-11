@@ -1,38 +1,35 @@
 """X-ray resonant scattering input, based on the common SPR-KKR 9.7 XRAYSPEC reader."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ._file_manifests import TAU_DIR, XRAY_RATE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, TASK, TAU
 
 
-def _validate(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate(parameters):
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("XRS requires fully relativistic IREL=3."))
+        yield DataValidityError("XRS requires fully relativistic IREL=3.")
     shell = parameters.TASK.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
-        issues.append(DataValidityError("CL requires l < n."))
+        yield DataValidityError("CL requires l < n.")
     if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        issues.append(DataValidityError("XRS XRAYSPEC expects one TAU energy path."))
+        yield DataValidityError("XRS XRAYSPEC expects one TAU energy path.")
     upper = parameters.ENERGY.EMAX()
     if not np.isfinite(parameters.TASK.EMAX3()) or (upper is not None and parameters.TASK.EMAX3() <= upper):
-        issues.append(DataValidityError("EMAX3 must be finite and above ENERGY.EMAX."))
+        yield DataValidityError("EMAX3 must be finite and above ENERGY.EMAX.")
     for name in ("TAUCORE", "FRAMETET", "FRAMEPHI", "FRAMEGAM"):
         value = parameters.TASK[name]()
         if value is not None and not np.isfinite(value).all():
-            issues.append(DataValidityError("XRS widths and frame angles must be finite."))
+            yield DataValidityError("XRS widths and frame angles must be finite.")
     if parameters.TASK.TAUCORE() is not None and np.any(parameters.TASK.TAUCORE() < 0):
-        issues.append(DataValidityError("TAUCORE must be nonnegative; zero delegates to the native width table."))
+        yield DataValidityError("TAUCORE must be nonnegative; zero delegates to the native width table.")
     if parameters.TASK.NONDIPE2() and parameters.TASK.NONDIPM1():
-        issues.append(DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1."))
+        yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
     if parameters.TASK.ME() == "NAB" and parameters.TASK.DIPOL() == 0:
-        issues.append(DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC."))
-    return issues or None
+        yield DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC.")
 
 
 task = TaskDefinition(

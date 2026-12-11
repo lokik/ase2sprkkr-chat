@@ -1,7 +1,7 @@
 """Matrix-element diagnostics implemented by ME_TEST_11 in SPR-KKR 9.7."""
 
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import resolve_file
@@ -59,39 +59,36 @@ def _print_default(option):
     return option._container._get_root_container().CONTROL.PRINT()
 
 
-def _validate_mecheck(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_mecheck(parameters):
     task = parameters.TASK
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("MECHECK requires fully relativistic IREL=3."))
+        yield DataValidityError("MECHECK requires fully relativistic IREL=3.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("MECHECK does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("MECHECK does not support DMFT or LDA+U (GEN).")
     if task.NMEFORM.is_set():
-        issues.append(DataValidityWarning(
-            "SPR-KKR 9.7 overwrites TASK.NMEFORM with 2: only NAB and ADA are compared."))
+        yield DataValidityWarning(
+            "SPR-KKR 9.7 overwrites TASK.NMEFORM with 2: only NAB and ADA are compared.")
     if task.INITIALSTATE() == "CORE":
         shell = task.CL()
         angular_momentum = "SPDF".index(shell[1])
         if angular_momentum >= int(shell[0]):
-            issues.append(DataValidityError("TASK.CL must describe a shell with l < n."))
+            yield DataValidityError("TASK.CL must describe a shell with l < n.")
         nl = parameters.SITES.NL()
         if nl is not None and len(set(nl)) == 1 and angular_momentum >= int(nl[0]):
-            issues.append(DataValidityError("The selected core orbital requires SITES.NL > l."))
+            yield DataValidityError("The selected core orbital requires SITES.NL > l.")
         for name in ("ERYDI", "ERYDF"):
             if task[name].is_set():
-                issues.append(DataValidityWarning(
-                    f"TASK.{name} is ignored for INITIALSTATE=CORE; use CL and ENERGY."))
+                yield DataValidityWarning(
+                    f"TASK.{name} is ignored for INITIALSTATE=CORE; use CL and ENERGY.")
     else:
         if task.CL.is_set():
-            issues.append(DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND."))
+            yield DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND.")
         for name in ("ERYDI", "ERYDF"):
             if abs(complex(*task[name]())) < 1e-6:
-                issues.append(DataValidityWarning(
-                    f"SPR-KKR replaces TASK.{name} with its BAND default when its magnitude is <1e-6."))
+                yield DataValidityWarning(
+                    f"SPR-KKR replaces TASK.{name} with its BAND default when its magnitude is <1e-6.")
         if any(parameters.ENERGY[name].is_set() for name in
                ("GRID", "NE", "ImE", "EMIN", "EMAX", "EMINEV", "EMAXEV")):
-            issues.append(DataValidityWarning(
-                "MECHECK BAND uses TASK.ERYDI and TASK.ERYDF; ENERGY does not select these energies."))
-    return issues or None
+            yield DataValidityWarning(
+                "MECHECK BAND uses TASK.ERYDI and TASK.ERYDF; ENERGY does not select these energies.")

@@ -8,7 +8,7 @@ from ._filenames import dataset_adsi
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
 from functools import partial
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ...common.dangerous_values import DangerousValue
 from ._energy import energy_bound
 from ._identifiers import _DatasetString, _AdsiString, _FilenameString
@@ -19,10 +19,9 @@ def relative_energy_supported(section):
     return all(name in section for name in ('EMIN', 'EMAX', 'EMINEV', 'EMAXEV'))
 
 
-def _validate_energy_reference(section, why):
+@only_complete
+def _validate_energy_reference(section):
     """Reject energy references silently ignored by INIT_MOD_ENERGY."""
-    if why == 'set':
-        return
     task = section._container.TASK
     if 'INPVER' in task and (task.INPVER() == 0 or task.TASK() == 'SPLEED'):
         return

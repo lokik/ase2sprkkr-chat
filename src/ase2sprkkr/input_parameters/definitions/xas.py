@@ -1,33 +1,30 @@
 """X-ray absorption input, audited against SPR-KKR 9.7 XRAYSPEC."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ._file_manifests import TAU_DIR, XRAY_RATE
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 
 
-def _validate_xas(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_xas(parameters):
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("XAS requires fully relativistic IREL=3."))
+        yield DataValidityError("XAS requires fully relativistic IREL=3.")
     shell = parameters.TASK.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
-        issues.append(DataValidityError("CL requires l < n."))
+        yield DataValidityError("CL requires l < n.")
     if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        issues.append(DataValidityError("XAS XRAYSPEC expects one TAU energy path."))
+        yield DataValidityError("XAS XRAYSPEC expects one TAU energy path.")
     for name in ("FRAMETET", "FRAMEPHI", "FRAMEGAM"):
         value = parameters.TASK[name]()
         if value is not None and not np.isfinite(value):
-            issues.append(DataValidityError("XAS frame angles must be finite."))
+            yield DataValidityError("XAS frame angles must be finite.")
     if parameters.TASK.NONDIPE2() and parameters.TASK.NONDIPM1():
-        issues.append(DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1."))
+        yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
     if parameters.TASK.ME() == "NAB" and parameters.TASK.DIPOL() == 0:
-        issues.append(DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC."))
-    return issues or None
+        yield DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC.")
 
 
 task = TaskDefinition(

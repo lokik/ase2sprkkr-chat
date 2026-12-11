@@ -1,7 +1,7 @@
 """PHAGEN input-parameter definition."""
 
 from ._file_manifests import resolve_file
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
@@ -44,9 +44,8 @@ def definition():
     return schema
 
 
-def _validate_phagen(parameters, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_phagen(parameters):
     if parameters.SCF.FULLPOT():
         return DataValidityError("PHAGEN supports ASA only.")
     if parameters.SCF.VXC() != "VWN":

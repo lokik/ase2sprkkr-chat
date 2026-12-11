@@ -1,29 +1,26 @@
 """Prepare the s-like positron state used by POSANI."""
 import numpy as np
 from ...common.grammar_types import Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 
 
-def _validate_posaniprep(p, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_posaniprep(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        issues.append(DataValidityError("POSANIPREP requires FREL."))
+        yield DataValidityError("POSANIPREP requires FREL.")
     if p.SCF.FULLPOT():
-        issues.append(DataValidityError("This POSANIPREP definition audits the ASA workflow only."))
+        yield DataValidityError("This POSANIPREP definition audits the ASA workflow only.")
     if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
-        issues.append(DataValidityError("POSANIPREP requires one energy: GRID=0, NE=1, no SPLITSS."))
+        yield DataValidityError("POSANIPREP requires one energy: GRID=0, NE=1, no SPLITSS.")
     if p.ENERGY.EMIN() is None or not np.isfinite(p.ENERGY.EMIN()) or p.ENERGY.EMINEV() is not None:
-        issues.append(DataValidityError("Set a finite absolute EMIN for the chosen positron state, without EMINEV."))
+        yield DataValidityError("Set a finite absolute EMIN for the chosen positron state, without EMINEV.")
     if p.TAU.BZINT() != "POINTS":
-        issues.append(DataValidityError("This periodic POSANIPREP definition requires BZINT=POINTS."))
-    issues.append(DataValidityWarning("Choose EMIN for the bottom of the positron band; the default -0.2 Ry does not determine it. "
-                                     "Native preparation also requires 3D, KMROT=0 and NQ=NT for its TAUQQ export."))
-    return issues
+        yield DataValidityError("This periodic POSANIPREP definition requires BZINT=POINTS.")
+    yield DataValidityWarning("Choose EMIN for the bottom of the positron band; the default -0.2 Ry does not determine it. "
+                                     "Native preparation also requires 3D, KMROT=0 and NQ=NT for its TAUQQ export.")
 
 
 task = TaskDefinition("POSANIPREP", supports={"3d"}, experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET_ADSI}_pos_dat.pan",))

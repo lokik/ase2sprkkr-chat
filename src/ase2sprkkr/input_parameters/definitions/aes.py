@@ -1,6 +1,6 @@
 """Fully relativistic AES, audited against SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import TAU_DIR, xray_shell_label
@@ -45,19 +45,16 @@ def definition():
     return schema
 
 
-def _validate_aes(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_aes(parameters):
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("AES requires fully relativistic IREL=3."))
+        yield DataValidityError("AES requires fully relativistic IREL=3.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("AES does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("AES does not support DMFT or LDA+U (GEN).")
     shell = parameters.TASK.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
-        issues.append(DataValidityError("TASK.CL requires l < n."))
+        yield DataValidityError("TASK.CL requires l < n.")
     if shell[1] == "F":
-        issues.append(DataValidityError("AES f shells need 14 core states, but STRME has only 12 entries."))
+        yield DataValidityError("AES f shells need 14 core states, but STRME has only 12 entries.")
     if max(parameters.ENERGY.NE()) < 3:
-        issues.append(DataValidityError("AES needs capacity for at least three TAU energies for interpolation."))
-    return issues or None
+        yield DataValidityError("AES needs capacity for at least three TAU energies for interpolation.")

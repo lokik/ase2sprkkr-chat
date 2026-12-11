@@ -1,26 +1,23 @@
 """NRAES postprocessing of existing DOS (SPR-KKR 9.7 NRAES)."""
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import nr_spectroscopy_files
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_nraes(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_nraes(parameters):
     shell = parameters.TASK.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
-        issues.append(DataValidityError("TASK.CL requires l < n."))
+        yield DataValidityError("TASK.CL requires l < n.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("NRAES does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("NRAES does not support DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() in (None, "SP-SREL"):
-        issues.append(DataValidityWarning("NRAES forces IREL=min(1,IREL); use explicit SREL or NREL for clarity."))
+        yield DataValidityWarning("NRAES forces IREL=min(1,IREL); use explicit SREL or NREL for clarity.")
     if max(parameters.ENERGY.NE()) < 2:
-        issues.append(DataValidityError("NRAES needs capacity for at least two DOS energies."))
-    return issues or None
+        yield DataValidityError("NRAES needs capacity for at least two DOS energies.")
 
 
 task = TaskDefinition(

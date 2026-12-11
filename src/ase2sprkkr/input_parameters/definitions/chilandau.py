@@ -1,31 +1,26 @@
 """Serial periodic ASA Landau susceptibility (SPR-KKR SUSC_LANDAU)."""
 import numpy as np
 from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 
 
-def _validate_chilandau(p, why):
-    if why == "set":
-        return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
+@only_complete
+def _validate_chilandau(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("This CHILANDAU definition covers FREL only.")
+        yield DataValidityError("This CHILANDAU definition covers FREL only.")
     if p.SCF.FULLPOT():
-        error("Native CHILANDAU does not support FULLPOT.")
+        yield DataValidityError("Native CHILANDAU does not support FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
-        error("CHILANDAU requires BZINT=POINTS.")
+        yield DataValidityError("CHILANDAU requires BZINT=POINTS.")
     if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
-        error("CHILANDAU requires one GRID=5 contour without SPLITSS; native code otherwise returns silently.")
+        yield DataValidityError("CHILANDAU requires one GRID=5 contour without SPLITSS; native code otherwise returns silently.")
     if not np.isfinite(p.TASK.CLURAD()) or p.TASK.CLURAD() < 0:
-        error("CLURAD must be finite and nonnegative.")
+        yield DataValidityError("CLURAD must be finite and nonnegative.")
     if p.TASK.SELECT() is not None and p.TASK.EXCLUDE() is not None:
-        error("SELECT and EXCLUDE are mutually exclusive.")
-    return errors or None
+        yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")
 
 
 task = TaskDefinition("CHILANDAU", supports={"3d"}, experimental=True, executable="kkrchi", mpi=False)

@@ -1,7 +1,7 @@
 """Core-level XPS input, audited against CLXPS in SPR-KKR 9.7."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import TAU_DIR, xray_shell_label
@@ -53,39 +53,36 @@ def definition():
     return schema
 
 
-def _validate_clxps(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_clxps(parameters):
     task = parameters.TASK
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("CLXPS requires fully relativistic IREL=3."))
+        yield DataValidityError("CLXPS requires fully relativistic IREL=3.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("CLXPS does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("CLXPS does not support DMFT or LDA+U (GEN).")
     shell = task.CL()
     l = "SPDF".index(shell[1])
     if l >= int(shell[0]):
-        issues.append(DataValidityError("TASK.CL must describe a shell with l < n."))
+        yield DataValidityError("TASK.CL must describe a shell with l < n.")
     if max(parameters.ENERGY.NE()) < 4*l+2:
-        issues.append(DataValidityError("ENERGY.NE must allocate at least 4*l+2 core-state energies for CLXPS."))
+        yield DataValidityError("ENERGY.NE must allocate at least 4*l+2 core-state energies for CLXPS.")
     if abs(task.ImE()) < 1e-8:
-        issues.append(DataValidityWarning("CLXPS replaces near-zero TASK.ImE with 0.01 Ry."))
+        yield DataValidityWarning("CLXPS replaces near-zero TASK.ImE with 0.01 Ry.")
     present = []
     for i in range(11):
         values = [task[f"{name}{i}"]() for name in ("ANGQ", "ANGE", "ANGK")]
         if any(v is not None for v in values):
             present.append(i)
             if any(v is None for v in values):
-                issues.append(DataValidityError(f"Geometry {i} requires ANGQ{i}, ANGE{i} and ANGK{i}."))
+                yield DataValidityError(f"Geometry {i} requires ANGQ{i}, ANGE{i} and ANGK{i}.")
             elif not all(np.all(np.isfinite(v)) for v in values):
-                issues.append(DataValidityError("CLXPS geometry angles must be finite."))
+                yield DataValidityError("CLXPS geometry angles must be finite.")
     if 0 in present:
         if len(present) > 1:
-            issues.append(DataValidityWarning("Geometry 0 overrides numbered geometries 1..10."))
+            yield DataValidityWarning("Geometry 0 overrides numbered geometries 1..10.")
     elif present and present != list(range(1, max(present)+1)):
-        issues.append(DataValidityError("CLXPS geometries must be consecutive starting at 1."))
+        yield DataValidityError("CLXPS geometries must be consecutive starting at 1.")
     if task.ANGRES() and not present:
-        issues.append(DataValidityError("ANGRES requires at least one complete geometry."))
+        yield DataValidityError("ANGRES requires at least one complete geometry.")
     if not task.ANGRES() and len(present) > 1:
-        issues.append(DataValidityWarning("Angle-integrated CLXPS uses only one geometry."))
-    return issues or None
+        yield DataValidityWarning("Angle-integrated CLXPS uses only one geometry.")

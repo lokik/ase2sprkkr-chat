@@ -2,7 +2,7 @@
 
 import numpy as np
 from ...common.grammar_types import SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -27,9 +27,8 @@ def _torque_nonmag_warning_condition(value):
     )
 
 
-def _validate_torque(parameters, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_torque(parameters):
     for name in ("THETAQ", "PHIQ"):
         if not np.isfinite(parameters.TASK[name]()).all():
             return DataValidityError("TORQUE axis angles must be finite.")

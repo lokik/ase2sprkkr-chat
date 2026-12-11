@@ -1,28 +1,23 @@
 """Serial ASA magnetic susceptibility; native iterations are disabled."""
 from ...common.grammar_types import Integer
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 
 
-def _validate_chi(p, why):
-    if why == "set":
-        return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
+@only_complete
+def _validate_chi(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("This CHI definition covers FREL only.")
+        yield DataValidityError("This CHI definition covers FREL only.")
     if p.SCF.FULLPOT():
-        error("Public SPR-KKR does not support CHI with FULLPOT.")
+        yield DataValidityError("Public SPR-KKR does not support CHI with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
-        error("This periodic CHI definition requires BZINT=POINTS.")
+        yield DataValidityError("This periodic CHI definition requires BZINT=POINTS.")
     if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
-        error("This CHI definition uses one GRID=5 contour without SPLITSS.")
+        yield DataValidityError("This CHI definition uses one GRID=5 contour without SPLITSS.")
     if p.MODE.OP() not in (None, "NONE", "BROOKS"):
-        error("This CHI definition covers OP=NONE or BROOKS only.")
-    return errors or None
+        yield DataValidityError("This CHI definition covers OP=NONE or BROOKS only.")
 
 
 task = TaskDefinition("CHI", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(

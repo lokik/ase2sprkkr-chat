@@ -2,7 +2,7 @@
 import numpy as np
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 from ._file_manifests import TAU_DIR, resolve_file
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -70,55 +70,50 @@ def definition():
     return schema
 
 
-def _validate_posani(p, why):
-    if why == "set":
-        return None
-    issues = []
-    def error(message):
-        issues.append(DataValidityError(message))
+@only_complete
+def _validate_posani(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("POSANI requires FREL.")
+        yield DataValidityError("POSANI requires FREL.")
     if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS() or p.TASK.SPLITSS():
-        error("This POSANI workflow requires one GRID=5 contour without SPLITSS.")
+        yield DataValidityError("This POSANI workflow requires one GRID=5 contour without SPLITSS.")
     if p.TAU.BZINT() != "POINTS":
-        error("This periodic POSANI workflow requires BZINT=POINTS.")
+        yield DataValidityError("This periodic POSANI workflow requires BZINT=POINTS.")
     if not p.CONTROL.RDTAU():
-        error("POSANI requires RDTAU for the existing electron TAU directory.")
+        yield DataValidityError("POSANI requires RDTAU for the existing electron TAU directory.")
     for name in ("PNMAX", "PPMAX"):
         value = p.TASK[name]()
         if not np.isfinite(value) or value < 0:
-            error(f"{name} must be finite and nonnegative.")
+            yield DataValidityError(f"{name} must be finite and nonnegative.")
     vectors = {name: p.TASK[name]() for name in ("PNVEC", "PPVEC1", "PPVEC2")}
     for name, value in vectors.items():
         if value is not None and (not np.all(np.isfinite(value)) or np.linalg.norm(value) == 0):
-            error(f"{name} must be a finite nonzero vector.")
+            yield DataValidityError(f"{name} must be a finite nonzero vector.")
     normal, first, second = vectors.values()
     if normal is not None:
         if second is not None:
-            error("PPVEC2 is ignored when PNVEC is present; omit PPVEC2.")
+            yield DataValidityError("PPVEC2 is ignored when PNVEC is present; omit PPVEC2.")
         pair = (normal, first)
     else:
         if (first is None) != (second is None):
-            error("Without PNVEC, supply both PPVEC1 and PPVEC2 or neither.")
+            yield DataValidityError("Without PNVEC, supply both PPVEC1 and PPVEC2 or neither.")
         pair = (first, second)
     if all(value is not None for value in pair):
         a, b = pair
         norms = np.linalg.norm(a) * np.linalg.norm(b)
         if norms and abs(np.dot(a, b)) > 1e-10 * norms:
-            error("Momentum basis vectors must be perpendicular; native code does not orthogonalize them.")
+            yield DataValidityError("Momentum basis vectors must be perpendicular; native code does not orthogonalize them.")
     shifts = [p.TASK[name]() for name in ("SHFT", "SHFT_PP", "SHFT_PN")]
     if sum(shifts) > 1:
-        error("Select at most one momentum shift flag.")
+        yield DataValidityError("Select at most one momentum shift flag.")
     if (shifts[0] or shifts[1]) and p.TASK.NPP() % 2 == 0:
-        error("Shifted transverse grids require odd NPP to retain both endpoints.")
+        yield DataValidityError("Shifted transverse grids require odd NPP to retain both endpoints.")
     if (shifts[0] or shifts[2]) and p.TASK.NPN() % 2 == 0:
-        error("Shifted longitudinal grids require odd NPN to retain both endpoints.")
+        yield DataValidityError("Shifted longitudinal grids require odd NPN to retain both endpoints.")
     if p.TASK.EMD2D() and p.TASK.PNMAX() != 0:
-        error("Native EMD2D applies the longitudinal scaling twice; only PNMAX=0 is audited safely.")
+        yield DataValidityError("Native EMD2D applies the longitudinal scaling twice; only PNMAX=0 is audited safely.")
     if p.TASK.MD2D() and p.TASK.EMD2D():
-        error("Choose MD2D or EMD2D.")
+        yield DataValidityError("Choose MD2D or EMD2D.")
     if p.TASK.SQQ_RESOLVED() and (p.TASK.MD2D() or p.TASK.EMD2D()):
-        error("SQQ_RESOLVED is not implemented for 2D output.")
+        yield DataValidityError("SQQ_RESOLVED is not implemented for 2D output.")
     if p.TASK.PNMAX() == 0 and not p.TASK.EMD2D():
-        issues.append(DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile."))
-    return issues or None
+        yield DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile.")

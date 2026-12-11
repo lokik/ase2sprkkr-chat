@@ -1,15 +1,14 @@
 """2D plot windows for ASA and experimental FULLPOT PLY output."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_plot2dpr(parameters, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_plot2dpr(parameters):
     issues = []
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
         issues.append(DataValidityError("PLOT2DPR does not support DMFT or LDA+U (GEN)."))

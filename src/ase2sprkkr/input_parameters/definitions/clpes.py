@@ -2,7 +2,7 @@
 import numpy as np
 from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 
 
@@ -32,29 +32,26 @@ def definition():
     )
 
 
-def _validate_clpes(p, why):
-    if why == "set" or p.TASK.INPVER() == 0:
+@only_complete
+def _validate_clpes(p):
+    if p.TASK.INPVER() == 0:
         return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
     if p.SPEC_PH.NPOL() is not None and p.SPEC_PH.NPOL() not in ("1", "2"):
-        error("CLPES does not implement NPOL=0 or 3.")
+        yield DataValidityError("CLPES does not implement NPOL=0 or 3.")
     if p.ENERGY.SPLITSS() or len(p.ENERGY.NE()) != 1:
-        error("CLPES requires a single energy mesh without SPLITSS.")
+        yield DataValidityError("CLPES requires a single energy mesh without SPLITSS.")
     if p.ENERGY.NE()[0] == 1 and p.SPEC_CL.IE_ICST() > 4 * "SPDF".index(p.SPEC_CL.CL()[1]) + 2:
-        error("IE_ICST exceeds the selected core shell state count.")
+        yield DataValidityError("IE_ICST exceeds the selected core shell state count.")
     if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
-        error("This CLPES definition audits fixed electron angles only.")
+        yield DataValidityError("This CLPES definition audits fixed electron angles only.")
     for name in ("THETA", "PHI"):
         v = p.SPEC_EL[name]()
         if not np.all(np.isfinite(v)) or v[0] != v[-1]:
-            error("Use fixed finite electron angles for CLPES.")
+            yield DataValidityError("Use fixed finite electron angles for CLPES.")
     if any(p.SPEC_EL[n]() is not None for n in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
-        error("Momentum scans are outside this CLPES definition.")
+        yield DataValidityError("Momentum scans are outside this CLPES definition.")
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
         if not np.isfinite(p.ENERGY[name]()) or p.ENERGY[name]() < 0:
-            error(f"{name} must be finite and nonnegative.")
+            yield DataValidityError(f"{name} must be finite and nonnegative.")
     if not np.isfinite(p.SPEC_PH.EPHOT()) or p.SPEC_PH.EPHOT() <= 0:
-        error("EPHOT must be finite and positive; also choose it above the core emission threshold.")
-    return errors or None
+        yield DataValidityError("EPHOT must be finite and positive; also choose it above the core emission threshold.")

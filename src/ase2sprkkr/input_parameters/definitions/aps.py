@@ -1,7 +1,7 @@
 """APS postprocessing of existing DOS (SPR-KKR 9.7 NRAPS)."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import nr_spectroscopy_files
@@ -15,26 +15,23 @@ def _broadened_dos(parameters):
         return f"{dataset_adsi(parameters)}.dos.brd"
 
 
-def _validate_aps(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_aps(parameters):
     shell = parameters.TASK.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
-        issues.append(DataValidityError("TASK.CL requires l < n."))
+        yield DataValidityError("TASK.CL requires l < n.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("APS does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("APS does not support DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() in (None, "SP-SREL"):
-        issues.append(DataValidityWarning("APS forces IREL=min(1,IREL); use explicit SREL or NREL for clarity."))
+        yield DataValidityWarning("APS forces IREL=min(1,IREL); use explicit SREL or NREL for clarity.")
     gamma = parameters.TASK.GAMMA()
     if gamma is not None:
         if not np.isfinite(gamma):
-            issues.append(DataValidityError("TASK.GAMMA must be finite."))
+            yield DataValidityError("TASK.GAMMA must be finite.")
         elif gamma <= 0:
-            issues.append(DataValidityWarning("GAMMA<=0 disables DOS broadening."))
+            yield DataValidityWarning("GAMMA<=0 disables DOS broadening.")
     if max(parameters.ENERGY.NE()) < 2:
-        issues.append(DataValidityError("APS needs capacity for at least two DOS energies."))
-    return issues or None
+        yield DataValidityError("APS needs capacity for at least two DOS energies.")
 
 
 task = TaskDefinition(
