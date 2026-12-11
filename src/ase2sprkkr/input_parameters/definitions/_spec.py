@@ -30,7 +30,7 @@ def spec_task(name, *, experimental=True, output_reader="SPEC", extra_output_fil
     )
 
 
-def spec_energy(*, eminev=-8.0, emaxev=5.0, ne=300,
+def SPEC_ENERGY(*, eminev=-8.0, emaxev=5.0, ne=300,
                 imv_ini_ev=0.05, imv_fin_ev=2.0,
                 emin_info="Minimum of the energy window in Ry (absolute energy)",
                 emax_info="Maximum of the energy window in Ry (absolute energy)", **kwargs):
@@ -55,7 +55,7 @@ def spec_sections(task, *, energy=None, photon=True, theta=0., phi=0., spol=2):
 def _spec_sections(task, energy, photon, theta, phi, spol):
     yield CONTROL(task)
     yield TAU()
-    yield spec_energy() if energy is None else energy
+    yield SPEC_ENERGY() if energy is None else energy
     yield SITES(nl=4)
     yield Section(
         "TASK",

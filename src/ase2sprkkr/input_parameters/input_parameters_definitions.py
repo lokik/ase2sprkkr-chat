@@ -18,7 +18,7 @@ from ..sprkkr.configuration import (
 )
 from ..common.grammar_types import mixed, flag
 from ..common.grammar import generate_grammar, delimitedList
-from ..common.decorators import cached_class_property, cache, maybeclassmethod
+from ..common.decorators import add_to_signature, cached_class_property, cache, maybeclassmethod
 from ..common.file_utils import filename_from_file
 from .input_parameters import InputParameters, InputSection, InputValue, NativeInputError
 
@@ -363,8 +363,7 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     """Canonical 1:1 task attached by the registry.
 
     Discovery and task listing read the module declaration instead.
-    Schemas shared by multiple tasks leave it as ``None`` and override
-    :meth:`task_definition_name` using their values. The association is
+    Schemas shared by multiple tasks may specify a dynamic ``task_name``. The association is
     internal and must not be changed after registration.
     """
 
@@ -395,6 +394,12 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     Like other registration metadata, this must not change once the singleton
     registry has constructed the cached selector map and preparse grammar.
     """
+
+    @add_to_signature(ConfigurationFileDefinition.__init__)
+    def __init__(self, name, members=[], task_name=None, **kwargs):
+        """Optionally specify the effective task name or a callback over InputParameters."""
+        self.task_name = task_name
+        super().__init__(name, members, **kwargs)
 
     def accepted_task_selectors(self):
         return _normalized_task_selectors(self.task_selectors, self.derived_from_name)
@@ -454,10 +459,14 @@ class InputParametersDefinition(ConfigurationFileDefinition):
         """Return the ASE2SPRKKR task name represented by *parameters*.
 
         The standard one-schema/one-task case is answered directly by the
-        schema declaration. Shared schemas override this method and derive the
-        identity from concrete parameter values. Resolving the returned name to
+        schema declaration. An explicit task_name may be a name or a callback
+        deriving the identity from concrete parameter values. Resolving the returned name to
         a :class:`TaskDefinition` remains the responsibility of ``TaskRegistry``.
         """
+        if callable(self.task_name):
+            return self.task_name(parameters)
+        if self.task_name is not None:
+            return self.task_name
         task = self._task_definition
         return None if task is None else task.name
 

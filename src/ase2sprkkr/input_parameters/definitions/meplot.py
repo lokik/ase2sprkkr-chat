@@ -5,6 +5,7 @@ at one initial electron energy. CORE scans final electron energies. The source
 fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 """
 
+from ...common.configuration_expressions import Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -48,7 +49,7 @@ def definition():
          TASK("MEPLOT", [
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index. SPR-KKR defaults to 1."),
-             V("IPRINT", int, _iprint_default, is_required=False, is_always_added=False,
+             V("IPRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
                info="Override CONTROL.PRINT inside ME_PLOT. The input key is IPRINT, not PRINT."),
              V("INITIALSTATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False,
                info="BAND: ENERGY specifies initial states; CORE: ENERGY specifies final states."),
@@ -77,10 +78,6 @@ def definition():
                     "Photon scans must use a single initial electron energy."
     )
     return schema
-
-
-def _iprint_default(option):
-    return option._root.CONTROL.PRINT()
 
 
 @only_complete
