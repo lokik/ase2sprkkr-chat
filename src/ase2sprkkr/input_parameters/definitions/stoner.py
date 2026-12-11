@@ -11,10 +11,10 @@ from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 @only_complete
 def _validate_stoner(parameters):
     energy = parameters.ENERGY
-    if not np.array_equal(energy.GRID(), ["0"]) or not np.array_equal(energy.NE(), [1]):
+    if energy.GRID()[0] != "0" or energy.NE()[0] != 1:
         yield DataValidityError("STONER requires one energy at EF: GRID=0, NE=1.")
-    if energy.ImE() != 0 or energy.SPLITSS():
-        yield DataValidityError("STONER requires a real energy at EF and no SPLITSS.")
+    if energy.ImE() != 0:
+        yield DataValidityError("STONER requires a real energy at EF.")
     for name in ("EMIN", "EMAX"):
         if energy[name]() is not None or energy[name + "EV"]() not in (None, 0):
             yield DataValidityError("STONER energy bounds must delegate to EF or use a zero relative offset.")
@@ -34,7 +34,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(emin=None, emin_info="Omitted bound delegates to EF",
+    energy = ENERGY(single_contour=True, emin=None, emin_info="Omitted bound delegates to EF",
                     emax=None, emax_info="Omitted bound delegates to EF",
                     grid=0, ne=1)
     schema = InputParametersDefinition(

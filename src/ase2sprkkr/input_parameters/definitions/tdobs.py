@@ -11,7 +11,7 @@ task = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrge
 
 
 def definition():
-    energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
+    energy = ENERGY(contour_initialization="always", emax=1.0, grid=3, ne=300, ime=0.01)
     return InputParametersDefinition(
         "tdobs",
         [

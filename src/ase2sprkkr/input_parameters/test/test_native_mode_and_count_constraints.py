@@ -116,7 +116,7 @@ def test_invalid_native_option(task, section, option, value):
         ("SCF.FULLPOT", True, "FULLPOT"),
         ("TAU.BZINT", "TETRA", "POINTS"),
         ("ENERGY.GRID", [3], "GRID=5"),
-        ("ENERGY.SPLITSS", True, "GRID=5"),
+        ("ENERGY.SPLITSS", True, "SPLITSS"),
         ("ENERGY.NE", [0], None),
     ]),
     ("CHI", "MODE.OP", "DMFT", "OP=NONE"),
@@ -257,8 +257,9 @@ def test_native_input_domain(task, option, value, message):
       (("STONER", "d channel"), ("JALF", "three channels"))),
     *((task, "TASK", "CL", "1P", "l < n") for task in ("AES", "APS", "NRAES")),
     *((task, "ENERGY", "NE", 1, "two DOS energies") for task in ("APS", "NRAES")),
-    *(("JXC","ENERGY",key,value,"one GRID=5") for key,value in
-      [("GRID",3),("GRID",[5,3]),("NE",[32,10]),("SPLITSS",True)]),
+    ("JXC", "ENERGY", "GRID", 3, "one GRID=5"),
+    *(("JXC","ENERGY",key,value,"requires a single energy contour") for key,value in
+      [("GRID",[5,3]),("NE",[32,10]),("SPLITSS",True)]),
     *(("JXC","TAU","BZINT",value,"BZINT=POINTS") for value in ("WEYL","CLUSTER")),
     ("JXC","TASK","JXC",False,"At least one of TASK.JXC or TASK.DMI"),
     *(("VBPES","TASK",key,[0.,0.,0.],"nonzero") for key in ("QVEC","QVECPH","NSPIN")),
@@ -317,7 +318,6 @@ def test_native_save_diagnostic(task, section, option, value, message):
     pytest.param("MECHECK","ENERGY","NE",10,"ENERGY does not select",
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
     ("XAS", None, None, {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
-    ("T1", None, None, {"ENERGY.GRID": 1, "ENERGY.NE": 20}, "overwritten"),
     ("VBPES", None, None, {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
     ("PSHIFT", None, None, {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
 ])
@@ -376,3 +376,9 @@ def test_native_option_combination_rejected(task, values, message):
     errors = (DataValidityError, DataValidityErrors) if task in ("SCF","COMPTON","POSANI") else DataValidityError
     with pytest.raises(errors, match=message):
         p.validate("save")
+
+@pytest.mark.parametrize("name,value", [("GRID", 1), ("NE", 20)])
+def test_t1_energy_mesh_is_fixed(name, value):
+    p = _parameters("T1")
+    with pytest.raises((DataValidityError, ValueError)):
+        p.ENERGY[name].set(value)

@@ -15,7 +15,7 @@ def _validate_chi(p):
         yield DataValidityError("Public SPR-KKR does not support CHI with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This periodic CHI definition requires BZINT=POINTS.")
-    if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "5":
         yield DataValidityError("This CHI definition uses one GRID=5 contour without SPLITSS.")
     if p.MODE.OP() not in (None, "NONE", "BROOKS"):
         yield DataValidityError("This CHI definition covers OP=NONE or BROOKS only.")
@@ -37,7 +37,7 @@ def definition():
                info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
     return InputParametersDefinition(
         "chi",
-        [CONTROL("CHI"), TAU(), mode, CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
+        [CONTROL("CHI"), TAU(), mode, CPA(), STRCONST(), ENERGY(single_contour=True, ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHI", add=[
                 V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),

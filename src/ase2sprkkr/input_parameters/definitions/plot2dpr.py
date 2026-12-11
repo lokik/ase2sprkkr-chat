@@ -39,7 +39,7 @@ task = TaskDefinition("PLOT2DPR", supports={"3d", "2d"}, experimental=True, exec
 
 
 def definition():
-    energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
+    energy = ENERGY(contour_initialization="skip", allow_single_point=True, emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
                     grid=1, ne=1)
     task_section = TASK(DefKeyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"), add=[
         V("AVEC", SetOf(float, length=3), [2.0, 0.0, 0.0], is_always_added=False,

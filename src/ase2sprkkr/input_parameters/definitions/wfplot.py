@@ -35,7 +35,7 @@ task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    energy = ENERGY(emax="emin", grid=3, ne=1, ime=0.01)
+    energy = ENERGY(contour_initialization="always", allow_single_point=True, emax="emin", grid=3, ne=1, ime=0.01)
     return InputParametersDefinition(
         "wfplot",
         [

@@ -9,7 +9,7 @@ from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 @only_complete
 def _validate(parameters):
-    if parameters.ENERGY.GRID().tolist() != ["3"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
+    if parameters.ENERGY.GRID()[0] != "3":
         yield DataValidityError("BSDOSIJ requires a single GRID=3 energy path.")
     if parameters.MODE.MODE() is not None or parameters.CONTROL.NONMAG():
         yield DataValidityError("BSDOSIJ requires magnetic FREL wave functions.")
@@ -36,7 +36,7 @@ def definition():
     ])
     return InputParametersDefinition(
         "bsdosij",
-        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(emax=None, grid=3, ne=300, ime=0.01), task_section, SITES()],
+        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(single_contour=True, emax=None, grid=3, ne=300, ime=0.01), task_section, SITES()],
         validators=_validate,
         info="Experimental site-resolved back-scattering DOS.",
         description="Native 9.7 component and output indexing appear faulty; numerical results are unverified. "

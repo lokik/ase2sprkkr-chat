@@ -17,7 +17,7 @@ def _validate_optabs(p):
         yield DataValidityError("Public RSP does not allow OPTABS with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This OPTABS definition requires BZINT=POINTS.")
-    if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "0" or p.ENERGY.NE()[0] != 1:
         yield DataValidityError("Use GRID=0, NE=1 without SPLITSS for OPTABS initialization; TASK.NEB controls the actual grid.")
     t = p.TASK
     if not np.isfinite(t.TEMPEL()) or t.TEMPEL() <= 1:
@@ -41,7 +41,7 @@ def definition():
     return InputParametersDefinition(
         "optabs",
         [CONTROL("OPTABS"), TAU(directory=True), MODE(), CPA(), STRCONST(),
-            ENERGY(emin=False, grid=0, ne=1, ime=0.01),
+            ENERGY(single_contour=True, emin=False, grid=0, ne=1, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("OPTABS", add=[
                 V("NEB", Integer(min=3), 30, info="Initial-state energy resolution; also actual frequency count before thermal extension."),

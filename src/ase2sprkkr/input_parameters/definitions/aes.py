@@ -25,7 +25,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(emax=None, emax_info="Native AES forces the upper bound to EF.",
+    energy = ENERGY(contour_initialization="optional", emax=None, emax_info="Native AES forces the upper bound to EF.",
                     grid=3, ne=300, ime=.01)
     return InputParametersDefinition(
         "aes",

@@ -16,10 +16,6 @@ def _validate_fscat(parameters):
     energy = parameters.ENERGY
     if energy.ImE() != 0:
         yield DataValidityWarning("FSCAT resets ENERGY.ImE to zero.")
-    if energy.SPLITSS():
-        yield DataValidityWarning("FSCAT disables ENERGY.SPLITSS.")
-    if len(energy.NE()) > 1 or len(energy.GRID()) > 1:
-        yield DataValidityWarning("FSCAT uses only the first ENERGY path.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if max(nl) < 2:
@@ -33,9 +29,11 @@ task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrge
 
 
 def definition():
+    energy = ENERGY(single_contour=True, allow_single_point=True, emax=None, grid=1, ne=300)
+    energy.copy_member("SPLITSS", fixed_value=False)
     return InputParametersDefinition(
         "fscat",
-        [CONTROL("FSCAT"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES()],
+        [CONTROL("FSCAT"), TAU(), MODE(), STRCONST(), energy, TASK("FSCAT"), SITES()],
         validators=_validate_fscat,
         info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
         description="All atomic types are evaluated. Initial directions are [001], [100], "
