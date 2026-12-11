@@ -42,7 +42,7 @@ task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 def definition():
     # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
-    energy = ENERGY(emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
+    energy = ENERGY(contour_initialization="always", allow_single_point=True, emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=300, ime=0.01)
     return InputParametersDefinition(
         "meplot",

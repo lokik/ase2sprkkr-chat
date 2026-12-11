@@ -276,10 +276,9 @@ class InputParameters(ConfigurationFile):
             required_task=required_task,
         )
 
-    def uses_separate_single_site_contour(self):
+    def splitss_requested(self):
         switches = (
             ("ENERGY", "SPLITSS"),
-            ("CONTROL", "SPLITSS"),
             ("CONTROL", "FSOHFF"),
         )
         for section, name in switches:

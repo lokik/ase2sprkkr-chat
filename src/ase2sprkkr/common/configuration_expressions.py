@@ -8,13 +8,15 @@ strings are literal values. Callables receive the current runtime item.
 from functools import partial
 from operator import eq, gt
 
+from .dangerous_values import DangerousValue
+
 
 def _evaluate(value, item):
     return value(item) if callable(value) else value
 
 
-def _value(path, item):
-    return item._root[path]()
+def _value(path, item, *, unpack=True):
+    return item._root[path](unpack=unpack)
 
 
 def Value(path):
@@ -42,14 +44,16 @@ def Greater(left, right):
 
 def _first(source, fallback, item):
     values = _evaluate(source, item)
-    if values is None or len(values) == 0:
+    if values is None or isinstance(values, DangerousValue) or len(values) == 0:
         return _evaluate(fallback, item)
     return values[0]
 
 
 def First(source, fallback=None):
-    """First element of a sequence, or the evaluated fallback if empty."""
-    return partial(_first, _source(source), fallback)
+    """First element of a sequence, or the evaluated fallback if empty or dangerous."""
+    if isinstance(source, str):
+        source = partial(_value, tuple(source.split(".")), unpack=False)
+    return partial(_first, source, fallback)
 
 
 def _if(condition, yes, no, item):

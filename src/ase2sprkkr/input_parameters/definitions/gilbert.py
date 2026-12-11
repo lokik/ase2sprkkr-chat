@@ -30,7 +30,7 @@ def definition():
             MODE(),
             CPA(),
             STRCONST(),
-            ENERGY(emin=False, grid=0, ne=1),
+            ENERGY(single_contour=True, emin=False, grid=0, ne=1),
             SITES(nl=4),
             TASK("GILBERT", add=[
                 V("NTMP", Integer(min=1), is_required=False, info="Number of temperature points used for α(T)"),
@@ -82,7 +82,7 @@ def definition():
 def _validate_gilbert(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL") or p.CONTROL.NONMAG():
         yield DataValidityError("This GILBERT definition requires magnetic FREL.")
-    if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "0" or p.ENERGY.NE()[0] != 1:
         yield DataValidityError("GIL calculates at EF; use GRID=0, NE=1 without SPLITSS for initialization.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This standard periodic GILBERT workflow requires BZINT=POINTS.")

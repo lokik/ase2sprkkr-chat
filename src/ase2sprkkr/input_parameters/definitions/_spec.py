@@ -35,7 +35,8 @@ def SPEC_ENERGY(*, eminev=-8.0, emaxev=5.0, ne=300,
                 emin_info="Minimum of the energy window in Ry (absolute energy)",
                 emax_info="Maximum of the energy window in Ry (absolute energy)", **kwargs):
     """The energy mesh and optical potentials shared by SPEC_INPUT."""
-    return ENERGY(
+    energy = ENERGY(
+        contour_initialization="optional",
         eminev=eminev, emaxev=emaxev, grid=1, ne=ne,
         emin_info=emin_info, emax_info=emax_info,
         add=[
@@ -45,6 +46,9 @@ def SPEC_ENERGY(*, eminev=-8.0, emaxev=5.0, ne=300,
         ],
         **kwargs,
     )
+    # SPEC_INPUT reconstructs the equidistant energies from NE and the bounds.
+    energy.copy_member("GRID", fixed_value=["1"])
+    return energy
 
 
 def spec_sections(task, *, energy=None, photon=True, theta=0., phi=0., spol=2):

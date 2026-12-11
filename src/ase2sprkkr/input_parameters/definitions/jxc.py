@@ -73,7 +73,7 @@ def definition():
             TAU(bzint="POINTS"),
             MODE(warning_condition=_jxc_mode_warning_condition),
             STRCONST(),
-            ENERGY(ne=30, ime=0.01),
+            ENERGY(single_contour=True, ne=30, ime=0.01),
             Section(
                 "TASK",
                 [
@@ -184,7 +184,7 @@ def _validate_jxc(parameters):
         )
     elif jxc and mode in ("NREL", "SREL"):
         yield DataValidityError("JXC requires magnetic FREL or SP-SREL.")
-    if parameters.ENERGY.GRID().tolist() != ["5"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
+    if parameters.ENERGY.GRID()[0] != "5":
         yield DataValidityError("JXC/DMI requires one GRID=5 integration contour.")
     if parameters.TAU.BZINT() != "POINTS":
         yield DataValidityError("JXC/DMI requires BZINT=POINTS for host TAUIJ construction.")
