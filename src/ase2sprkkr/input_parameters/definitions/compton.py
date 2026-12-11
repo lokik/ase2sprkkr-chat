@@ -4,41 +4,15 @@ from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import TAU_DIR, resolve_file
-from ._filenames import dataset_adsi
+from ._file_manifests import TAU_DIR, momentum_density_files
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 task = TaskDefinition(
     "COMPTON", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True,
     input_files=(TAU_DIR,),
+    output_files=momentum_density_files("mcp", md2d_suffix="_mcp2d.dat", emd2d_suffix="_emd2d.dat"),
 )
-
-
-class ComptonInputParametersDefinition(InputParametersDefinition):
-    """COMPTON definition with native 1D/2D momentum-density outputs."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        task = parameters.TASK
-        if task.MD2D() or task.EMD2D():
-            suffix = "emd2d.dat" if task.EMD2D() else "mcp2d.dat"
-            files.extend(resolve_file(directory, f"{dataset}_{part}_{suffix}")
-                         for part in ("BND", "COR", "TOT"))
-        else:
-            files.extend(resolve_file(directory, f"{dataset}_{part}.mcp")
-                         for part in ("BND", "COR", "TOT"))
-
-        return tuple(files)
-
-    def output_files(self, parameters, directory):
-        """Preserve the historical output order; mark diagnostic dumps auxiliary."""
-        files = list(self.result_files(parameters, directory))
-        files.extend(super().output_files(parameters, directory))
-        if not (parameters.TASK.MD2D() or parameters.TASK.EMD2D()) and parameters.CONTROL.PRINT() > 0:
-            files.append(resolve_file(directory, f"{dataset_adsi(parameters)}_data.mcp"))
-        return tuple(files)
 
 
 def definition():
@@ -57,7 +31,7 @@ def definition():
     members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
                 for name in ("PNVEC", "PPVEC1", "PPVEC2")]
     members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
-    schema = ComptonInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("COMPTON"), tau, MODE(), STRCONST(), CPA(),
                            energy, TASK("COMPTON", add=members), SITES()],

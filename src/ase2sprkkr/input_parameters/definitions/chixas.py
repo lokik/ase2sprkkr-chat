@@ -3,51 +3,39 @@ import numpy as np
 from ...common.grammar_types import Integer, SetOf, real
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition
-from ._file_manifests import resolve_file, xray_shell_label
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import xray_shell_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
-task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False)
+def _spectra(parameters):
+    prefix = f"{dataset_adsi(parameters)}_*"
+    spectrum = f"{prefix}_{xray_shell_label(parameters.TASK.CL())}"
+    return (
+        f"{spectrum}.rat",
+        *(f"{prefix}_{kind}.pol" for kind in ("ss", "ls", "sl", "ll")),
+        *(f"{spectrum}_spec_{kind}" for kind in ("0", "s", "o", "sr")),
+        *(f"{spectrum}_{kind}.rat" for kind in ("SSZ", "SSX", "SST", "LLZ", "LLX", "LLT", "TOT")),
+    )
 
 
-class ChixasInputParametersDefinition(InputParametersDefinition):
-    """CHIXAS definition with the source-defined XAS output families."""
+def _prints_green_function(parameters):
+    print_level = parameters.TASK.PRINT()
+    if print_level is None:
+        print_level = parameters.CONTROL.PRINT()
+    return print_level >= 1
 
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        shell = xray_shell_label(parameters.TASK.CL())
-        prefix = f"{dataset}_*"
-        spectrum = f"{prefix}_{shell}"
 
-        files.append(resolve_file(directory, f"{spectrum}.rat"))
-        files.extend(resolve_file(directory, f"{prefix}_{kind}.pol")
-                     for kind in ("ss", "ls", "sl", "ll"))
-        files.extend(resolve_file(directory, f"{spectrum}_spec_{kind}")
-                     for kind in ("0", "s", "o", "sr"))
-        files.extend(resolve_file(directory, f"{spectrum}_{kind}.rat")
-                     for kind in ("SSZ", "SSX", "SST", "LLZ", "LLX", "LLT", "TOT"))
-
-        return tuple(files)
-
-    def output_files(self, parameters, directory):
-        """Preserve the historical output order; mark diagnostic dumps auxiliary."""
-        files = list(self.result_files(parameters, directory))
-        files.extend(super().output_files(parameters, directory))
-        print_level = parameters.TASK.PRINT()
-        if print_level is None:
-            print_level = parameters.CONTROL.PRINT()
-        if print_level >= 1:
-            files.append(resolve_file(directory, f"{dataset_adsi(parameters)}_*_GG.dat"))
-        return tuple(files)
+task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False,
+    output_files=(TaskFile(_spectra, kind="pattern", scientific=True),
+                  TaskFile("{DATASET_ADSI}_*_GG.dat", kind="pattern", condition=_prints_green_function)))
 
 
 def definition():
     energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
                     grid=3, ne=180, ime=0.01)
-    schema = ChixasInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("CHIXAS"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),

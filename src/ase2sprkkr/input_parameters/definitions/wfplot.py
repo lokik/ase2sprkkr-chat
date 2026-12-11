@@ -8,39 +8,33 @@ only ETAB(1, 1), not a spectrum over the supplied energy mesh.
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import orbital_label, resolve_file
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import orbital_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
+def _wavefunction_files(parameters):
+    dataset = dataset_adsi(parameters)
+    task = parameters.TASK
+
+    if task.STATE() == "CORE":
+        yield f"{dataset}_{task.CL()}_*.agr"
+        return
+
+    angular_momentum = task.L()
+    label = "?" if angular_momentum is None else orbital_label(angular_momentum)
+    yield f"{dataset}_{label}_*.agr"
+    yield f"{dataset}_WF_match_l{label}_*.agr"
 
 
-class WfplotInputParametersDefinition(InputParametersDefinition):
-    """WFPLOT definition with native CORE/BAND wave-function plot outputs."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        task = parameters.TASK
-
-        if task.STATE() == "CORE":
-            files.append(resolve_file(directory, f"{dataset}_{task.CL()}_*.agr"))
-            return tuple(files)
-
-        angular_momentum = task.L()
-        label = "?" if angular_momentum is None else orbital_label(angular_momentum)
-        files.extend((
-            resolve_file(directory, f"{dataset}_{label}_*.agr"),
-            resolve_file(directory, f"{dataset}_WF_match_l{label}_*.agr"),
-        ))
-        return tuple(files)
+task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+    result_files=(TaskFile(_wavefunction_files, kind="pattern"),))
 
 
 def definition():
     energy = ENERGY(emax="emin", grid=3, ne=1, ime=0.01)
-    schema = WfplotInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [
             CONTROL("WFPLOT"),
@@ -78,7 +72,7 @@ def definition():
 
 def _print_default(option):
     """An omitted TASK.PRINT retains the current CONTROL.PRINT."""
-    return option._parent._root.CONTROL.PRINT()
+    return option._root.CONTROL.PRINT()
 
 
 @only_complete

@@ -2,8 +2,9 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
+from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
+from ._spec import spec_sections, spec_task
 
 
 task = spec_task(
@@ -24,7 +25,7 @@ def definition():
         V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
         V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
     ])
-    return SpecInputParametersDefinition(
+    return InputParametersDefinition(
         task.name.lower(), sections,
         validators=_validate_clpes,
         info="Core-level photoemission and photoelectron diffraction",

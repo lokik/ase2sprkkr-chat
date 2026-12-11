@@ -1,13 +1,14 @@
 """Shared native PLOTPRS selectors (not a separate task)."""
 from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..task_file import TaskFile
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
 
 
 _OUTPUTS = {
-    "PLOTPOT": ("{DATASET}_V_*.agr", "{DATASET}_VNS_*.agr"),
-    "PLOTRHO": ("{DATASET}_RHO_*.agr", "{DATASET}_RNS_*.agr"),
-    "PLOTSFN": ("{DATASET}_SFN_M*.agr",),
+    "PLOTPOT": (TaskFile("{DATASET}_V_*.agr", kind="pattern"), TaskFile("{DATASET}_VNS_*.agr", kind="pattern")),
+    "PLOTRHO": (TaskFile("{DATASET}_RHO_*.agr", kind="pattern"), TaskFile("{DATASET}_RNS_*.agr", kind="pattern")),
+    "PLOTSFN": (TaskFile("{DATASET}_SFN_M*.agr", kind="pattern"),),
 }
 
 

@@ -2,7 +2,7 @@
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -20,8 +20,8 @@ def _validate(parameters):
 
 task = TaskDefinition("BSDOSIJ", supports=(), experimental=True, executable="kkrgen", mpi=True, output_files=(
         "{DATASET_ADSI}_XCPLTEN_Jij.dat",
-        "{DATASET_ADSI}_XCPLTEN_Jij_*.agr",
-        "{DATASET_ADSI}_XCPLTEN_Dij_[xyz]_*.agr",
+        TaskFile("{DATASET_ADSI}_XCPLTEN_Jij_*.agr", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_XCPLTEN_Dij_[xyz]_*.agr", kind="pattern"),
     ))
 
 

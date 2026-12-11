@@ -464,22 +464,6 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     def initialize_from_result(self, parameters, result):
         """Initialize instance-specific defaults derived from a previous result."""
 
-    def input_files(self, parameters, directory):
-        """Return schema-specific auxiliary input files."""
-        return ()
-
-    def output_files(self, parameters, directory):
-        """Return schema-specific output files."""
-        return ()
-
-    def result_files(self, parameters, directory):
-        """Return scientifically meaningful outputs for user-facing results.
-
-        Also included by output_files() through the task registry; these
-        declarations do not change execution/collection semantics.
-        """
-        return ()
-
     @classmethod
     @cache
     def custom_value_grammar(cls):

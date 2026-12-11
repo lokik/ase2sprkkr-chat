@@ -1,33 +1,27 @@
 """Matrix-element diagnostics implemented by ME_TEST_11 in SPR-KKR 9.7."""
 
+from ...common.configuration_expressions import And, Equal, First, Greater
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import resolve_file
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
+core_energy_scan = And(Equal("TASK.INITIALSTATE", "CORE"), Greater(First("ENERGY.NE"), 1))
 
 
-class MecheckInputParametersDefinition(InputParametersDefinition):
-    """MECHECK definition with the files actually enabled in public 9.7."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        if parameters.TASK.INITIALSTATE() == "CORE" and parameters.ENERGY.NE()[0] > 1:
-            # K_CALC_ME=2 disables DATASET_check_*.dat in public 9.7.
-            # Only non-zero matrix elements get one of these energy scans.
-            files.extend(resolve_file(directory, f"MPZAZB_{polarization}_*-*-*.dat")
-                         for polarization in ("-", "z", "+"))
-        return tuple(files)
+task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+    # K_CALC_ME=2 disables DATASET_check_*.dat in public 9.7.
+    result_files=tuple(TaskFile(f"MPZAZB_{polarization}_*-*-*.dat", kind="pattern",
+                                condition=core_energy_scan)
+                       for polarization in ("-", "z", "+")))
 
 
 def definition():
     energy = ENERGY(emax=None, emax_info="Upper CORE final-state energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=1, ime=0.01)
-    schema = MecheckInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("MECHECK"), TAU(), MODE(), STRCONST(), energy,
          TASK("MECHECK", [
@@ -56,7 +50,7 @@ def definition():
 
 
 def _print_default(option):
-    return option._parent._root.CONTROL.PRINT()
+    return option._root.CONTROL.PRINT()
 
 
 @only_complete

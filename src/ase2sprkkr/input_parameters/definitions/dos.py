@@ -3,7 +3,7 @@
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 from ._energy import validate_dos_energy as _validate_dos
-from ._file_manifests import REQUESTED_TAU_CACHE, REQUESTED_TAU_OUTPUT
+from ._file_manifests import TAU_CACHE, TAU_OUTPUT
 from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 
 
@@ -13,8 +13,8 @@ task = TaskDefinition(
     supports={"3d", "2d", "embedded"},
     mpi=True,
     output_reader="DOS",
-    cache_files=(REQUESTED_TAU_CACHE,),
-    output_files=(REQUESTED_TAU_OUTPUT,),
+    cache_files=(TAU_CACHE,),
+    output_files=(TAU_OUTPUT,),
     result_files=(TaskFile("{DATASET_ADSI}.dos", type="DOS", result_name="DOS"),),
 )
 

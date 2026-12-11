@@ -296,8 +296,10 @@ class InputParameters(ConfigurationFile):
         task = self.task_definition_required()
         files = {
             kind: self.input_parameters_registry.files_for_task(task, self, directory, kind)
-            for kind in kinds
+            for kind in kinds if kind != "result" or "output" not in kinds
         }
+        if "result" in kinds and "output" in files:
+            files["result"] = tuple(file for file in files["output"] if file.scientific)
         if "input" in files and self.cluster_type == "embedded":
             cluster_file = self.CONTROL.POTFIL_CLU()
             if not cluster_file:

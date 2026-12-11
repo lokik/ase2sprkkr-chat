@@ -2,7 +2,7 @@
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
@@ -21,11 +21,11 @@ def _validate_chi(p):
 
 
 task = TaskDefinition("CHI", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(
-        "{DATASET_ADSI}*_dens.agr",
-        "{DATASET_ADSI}*_chifmag.agr",
-        "{DATASET_ADSI}_*_GAMMA-OP.dat",
-        "{DATASET_ADSI}_*_CHI-r.dat",
-        "{DATASET_ADSI}_*_*_I-spin.dat",
+        TaskFile("{DATASET_ADSI}*_dens.agr", kind="pattern"),
+        TaskFile("{DATASET_ADSI}*_chifmag.agr", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_*_GAMMA-OP.dat", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_*_CHI-r.dat", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_*_*_I-spin.dat", kind="pattern"),
     ), cache_files=("{DATASET_ADSI}.tau", "TKTK_tables"))
 
 

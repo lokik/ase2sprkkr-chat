@@ -1,6 +1,7 @@
 """Angle-integrated valence photoemission in KKRGEN (SPR-KKR 9.7)."""
 import math
 import numpy as np
+from ...common.configuration_expressions import And, Not, Value
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -27,28 +28,25 @@ def _final_state_photon_label(parameters):
     return int(photon_energy)
 
 
-def _uses_final_state_tau(parameters):
-    return parameters.TASK.USETAUNN() and not parameters.TASK.USETFIN()
+_USES_FINAL_STATE_TAU = And(Value("TASK.USETAUNN"), Not(Value("TASK.USETFIN")))
 
 
 def _final_state_tau(parameters):
-    if _uses_final_state_tau(parameters):
-        return f"{dataset_adsi(parameters)}.tau.dir.F_{_final_state_photon_label(parameters)}"
+    return f"{dataset_adsi(parameters)}.tau.dir.F_{_final_state_photon_label(parameters)}"
 
 
 def _final_state_dos(parameters):
-    if _uses_final_state_tau(parameters):
-        return f"{dataset_adsi(parameters)}.dos.F_{_final_state_photon_label(parameters)}"
+    return f"{dataset_adsi(parameters)}.dos.F_{_final_state_photon_label(parameters)}"
 
 
 task = TaskDefinition(
     "VBPES", supports={"3d", "2d"}, experimental=True,
     executable="kkrgen", mpi=False,
     input_files=(TAU_DIR,),
-    cache_files=(TaskFile(_final_state_tau, kind="directory"),),
-    output_files=("arpes.dat", "arpes_spol.dat", "spin.matrix.xps",
-                  TaskFile(_final_state_dos)),
-    result_files=("arpes.dat", "arpes_spol.dat"),
+    cache_files=(TaskFile(_final_state_tau, kind="directory", condition=_USES_FINAL_STATE_TAU),),
+    output_files=(TaskFile("arpes.dat", scientific=True),
+                  TaskFile("arpes_spol.dat", scientific=True),
+                  "spin.matrix.xps", TaskFile(_final_state_dos, condition=_USES_FINAL_STATE_TAU)),
 )
 
 

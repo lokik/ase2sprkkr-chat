@@ -3,7 +3,7 @@ import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
@@ -32,7 +32,7 @@ def _validate_sigma(p):
         yield DataValidityError("Many-body SIGMA workflows are outside this definition.")
 
 
-task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=("sigma?????.dat",))
+task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(TaskFile("sigma?????.dat", kind="pattern"),))
 
 
 def definition():

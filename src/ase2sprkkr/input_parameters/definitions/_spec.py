@@ -1,15 +1,15 @@
 """Common native KKRSPEC SPEC_INPUT sections and runtime behavior."""
 
+from ...common.configuration_expressions import Equal
 from ...common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, flag
 from ...sprkkr.sprkkr_grammar_types import Site
 from ..input_parameters_definitions import (
-    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
+    InputValueDefinition as V,
+    InputSectionDefinition as Section,
 )
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ..tasks._spec_files import (
-    input_inp, struc_inp, spec_result_files, infer_spec_outputs, annotate_spec_outputs,
-)
+from ..tasks._spec_files import spec_result_files, infer_spec_outputs, annotate_spec_outputs
 from ._sections import CONTROL, TAU, ENERGY, SITES
 
 
@@ -18,22 +18,16 @@ def spec_task(name, *, experimental=True, output_reader="SPEC", extra_output_fil
     return TaskDefinition(
         name, supports={"3d", "2d"}, experimental=experimental,
         executable="kkrspec", mpi=False, output_reader=output_reader,
-        input_files=(input_inp, struc_inp),
-        output_files=(
-            "{DATASET_ADSI}_SPEC.out",
-            TaskFile("{DATASET_ADSI}.dos", collect=False,
-                     info="Auxiliary DOS header written by KKRSPEC before SPECMAIN"),
-            *extra_output_files,
-        ),
+        input_files=(TaskFile("input.inp", condition=Equal("TASK.INPVER", 0)),
+                     TaskFile("struc.inp", condition=Equal("TASK.STRVER", 0))),
+        result_files=(TaskFile(spec_result_files),),
+        output_files=("{DATASET_ADSI}_SPEC.out",
+                      TaskFile("{DATASET_ADSI}.dos", collect=False,
+                               info="Auxiliary DOS header written by KKRSPEC before SPECMAIN"),
+                      *extra_output_files),
         infer_output_files=infer_spec_outputs,
         annotate_result_files=annotate_spec_outputs,
     )
-
-
-class SpecInputParametersDefinition(InputParametersDefinition):
-    """Shared native SPEC result-file selection."""
-
-    result_files = staticmethod(spec_result_files)
 
 
 def spec_energy(*, eminev=-8.0, emaxev=5.0, ne=300,

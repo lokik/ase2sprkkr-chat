@@ -1,7 +1,8 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
+from ._spec import spec_sections, spec_energy, spec_task
+from ..input_parameters_definitions import InputParametersDefinition
 
 
 task = spec_task("SPLEED", output_reader="SPLEED")
@@ -19,7 +20,7 @@ def definition():
     sections = spec_sections(task.name, energy=energy, photon=False, theta=45., phi=270., spol=1)
     sections["SPEC_STR"].copy_member("N_LAYER", default_value=1)
     sections["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
-    return SpecInputParametersDefinition(
+    return InputParametersDefinition(
         task.name.lower(), sections,
         validators=_validate_spleed,
         info="Spin-polarized low-energy electron diffraction",

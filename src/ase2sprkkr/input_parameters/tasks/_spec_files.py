@@ -1,6 +1,6 @@
 """Shared declarative native KKRSPEC file specifications.
 
-Each callback returns a filename or None when the file is not used.
+Filename selection and scientific output metadata are shared by all SPEC tasks.
 """
 
 
@@ -9,21 +9,12 @@ from pathlib import Path
 from ..task_file import TaskFile
 
 
-def input_inp(parameters):
-    return "input.inp" if parameters.TASK.INPVER() == 0 else None
-
-
-def struc_inp(parameters):
-    return "struc.inp" if parameters.TASK.STRVER() == 0 else None
-
-
 _SPECTRUM_SUFFIXES = ("_data.spc", "_data_pol1.spc", "_data_pol2.spc")
 
 
-def spec_result_files(parameters, directory):
+def spec_result_files(parameters):
     """Select the native spectrum filenames once for the shared SPEC schema."""
     from ..definitions._filenames import dataset_adsi
-    from ..definitions._file_manifests import resolve_file
 
     # BAND/SPLEED do not use photon polarization. For the other tasks NPOL,
     # not POL_P, determines whether one or two spectra are produced.
@@ -32,7 +23,7 @@ def spec_result_files(parameters, directory):
     dataset = dataset_adsi(parameters)
     if not dataset:
         raise ValueError("Required SPEC file name has unset DATASET_ADSI")
-    return tuple(resolve_file(directory, dataset + suffix)
+    return tuple(dataset + suffix
                  for suffix in (_SPECTRUM_SUFFIXES[:1] if single else _SPECTRUM_SUFFIXES[1:]))
 
 

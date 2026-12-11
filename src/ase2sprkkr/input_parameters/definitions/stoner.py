@@ -2,7 +2,7 @@
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -26,9 +26,9 @@ def _validate_stoner(parameters):
 task = TaskDefinition(
     "STONER", experimental=True, executable="kkrgen", mpi=False,
     supports={"3d", "2d"}, cache_files=(TAU_DIR,), result_files=(
-        "{DATASET_ADSI}_*_g-spin.dat",
-        "{DATASET_ADSI}_*_g-orb.dat",
-        "{DATASET_ADSI}_*_VWN_A-xc.dat",
+        TaskFile("{DATASET_ADSI}_*_g-spin.dat", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_*_g-orb.dat", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_*_VWN_A-xc.dat", kind="pattern"),
     ))
 
 

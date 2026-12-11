@@ -3,7 +3,7 @@ import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
@@ -33,7 +33,7 @@ def _validate_optabs(p):
         yield DataValidityError("Many-body optical workflows are outside this OPTABS definition.")
 
 
-task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, cache_files=(TAU_DIR,), result_files=("sig_?????_ISPR??_NV.dat", "sig_?????_ISPR??_VC.dat"))
+task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, cache_files=(TAU_DIR,), result_files=(TaskFile("sig_?????_ISPR??_NV.dat", kind="pattern"), TaskFile("sig_?????_ISPR??_VC.dat", kind="pattern")))
 
 
 def definition():

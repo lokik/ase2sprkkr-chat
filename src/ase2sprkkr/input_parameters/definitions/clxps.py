@@ -19,7 +19,7 @@ task = TaskDefinition(
     "CLXPS", supports={"3d", "2d"}, experimental=True,
     executable="kkrgen", mpi=False,
     cache_files=(TAU_DIR,),
-    result_files=(TaskFile(_clxps_filename),),
+    result_files=(TaskFile(_clxps_filename, kind="pattern"),),
 )
 
 

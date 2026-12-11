@@ -3,18 +3,19 @@ import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..task_file import TaskFile
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
 
 
 _PLY_OUTPUTS = (
-    "PLY-V-ASA-*.ply",
+    TaskFile("PLY-V-ASA-*.ply", kind="pattern"),
     "POT-ASA-LINES.ply",
-    "PLY-V-FP-*.ply",
-    "PLY-V-MT-*.ply",
-    "PLY-FP-RWS-*.ply",
-    "PLY-FP-RATM-*.ply",
+    TaskFile("PLY-V-FP-*.ply", kind="pattern"),
+    TaskFile("PLY-V-MT-*.ply", kind="pattern"),
+    TaskFile("PLY-FP-RWS-*.ply", kind="pattern"),
+    TaskFile("PLY-FP-RATM-*.ply", kind="pattern"),
     "PLY-V-IS.ply",
-    "PLY-FP-CELL-*.ply",
+    TaskFile("PLY-FP-CELL-*.ply", kind="pattern"),
     "PLY-FP-RMT.ply",
     "PLY-FP-CELL-BOUND-V.ply",
     "PLY-FP-CELL-BOUND-0.ply",

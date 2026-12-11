@@ -2,14 +2,15 @@
 
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
+from ._spec import spec_sections, spec_task
+from ..input_parameters_definitions import InputParametersDefinition
 
 
 task = spec_task("ARPES", experimental=False, output_reader="ARPES")
 
 
 def definition():
-    return SpecInputParametersDefinition(task.name.lower(), spec_sections(task.name),
+    return InputParametersDefinition(task.name.lower(), spec_sections(task.name),
                                         validators=_validate_angular_scan,
                                         info="Angle resolved photoemission spectroscopy")
 

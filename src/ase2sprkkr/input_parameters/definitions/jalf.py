@@ -1,7 +1,7 @@
 """Dirac-alpha current density from integrated Green functions, SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -18,7 +18,7 @@ def _validate_jalf(parameters):
         yield DataValidityError("JALF diagnostics access three channels of JDNST; NL must provide NLMAX>=3.")
 
 
-task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET}_JALF.dat", "curdns1", "curdns2", "curdns3"), result_files=("{DATASET}_JALF.dat",))
+task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, output_files=(TaskFile("{DATASET}_JALF.dat", scientific=True), "curdns1", "curdns2", "curdns3"))
 
 
 def definition():

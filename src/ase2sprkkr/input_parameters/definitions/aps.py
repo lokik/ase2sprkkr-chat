@@ -5,14 +5,12 @@ from ...common.warnings import DataValidityError, DataValidityWarning, only_comp
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition, TaskFile
 from ._file_manifests import nr_spectroscopy_files
-from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _broadened_dos(parameters):
+def _broadens_dos(parameters):
     gamma = parameters.TASK.GAMMA()
-    if gamma is not None and gamma > 0:
-        return f"{dataset_adsi(parameters)}.dos.brd"
+    return gamma is not None and gamma > 0
 
 
 @only_complete
@@ -37,7 +35,7 @@ def _validate_aps(parameters):
 task = TaskDefinition(
     "APS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
     input_files=("{DATASET_ADSI}.dos",),
-    result_files=(*nr_spectroscopy_files("aps"), TaskFile(_broadened_dos)),
+    result_files=(*nr_spectroscopy_files("aps"), TaskFile("{DATASET_ADSI}.dos.brd", condition=_broadens_dos)),
 )
 
 

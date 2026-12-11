@@ -20,9 +20,23 @@ class TaskFile:
     ``collect=False`` retains producer-side write reservations and preflight cleanup
     but excludes the file from file collection and transfer.
     A pathname may be a template or callback returning a literal path (not a
-    template), a TaskFile with a literal path, or None to omit the declaration.
-    An optional declared
-    file may be absent even after successful execution.
+    template), a TaskFile with a literal path, an iterable of either, or None.
+    The condition is evaluated against InputParameters before resolving paths.
+    Returned TaskFile objects describe literal paths and cannot introduce a
+    condition or change the declaration's scientific role. Set these on the
+    outer declaration; other metadata comes from the returned TaskFile.
+    A false condition omits the declaration; optional means a declared file
+    may be absent even after successful execution.
+
+    Examples::
+
+        TaskFile("{DATASET_ADSI}.dos", type="DOS")
+        TaskFile("{CONTROL.SFNFIL}", condition=Value("SCF.FULLPOT"))
+        TaskFile("cache", kind="directory")
+
+    Templates may reference parameter paths (CONTROL.SFNFIL), DATASET, or
+    DATASET_ADSI (the native DATASET plus ADSI suffix). A callback receives
+    the complete InputParameters, not an individual Option.
     """
 
     pathname: _FileTemplate
@@ -34,8 +48,13 @@ class TaskFile:
     write: bool = False  # An input may be modified locally by preprocessing.
     scientific: bool = False  # Resolved output belongs to the task's scientific results.
     result_name: Optional[str] = None  # Public scientific accessor; defaults to basename.
+    condition: Optional[Callable] = None
 
     def __post_init__(self):
+        if self.scientific and not self.collect:
+            raise ValueError("Scientific output must be collected")
+        if self.condition is not None and not callable(self.condition):
+            raise TypeError("TaskFile condition must be callable or None")
         path = self.pathname
         if not callable(path):
             path = os.fspath(path)

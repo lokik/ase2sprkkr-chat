@@ -4,6 +4,7 @@ from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
+from ._plot2d_selectors import _PLY_OUTPUTS
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -34,21 +35,7 @@ def _validate_plot2dpr(parameters):
     return issues or None
 
 
-task = TaskDefinition("PLOT2DPR", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=(
-        "PLY-V-ASA-*.ply",
-        "POT-ASA-LINES.ply",
-        "PLY-V-FP-*.ply",
-        "PLY-V-MT-*.ply",
-        "PLY-FP-RWS-*.ply",
-        "PLY-FP-RATM-*.ply",
-        "PLY-V-IS.ply",
-        "PLY-FP-CELL-*.ply",
-        "PLY-FP-RMT.ply",
-        "PLY-FP-CELL-BOUND-V.ply",
-        "PLY-FP-CELL-BOUND-0.ply",
-        "PLY-FP-RATM.ply",
-        "PLY-FP-RWS.ply",
-    ))
+task = TaskDefinition("PLOT2DPR", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=_PLY_OUTPUTS)
 
 
 def definition():

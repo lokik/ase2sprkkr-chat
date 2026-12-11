@@ -2,8 +2,9 @@
 import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
+from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
+from ._spec import spec_sections, spec_energy, spec_task
 
 
 task = spec_task("BAND")
@@ -19,7 +20,7 @@ def definition():
         V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
         V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
     ])
-    return SpecInputParametersDefinition(
+    return InputParametersDefinition(
         task.name.lower(), sections,
         validators=_validate_band,
         info="KKRSPEC Bloch band calculation",
