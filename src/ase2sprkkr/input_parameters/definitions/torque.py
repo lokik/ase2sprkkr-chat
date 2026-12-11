@@ -48,7 +48,7 @@ def definition():
     schema = InputParametersDefinition(
         "torque",
         [
-            CONTROL("TORQUE"),
+            CONTROL("TORQUE", single_contour=True),
             TAU(),
             MODE(warning_condition=_torque_mode_warning_condition),
             STRCONST(),

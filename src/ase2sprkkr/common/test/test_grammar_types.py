@@ -564,3 +564,25 @@ def test_explicit_nan_syntax():
     value_type = gt.Real(nan="NaN")
     assert np.isnan(value_type.parse("NaN"))
     assert value_type.validate(float("nan")) is True
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_structural_and_validation_length(as_list):
+    fixed = gt.SetOf(int, length=1, as_list=as_list)
+    bounded = gt.SetOf(int, min_length=1, max_length=1, as_list=as_list)
+    assert bounded.numpy_dtype() == (object, ())
+    if not as_list:
+        assert fixed.numpy_dtype() == (int, (1,))
+    for grammar_type in (fixed, bounded):
+        with pytest.raises(pyparsing.ParseException):
+            grammar_type.parse("{1,2}")
+        assert grammar_type.validate(grammar_type.parse("{1}"))
+    source = np.array([4, 5])
+    np.testing.assert_equal(bounded.adapt(source), [4])
+    np.testing.assert_equal(fixed.adapt(source), [4, 5])
+    bounded.adapt(source)[0] = 9
+    np.testing.assert_equal(source, [4, 5])
+    assert bounded.adapt(3) == 3
+    assert bounded.adapt("123") == "123"
+    with pytest.raises(ValueError):
+        gt.Array(int, length=3, max_length=2)

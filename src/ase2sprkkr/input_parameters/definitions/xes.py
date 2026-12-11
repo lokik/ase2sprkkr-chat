@@ -32,7 +32,7 @@ def definition():
     ])
     return InputParametersDefinition(
         "xes",
-        [CONTROL("XES"), TAU(directory=True), MODE(), energy, task_section, SITES()],
+        [CONTROL("XES", single_contour=True), TAU(directory=True), MODE(), energy, task_section, SITES()],
         validators=validate_xray,
         info="X-ray emission through the common XRAYSPEC workflow.",
         description="Requires an occupied-state TAU directory with NE matching ENERGY.NE, or a workflow producing it. "

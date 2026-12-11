@@ -34,7 +34,7 @@ def definition():
     ])
     return InputParametersDefinition(
         "xrs",
-        [CONTROL("XRS"), TAU(directory=True), MODE(), energy, task_section, SITES()],
+        [CONTROL("XRS", single_contour=True), TAU(directory=True), MODE(), energy, task_section, SITES()],
         validators=validate_xray,
         info="X-ray resonant scattering through the common XRAYSPEC workflow.",
         description="Three-integration resonant scattering tensor; requires NE matching the first TAU contour. "

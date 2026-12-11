@@ -64,13 +64,14 @@ class Array(GrammarType):
           The default value for the list
 
         length
-          If it is set, the list have to have just this length (it sets ``min_`` and ``max_length`` to the ``length``)
+          Structural length (exact grammar and fixed NumPy shape). Unlike validation
+          bounds, structural lengths are never adapted.
 
         min_length
-          The minimal allowed length of the list.
+          The minimal allowed length of a variable-length list.
 
         max_length
-          The maximal allowed length of the list.
+          The maximal allowed length of a variable-length list; adaptation may truncate it.
 
         write_length
           Write length of the array as the first element.
@@ -92,8 +93,12 @@ class Array(GrammarType):
             self.type.format = format
         self.as_list = as_list
         super().__init__(default_value=default_value, **kwargs)
-        self.min_length = min_length or length
-        self.max_length = max_length or length
+        if length is not None:
+            if length <= 0 or any(bound not in (None, length) for bound in (min_length, max_length)):
+                raise ValueError("Structural length must be positive and agree with any length bounds")
+        self.length = length
+        self.min_length = length if length is not None else min_length
+        self.max_length = length if length is not None else max_length
         self.write_length = write_length
         self._delimiter_spec = delimiter
 
@@ -120,12 +125,12 @@ class Array(GrammarType):
                 return x[1:]
 
             grammar.set_parse_action(check)
-        elif self.min_length and self.min_length == self.max_length:
+        elif self.length is not None:
             if delimiter:
                 g2 = delimiter + grammar
-                grammar = grammar + g2 * (self.max_length - 1)
+                grammar = grammar + g2 * (self.length - 1)
             else:
-                grammar = grammar * self.max_length
+                grammar = grammar * self.length
         else:
             grammar = delimitedList(grammar, delimiter)
 
@@ -168,8 +173,8 @@ class Array(GrammarType):
 
     def grammar_name(self):
         gn = self.type.grammar_name()
-        if self.min_length is not None and self.min_length == self.max_length:
-            return f"{self.min_length}*{gn}"
+        if self.length is not None:
+            return f"{self.length}*{gn}"
         return f"{gn}{self.delimiter_str}{gn}{self.delimiter_str}..."
 
     def _string(self, val):
@@ -237,6 +242,22 @@ class Array(GrammarType):
         if result is not True:
             raise ValueError(result)
 
+    def grammar_for_option(self, param_name):
+        # A named variable-length array is syntactically unambiguous. Its
+        # assembled value is validated by the configuration transaction.
+        if self.length is None and (self.min_length is not None or self.max_length is not None):
+            return self._compile_grammar(param_name, defer_validation=True)
+        return super().grammar_for_option(param_name)
+
+    def adapt(self, value):
+        if self.length is None and self.max_length is not None:
+            if isinstance(value, np.ndarray) and value.ndim and len(value) > self.max_length:
+                return value[:self.max_length].copy()
+            if isinstance(value, abc.Sequence) and not isinstance(value, (str, bytes, bytearray)):
+                if len(value) > self.max_length:
+                    return value[:self.max_length]
+        return value
+
     def _convert(self, value):
         if isinstance(value, abc.Mapping):
             raise ValueError(f"An array-like value is required, mapping {type(value).__name__} is not allowed")
@@ -257,9 +278,9 @@ class Array(GrammarType):
         return super().preserves_dtype_values and self.type.preserves_dtype_values
 
     def numpy_dtype(self):
-        if not self.as_list and self.min_length and self.min_length == self.max_length:
+        if not self.as_list and self.length is not None:
             dtype, shape = self.type.numpy_dtype()
-            return dtype, (self.min_length,) + shape
+            return dtype, (self.length,) + shape
         return object, ()
 
     def additional_description(self, prefix):

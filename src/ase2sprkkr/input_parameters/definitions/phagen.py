@@ -23,7 +23,7 @@ task = TaskDefinition(
 def definition():
     return InputParametersDefinition(
         "phagen",
-        [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(allow_grid11=True, single_contour=True), SCF(phagen=True), MODE()],
+        [CONTROL("PHAGEN", single_contour=True), TASK("PHAGEN"), TAU(), ENERGY(allow_grid11=True, single_contour=True), SCF(phagen=True), MODE()],
         info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",
         description="Requires an existing non-spin-polarized ASA VWN potential with NT=1, no CPA/NLCPA "
                     "and no thermal fluctuations. Native export runs one Hartree SCF step with NITER=1 "

@@ -329,3 +329,31 @@ def test_complete_validator():
             with pytest.raises(DataValidityError, match="complete error") as caught:
                 parameters.validate(why)
         assert caught.value.path == ("CONTROL", "OTHER")
+
+
+def test_variable_length_parse_and_adaptation():
+    from ...common.grammar_types import SetOf, Integer
+
+    definition = cd.InputParametersDefinition.definition_from_dict({
+        "ENERGY": [
+            V("ITEM", SetOf(Integer(min=1), min_length=1, max_length=1), [1]),
+            V("VECTOR", SetOf(int, length=1), [1]),
+        ],
+    })
+    with pytest.warns(DataValidityError, match="can not have more than 1"):
+        p = definition.read_from_string("ENERGY ITEM={4,5}")
+    assert p.ENERGY.ITEM().tolist() == [4, 5]
+    assert not p.ENERGY.ITEM.is_dangerous()
+    with pytest.raises(DataValidityError, match="can not have more than 1"):
+        p.ENERGY.validate("save")
+    with pytest.raises(DataValidityError, match="can not have more than 1"):
+        p.ENERGY.ITEM.set([7, 8])
+    assert p.ENERGY.ITEM().tolist() == [4, 5]
+    p.ENERGY.ITEM.set([7, "not an integer"], retain_invalid="adapt")
+    assert p.ENERGY.ITEM().tolist() == [7]
+    p.ENERGY.validate("save")
+    p.ENERGY.ITEM.set([0, 7], retain_invalid="adapt", report_invalid="ignore")
+    assert p.ENERGY.ITEM().tolist() == [7]
+    with pytest.raises(DataValidityError):
+        p.ENERGY.VECTOR.set([4, 5], retain_invalid="adapt")
+    assert p.ENERGY.VECTOR().tolist() == [1]

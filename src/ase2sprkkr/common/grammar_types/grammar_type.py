@@ -174,7 +174,11 @@ class GrammarType:
     def _cached_grammar(self, param_name):
         return self._compile_grammar(param_name)
 
-    def _compile_grammar(self, param_name):
+    def grammar_for_option(self, param_name):
+        """Grammar for a named option whose value will be validated after parsing."""
+        return self.grammar(param_name)
+
+    def _compile_grammar(self, param_name, *, defer_validation=False):
         """Return a pyparsing grammar for the type
 
         Parameters
@@ -202,7 +206,8 @@ class GrammarType:
             def validate(s, loc, x):
                 try:
                     x[0] = self._finish_conversion(x[0])
-                    self.validate(x[0], why="parse", param_name=param_name)
+                    if not defer_validation:
+                        self.validate(x[0], why="parse", param_name=param_name)
                 except ValueError as e:
                     raise pp.ParseException(s, loc, str(e) + "\nValidating of the parsed value failed") from e
                 return x
@@ -325,6 +330,10 @@ class GrammarType:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message)) from error_message
         else:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message))
+
+    def adapt(self, value):
+        """Adapt a transferred value without mutating it; default to no adaptation."""
+        return value
 
     def convert(self, value):
         """Convert user input and finalize its canonical value once."""

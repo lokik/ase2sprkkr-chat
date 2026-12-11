@@ -282,6 +282,11 @@ def test_native_input_domain(task, option, value, message):
 @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_native_save_diagnostic(task, section, option, value, message):
     p = _parameters(task)
+    if (task in ("PHAGEN", "TORQUE", "JALF", "JORB", "FMAG", "BONDING", "XAS", "XES", "XRS")
+            and section == "ENERGY" and option in ("GRID", "NE", "SPLITSS")):
+        with pytest.raises(DataValidityError, match=message):
+            p[section][option].set(value)
+        return
     p[section][option].set(value)
     errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI","POSANIPREP","POSANITAU") else DataValidityError
     with pytest.raises(errors, match=message):

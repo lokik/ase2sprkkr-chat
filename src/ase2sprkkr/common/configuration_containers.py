@@ -455,7 +455,8 @@ class ConfigurationContainer(BaseConfigurationContainer):
     ) -> None:
         """Set values using independent retention and reporting policies.
 
-        ``retain_invalid`` accepts ``"none"``, ``"typed"`` or ``"all"``;
+        ``retain_invalid`` accepts ``"none"``, ``"typed"``, ``"all"`` or ``"adapt"``.
+        ``"adapt"`` asks types to adjust transferred values before strict validation.
         ``report_invalid`` accepts ``"raise"``, ``"warn"`` or ``"ignore"``.
         Parsing defaults to retaining typed invalid values and warning. Other
         assignments default to discarding invalid values and raising.

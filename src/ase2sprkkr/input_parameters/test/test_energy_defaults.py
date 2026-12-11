@@ -298,13 +298,26 @@ def test_unsplit_energy_requires_one_value(grid, ne):
                                         ("ENERGY.SPLITSS", True), ("CONTROL.FSOHFF", True)])
 def test_single_energy_contour(name, value):
     p = InputParameters.create("PHAGEN")
-    p.set({name: value})
-    with pytest.raises(DataValidityError, match="requires a single energy contour"):
-        p.ENERGY.validate("setup")
+    with pytest.raises(DataValidityError):
+        p.set({name: value})
 
 
-def test_single_energy_contour_reports_one_error():
+def test_single_energy_contour_rejects_retained_overlength():
     e = InputParameters.create("PHAGEN").ENERGY
-    e.set(GRID=[5, 3], NE=[30, 50], SPLITSS=True)
-    errors = e.validate("setup", report_invalid="ignore")
-    assert len([error for error in errors if isinstance(error, DataValidityError)]) == 1
+    e.NE.set([30, 50], retain_invalid="typed", report_invalid="ignore")
+    with pytest.raises(DataValidityError, match="can not have more than 1"):
+        e.validate("setup")
+
+
+@pytest.mark.parametrize("grid,ne", [([8, 3], [41, 64]), ([8, 3], [41]), ([5], [41, 64])])
+def test_change_task_adapts_single_energy_contour(grid, ne):
+    p = InputParameters.create("SCF")
+    p.CONTROL.FSOHFF = True
+    p.ENERGY.set(GRID=grid, NE=ne, SPLITSS=True)
+    p.change_task("PHAGEN", retain_values=True)
+    assert p.task_name == "PHAGEN"
+    assert p.ENERGY.GRID().tolist() == [str(grid[0])]
+    assert p.ENERGY.NE().tolist() == [ne[0]]
+    assert not p.ENERGY.SPLITSS()
+    assert not p.CONTROL.FSOHFF()
+    p.ENERGY.validate("setup")

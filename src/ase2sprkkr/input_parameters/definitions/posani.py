@@ -27,7 +27,7 @@ def definition():
         V("NPN", Integer(min=1), 50), V("NPP", Integer(min=1), 50),
         V("USE_PEQUIV", Integer(min=0, max=2), 0, info="Momentum symmetry reuse mode."),
     ]
-    members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
+    members += [V(name, SetOf(float, length=3), is_optional=True)
                 for name in ("PNVEC", "PPVEC1", "PPVEC2")]
     members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
     control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])

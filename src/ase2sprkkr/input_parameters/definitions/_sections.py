@@ -134,6 +134,9 @@ def _validate_energy_contours(section, why, *, single_contour=False):
                 yield issue
         return
 
+    # For single-contour tasks, the types already enforce the length bounds.
+    if single_contour:
+        return
     if not message and why not in ("setup", "save"):
         return
     for name in ("GRID",) if combined else ("GRID", "NE"):
@@ -238,7 +241,7 @@ def _adsi_write_condition(option):
     return bool(option())
 
 
-def CONTROL(ADSI, add=()):
+def CONTROL(ADSI, add=(), *, single_contour=False):
     """Create the definition of the CONTROL section of the task input file.
 
     Parameters
@@ -346,7 +349,7 @@ def CONTROL(ADSI, add=()):
             ),
             V(
                 "FSOHFF",
-                False,
+                flag, False, fixed_value=False if single_contour else None,
                 info="Calculate the relativistic decomposition of the hyperfine field into Fermi-contact, spin-dipolar, and orbital contributions. Sets SPLITSS automatically."
             ),
             *add,
@@ -544,7 +547,8 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     if allow_grid11:
         grids[11] = "semicircle (5) plus straight line (3)"
     egrid = Keyword(grids, aliases={'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7})
-    count = V("NE", SetOf(Integer(min=ne_min), min_length=1, max_length=2), ne,
+    max_length = 1 if single_contour else 2
+    count = V("NE", SetOf(Integer(min=ne_min), min_length=1, max_length=max_length), ne,
               is_required=True, info="Number of points in energy-mesh")
     counts = switch(_combined_energy_grid, values={
         False: count,
@@ -560,14 +564,16 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     vals = [
         V(
             "GRID",
-            SetOf(egrid, min_length=1, max_length=2),
+            SetOf(egrid, min_length=1, max_length=max_length),
             grid,
             is_required=True,
             info="Type of the grid for the energy-mesh",
         ),
         *counts,
         V("ImE", energy, ime),
-        V("SPLITSS", False, info="Evaluate single-site contributions on a separate energy contour. GRID and NE each accept one value (used twice) or two values.", description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF")
+        V("SPLITSS", flag, False, fixed_value=False if single_contour else None,
+          info="Evaluate single-site contributions on a separate energy contour. GRID and NE each accept one value (used twice) or two values.",
+          description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF")
     ]
 
     if emin is not False:

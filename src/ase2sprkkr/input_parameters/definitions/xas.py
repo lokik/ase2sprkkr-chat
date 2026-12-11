@@ -19,7 +19,7 @@ def definition():
                     grid=6, ne=180, ime=0.01)
     return InputParametersDefinition(
         "xas",
-        [CONTROL("XAS"), TAU(directory=True), MODE(), energy,
+        [CONTROL("XAS", single_contour=True), TAU(directory=True), MODE(), energy,
         TASK("XAS", add=[
             V("IT", Integer(min=1), 1, info="Atom type index, not site index."),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", info="Initial core shell."),

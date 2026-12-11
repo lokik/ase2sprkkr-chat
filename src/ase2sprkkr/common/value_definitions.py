@@ -652,7 +652,8 @@ class ValueDefinition(RealItemDefinition):
                                            validation, update=update, parsed=parsed)
         if isinstance(value, Mapping):
             raise ValueError('Mapping not allowed in Array-like repeated options')
-        if r.type is Repeated.Type.ARRAY and self.type.can_reuse_array(value):
+        if (r.type is Repeated.Type.ARRAY and validation.retain_invalid != "adapt"
+                and self.type.can_reuse_array(value)):
             for item in value:
                 validation.retain_converted(self.validate_converted(option, item))
             return value
@@ -692,6 +693,9 @@ class ValueDefinition(RealItemDefinition):
         if isinstance(value, DangerousValue):
             return value
         try:
+            if not parsed and validation.retain_invalid == "adapt":
+                with conversion_diagnostics(option):
+                    value = self.type.adapt(value)
             converted = value if parsed else self.convert_value(option, value)
         except DataValidityError as issue:
             validation.record_error(issue, retain=validation.retain_all)
@@ -738,10 +742,10 @@ class ValueDefinition(RealItemDefinition):
     def __repr__(self):
         return str(self)
 
-    def _grammar_of_value(self, delimiter, allow_dangerous=False):
+    def _grammar_of_value(self, delimiter, allow_dangerous=False, *, named=False):
         """Return grammar for the (possible optional) value pair"""
         type = self.type
-        body = type.grammar(self.name)
+        body = type.grammar_for_option(self.name) if named else type.grammar(self.name)
 
         if self.is_fixed:
 
@@ -791,7 +795,7 @@ class ValueDefinition(RealItemDefinition):
         name_in_grammar = self.name_in_grammar if name_in_grammar is None else name_in_grammar
         if name_value_delimiter is True or (name_value_delimiter is None and name_in_grammar):
             name_value_delimiter = self.delimiter
-        body = self._grammar_of_value(name_value_delimiter, allow_dangerous)
+        body = self._grammar_of_value(name_value_delimiter, allow_dangerous, named=name_in_grammar)
 
         if name_in_grammar:
             nbody = self.formated_name.strip()
