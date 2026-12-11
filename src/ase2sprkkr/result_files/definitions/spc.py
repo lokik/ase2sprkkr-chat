@@ -191,7 +191,7 @@ def create_definition():
 
     def plot(option, azimuth_index=None, azimuth_indices=None,
              live=False, phi_values=None, controls=None, **kwargs):
-        c = option._container
+        c = option._parent
         kw = {
             "show_zero_line": False,
             "mode": "from_zero",

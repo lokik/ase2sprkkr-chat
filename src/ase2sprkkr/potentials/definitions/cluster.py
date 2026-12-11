@@ -40,12 +40,12 @@ def _has_table_rows(root, section_name):
 
 
 def _write_electronic(section):
-    return section._container._get_root_container().SCF_INFO.SCFSTATUS() != "START"
+    return section._parent._root.SCF_INFO.SCFSTATUS() != "START"
 
 
 class ClusterLatticeSection(PotentialSection):
     def _set_from_atoms(self, atoms, io_data):
-        host = self._container.host
+        host = self._parent.host
         self.SYSDIM = host.LATTICE.SYSDIM()
         if self.SYSTYPE() is None:
             self.SYSTYPE = host.LATTICE.SYSTYPE()
@@ -59,7 +59,7 @@ class ClusterSitesSection(PotentialSection):
                      for row, number, position in zip(rows, native, atoms.positions / io_data["lattice.alat"])]
 
     def _update_atoms(self, atoms, io_data):
-        host = self._container.host
+        host = self._parent.host
         reference = host.atoms
         data = self.DATA()
         native = np.asarray(data["IQ"], dtype=int)
@@ -77,7 +77,7 @@ class ClusterSitesSection(PotentialSection):
         positions = reference.positions[originals] + rows[:, 1:] @ translation_basis(host)
         if atoms is None or len(atoms) != len(rows):
             atoms = SPRKKRAtoms(positions=positions, cell=reference.cell, pbc=False,
-                                symmetry=False, potential=self._container)
+                                symmetry=False, potential=self._parent)
         else:
             atoms.set_cell(reference.cell)
             atoms.set_pbc(False)
@@ -101,7 +101,7 @@ class ClusterShiftsSection(PotentialSection):
         if len(data) != len(atoms):
             raise ValueError("SHIFTS must contain one row per cluster site")
         shifts = np.column_stack([data[name] for name in ("DQX", "DQY", "DQZ")])
-        atoms.positions += shifts * self._container.host.LATTICE.ALAT() * Bohr
+        atoms.positions += shifts * self._parent.host.LATTICE.ALAT() * Bohr
 
 
 class ClusterMagnetisationSection(PotentialSection):
@@ -109,7 +109,7 @@ class ClusterMagnetisationSection(PotentialSection):
         return ["OCCUPATION"]
 
     def _set_from_atoms(self, atoms, io_data):
-        offset = len(self._container.host.atoms)
+        offset = len(self._parent.host.atoms)
         self.DATA = [(offset + i, *site.magnetisation) for i, site in enumerate(atoms.sites, 1)]
 
     def _update_atoms(self, atoms, io_data):
@@ -237,7 +237,7 @@ def _definition():
         cls=ASEArraySectionDefinition, array_name="sprkkr_forces",
         has_hidden_members=True,
         is_optional=True,
-        write_condition=lambda section: _has_table_rows(section._container, "FORCES"),
+        write_condition=lambda section: _has_table_rows(section._parent, "FORCES"),
     )
     section("OCCUPATION", cls=OccupationSectionDefinition, cluster=True)
     # CLUPOTWR prints GLOBAL indices (NQHOST + IQCLU), not 1..NQCLU.
@@ -248,7 +248,7 @@ def _definition():
               LineString(condition=lambda value: value.upper().split() != ["IQ", "QMTET", "QMPHI"]),
               "Initial cluster magnetisation directions",
               name_in_grammar=False, is_optional=True,
-              write_condition=lambda option: option._get_root_container().SCF_INFO.SCFSTATUS() == "START"),
+              write_condition=lambda option: option._root.SCF_INFO.SCFSTATUS() == "START"),
             V(
                 "DATA",
                 Table(
@@ -268,7 +268,7 @@ def _definition():
         cluster=True,
         is_optional=True,
         mandatory=False,
-        write_condition=lambda section: _write_electronic(section) and _has_table_rows(section._container, "MESH_INFORMATION"),
+        write_condition=lambda section: _write_electronic(section) and _has_table_rows(section._parent, "MESH_INFORMATION"),
     )
 
     # TYPES are locally numbered ITCLU = 1..NTCLU, while TYPE entries in

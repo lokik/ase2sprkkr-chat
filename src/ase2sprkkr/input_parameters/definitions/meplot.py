@@ -86,7 +86,7 @@ def definition():
 
 
 def _iprint_default(option):
-    return option._container._get_root_container().CONTROL.PRINT()
+    return option._parent._root.CONTROL.PRINT()
 
 
 @only_complete

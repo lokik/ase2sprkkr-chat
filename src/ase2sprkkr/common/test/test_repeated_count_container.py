@@ -34,6 +34,14 @@ class TestRepeatedCountParsing:
         if repeated == Repeated.LIST_SECTION:
             assert 0 not in source.ITEM
         item = source.ITEM.add(keys[0])
+        assert definition._parent is None and definition._root is definition
+        assert definition["ITEM"]._parent is definition
+        assert definition["ITEM"]["VAL"]._root is definition
+        assert source._parent is None and source._root is source
+        assert source.ITEM._parent is source
+        assert item._parent is source.ITEM and item._logical_parent is source
+        assert item.VAL._parent is item and item.VAL._logical_parent is item
+        assert item.VAL._root is source
         if repeated == Repeated.LIST_SECTION:
             assert 0 in source.ITEM and -1 in source.ITEM
             assert 1 not in source.ITEM and -2 not in source.ITEM

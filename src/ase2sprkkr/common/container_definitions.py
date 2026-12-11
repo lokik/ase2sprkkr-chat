@@ -145,12 +145,12 @@ class ContainerDefinition(RealItemDefinition):
         """Index a Length by each source it constrains."""
         self._lengths_by_source.setdefault(source, []).append(definition)
 
-    def added_to_container(self, container):
+    def added_to_parent(self, parent):
         """Attach this container and propagate the callback to its children."""
-        super().added_to_container(container)
+        super().added_to_parent(parent)
         self._lengths_by_source = {}
         for member in self._members.values():
-            member.added_to_container(self)
+            member.added_to_parent(self)
 
     def allow_duplication(self):
         return self.is_repeated
@@ -309,9 +309,9 @@ class ContainerDefinition(RealItemDefinition):
         ``N`` in the direct parent and ``....N`` resolves it two levels up.
         """
         if name.startswith(".."):
-            if self.container is None:
+            if self._parent is None:
                 raise KeyError(f"No parent of {self}")
-            return self.container.get_member(name[2:])
+            return self._parent.get_member(name[2:])
         if "." in name:
             section_name, child_name = name.split(".", 1)
             return self._members[section_name].get_member(child_name)

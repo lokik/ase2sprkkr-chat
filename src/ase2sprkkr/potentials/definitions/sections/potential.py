@@ -52,7 +52,7 @@ class RadialSections(AtomicTypePotentialSection):
 
     def _validate_radial(self, typ, radial, *, writing):
         mesh = typ.mesh
-        fullpot = self._container.SCF_INFO.FULLPOT()
+        fullpot = self._parent.SCF_INFO.FULLPOT()
         if fullpot and mesh.fullpot is None:
             raise ValueError("FULLPOT radial data require FULLPOT mesh information")
         # Preserve native record lengths: different SPR-KKR versions and

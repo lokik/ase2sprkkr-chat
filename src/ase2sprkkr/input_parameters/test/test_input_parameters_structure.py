@@ -53,7 +53,7 @@ def test_written_name_is_only_a_native_name(explicit_native_alias):
 @pytest.mark.parametrize("ordered", (False, True))
 def test_gather(ordered):
     def optional(item):
-        return item._container.C() == 3
+        return item._parent.C() == 3
 
     schema = _switch_schema([
         *gather(V("A", int, is_optional=optional), V("B", int, is_optional=optional)),
@@ -163,8 +163,8 @@ def test_builtin_shared_sections_are_independent():
     dos = InputParameters.definition("DOS")
     for name in ("MODE", "CPA", "SITES", "STRCONST"):
         assert scf[name] is not dos[name]
-        assert scf[name].container is scf and dos[name].container is dos
-        assert all(member.container is scf[name] for member in scf[name].members())
+        assert scf[name]._parent is scf and dos[name]._parent is dos
+        assert all(member._parent is scf[name] for member in scf[name].members())
 
 
 def test_definition_copy_keeps_declarative_behavior():
@@ -559,8 +559,8 @@ def test_incomplete_parse_policy_survives_delayed_and_nested_validation():
 @pytest.mark.parametrize("cross_section", [False, True])
 def test_conditional_length(cross_section):
     def mode_is_one(option):
-        section = option._container
-        source = section._get_root_container()["SECTION_B"] if cross_section else section
+        section = option._parent
+        source = section._root["SECTION_B"] if cross_section else section
         return source["MODE"]() == 1
 
     members = [
@@ -630,7 +630,7 @@ def test_explicit_state_preserves_inactive_members(repeated, kind):
         values = {"VALUE": 7, "SAME": 3}
     if kind == "condition":
         for member in members:
-            member.condition = lambda item: item._container.MODE() == 1
+            member.condition = lambda item: item._parent.MODE() == 1
     else:
         members = switch("MODE", {1: members, 2: []})
     root = _switch_schema([V("MODE", 2), *members], ordered=False, name="CONTROL",
@@ -770,7 +770,7 @@ def test_switch_native_names_and_shared_members():
 @pytest.mark.parametrize("kind", ("option", "section", "plain-section"))
 def test_conditional_presence_and_structure(ordered, kind):
     def condition(item):
-        return item._container["MODE"]() == 1 or (NotAllowed("inactive") if kind == "option" else False)
+        return item._parent["MODE"]() == 1 or (NotAllowed("inactive") if kind == "option" else False)
 
     if kind == "option":
         member, raw, expected = V("B", int, is_optional=False, condition=condition), "B=7", 7
@@ -920,7 +920,7 @@ def test_switch_gathered_selector():
     # structural ownership.
     replacement = schema.copy(modify={"ENERGY": {"add": [section["X"].copy()]}})
     assert replacement.read_from_string("ENERGY HEAD MODE=9.5 1 X Y=7 8").ENERGY.X() == 7
-    assert section.container.read_from_string("ENERGY HEAD MODE=9 1 X Y=7 8").ENERGY.X() == 7
+    assert section._parent.read_from_string("ENERGY HEAD MODE=9 1 X Y=7 8").ENERGY.X() == 7
     native = "ENERGY HEAD MODE=9.5 1 X Y=7 8"
     parsed = schema.read_from_string(native).ENERGY
     assert compact(parsed.to_string()) == native

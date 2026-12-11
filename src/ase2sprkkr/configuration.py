@@ -28,8 +28,8 @@ class ExecutionProfile(ConfigurationSection):
 
     @property
     def name(self):
-        if isinstance(self._container, ProfilesConfigurationContainer):
-            for name, profile in self._container._raw_items():
+        if isinstance(self._parent, ProfilesConfigurationContainer):
+            for name, profile in self._parent._raw_items():
                 if profile is self:
                     return name
         return super().name
@@ -47,11 +47,11 @@ def _get_suffix(*_):
 
 
 def _legacy_value(section, name, default=None):
-    return section._container.profiles.legacy_value(name, default)
+    return section._parent.profiles.legacy_value(name, default)
 
 
 def _set_legacy_value(section, value, name):
-    section._container.profiles._set_legacy_value(name, value)
+    section._parent.profiles._set_legacy_value(name, value)
 
 
 def _legacy_mpi(section):
@@ -210,7 +210,7 @@ class ConfigurationOption(Option):
 
     def store_permanent(self, doc=None, doc_regex=False, *, system=False):
         """Persist staged configuration to its owning files."""
-        self._get_root_container().save_user_preferences(system=system)
+        self._root.save_user_preferences(system=system)
 
 
 class GeneratedConfigurationOption(ConfigurationOption):

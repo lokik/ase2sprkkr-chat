@@ -45,7 +45,7 @@ class Configuration:
       Instance of :class:`ase2sprkkr.common.configuration_definitions.BaseDefinition`
       """
 
-        self._container = container
+        self._parent = container
         """
       The parent container. I.e. the container that holds this object (e.g.
       for a value it is the section that owns the value)
@@ -54,17 +54,18 @@ class Configuration:
 
     @property
     def _is_repeated_occurrence(self):
-        return (self._container is not None
-                and self._container._definition is self._definition)
+        return (self._parent is not None
+                and self._parent._definition is self._definition)
 
+    @property
     def _logical_parent(self):
         """Parent in the definition tree, skipping a repeated-section collection."""
         if self._is_repeated_occurrence:
-            return self._container._container
-        return self._container
+            return self._parent._parent
+        return self._parent
 
     def excluding_control(self):
-        return self._definition.excluding_control(self._logical_parent())
+        return self._definition.excluding_control(self._logical_parent)
 
     def is_structurally_allowed(self):
         return self.excluding_control() is None
@@ -120,19 +121,17 @@ class Configuration:
     def _get_path(self, include_root=False):
         """Return the configuration path, including repeated-section indices."""
         name = self.name
-        parent = self._logical_parent()
-        if parent is not self._container:
-            name += f"[{self._container._key_of(self)}]"
-        if parent is not None and (include_root or parent._container is not None):
+        parent = self._logical_parent
+        if parent is not self._parent:
+            name += f"[{self._parent._key_of(self)}]"
+        if parent is not None and (include_root or parent._parent is not None):
             return f"{parent._get_path(include_root)}.{name}"
         return name
 
-    def _get_root_container(self):
-        """Return the root object of the configuration tree.
-
-        I.E. the object, that represents the whole configuration or problem-definition file
-        """
-        return self._container._get_root_container() if self._container else self
+    @property
+    def _root(self):
+        """Root runtime configuration, or self for a standalone item."""
+        return self._parent._root if self._parent is not None else self
 
     def clear(self) -> None:
         """Transactionally clear this item and validate the resulting tree."""

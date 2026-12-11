@@ -32,7 +32,7 @@ class CoreStatesSection(RepeatedPotentialSection):
 
     def _check_spin_counts(self, types):
         counts = {len(typ.core_states[0][1]) for typ in types if typ.core_states}
-        root = self._container
+        root = self._parent
         globals_ = (root.host.GLOBAL_SYSTEM_PARAMETER if self._definition.cluster and root.host is not None
                     else root.GLOBAL_SYSTEM_PARAMETER)
         if "NSPIN" in globals_ and globals_.NSPIN() is not None:

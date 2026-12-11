@@ -21,7 +21,7 @@ ek_mode = Greater(First("ENERGY.NE", fallback=1), 1)
 def _validate_bsf_mode(option, why):
     if why != "set" or not option.is_being_edited():
         return
-    parameters = option._get_root_container()
+    parameters = option._root
     requested = parameters.requested_task_name
     if requested and (current := parameters.task_name) != requested:
         return DataValidityWarning(

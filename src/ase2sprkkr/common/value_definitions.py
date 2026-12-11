@@ -256,7 +256,7 @@ class ValueDefinition(RealItemDefinition):
           used as error message.
 
           If it is callable, it is evaluated on demand with the Option as its
-          argument. The runtime section is available as ``option._container``.
+          argument. The runtime section is available as ``option._parent``.
 
         is_hidden: bool
           The value is hidden from the user (no container.name access to the value).
@@ -584,11 +584,10 @@ class ValueDefinition(RealItemDefinition):
         """
         return self.type.additional_description(prefix)
 
-    def added_to_container(self, container):
-        """Hook called, when the object is assigned to the container (currently from the container
-        constructor)"""
-        super().added_to_container(container)
-        self.type.added_to_container(container)
+    def added_to_parent(self, parent):
+        """Attach this definition to its parent."""
+        super().added_to_parent(parent)
+        self.type.added_to_parent(parent)
 
     def validate(self, opt, value, why="set", updates=None):
         try:
@@ -787,7 +786,7 @@ class ValueDefinition(RealItemDefinition):
         # itself by its value grammar. A group has already matched its names.
         if (name_in_grammar is None and not self.name_in_grammar
                 and self.type.is_independent_on_the_predecessor
-                and self.container is not None and not self.container.force_order):
+                and self._parent is not None and not self._parent.force_order):
             allow_dangerous = False
         name_in_grammar = self.name_in_grammar if name_in_grammar is None else name_in_grammar
         if name_value_delimiter is True or (name_value_delimiter is None and name_in_grammar):
@@ -877,7 +876,7 @@ class ValueDefinition(RealItemDefinition):
             out = False
             for mname, val in written:
                 if write(mname, val):
-                    delimiter = self.container.delimiter
+                    delimiter = self._parent.delimiter
                     out = True
             return out
         else:

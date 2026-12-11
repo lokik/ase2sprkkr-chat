@@ -441,7 +441,7 @@ pp.ParserElement.verbose_stacktrace = True
 def create_definition():
 
     def table_header(option):
-        if option._container.is_Jij():
+        if option._parent.is_Jij():
             return "IT   IQ   JT    JQ   N1 N2 N3    DRX    DRY    DRZ     DR      J_xx [meV]     J_yy [meV]      J_xy [meV]     J_yx [meV]"
         else:
             return "IT   IQ   JT    JQ   N1 N2 N3    DRX    DRY    DRZ     DR       DX_ij [meV]    DY_ij [meV]    DZ_ij [meV]"

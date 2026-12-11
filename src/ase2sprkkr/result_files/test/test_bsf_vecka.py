@@ -19,8 +19,8 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
 
     # Common header members are owned by their respective schemas.
     for definition in (bsf.definition, dos.definition):
-        assert definition["TITLE"].container is definition
-        assert definition["TYPES"].container is definition
+        assert definition["TITLE"]._parent is definition
+        assert definition["TYPES"]._parent is definition
 
     # Compiling an input switch must not make BSF hash separators comments.
     V = cd.InputValueDefinition

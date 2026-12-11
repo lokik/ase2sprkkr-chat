@@ -215,10 +215,10 @@ class RawData(GrammarType):
             out += self.ends_with_str
         return out
 
-    def added_to_container(self, container):
+    def added_to_parent(self, parent):
         if self._line_dependency is not None:
-            self._line_dependency.bind(container, self._set_number_of_lines)
-        super().added_to_container(container)
+            self._line_dependency.bind(parent, self._set_number_of_lines)
+        super().added_to_parent(parent)
 
     def _set_number_of_lines(self, lines, state):
         state["forward"] << self._n_lines_grammar(lines)
@@ -577,10 +577,10 @@ class NumpyArray(RawData):
     def copy_value(self, value):
         return copy.deepcopy(value)
 
-    def added_to_container(self, container):
+    def added_to_parent(self, parent):
         if self._shape_dependency is not None:
-            self._shape_dependency.bind(container, self._set_parsed_shape)
-        super().added_to_container(container)
+            self._shape_dependency.bind(parent, self._set_parsed_shape)
+        super().added_to_parent(parent)
 
     def __del__(self):
         dependency = getattr(self, "_shape_dependency", None)

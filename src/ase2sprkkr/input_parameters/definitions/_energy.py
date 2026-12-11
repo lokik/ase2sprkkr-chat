@@ -28,7 +28,7 @@ def _energy_default(value, option):
 
 def _energy_absolute_default(value, option):
     #Suppress an absolute fallback when the relative representation is active."""
-    return None if option._container[option.name + 'EV']() is not None else _energy_default(value, option)
+    return None if option._parent[option.name + 'EV']() is not None else _energy_default(value, option)
 
 
 def energy_absolute_default(name, val):
@@ -49,7 +49,7 @@ def _energy_relative_default(value, option):
     #Suppress a relative fallback when an absolute value was explicitly set.
     #Check storage with is_set(), not the absolute getter: that getter already
     #depends on this relative value, and calling it would recurse.
-    return None if option._container[option.name[:-2]].is_set() else _energy_default(value, option)
+    return None if option._parent[option.name[:-2]].is_set() else _energy_default(value, option)
 
 
 def energy_relative_default(name, val):

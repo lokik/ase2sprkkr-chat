@@ -202,7 +202,7 @@ def test_repeated_index_growth():
 @pytest.mark.parametrize("active", [True, False])
 def test_clearing_resizable_length_source(active):
     def enabled(option):
-        return option._container.MODE() == 1
+        return option._parent.MODE() == 1
 
     section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("MODE", 1),
@@ -253,7 +253,7 @@ def test_numbered_if():
         return cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
             V("MODE", 0),
             V("KA", value_type, is_repeated=V.Repeated.NUMBERED_IF(
-                lambda option: option._container["MODE"]() == 1)),
+                lambda option: option._parent["MODE"]() == 1)),
         ]})
 
     definition = make_definition(int)
@@ -397,7 +397,7 @@ def test_switch_shared_alias_and_assignment_priority():
     from ...common.configuration_definitions import switch
 
     def default(option):
-        source = option._container["SINGLE"]
+        source = option._parent["SINGLE"]
         return source() if source.is_set() else None
 
     definition = cd.InputParametersDefinition("variant", [
@@ -480,11 +480,11 @@ def test_switch_equivalence_transfers_only_on_branch_change():
 
 def test_switch_equivalence_validates_complete_transfer_and_rolls_back():
     def validate_target(option, why):
-        if option.is_set() and (option._container["A"].is_set() or option() == 3):
+        if option.is_set() and (option._parent["A"].is_set() or option() == 3):
             return DataValidityError("Invalid transferred value")
 
     def validate_guard(option, why):
-        if option() and option._container["B"].is_set():
+        if option() and option._parent["B"].is_set():
             return DataValidityError("Transfer forbidden by guard")
 
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
