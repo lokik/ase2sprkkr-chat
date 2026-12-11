@@ -2,7 +2,7 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -67,7 +67,7 @@ def definition():
           info="Intervals along BVEC; omitted means NINT(NA*|BVEC|/|AVEC|), not a fixed 50."),
     ])
     task.copy_member("TASK", type=Keyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"), default_value="PLOT2DPR")
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         "plot2dpr",
         [CONTROL("PLOT2DPR"), TAU(), MODE(), STRCONST(), energy, task, SITES()],
         validators=_validate_plot2dpr,

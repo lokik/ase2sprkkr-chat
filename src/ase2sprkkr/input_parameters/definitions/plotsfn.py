@@ -1,7 +1,6 @@
 """Native PLOTSFN selector."""
-from ._plot_selectors import plot_parameters
-from ._plot_selectors import _OUTPUTS
 from ..task_definition import TaskDefinition
+from ._plot_selectors import plot_parameters, _OUTPUTS
 
 
 task = TaskDefinition(

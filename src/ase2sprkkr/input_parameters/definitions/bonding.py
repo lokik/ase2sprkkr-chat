@@ -1,6 +1,6 @@
 """Experimental molecular bonding analysis (SPR-KKR 9.7)."""
 from ...common.warnings import DataValidityError, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -23,7 +23,7 @@ def definition():
     tau.copy_member("MOL", default_value=True, is_always_added=True)
     tau.copy_member("NSHLCLU", default_value=0, is_always_added=True)
     energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("BONDING"), tau, MODE(), STRCONST(), energy, TASK("BONDING"), SITES()],
         validators=_validate,

@@ -1,7 +1,7 @@
 """Experimental nuclear spin-spin coupling tensor, SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -40,7 +40,7 @@ def definition():
         V("SELECT", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Included element symbols."),
         V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Excluded element symbols."),
     ])
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         "nucsscpl",
         [control, tau, MODE(), STRCONST(), energy, task, SITES()],
         validators=_validate,

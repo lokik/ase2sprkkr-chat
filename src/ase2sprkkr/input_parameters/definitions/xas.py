@@ -2,10 +2,10 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ._file_manifests import TAU_DIR, XRAY_RATE
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
+from ._file_manifests import TAU_DIR, XRAY_RATE
+from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
 
 
 @only_complete

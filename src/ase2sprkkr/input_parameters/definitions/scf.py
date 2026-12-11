@@ -2,10 +2,10 @@
 
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._file_manifests import REQUESTED_TAU_OUTPUT, resolve_file
-from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import REQUESTED_TAU_OUTPUT, resolve_file
+from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 
 
 def _sfn_cache(parameters):

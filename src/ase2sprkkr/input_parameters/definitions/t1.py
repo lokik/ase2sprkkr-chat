@@ -1,6 +1,6 @@
 """Nuclear spin relaxation, with initialization safeguards for SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -33,7 +33,7 @@ def definition():
                                     info="Override T1's native disabled energy loop to initialize TAUT.")])
     control.copy_member("PRINT", default_value=1,
                         info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [control, TAU(), MODE(), STRCONST(), ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES()],
         validators=_validate_t1,

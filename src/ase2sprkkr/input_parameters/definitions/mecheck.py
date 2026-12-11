@@ -2,7 +2,7 @@
 
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import resolve_file
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -11,7 +11,7 @@ from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
-class MecheckInputParametersDefinition(InputParameters):
+class MecheckInputParametersDefinition(InputParametersDefinition):
     """MECHECK definition with the files actually enabled in public 9.7."""
 
     def result_files(self, parameters, directory):

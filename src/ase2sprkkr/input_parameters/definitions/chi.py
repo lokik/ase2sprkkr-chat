@@ -1,9 +1,9 @@
 """Serial ASA magnetic susceptibility; native iterations are disabled."""
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
-from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
+from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
 @only_complete
@@ -34,7 +34,7 @@ def definition():
                          info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
         V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
                info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("CHI"), TAU(), mode, CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),

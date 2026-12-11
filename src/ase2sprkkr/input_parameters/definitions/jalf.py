@@ -1,6 +1,6 @@
 """Dirac-alpha current density from integrated Green functions, SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -22,7 +22,7 @@ task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("JALF"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JALF"), SITES()],
         validators=_validate_jalf,

@@ -1,16 +1,15 @@
 """JXC task definition."""
 
-from ._filenames import dataset_adsi
-from ..task_file import TaskFile
-from ._file_manifests import resolve_file
-from ._sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
-from ..input_parameters_definitions import (
-    InputParametersDefinition, InputSectionDefinition as Section,
-    InputValueDefinition as V,
-)
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
 from ...common.grammar_types import flag, Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
+from ..input_parameters_definitions import (
+    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
+)
+from ..task_file import TaskFile
+from ._file_manifests import resolve_file
+from ._filenames import dataset_adsi
+from ._sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 
 
 _COUPLING_FILES = {
