@@ -1,9 +1,9 @@
 """Core-level photoemission through native KKRSPEC (serial scope)."""
 import numpy as np
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
-from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
+from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
 
 
 task = spec_task(

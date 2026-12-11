@@ -1,18 +1,18 @@
 """Field-induced XAS dichroism with externally supplied susceptibilities."""
 import numpy as np
-from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, SetOf, real
 from ...common.warnings import DataValidityError
-from ._file_manifests import resolve_file, xray_shell_label
-from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
+from ._file_manifests import resolve_file, xray_shell_label
+from ._filenames import dataset_adsi
+from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
 task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False)
 
 
-class ChixasInputParametersDefinition(InputParameters):
+class ChixasInputParametersDefinition(InputParametersDefinition):
     """CHIXAS definition with the source-defined XAS output families."""
 
     def result_files(self, parameters, directory):

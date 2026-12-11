@@ -1,13 +1,12 @@
 """Complete native SPR-KKR 9.7 TUTORIAL dispatch and input parameters."""
 import numpy as np
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
-from ..task_definition import TaskDefinition
 from ..input_parameters_definitions import (
-    InputParametersDefinition, InputSectionDefinition as Section,
-    InputValueDefinition as V,
+    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
+from ..task_definition import TaskDefinition
+from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
 
 TUTORIAL_TASKS = {
     "YLM": "Plot a real spherical harmonic, with positive and negative parts separated",

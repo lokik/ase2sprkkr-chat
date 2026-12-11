@@ -1,10 +1,10 @@
 """PHAGEN input-parameter definition."""
 
-from ._file_manifests import resolve_file
 from ...common.warnings import DataValidityError
-from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
+from ._file_manifests import resolve_file
+from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 
 
 task = TaskDefinition(

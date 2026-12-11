@@ -2,9 +2,9 @@
 
 import functools
 import numpy as np
+from ...common.warnings import DataValidityError, DataValidityWarning
 
 from ..input_parameters_definitions import InputValueDefinition as V
-from ...common.warnings import DataValidityError, DataValidityWarning
 
 
 def validate_dos_energy(p, why):

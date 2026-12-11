@@ -2,9 +2,9 @@
 import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
-from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
+from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
 def _validate_sigma(p, why):
@@ -42,7 +42,7 @@ task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executa
 
 def definition():
     energy = ENERGY(grid=0, ne=1, ime=0.01)
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("SIGMA"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),

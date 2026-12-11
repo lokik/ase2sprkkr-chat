@@ -1,6 +1,6 @@
 """Paramagnetic current density from integrated Green functions, SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -22,7 +22,7 @@ task = TaskDefinition("JORB", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("JORB"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JORB"), SITES()],
         validators=_validate_jorb,

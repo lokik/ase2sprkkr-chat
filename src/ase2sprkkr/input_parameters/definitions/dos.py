@@ -1,10 +1,10 @@
 """DOS input-parameter definition."""
 
+from ..input_parameters_definitions import InputParametersDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._energy import validate_dos_energy as _validate_dos
 from ._file_manifests import REQUESTED_TAU_CACHE, REQUESTED_TAU_OUTPUT
 from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
-from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
 
 
 task = TaskDefinition(

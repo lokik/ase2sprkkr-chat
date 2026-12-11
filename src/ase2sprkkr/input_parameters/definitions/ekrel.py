@@ -2,7 +2,7 @@
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 from .bsf import kpaths
@@ -50,7 +50,7 @@ task = TaskDefinition("EKREL", supports={"3d", "2d"}, experimental=True, executa
 def definition():
     energy = ENERGY(emax=None, emax_info="Initialization-only upper energy; native fallback EF",
                     grid=1, ne=1)
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("EKREL"), TAU(), MODE(), STRCONST(), energy,
         TASK("EKREL", [

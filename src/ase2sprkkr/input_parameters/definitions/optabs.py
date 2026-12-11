@@ -2,10 +2,10 @@
 import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..task_definition import TaskDefinition
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition
 
 
 def _validate_optabs(p, why):
@@ -42,7 +42,7 @@ task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("OPTABS"), TAU(directory=True), MODE(), CPA(), STRCONST(),
             ENERGY(emin=False, grid=0, ne=1, ime=0.01),

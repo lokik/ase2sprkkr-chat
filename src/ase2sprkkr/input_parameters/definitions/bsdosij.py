@@ -1,7 +1,7 @@
 """Experimental site-resolved back-scattering DOS, SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -36,7 +36,7 @@ def definition():
         V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Excluded element symbols."),
         V("QREPONLY", False, info="Treat only representative central sites."),
     ])
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         "bsdosij",
         [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(emax=None, grid=3, ne=300, ime=0.01), task, SITES()],
         validators=_validate,

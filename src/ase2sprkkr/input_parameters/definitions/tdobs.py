@@ -1,10 +1,10 @@
 """TDOBS native generic DOS/observable path"""
 
+from ..input_parameters_definitions import InputParametersDefinition
+from ..task_definition import TaskDefinition
 from ._energy import validate_dos_energy as _validate_tdobs
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
-from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
 
 
 task = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrgen", mpi=False, cache_files=(TAU_DIR,), output_files=("{DATASET_ADSI}.dos",))

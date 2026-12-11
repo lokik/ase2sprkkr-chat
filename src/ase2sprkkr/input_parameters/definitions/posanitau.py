@@ -2,9 +2,9 @@
 import numpy as np
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
+from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 def _validate_posanitau(p, why):
@@ -33,7 +33,7 @@ task = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executabl
 
 def definition():
     tau = TAU(bzint="POINTS")
-    schema = InputParameters(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANITAU", add=[

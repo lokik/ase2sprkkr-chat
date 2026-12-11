@@ -1,18 +1,16 @@
 """Common native KKRSPEC SPEC_INPUT sections and runtime behavior."""
 
 from ...common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, flag
-from ._sections import CONTROL, TAU, ENERGY, SITES
+from ...sprkkr.sprkkr_grammar_types import Site
+from ..input_parameters_definitions import (
+    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
+)
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
 from ..tasks._spec_files import (
     input_inp, struc_inp, spec_result_files, infer_spec_outputs, annotate_spec_outputs,
 )
-from ..input_parameters_definitions import (
-    InputParametersDefinition as InputParameters,
-    InputValueDefinition as V,
-    InputSectionDefinition as Section,
-)
-from ...sprkkr.sprkkr_grammar_types import Site
+from ._sections import CONTROL, TAU, ENERGY, SITES
 
 
 def spec_task(name, *, experimental=True, output_reader="SPEC", extra_output_files=()):
@@ -32,7 +30,7 @@ def spec_task(name, *, experimental=True, output_reader="SPEC", extra_output_fil
     )
 
 
-class SpecInputParametersDefinition(InputParameters):
+class SpecInputParametersDefinition(InputParametersDefinition):
     """Shared native SPEC result-file selection."""
 
     result_files = staticmethod(spec_result_files)

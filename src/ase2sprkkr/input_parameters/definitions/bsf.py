@@ -3,12 +3,12 @@
 import numpy as np
 
 from ...common.configuration_definitions import switch
-from ...common.generated_configuration_definitions import Length
 from ...common.configuration_expressions import Value, First, Equal, Greater, If
-from ..expressions import RequestedTask
+from ...common.generated_configuration_definitions import Length
 from ...common.grammar_types import Keyword, SetOf, Integer
-from ...sprkkr.bsf import BSFEK, BSFKK
 from ...common.warnings import DataValidityError, DataValidityWarning
+from ...sprkkr.bsf import BSFEK, BSFKK
+from ..expressions import RequestedTask
 from ..input_parameters import InputSection
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ._bsf_kpaths import kpaths, kpaths_full, kpaths_for_atoms, kpaths_cli_help

@@ -1,12 +1,12 @@
 """Single-contour positron annihilation momentum densities."""
 import numpy as np
-from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
-from ._file_manifests import TAU_DIR, resolve_file
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
+from ._file_manifests import TAU_DIR, resolve_file
+from ._filenames import dataset_adsi
+from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 task = TaskDefinition(

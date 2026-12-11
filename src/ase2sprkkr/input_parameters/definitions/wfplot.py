@@ -5,19 +5,19 @@ The implementation in wfplot.f rejects full-potential calculations. BAND uses
 only ETAB(1, 1), not a spectrum over the supplied energy mesh.
 """
 
-from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import orbital_label, resolve_file
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
-class WfplotInputParametersDefinition(InputParameters):
+class WfplotInputParametersDefinition(InputParametersDefinition):
     """WFPLOT definition with native CORE/BAND wave-function plot outputs."""
 
     def result_files(self, parameters, directory):
