@@ -18,22 +18,17 @@ def _validate_fmag(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=("{DATASET_ADSI}_fmag_*.agr", "{DATASET_ADSI}_dens_*.agr"))
 
-class FMAGInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=("{DATASET_ADSI}_fmag_*.agr", "{DATASET_ADSI}_dens_*.agr"))
 
-    @classmethod
-    def create_definition(cls):
-        schema = cls(
-            "fmag",
-            [CONTROL("FMAG"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("FMAG"), SITES],
-            validators=_validate_fmag,
-            info="Magnetic form factor from charge, spin and orbital densities (ASA).",
-            description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "
-                        "The momentum mesh is fixed to 100 points. FULLPOT stops in GEN. "
-                        "Normalization of a zero magnetic moment is unguarded in SPR-KKR. Numerical output is unverified."
-        )
-        return schema
-
-definition = FMAGInputParametersDefinition
+def definition():
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("FMAG"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("FMAG"), SITES],
+        validators=_validate_fmag,
+        info="Magnetic form factor from charge, spin and orbital densities (ASA).",
+        description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "
+                    "The momentum mesh is fixed to 100 points. FULLPOT stops in GEN. "
+                    "Normalization of a zero magnetic moment is unguarded in SPR-KKR. Numerical output is unverified."
+    )
+    return schema

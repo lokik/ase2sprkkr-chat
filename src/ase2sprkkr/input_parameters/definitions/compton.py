@@ -9,13 +9,14 @@ from ..input_parameters_definitions import InputParametersDefinition, InputValue
 from ..task_definition import TaskDefinition
 
 
+task = TaskDefinition(
+    "COMPTON", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True,
+    input_files=(TAU_DIR,),
+)
+
+
 class ComptonInputParametersDefinition(InputParametersDefinition):
     """COMPTON definition with native 1D/2D momentum-density outputs."""
-
-    _task_definition = TaskDefinition(
-        "COMPTON", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True,
-        input_files=(TAU_DIR,),
-    )
 
     def result_files(self, parameters, directory):
         files = list(super().result_files(parameters, directory))
@@ -40,34 +41,34 @@ class ComptonInputParametersDefinition(InputParametersDefinition):
         return tuple(files)
 
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(grid=[5, 5], ne=[30, 50], ime=0.01)
-        energy.copy_member("SPLITSS", default_value=True, is_always_added=True)
-        tau = TAU(directory=True, bzint="POINTS")
-        members = [
-            V("SPLITSS", True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
-            V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),
-            V("NPMAX", Integer(min=2, max=10000), 250, info="Radial interpolation point count for MEMODE=1."),
-            V("PNMAX", 0.0, info="Longitudinal momentum maximum in atomic units; zero gives one point."),
-            V("PPMAX", 10.0, info="Transverse momentum maximum in atomic units."),
-            V("NPN", Integer(min=1), 50), V("NPP", Integer(min=1), 50),
-            V("USE_PEQUIV", Integer(min=0, max=2), 0, info="Momentum symmetry reuse mode."),
-        ]
-        members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
-                    for name in ("PNVEC", "PPVEC1", "PPVEC2")]
-        members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
-        schema = ComptonInputParametersDefinition(
-            "compton",
-            [CONTROL("COMPTON"), tau, MODE, STRCONST, CPA,
-                               energy, TASK("COMPTON", add=members), SITES],
-            validators=_validate_compton,
-            info="Compton momentum density and profiles",
-            description="Periodic FREL split-contour workflow using an existing compatible TAU directory. "
-                               "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
-                               "Native code forces the ZJ wavefunction convention even for FULLPOT."
-        )
-        return schema
+def definition():
+    energy = ENERGY(grid=[5, 5], ne=[30, 50], ime=0.01)
+    energy.copy_member("SPLITSS", default_value=True, is_always_added=True)
+    tau = TAU(directory=True, bzint="POINTS")
+    members = [
+        V("SPLITSS", True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
+        V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),
+        V("NPMAX", Integer(min=2, max=10000), 250, info="Radial interpolation point count for MEMODE=1."),
+        V("PNMAX", 0.0, info="Longitudinal momentum maximum in atomic units; zero gives one point."),
+        V("PPMAX", 10.0, info="Transverse momentum maximum in atomic units."),
+        V("NPN", Integer(min=1), 50), V("NPP", Integer(min=1), 50),
+        V("USE_PEQUIV", Integer(min=0, max=2), 0, info="Momentum symmetry reuse mode."),
+    ]
+    members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
+                for name in ("PNVEC", "PPVEC1", "PPVEC2")]
+    members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
+    schema = ComptonInputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("COMPTON"), tau, MODE, STRCONST, CPA,
+                           energy, TASK("COMPTON", add=members), SITES],
+        validators=_validate_compton,
+        info="Compton momentum density and profiles",
+        description="Periodic FREL split-contour workflow using an existing compatible TAU directory. "
+                           "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
+                           "Native code forces the ZJ wavefunction convention even for FULLPOT."
+    )
+    return schema
+
 
 def _validate_compton(p, why):
     if why == "set":
@@ -117,6 +118,3 @@ def _validate_compton(p, why):
     if p.TASK.PNMAX() == 0 and not p.TASK.EMD2D():
         issues.append(DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile."))
     return issues or None
-
-
-definition = ComptonInputParametersDefinition

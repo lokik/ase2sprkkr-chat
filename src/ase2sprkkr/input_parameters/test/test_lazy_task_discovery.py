@@ -1,4 +1,4 @@
-"""Task enumeration reads class metadata without constructing native IPDs."""
+"""Task enumeration reads module metadata without constructing native IPDs."""
 
 import os
 from pathlib import Path
@@ -41,8 +41,8 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         assert "ARPES" in names  # Declared separately in tasks/arpes.py.
         assert schemas._values == {}, sorted(schemas._values)
 
-        assert tasks["DOS"] is schemas.definition_class("DOS")._task_definition
-        assert tasks["SCF"] is schemas.definition_class("SCF")._task_definition
+        assert tasks["DOS"] is schemas.definition_metadata("DOS").task
+        assert tasks["SCF"] is schemas.definition_metadata("SCF").task
         assert tasks["BSFEK"].input_parameters_definition_name == "BSF"
         assert tasks["BSFKK"].input_parameters_definition_name == "BSF"
         assert tasks["DMI"].input_parameters_definition_name == "JXC"
@@ -62,13 +62,14 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         assert aliases == {'DMI': 'JXC'}
         builtins = set(_builtin_ipd_names())
         for name in schemas.names(include_aliases=False):
-            cls = schemas.definition_class(name)
-            assert cls is not None, name
-            assert callable(cls.create_definition), name
+            metadata = schemas.definition_metadata(name)
             if name in builtins:
+                from types import ModuleType
+                assert isinstance(metadata, ModuleType), name
+                assert callable(metadata.definition), name
                 expected = {name, *(alias for alias, target in aliases.items() if target == name)}
-                assert set(_normalized_task_selectors(cls.task_selectors, name)) == expected
-            task = getattr(cls, "_task_definition", None)
+                assert set(_normalized_task_selectors(getattr(metadata, "task_selectors", None), name)) == expected
+            task = schemas.declared_task(metadata)
             if task is None:
                 continue
             assert task.name == name, (name, task.name)
@@ -84,22 +85,23 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         assert selectors['DMI'] == selectors['JXC']
         assert set(schemas._values) == {'JXC'}
 
-        # AIPES and the PLOT helper create a copy/base-class instance rather
-        # than an instance of the exported definition class.
+        # Factories may return a base IPD, a specialized IPD, or a copy.
         for name in ("DOS", "SCF", "AIPES", "BAND", "SPLEED",
                      "PLOTPOT", "PLOT2DPOT", "PLOT2DRHO", "GILBERT"):
             expected = tasks[name]
             schema = schemas[name]
             assert schema._task_definition is expected, name
             assert schemas[name] is schema
+            assert schema.accepted_task_selectors() == (name,)
         assert "BSF" not in tasks.names()
         assert schemas["BSF"]._task_definition is None
         assert schemas["JXC"]._task_definition is None
+        assert schemas["JXC"].copy().accepted_task_selectors() == ("JXC", "DMI")
     """)
 
 
 @pytest.mark.smoke
-def test_custom_task_is_declared_on_class_without_building_schema(tmp_path):
+def test_custom_task_is_declared_without_building_schema(tmp_path):
     config_root = tmp_path / "xdg"
     directory = config_root / "ase2sprkkr" / "input_parameters"
     directory.mkdir(parents=True)
@@ -109,14 +111,10 @@ def test_custom_task_is_declared_on_class_without_building_schema(tmp_path):
             InputParametersDefinition,
         )
 
-        class UserDefinition(InputParametersDefinition):
-            _task_definition = TaskDefinition("CUSTOM", executable="kkrgen")
+        task = TaskDefinition("CUSTOM", executable="kkrgen")
 
-            @classmethod
-            def create_definition(cls):
-                raise AssertionError("Listing tasks must not construct this IPD")
-
-        definition = UserDefinition
+        def definition():
+            return InputParametersDefinition("custom", [])
     """))
 
     _cold_run(config_root, """
@@ -125,8 +123,11 @@ def test_custom_task_is_declared_on_class_without_building_schema(tmp_path):
         schemas = InputParameters.input_parameters_registry
         tasks = InputParameters.task_registry
         assert "CUSTOM" in tasks.names()
-        assert tasks["CUSTOM"] is schemas.definition_class("CUSTOM")._task_definition
+        task = tasks["CUSTOM"]
         assert schemas._values == {}
+        schema = schemas["CUSTOM"]
+        assert schema._task_definition is task
+        assert schema is schemas["CUSTOM"]
     """)
 
 
@@ -141,17 +142,17 @@ from ase2sprkkr.input_parameters.input_parameters_definitions import (
 
 reg = InputParameters.input_parameters_registry
 assert not reg._values
-cls = reg.definition_class('DOS')
-original = cls.create_definition.__func__
+module = reg.definition_metadata('DOS')
+original = module.definition
 calls = []
-def counted(definition_type):
-    calls.append(definition_type)
-    return original(definition_type)
-cls.create_definition = classmethod(counted)
+def counted():
+    calls.append('DOS')
+    return original()
+module.definition = counted
 
 parameters = InputParametersDefinition.from_file({str(path)!r})
 assert reg['DOS'] is reg['DOS'] is parameters._definition
-assert calls == [cls], calls
+assert calls == ['DOS'], calls
 assert parameters.definition_name == 'DOS'
 assert _task_selector_map.cache_info().currsize == 1
 assert set(reg._values) == {{'DOS'}}

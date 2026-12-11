@@ -23,36 +23,33 @@ def _validate_nraes(parameters, why):
     return issues or None
 
 
-class NRAESInputParametersDefinition(InputParametersDefinition):
-    _task_definition = TaskDefinition(
-        "NRAES", supports=(), experimental=True, executable="kkrgen", mpi=False,
-        input_files=("{DATASET_ADSI}.dos",),
-        result_files=nr_spectroscopy_files("aes"),
+task = TaskDefinition(
+    "NRAES", supports=(), experimental=True, executable="kkrgen", mpi=False,
+    input_files=("{DATASET_ADSI}.dos",),
+    result_files=nr_spectroscopy_files("aes"),
+)
+
+
+def definition():
+    mode = MODE.copy(
+        add=[
+            MODE["MODE"].copy(default_value="SREL"),
+        ],
     )
-
-    @classmethod
-    def create_definition(cls):
-        mode = MODE.copy(
-            add=[
-                MODE["MODE"].copy(default_value="SREL"),
-            ],
-        )
-        schema = cls(
-            "nraes",
-            [CONTROL("NRAES"), TAU(), mode, STRCONST,
-            ENERGY(emin=False, grid=1, ne=300),
-            TASK("NRAES", [
-                V("IT", Integer(min=1), 1, is_always_added=False),
-                V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
-                V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
-                V("OUTGNU", False, info="Write additional gnuplot data."),
-            ]), SITES],
-            validators=_validate_nraes,
-            info="Nonrelativistic Auger electron spectroscopy from existing DATASET.dos (ASA).",
-            description="Requires old-format spin-polarized DOS on a uniform increasing mesh covering occupied states up to EF. "
-                        "ENERGY.NE supplies allocation capacity; actual energies come from DOS. "
-                        "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
-        )
-        return schema
-
-definition = NRAESInputParametersDefinition
+    schema = InputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("NRAES"), TAU(), mode, STRCONST,
+        ENERGY(emin=False, grid=1, ne=300),
+        TASK("NRAES", [
+            V("IT", Integer(min=1), 1, is_always_added=False),
+            V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
+            V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
+            V("OUTGNU", False, info="Write additional gnuplot data."),
+        ]), SITES],
+        validators=_validate_nraes,
+        info="Nonrelativistic Auger electron spectroscopy from existing DATASET.dos (ASA).",
+        description="Requires old-format spin-polarized DOS on a uniform increasing mesh covering occupied states up to EF. "
+                    "ENERGY.NE supplies allocation capacity; actual energies come from DOS. "
+                    "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
+    )
+    return schema

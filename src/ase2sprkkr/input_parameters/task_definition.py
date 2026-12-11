@@ -7,6 +7,7 @@ from functools import cache
 import os
 import string
 from typing import Callable, Iterable, Optional, Tuple, Union
+from types import ModuleType
 
 from .definitions._filenames import dataset_adsi
 from ..common.doc import process_input_parameters_definition
@@ -245,54 +246,57 @@ class InputParametersRegistry(ModuleRegistry):
             include=lambda name: not name.startswith("_") and name != "sections",
         )
 
-    def definition_class(self, name):
-        """Return the declared schema class without constructing its IPD.
+    @staticmethod
+    def _declaration(module):
+        """Return the factory and its metadata source, without building an IPD."""
+        factory = vars(module).get("definition")
+        if factory is None:
+            return None, None
+        if isinstance(factory, type):
+            # Compatibility for existing class-based definitions.
+            from .input_parameters_definitions import InputParametersDefinition
+            if (issubclass(factory, InputParametersDefinition)
+                    and callable(getattr(factory, "create_definition", None))):
+                return factory.create_definition, factory
+        elif callable(factory):
+            return factory, module
+        raise RegistryDefinitionError(
+            f"{module.__name__}.definition must be a schema factory"
+        )
 
-        Legacy user modules exporting `input_parameters_definition` have no
-        such class; they are materialized through the original factory path.
-        """
+    def definition_metadata(self, name):
+        """Return metadata without constructing an IPD, except for legacy factories."""
         module = self._load_module(self.normalize_name(name))
-        candidate = vars(module).get("definition")
-        if candidate is None:
-            return None
-        from .input_parameters_definitions import InputParametersDefinition
+        _, metadata = self._declaration(module)
+        return self[name] if metadata is None else metadata
 
-        if (not isinstance(candidate, type)
-                or not issubclass(candidate, InputParametersDefinition)
-                or not callable(getattr(candidate, "create_definition", None))):
-            raise RegistryDefinitionError(
-                f"{module.__name__}.definition must be an "
-                "InputParametersDefinition subclass with create_definition()"
-            )
-        return candidate
+    @staticmethod
+    def declared_task(metadata):
+        if isinstance(metadata, ModuleType):
+            return getattr(metadata, "task", None)
+        return getattr(metadata, "_task_definition", None)
 
     def value_from_module(self, name, module):
-        definition = vars(module).get("definition")
-        if definition is not None:
-            # Validation is shared with metadata discovery. The ModuleRegistry
-            # _values cache guarantees create_definition() runs at most once.
-            definition = self.definition_class(name)
-            value = definition.create_definition()
-            # A factory may return a copy belonging to a different IPD
-            # class (e.g. SPEC or plotting helpers). Propagate the class
-            # metadata to the materialized singleton, preserving identity.
-            from .input_parameters_definitions import InputParametersDefinition
-            if isinstance(value, InputParametersDefinition):
-                if definition.task_selectors is not None:
-                    value.task_selectors = definition.task_selectors
-                declared_task = getattr(definition, "_task_definition", None)
-                if declared_task is not None:
-                    value._task_definition = declared_task
-            return value
-        # Keep older user-provided input_parameters_definition factories working.
-        return super().value_from_module(name, module)
+        factory, metadata = self._declaration(module)
+        if factory is None:
+            return super().value_from_module(name, module)
+        value = factory()
+        from .input_parameters_definitions import InputParametersDefinition
+        if isinstance(value, InputParametersDefinition):
+            selectors = getattr(metadata, "task_selectors", None)
+            if selectors is not None:
+                value.task_selectors = selectors
+            task = self.declared_task(metadata)
+            if task is not None:
+                value._task_definition = task
+        return value
 
     def prepare_value(self, name, module, value):
         from .input_parameters_definitions import InputParametersDefinition
 
         if not isinstance(value, InputParametersDefinition):
             raise RegistryDefinitionError(
-                f"{module.__name__}.input_parameters_definition must produce "
+                f"{module.__name__} schema factory must produce "
                 f"InputParametersDefinition, got {type(value).__name__}"
             )
         # A differently named registry entry is a preset of its original IPD,
@@ -300,7 +304,6 @@ class InputParametersRegistry(ModuleRegistry):
 
         user_defined = self.is_user_defined(module)
 
-        canonical = str(value.name).upper() == name
         task = value._task_definition
         if task is not None:
             if not isinstance(task, TaskDefinition):
@@ -509,8 +512,8 @@ class TaskRegistry:
     """Authoritative namespace and resolver for SPR-KKR task identities.
 
     Task declarations have two sources. A schema with one canonical task
-    declares its :class:`TaskDefinition` as a class attribute
-    ``_task_definition``, independent of IPD materialization. Tasks sharing
+    exports its :class:`TaskDefinition` as module metadata
+    ``task``, independent of IPD materialization. Tasks sharing
     one schema are declared separately in the extra task package and refer
     to that schema by name.
 
@@ -532,13 +535,8 @@ class TaskRegistry:
         """Read co-located TaskDefinition metadata without constructing an IPD."""
         if name not in self.input_parameters_registry:
             return None
-        definition_class = self.input_parameters_registry.definition_class(name)
-        if definition_class is not None:
-            task = getattr(definition_class, "_task_definition", None)
-        else:
-            # Compatibility for a legacy user factory: it has no class
-            # metadata, so its IPD remains the only source of task metadata.
-            task = self.input_parameters_registry[name]._task_definition
+        registry = self.input_parameters_registry
+        task = registry.declared_task(registry.definition_metadata(name))
 
         if task is None:
             return None
@@ -584,9 +582,9 @@ class TaskRegistry:
 
     @cache
     def names(self, *, name_contains=None):
-        """Cached task names; discover class metadata, never build native IPDs.
+        """Cached task names; discover module metadata, never build native IPDs.
 
-        Only legacy user modules with a factory instead of a definition class
+        Only user modules with a legacy factory
         need to materialize their schema to discover a co-located task.
         The tuple is immutable and can be iterated repeatedly by callers.
         """

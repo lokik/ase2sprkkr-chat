@@ -15,45 +15,43 @@ def _clxps_filename(parameters):
     return f"{dataset}*.{shell}.xps"
 
 
-class CLXPSInputParametersDefinition(InputParametersDefinition):
-    """CLXPS definition with the native atom/core-shell XPS filename."""
+task = TaskDefinition(
+    "CLXPS", supports={"3d", "2d"}, experimental=True,
+    executable="kkrgen", mpi=False,
+    cache_files=(TAU_DIR,),
+    result_files=(TaskFile(_clxps_filename),),
+)
 
-    _task_definition = TaskDefinition(
-        "CLXPS", supports={"3d", "2d"}, experimental=True,
-        executable="kkrgen", mpi=False,
-        cache_files=(TAU_DIR,),
-        result_files=(TaskFile(_clxps_filename),),
+
+def definition():
+    # Allocate enough space even for 4f (14 states); native CLXPS default is 18.
+    energy = ENERGY(emax=None, emax_info="Initialization bound; actual final energies come from core levels plus EPHOT",
+                    grid=3, ne=18, ime=0.01)
+    values = [
+        V("ME", Keyword("ADA"), "ADA", is_always_added=False, info="Only ADA reaches the implemented matrix-element branch."),
+        V("IT", Integer(min=1), 1, is_always_added=False, info="One-based atomic type index."),
+        V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
+        V("EPHOT", float, 1253.6, is_always_added=False, info="Photon energy in eV; final states must lie above EF."),
+        V("ImE", float, 0.01, is_always_added=False, info="Final-state imaginary energy in Ry; near-zero values become 0.01."),
+        V("MECHECK", False, info="Print diagnostic matrix elements."),
+        V("LINPOL", False, info="Linear polarization; omitted means circular."),
+        V("USETSS", False, info="Use the single-site t matrix instead of the scattering-path operator."),
+        V("ANGRES", False, info="Angle-resolved case; supply a complete geometry."),
+    ] + [V(f"{name}{i}", SetOf(float, length=2), is_optional=True,
+           info="Polar and azimuthal angles in degrees; photon q, polarization e or electron k.")
+         for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
+    schema = InputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("CLXPS"), TAU(directory=True), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
+        validators=_validate_clxps,
+        info="Core-level XPS (ASA, fully relativistic).",
+        description="TASK sets core shell, photon energy and optional angular geometries. "
+                    "Final electron energies are core eigenenergies + EPHOT, not an ENERGY scan. "
+                    "Geometries use index 0 for one overriding geometry, or consecutive indices 1..10. "
+                    "FULLPOT, DMFT and LDA+U are unsupported; numerical output is unverified."
     )
+    return schema
 
-    @classmethod
-    def create_definition(cls):
-        # Allocate enough space even for 4f (14 states); native CLXPS default is 18.
-        energy = ENERGY(emax=None, emax_info="Initialization bound; actual final energies come from core levels plus EPHOT",
-                        grid=3, ne=18, ime=0.01)
-        values = [
-            V("ME", Keyword("ADA"), "ADA", is_always_added=False, info="Only ADA reaches the implemented matrix-element branch."),
-            V("IT", Integer(min=1), 1, is_always_added=False, info="One-based atomic type index."),
-            V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
-            V("EPHOT", float, 1253.6, is_always_added=False, info="Photon energy in eV; final states must lie above EF."),
-            V("ImE", float, 0.01, is_always_added=False, info="Final-state imaginary energy in Ry; near-zero values become 0.01."),
-            V("MECHECK", False, info="Print diagnostic matrix elements."),
-            V("LINPOL", False, info="Linear polarization; omitted means circular."),
-            V("USETSS", False, info="Use the single-site t matrix instead of the scattering-path operator."),
-            V("ANGRES", False, info="Angle-resolved case; supply a complete geometry."),
-        ] + [V(f"{name}{i}", SetOf(float, length=2), is_optional=True,
-               info="Polar and azimuthal angles in degrees; photon q, polarization e or electron k.")
-             for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
-        schema = CLXPSInputParametersDefinition(
-            "clxps",
-            [CONTROL("CLXPS"), TAU(directory=True), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
-            validators=_validate_clxps,
-            info="Core-level XPS (ASA, fully relativistic).",
-            description="TASK sets core shell, photon energy and optional angular geometries. "
-                        "Final electron energies are core eigenenergies + EPHOT, not an ENERGY scan. "
-                        "Geometries use index 0 for one overriding geometry, or consecutive indices 1..10. "
-                        "FULLPOT, DMFT and LDA+U are unsupported; numerical output is unverified."
-        )
-        return schema
 
 def _validate_clxps(parameters, why):
     if why == "set":
@@ -91,6 +89,3 @@ def _validate_clxps(parameters, why):
     if not task.ANGRES() and len(present) > 1:
         issues.append(DataValidityWarning("Angle-integrated CLXPS uses only one geometry."))
     return issues or None
-
-
-definition = CLXPSInputParametersDefinition

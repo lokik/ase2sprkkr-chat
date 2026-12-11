@@ -41,49 +41,44 @@ def _validate_spleed(p, why):
     return errors or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("SPLEED", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPLEED",
+    **SPEC_FILES,
+)
 
-class SPLEEDInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("SPLEED", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPLEED",
-        **SPEC_FILES,
+
+def definition():
+    energy = ENERGY(
+        eminev=11.0, emaxev=60.0, grid=1, ne=200, ne_min=2,
+        emin_info="Incident energy lower bound",
+        emax_info="Incident energy upper bound",
+        eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
+        emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
+        add=[
+            V("EWORK_EV", 4.2, info="Work function in eV."),
+            V("IMV_INI_EV", 0.2, info="Initial optical potential imaginary part in eV."),
+            V("IMV_FIN_EV", 0.2, info="Final optical potential imaginary part in eV."),
+        ],
     )
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(
-            eminev=11.0, emaxev=60.0, grid=1, ne=200, ne_min=2,
-            emin_info="Incident energy lower bound",
-            emax_info="Incident energy upper bound",
-            eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
-            emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
-            add=[
-                V("EWORK_EV", 4.2, info="Work function in eV."),
-                V("IMV_INI_EV", 0.2, info="Initial optical potential imaginary part in eV."),
-                V("IMV_FIN_EV", 0.2, info="Final optical potential imaginary part in eV."),
-            ],
-        )
-
-        # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
-        from ..input_parameters import InputParameters
-        out = InputParameters.input_parameters_registry["ARPES"].copy()
-        out["SPEC_EL"].copy_member("NT", type=Integer(min=1))
-        out["SPEC_EL"].copy_member("NP", type=Integer(min=1))
-        out["SPEC_STR"].copy_member("N_LAYER", default_value=1)
-        out["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
-        task = out["TASK"].copy(add=[
-            out["TASK"]["TASK"].copy(default_value="SPLEED"),
-        ])
-        schema = out.copy(
-            new_schema=True,
-            name="spleed",
-            remove=["SPEC_PH"],
-            validators=_validate_spleed,
-            info="Spin-polarized low-energy electron diffraction",
-            description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
-                        "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
-            add=[CONTROL("SPLEED"), energy, task, out["SPEC_EL"], out["SPEC_STR"]],
-        )
-        schema.task_selectors = ("SPLEED",)
-        return schema
-
-definition = SPLEEDInputParametersDefinition
+    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
+    from ..input_parameters import InputParameters
+    out = InputParameters.input_parameters_registry["ARPES"].copy()
+    out["SPEC_EL"].copy_member("NT", type=Integer(min=1))
+    out["SPEC_EL"].copy_member("NP", type=Integer(min=1))
+    out["SPEC_STR"].copy_member("N_LAYER", default_value=1)
+    out["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
+    task_section = out["TASK"].copy(add=[
+        out["TASK"]["TASK"].copy(default_value="SPLEED"),
+    ])
+    schema = out.copy(
+        new_schema=True,
+        name=task.name.lower(),
+        remove=["SPEC_PH"],
+        validators=_validate_spleed,
+        info="Spin-polarized low-energy electron diffraction",
+        description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
+                    "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
+        add=[CONTROL("SPLEED"), energy, task_section, out["SPEC_EL"], out["SPEC_STR"]],
+    )
+    schema.task_selectors = (task.name,)
+    return schema

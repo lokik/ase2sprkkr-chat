@@ -1,7 +1,7 @@
 """Explicit task definitions for tasks sharing input schemas.
 
 Only non-1:1 task/schema relationships belong here. Standard tasks are exposed
-through their InputParametersDefinition._task_definition.
+as module-level task metadata beside their IPD factory.
 """
 
 import os

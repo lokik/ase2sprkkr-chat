@@ -41,40 +41,35 @@ def _validate_clpes(p, why):
     return errors or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("CLPES", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="ARPES",
+    **(SPEC_FILES | {"output_files": (*SPEC_FILES["output_files"], "{DATASET_ADSI}_corewf")}),
+)
 
-class CLPESInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("CLPES", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="ARPES",
-        **(SPEC_FILES | {"output_files": (*SPEC_FILES["output_files"], "{DATASET_ADSI}_corewf")}),
+
+def definition():
+    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
+    from ..input_parameters import InputParameters
+    out = InputParameters.input_parameters_registry["ARPES"].copy()
+    task_section = out["TASK"].copy(add=[
+        out["TASK"]["TASK"].copy(type=Keyword("CLPES"), default_value="CLPES"),
+    ])
+    energy = out["ENERGY"]
+    photon = out["SPEC_PH"]
+    photon.copy_member("EPHOT", default_value=1000.0)
+    for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
+        energy.copy_member(name, info="Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV.")
+    cl = Section("SPEC_CL", [
+        V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),
+        V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
+        V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
+    ])
+    schema = out.copy(
+        new_schema=True,
+        name=task.name.lower(),
+        validators=_validate_clpes,
+        info="Core-level photoemission and photoelectron diffraction",
+        description="Ordered potential only: native CLPES stops for CPA. Energy window is generated from core levels +/-3 eV; NE=1 selects IE_ICST. Photon energy must exceed the emission threshold.",
+        add=[CONTROL("CLPES"), task_section, energy, photon, cl],
     )
-
-    @classmethod
-    def create_definition(cls):
-        # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
-        from ..input_parameters import InputParameters
-        out = InputParameters.input_parameters_registry["ARPES"].copy()
-        task = out["TASK"].copy(add=[
-            out["TASK"]["TASK"].copy(type=Keyword("CLPES"), default_value="CLPES"),
-        ])
-        energy = out["ENERGY"]
-        photon = out["SPEC_PH"]
-        photon.copy_member("EPHOT", default_value=1000.0)
-        for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
-            energy.copy_member(name, info="Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV.")
-        cl = Section("SPEC_CL", [
-            V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),
-            V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
-            V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
-        ])
-        schema = out.copy(
-            new_schema=True,
-            name="clpes",
-            validators=_validate_clpes,
-            info="Core-level photoemission and photoelectron diffraction",
-            description="Ordered potential only: native CLPES stops for CPA. Energy window is generated from core levels +/-3 eV; NE=1 selects IE_ICST. Photon energy must exceed the emission threshold.",
-            add=[CONTROL("CLPES"), task, energy, photon, cl],
-        )
-        schema.task_selectors = ("CLPES",)
-        return schema
-
-definition = CLPESInputParametersDefinition
+    schema.task_selectors = (task.name,)
+    return schema

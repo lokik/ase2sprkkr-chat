@@ -28,27 +28,22 @@ def _validate_posanitau(p, why):
     return issues
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executable="kkrgen", mpi=False, cache_files=("{DATASET_ADSI}_positron.rho",))
 
-class POSANITAUInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executable="kkrgen", mpi=False, cache_files=("{DATASET_ADSI}_positron.rho",))
 
-    @classmethod
-    def create_definition(cls):
-        tau = TAU(bzint="POINTS")
-        schema = cls(
-            "posanitau",
-            [CONTROL("POSANITAU"), tau, MODE, STRCONST, CPA, ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
-                           TASK("POSANITAU", add=[
-                               V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
-                                 info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
-                           ]), SITES],
-            validators=_validate_posanitau,
-            info="Positron annihilation rate and lifetime",
-            description="Periodic 3D ASA FREL lifetime from integrated positron density. "
-                        "Uses an electronic potential and may reuse DATASET_positron.rho. "
-                        "Integration bounds need physical verification. Lifetime enhancement is fixed independently of POSVC."
-        )
-        return schema
-
-definition = POSANITAUInputParametersDefinition
+def definition():
+    tau = TAU(bzint="POINTS")
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("POSANITAU"), tau, MODE, STRCONST, CPA, ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+                       TASK("POSANITAU", add=[
+                           V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
+                             info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
+                       ]), SITES],
+        validators=_validate_posanitau,
+        info="Positron annihilation rate and lifetime",
+        description="Periodic 3D ASA FREL lifetime from integrated positron density. "
+                    "Uses an electronic potential and may reuse DATASET_positron.rho. "
+                    "Integration bounds need physical verification. Lifetime enhancement is fixed independently of POSVC."
+    )
+    return schema

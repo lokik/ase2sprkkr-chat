@@ -14,19 +14,19 @@ def _sfn_cache(parameters):
         return parameters.CONTROL.SFNFIL() or None
 
 
+task = TaskDefinition(
+    "SCF",
+    executable="kkrscf",
+    supports={"3d", "2d", "embedded"},
+    mpi=True,
+    output_reader="SCF",
+    cache_files=(TaskFile(_sfn_cache),),
+    output_files=(REQUESTED_TAU_OUTPUT,),
+)
+
+
 class SCFInputParametersDefinition(InputParametersDefinition):
     """SCF schema with files depending on the concrete parameters."""
-
-    _task_definition = TaskDefinition(
-        "SCF",
-        name="SCF",
-        executable="kkrscf",
-        supports={"3d", "2d", "embedded"},
-        mpi=True,
-        output_reader="SCF",
-        cache_files=(TaskFile(_sfn_cache),),
-        output_files=(REQUESTED_TAU_OUTPUT,),
-    )
 
     def output_files(self, parameters, directory):
         files = list(super().output_files(parameters, directory))
@@ -43,25 +43,24 @@ class SCFInputParametersDefinition(InputParametersDefinition):
         return tuple(files)
 
 
-    @classmethod
-    def create_definition(cls):
-        scf = SCF.copy(
-            add=[
-                SCF["ALG"].copy(type=Keyword({"BROYDEN2": "Broyden's second method", "TCHEBY": "Tchebychev mixing", "ANDERSON": "Anderson mixing"}), default_value="BROYDEN2"),
-                SCF["NITER"].copy(type=Integer(min=1)),
-                SCF["ISTBRY"].copy(type=Integer(min=1)),
-                SCF["ITDEPT"].copy(type=Integer(min=3, max=40), info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
-                SCF["MIXOP"].copy(info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
-                SCF["EFGUESS"].copy(info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
-            ],
-        )
-        schema = SCFInputParametersDefinition(
-            "scf",
-            [CONTROL("SCF", add=[WRTAU]), TASK("SCF"), TAU(directory=True), ENERGY(), scf, SITES, STRCONST, CPA, MODE],
-            info="Calculate a self-consistent potential",
-            validators=_validate_scf,
-        )
-        return schema
+def definition():
+    scf = SCF.copy(
+        add=[
+            SCF["ALG"].copy(type=Keyword({"BROYDEN2": "Broyden's second method", "TCHEBY": "Tchebychev mixing", "ANDERSON": "Anderson mixing"}), default_value="BROYDEN2"),
+            SCF["NITER"].copy(type=Integer(min=1)),
+            SCF["ISTBRY"].copy(type=Integer(min=1)),
+            SCF["ITDEPT"].copy(type=Integer(min=3, max=40), info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
+            SCF["MIXOP"].copy(info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
+            SCF["EFGUESS"].copy(info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
+        ],
+    )
+    schema = SCFInputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("SCF", add=[WRTAU]), TASK("SCF"), TAU(directory=True), ENERGY(), scf, SITES, STRCONST, CPA, MODE],
+        info="Calculate a self-consistent potential",
+        validators=_validate_scf,
+    )
+    return schema
 
 def _validate_scf(p, why):
     if why == "set":
@@ -78,5 +77,3 @@ def _validate_scf(p, why):
         errors.append(DataValidityError("GRID=2/3 requires NE>=2 to avoid native one-point integration defects."))
     return errors or None
 
-
-definition = SCFInputParametersDefinition

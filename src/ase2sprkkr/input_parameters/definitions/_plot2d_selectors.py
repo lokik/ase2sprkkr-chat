@@ -3,7 +3,6 @@ import numpy as np
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
-from ..task_definition import TaskDefinition
 from ..input_parameters_definitions import InputParametersDefinition, InputSectionDefinition as Section, InputValueDefinition as V
 
 
@@ -36,7 +35,7 @@ def _validate_plot2d(p, why):
     return errors or None
 
 
-def plot2d_parameters(task, *, task_definition=None):
+def plot2d_parameters(task):
     t = TASK(task, add=[
         V("AVEC", SetOf(float, length=3), [2., 0., 0.], info="Cartesian plot window vector in units of ALAT."),
         V("BVEC", SetOf(float, length=3), [0., 2., 0.], info="Cartesian window vector in units of ALAT; native orthogonalizes it against AVEC, preserving length."),
@@ -55,8 +54,4 @@ def plot2d_parameters(task, *, task_definition=None):
         description="Requires consistent stored data. FULLPOT=true does not convert an ASA potential. "
                     "The native test writer has fixed sampling details and output filenames; no numerical run certified here.")
 
-    schema._task_definition = task_definition or TaskDefinition(
-        task, supports=({"3d", "2d"} if task == "PLOT2DPOT" else ()),
-        experimental=True, executable="kkrgen", mpi=False, output_files=_PLY_OUTPUTS,
-    )
     return schema

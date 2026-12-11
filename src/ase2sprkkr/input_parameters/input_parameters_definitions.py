@@ -96,9 +96,9 @@ def _builtin_ipd_names():
 
 @cache
 def _user_task_selectors():
-    """Discover only user IPD modules, importing classes but not building IPDs.
+    """Discover only user IPD modules, importing metadata but not building IPDs.
 
-    Legacy user factories without a definition class are materialized once
+    Legacy user factories without module or class metadata are materialized once
     through the existing InputParametersRegistry cache. An unrelated invalid
     user module is reported and skipped, just as with registry enumeration.
     """
@@ -117,16 +117,15 @@ def _user_task_selectors():
                 or name in builtin_names or name not in available):
             continue
         try:
-            cls = registry.definition_class(name)
-            if cls is None:
-                # Backward-compatible user factory. Do not offer presets as
-                # alternative definitions, even if their selectors collide.
-                definition = registry[name]
-                if definition.is_derived_definition():
+            metadata = registry.definition_metadata(name)
+            if isinstance(metadata, InputParametersDefinition):
+                if metadata.is_derived_definition():
                     continue
-                tokens = definition.accepted_task_selectors()
+                tokens = metadata.accepted_task_selectors()
             else:
-                tokens = _normalized_task_selectors(cls.task_selectors, name)
+                tokens = _normalized_task_selectors(
+                    getattr(metadata, "task_selectors", None), name
+                )
             for selector in tokens:
                 selectors.setdefault(selector, []).append(name)
         except Exception as exc:
@@ -349,9 +348,9 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     """Syntax and parameter semantics of one SPR-KKR input-file schema."""
 
     _task_definition = None
-    """Canonical 1:1 task declared as an IPD *class* attribute.
+    """Canonical 1:1 task attached by the registry.
 
-    Discovery and task listing can inspect this without constructing the IPD.
+    Discovery and task listing read the module declaration instead.
     Schemas shared by multiple tasks leave it as ``None`` and override
     :meth:`task_definition_name` using their values. The association is
     internal and must not be changed after registration.
@@ -503,6 +502,8 @@ class InputParametersDefinition(ConfigurationFileDefinition):
         if not new_schema:
             copied._derived_from_name = self.derived_from_name
         copied.is_user_defined = self.is_user_defined
+        if 'task_selectors' in self.__dict__:
+            copied.task_selectors = self.task_selectors
         if '_task_definition' in self.__dict__:
             copied._task_definition = self._task_definition
         return copied

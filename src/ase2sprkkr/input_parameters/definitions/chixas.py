@@ -9,10 +9,11 @@ from ..input_parameters_definitions import InputParametersDefinition as InputPar
 from ..task_definition import TaskDefinition
 
 
+task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False)
+
+
 class ChixasInputParametersDefinition(InputParameters):
     """CHIXAS definition with the source-defined XAS output families."""
-
-    _task_definition = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False)
 
     def result_files(self, parameters, directory):
         files = list(super().result_files(parameters, directory))
@@ -43,31 +44,31 @@ class ChixasInputParametersDefinition(InputParameters):
         return tuple(files)
 
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
-                        grid=3, ne=180, ime=0.01)
-        schema = ChixasInputParametersDefinition(
-            "chixas",
-            [CONTROL("CHIXAS"), TAU(), MODE, CPA, STRCONST, energy,
-                Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
-                TASK("CHIXAS", add=[
-                    V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
-                    V("CL", str, "2P", info="Initial core shell."),
-                    V("NEF", SetOf(real, min_length=1), is_repeated="NUMBERED", is_optional=True,
-                      info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
-                    V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
-                    V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
-                    V("ABSUNIT", False, info="Use absolute absorption units."),
-                    V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
-                ]), SITES],
-            validators=_validate_chixas,
-            info="Field-induced magnetic circular dichroism in XAS",
-            description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
-                        "Input-only validation cannot establish agreement with the potential or DOS normalization. "
-                        "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
-        )
-        return schema
+def definition():
+    energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
+                    grid=3, ne=180, ime=0.01)
+    schema = ChixasInputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("CHIXAS"), TAU(), MODE, CPA, STRCONST, energy,
+            Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+            TASK("CHIXAS", add=[
+                V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
+                V("CL", str, "2P", info="Initial core shell."),
+                V("NEF", SetOf(real, min_length=1), is_repeated="NUMBERED", is_optional=True,
+                  info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
+                V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
+                V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
+                V("ABSUNIT", False, info="Use absolute absorption units."),
+                V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
+            ]), SITES],
+        validators=_validate_chixas,
+        info="Field-induced magnetic circular dichroism in XAS",
+        description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
+                    "Input-only validation cannot establish agreement with the potential or DOS normalization. "
+                    "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
+    )
+    return schema
+
 
 def _validate_chixas(p, why):
     if why == "set":
@@ -101,6 +102,3 @@ def _validate_chixas(p, why):
             error("NEF must be nonnegative.")
 
     return errors or None
-
-
-definition = ChixasInputParametersDefinition

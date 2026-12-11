@@ -7,10 +7,11 @@ from ._file_manifests import resolve_file
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
+task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
+
+
 class PshiftInputParametersDefinition(InputParameters):
     """PSHIFT definition with branch-dependent native XMGR outputs."""
-
-    _task_definition = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
     def result_files(self, parameters, directory):
         files = list(super().result_files(parameters, directory))
@@ -23,22 +24,22 @@ class PshiftInputParametersDefinition(InputParameters):
         return tuple(files)
 
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
-                        grid=1, ne=300)
-        schema = PshiftInputParametersDefinition(
-            "pshift",
-            [CONTROL("PSHIFT"), TAU(), MODE, STRCONST, energy, TASK("PSHIFT"), SITES],
-            validators=_validate_pshift,
-            info="Calculate single-site phase shifts and resonance diagnostics (ASA, serial).",
-            description="All atomic types are evaluated; no task-specific options are read. "
-                        "Supports fully relativistic and NREL/SREL/SP-SREL branches. "
-                        "Energies on the output axis are absolute eV, not relative to the Fermi energy. "
-                        "FULLPOT, DMFT and LDA+U are unsupported. "
-                        "Relativistic output includes logarithmic derivatives; nonrelativistic output includes t matrices."
-        )
-        return schema
+def definition():
+    energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
+                    grid=1, ne=300)
+    schema = PshiftInputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("PSHIFT"), TAU(), MODE, STRCONST, energy, TASK("PSHIFT"), SITES],
+        validators=_validate_pshift,
+        info="Calculate single-site phase shifts and resonance diagnostics (ASA, serial).",
+        description="All atomic types are evaluated; no task-specific options are read. "
+                    "Supports fully relativistic and NREL/SREL/SP-SREL branches. "
+                    "Energies on the output axis are absolute eV, not relative to the Fermi energy. "
+                    "FULLPOT, DMFT and LDA+U are unsupported. "
+                    "Relativistic output includes logarithmic derivatives; nonrelativistic output includes t matrices."
+    )
+    return schema
+
 
 def _validate_pshift(parameters, why):
     if why == "set":
@@ -70,6 +71,3 @@ def _validate_pshift(parameters, why):
             issues.append(DataValidityWarning(
                 "PSHIFT formats 2*j with I1; NL>5 produces invalid legends for j>=11/2."))
     return issues or None
-
-
-definition = PshiftInputParametersDefinition

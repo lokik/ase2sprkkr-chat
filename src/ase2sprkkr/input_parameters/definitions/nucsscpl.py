@@ -23,39 +23,34 @@ def _validate(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("NUCSSCPL", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(
+        "{DATASET_ADSI}_A_ij.dat",
+        "RK.dat",
+        "tab_aij.dat",
+        "{DATASET_ADSI}_Aij_*.agr",
+        "{DATASET_ADSI}_Rij_*.agr",
+    ))
 
-class NUCSSCPLInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("NUCSSCPL", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(
-            "{DATASET_ADSI}_A_ij.dat",
-            "RK.dat",
-            "tab_aij.dat",
-            "{DATASET_ADSI}_Aij_*.agr",
-            "{DATASET_ADSI}_Rij_*.agr",
-        ))
 
-    @classmethod
-    def create_definition(cls):
-        control = CONTROL("NUCSSCPL", add=[V("FINNUC", False, info="Finite nucleus; forbidden by this task.")])
-        control.copy_member("NONMAG", default_value=True, is_always_added=True)
-        tau = TAU(bzint="POINTS")
-        energy = ENERGY(emax=None, emax_info="GRID=5 uses the Fermi energy", ne=30, ime=0.01)
-        task = TASK("NUCSSCPL", add=[
-            V("CLURAD", 2.2, info="Cluster radius in ALAT units; explicit convenience default."),
-            V("NSHLCLU", Integer(min=0), is_optional=True, info="Shell count; overrides CLURAD."),
-            V("SELECT", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Included element symbols."),
-            V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Excluded element symbols."),
-        ])
-        schema = cls(
-            "nucsscpl",
-            [control, tau, MODE, STRCONST, energy, task, SITES],
-            validators=_validate,
-            info="Experimental nuclear spin-spin coupling tensor (ASA).",
-            description="Native 9.7 deallocates unallocated arrays on intermediate energies and clears "
-                        "previous types' matrix elements. Fortran repair is needed before numerical use. "
-                        "FULLPOT and KMROT!=0 are rejected by native code. Isotopes come from TABMUQIN; "
-                        "the task does not read isotope or nuclear-moment input parameters."
-        )
-        return schema
-
-definition = NUCSSCPLInputParametersDefinition
+def definition():
+    control = CONTROL("NUCSSCPL", add=[V("FINNUC", False, info="Finite nucleus; forbidden by this task.")])
+    control.copy_member("NONMAG", default_value=True, is_always_added=True)
+    tau = TAU(bzint="POINTS")
+    energy = ENERGY(emax=None, emax_info="GRID=5 uses the Fermi energy", ne=30, ime=0.01)
+    task = TASK("NUCSSCPL", add=[
+        V("CLURAD", 2.2, info="Cluster radius in ALAT units; explicit convenience default."),
+        V("NSHLCLU", Integer(min=0), is_optional=True, info="Shell count; overrides CLURAD."),
+        V("SELECT", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Included element symbols."),
+        V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Excluded element symbols."),
+    ])
+    schema = InputParameters(
+        "nucsscpl",
+        [control, tau, MODE, STRCONST, energy, task, SITES],
+        validators=_validate,
+        info="Experimental nuclear spin-spin coupling tensor (ASA).",
+        description="Native 9.7 deallocates unallocated arrays on intermediate energies and clears "
+                    "previous types' matrix elements. Fortran repair is needed before numerical use. "
+                    "FULLPOT and KMROT!=0 are rejected by native code. Isotopes come from TABMUQIN; "
+                    "the task does not read isotope or nuclear-moment input parameters."
+    )
+    return schema

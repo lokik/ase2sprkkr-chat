@@ -9,13 +9,14 @@ from ..input_parameters_definitions import InputParametersDefinition, InputValue
 from ..task_definition import TaskDefinition
 
 
+task = TaskDefinition(
+    "POSANI", supports={"3d"}, experimental=True, executable="kkrgen", mpi=True,
+    input_files=("{DATASET_ADSI}_pos_dat.pan", TAU_DIR),
+)
+
+
 class PosaniInputParametersDefinition(InputParametersDefinition):
     """POSANI definition with native 1D/2D momentum-density outputs."""
-
-    _task_definition = TaskDefinition(
-        "POSANI", supports={"3d"}, experimental=True, executable="kkrgen", mpi=True,
-        input_files=("{DATASET_ADSI}_pos_dat.pan", TAU_DIR),
-    )
 
     def result_files(self, parameters, directory):
         files = list(super().result_files(parameters, directory))
@@ -39,35 +40,35 @@ class PosaniInputParametersDefinition(InputParametersDefinition):
         return tuple(files)
 
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(grid=5, ne=30, ime=0.01)
-        energy.copy_member("SPLITSS", default_value=False)
-        tau = TAU(directory=True, bzint="POINTS")
-        members = [
-            V("SPLITSS", False, info="Excluded from this single-contour workflow."),
-            V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),
-            V("NPMAX", Integer(min=2, max=10000), 250, info="Radial interpolation point count for MEMODE=1."),
-            V("PNMAX", 0.0, info="Longitudinal momentum maximum in atomic units; zero gives one point."),
-            V("PPMAX", 10.0, info="Transverse momentum maximum in atomic units."),
-            V("NPN", Integer(min=1), 50), V("NPP", Integer(min=1), 50),
-            V("USE_PEQUIV", Integer(min=0, max=2), 0, info="Momentum symmetry reuse mode."),
-        ]
-        members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
-                    for name in ("PNVEC", "PPVEC1", "PPVEC2")]
-        members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
-        control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
-        schema = PosaniInputParametersDefinition(
-            "posani",
-            [control, tau, MODE, STRCONST, CPA,
-                               energy, TASK("POSANI", add=members), SITES],
-            validators=_validate_posani,
-            info="Positron annihilation momentum density and profiles",
-            description="Periodic FREL workflow using electron potential, electron TAU data and DATASET_pos_dat.pan from POSANIPREP. Native TAUQQ reader/writer assumes NQ=NT; other systems are unsafe. "
-                               "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
-                               "Native code forces the ZJ wavefunction convention even for FULLPOT."
-        )
-        return schema
+def definition():
+    energy = ENERGY(grid=5, ne=30, ime=0.01)
+    energy.copy_member("SPLITSS", default_value=False)
+    tau = TAU(directory=True, bzint="POINTS")
+    members = [
+        V("SPLITSS", False, info="Excluded from this single-contour workflow."),
+        V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),
+        V("NPMAX", Integer(min=2, max=10000), 250, info="Radial interpolation point count for MEMODE=1."),
+        V("PNMAX", 0.0, info="Longitudinal momentum maximum in atomic units; zero gives one point."),
+        V("PPMAX", 10.0, info="Transverse momentum maximum in atomic units."),
+        V("NPN", Integer(min=1), 50), V("NPP", Integer(min=1), 50),
+        V("USE_PEQUIV", Integer(min=0, max=2), 0, info="Momentum symmetry reuse mode."),
+    ]
+    members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
+                for name in ("PNVEC", "PPVEC1", "PPVEC2")]
+    members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
+    control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
+    schema = PosaniInputParametersDefinition(
+        task.name.lower(),
+        [control, tau, MODE, STRCONST, CPA,
+                           energy, TASK("POSANI", add=members), SITES],
+        validators=_validate_posani,
+        info="Positron annihilation momentum density and profiles",
+        description="Periodic FREL workflow using electron potential, electron TAU data and DATASET_pos_dat.pan from POSANIPREP. Native TAUQQ reader/writer assumes NQ=NT; other systems are unsafe. "
+                           "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
+                           "Native code forces the ZJ wavefunction convention even for FULLPOT."
+    )
+    return schema
+
 
 def _validate_posani(p, why):
     if why == "set":
@@ -121,6 +122,3 @@ def _validate_posani(p, why):
     if p.TASK.PNMAX() == 0 and not p.TASK.EMD2D():
         issues.append(DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile."))
     return issues or None
-
-
-definition = PosaniInputParametersDefinition
