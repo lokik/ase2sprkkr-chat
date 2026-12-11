@@ -377,6 +377,11 @@ def test_numpy_array_empty_input(dtype, expected):
     assert values.dtype == np.dtype(expected)
 
 
+def test_numpy_array_blank_fixed_width_fields():
+    values = _parse_numpy_array(gt.NumpyArray(float, delimiter=2, lines=1), "    ")
+    np.testing.assert_array_equal(values, [np.nan, np.nan])
+
+
 def test_numpy_array_trivial_parsing_preserves_values_and_shape():
     text = "1.0 2.0 3.0\n4.0 5.0 6.0\n"
     expected = _parse_numpy_array(gt.NumpyArray(float), text)

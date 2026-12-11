@@ -551,8 +551,8 @@ class NumpyArray(RawData):
                     last_error = None
                     for dt in self.dtypes:
                         try:
-                            if not v.strip():
-                                # Match genfromtxt's empty result, including inferred dtype.
+                            if not v or (self.delimiter is None and not v.strip()):
+                                # With an explicit delimiter, whitespace may represent missing values.
                                 v = np.empty(0, dtype=[] if dt is None else dt)
                             else:
                                 v = np.genfromtxt(
