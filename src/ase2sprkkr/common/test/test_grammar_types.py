@@ -382,6 +382,14 @@ def test_numpy_array_trivial_parsing_preserves_values_and_shape():
     np.testing.assert_array_equal(actual, [[1.0, 2.0], [3.0, 4.0]])
 
 
+@pytest.mark.parametrize("trivial_parsing", (False, True))
+def test_numpy_array_preserves_nonfinite_data(trivial_parsing):
+    value_type = gt.NumpyArray(float, trivial_parsing=trivial_parsing)
+    values = _parse_numpy_array(value_type, "nan inf -inf 0.0\n")
+    np.testing.assert_array_equal(values, [np.nan, np.inf, -np.inf, 0.])
+    assert value_type.validate(values)
+
+
 def test_numpy_array_trivial_parsing_rejects_malformed_data():
     for text in ("1 2\n3\n", "1 2\n3 x\n"):
         with pytest.raises(ValueError):
@@ -543,3 +551,16 @@ def test_table_representation_uses_numpy_dtype():
         assert values.dtype.names == (("DATE", "LABEL") if named_result else None)
         assert tuple(values[0]) == row
         assert table.validate(values)
+
+
+@pytest.mark.parametrize("value_type", [gt.Real(), gt.Real(min=0), gt.Energy(), gt.SetOf(float, length=2)])
+def test_nan_rejected_by_default(value_type):
+    value = [1., np.nan] if isinstance(value_type, gt.SetOf) else np.nan
+    with pytest.raises(ValueError, match="NaN is not allowed"):
+        value_type.validate(value_type.convert(value))
+
+
+def test_explicit_nan_syntax():
+    value_type = gt.Real(nan="NaN")
+    assert np.isnan(value_type.parse("NaN"))
+    assert value_type.validate(float("nan")) is True

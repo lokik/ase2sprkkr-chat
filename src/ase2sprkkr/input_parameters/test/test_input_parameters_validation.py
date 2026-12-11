@@ -220,8 +220,9 @@ def test_validators():
     assert len(found) == 1
     assert isinstance(found[0].message, DataValidityError)
 
-    with pytest.raises(DataValidityError, match="parse: VALUE must not be three"):
+    with pytest.raises(DataValidityError, match="parse: VALUE must not be three") as caught:
         invalid.validate("parse", report_invalid="raise")
+    assert caught.value.path == ("CONTROL", "VALUE")
     with pytest.raises(ValueError, match="Unknown validation reason"):
         invalid.validate("warning")
 
@@ -271,8 +272,10 @@ def test_validators():
     warning_parameters = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [warning_copy]}
     ).create_object()
-    with pytest.warns(DataValidityWarning, match="VALUE should not be two"):
+    with pytest.warns(DataValidityWarning, match="set: VALUE should not be two"):
         warning_parameters.CONTROL.VALUE = 2
+    with pytest.warns(DataValidityWarning, match="save: VALUE should not be two"):
+        warning_parameters.validate("save")
 
 
 def test_cross_section_validator_for_proposed_values():
@@ -305,7 +308,7 @@ def test_cross_section_validator_for_proposed_values():
 def _complete_value_validator(option):
     if option() == 3:
         yield DataValidityWarning("complete warning")
-        yield DataValidityError("complete error", path=("CONTROL", "VALUE"))
+        yield DataValidityError("complete error", path=("CONTROL", "OTHER"))
 
 
 def test_complete_validator():
@@ -325,4 +328,4 @@ def test_complete_validator():
         with pytest.warns(DataValidityWarning, match="complete warning"):
             with pytest.raises(DataValidityError, match="complete error") as caught:
                 parameters.validate(why)
-        assert caught.value.path == ("CONTROL", "VALUE")
+        assert caught.value.path == ("CONTROL", "OTHER")

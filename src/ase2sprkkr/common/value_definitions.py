@@ -32,7 +32,7 @@ def _validate_required(
         message = f"The value is required for {option._get_path()}, it can't be None"
     else:
         message = required
-    return DataValidityError(message, path=tuple(option._get_path().split(".")))
+    return DataValidityError(message)
 
 
 def _validate_numbering(

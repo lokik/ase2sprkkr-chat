@@ -73,11 +73,13 @@ class ValidationResult(UserWarning):
     """Base class for issues returned by semantic validators."""
 
     @staticmethod
-    def emit(result: Any) -> None:
+    def emit(result: Any, *, path=None) -> None:
         """Emit one result, or a flat iterable of validation results.
 
         ``result`` may be ``None``, one :class:`ValidationResult`, or an
-        iterable of them.
+        iterable of them. If supplied, ``path`` lazily provides the default
+        option path for errors without an explicit location. Validators must
+        return fresh diagnostic instances.
         """
         if result is None:
             return
@@ -96,6 +98,8 @@ class ValidationResult(UserWarning):
         if not all(isinstance(issue, ValidationResult) for issue in results):
             raise invalid_result
         for issue in results:
+            if path is not None and isinstance(issue, DataValidityError) and issue.path is None:
+                issue.path = tuple(path().split("."))
             warnings.warn(issue, stacklevel=3)
 
     @staticmethod

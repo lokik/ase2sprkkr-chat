@@ -8,21 +8,21 @@ from ..input_parameters_definitions import InputParametersDefinition, InputValue
 from ..task_definition import TaskDefinition
 
 
-def _torque_mode_warning_condition(value):
+def _torque_mode_warning_condition(option, why):
     return (
         "Torque task does not support SREL (scalar relativity without spin) or "
         "NREL (no relativity at all) MODE. Please change SCF.MODE, or "
         "the computation will fail."
-        if value in ("SREL", "NREL")
+        if option() in ("SREL", "NREL")
         else None
     )
 
 
-def _torque_nonmag_warning_condition(value):
+def _torque_nonmag_warning_condition(option, why):
     return (
         "Torque task does not support non-magnetic computation. Please disable "
         "CONTROL.NONMAG, or the computation will fail."
-        if value
+        if option()
         else None
     )
 
