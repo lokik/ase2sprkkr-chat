@@ -18,26 +18,21 @@ def _validate(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("fort.22",))
 
-class BONDINGInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("fort.22",))
 
-    @classmethod
-    def create_definition(cls):
-        tau = TAU(bzint="CLUSTER")
-        tau.copy_member("MOL", default_value=True, is_always_added=True)
-        tau.copy_member("NSHLCLU", default_value=0, is_always_added=True)
-        energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
-        schema = cls(
-            "bonding",
-            [CONTROL("BONDING"), tau, MODE, STRCONST, energy, TASK("BONDING"), SITES],
-            validators=_validate,
-            info="Experimental bonding analysis of molecular site 1.",
-            description="Native 9.7 TAU_DRIVE supplies KTAUIJ=0, while CLUBONDING reads scratch units "
-                        "that require KTAUIJ>=2. The native workflow needs repair before numerical use. "
-                        "CLUBONDING also returns silently for KMROT!=0 and writes to unit 22."
-        )
-        return schema
-
-definition = BONDINGInputParametersDefinition
+def definition():
+    tau = TAU(bzint="CLUSTER")
+    tau.copy_member("MOL", default_value=True, is_always_added=True)
+    tau.copy_member("NSHLCLU", default_value=0, is_always_added=True)
+    energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("BONDING"), tau, MODE, STRCONST, energy, TASK("BONDING"), SITES],
+        validators=_validate,
+        info="Experimental bonding analysis of molecular site 1.",
+        description="Native 9.7 TAU_DRIVE supplies KTAUIJ=0, while CLUBONDING reads scratch units "
+                    "that require KTAUIJ>=2. The native workflow needs repair before numerical use. "
+                    "CLUBONDING also returns silently for KMROT!=0 and writes to unit 22."
+    )
+    return schema

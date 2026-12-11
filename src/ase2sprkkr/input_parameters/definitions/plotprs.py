@@ -19,34 +19,29 @@ def _validate_plotprs(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("PLOTPRS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=(
+        "{DATASET}_V_*.agr",
+        "{DATASET}_VNS_*.agr",
+        "{DATASET}_RHO_*.agr",
+        "{DATASET}_RNS_*.agr",
+        "{DATASET}_SFN_M*.agr",
+    ))
 
-class PLOTPRSInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("PLOTPRS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=(
-            "{DATASET}_V_*.agr",
-            "{DATASET}_VNS_*.agr",
-            "{DATASET}_RHO_*.agr",
-            "{DATASET}_RNS_*.agr",
-            "{DATASET}_SFN_M*.agr",
-        ))
 
-    @classmethod
-    def create_definition(cls):
-        # INIT_MOD_ENERGY requires NEMAX>0 even though no energy loop is run.
-        energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
-                        grid=1, ne=1)
-        schema = cls(
-            "plotprs",
-            [CONTROL("PLOTPRS"), TAU(), MODE, STRCONST, energy, TASK("PLOTPRS"), SITES],
-            validators=_validate_plotprs,
-            info="Plot existing radial potentials, densities and full-potential shape functions (serial).",
-            description="PLOTPRS enables all three plot groups. ASA writes spherical potentials and "
-                        "densities; FULLPOT adds nonspherical components and shape functions per radial mesh. "
-                        "The potential must already contain the radial data. This task does not create "
-                        "a self-consistent density or new shape functions. No task-specific options are read. "
-                        "DMFT and LDA+U are unsupported. Selective PLOTPOT/PLOTRHO/PLOTSFN task aliases "
-                        "are not registered by this definition; standalone PLOTRHO has a native allocation bug."
-        )
-        return schema
-
-definition = PLOTPRSInputParametersDefinition
+def definition():
+    # INIT_MOD_ENERGY requires NEMAX>0 even though no energy loop is run.
+    energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
+                    grid=1, ne=1)
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("PLOTPRS"), TAU(), MODE, STRCONST, energy, TASK("PLOTPRS"), SITES],
+        validators=_validate_plotprs,
+        info="Plot existing radial potentials, densities and full-potential shape functions (serial).",
+        description="PLOTPRS enables all three plot groups. ASA writes spherical potentials and "
+                    "densities; FULLPOT adds nonspherical components and shape functions per radial mesh. "
+                    "The potential must already contain the radial data. This task does not create "
+                    "a self-consistent density or new shape functions. No task-specific options are read. "
+                    "DMFT and LDA+U are unsupported. Selective PLOTPOT/PLOTRHO/PLOTSFN task aliases "
+                    "are not registered by this definition; standalone PLOTRHO has a native allocation bug."
+    )
+    return schema

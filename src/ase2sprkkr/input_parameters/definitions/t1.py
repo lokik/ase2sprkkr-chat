@@ -28,28 +28,23 @@ def _validate_t1(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen", mpi=False)
 
-class T1InputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen", mpi=False)
 
-    @classmethod
-    def create_definition(cls):
-        control = CONTROL("T1").copy([V("RUNELOOP", True, is_required=True,
-                                        info="Override T1's native disabled energy loop to initialize TAUT.")])
-        control.copy_member("PRINT", default_value=1,
-                            info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
-        schema = cls(
-            "t1",
-            [control, TAU(), MODE, STRCONST, ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES],
-            validators=_validate_t1,
-            info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
-            description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "
-                        "Nuclear data come from internal tables; no temperature or isotope option is read. "
-                        "NREL/SREL, FULLPOT, DMFT and LDA+U are unavailable. PRINT=1 and RUNELOOP "
-                        "are explicitly written to avoid native initialization defects. RELT1 additionally "
-                        "uses signed kappa values as loop bounds, so numerical relaxation rates remain unverified."
-        )
-        return schema
-
-definition = T1InputParametersDefinition
+def definition():
+    control = CONTROL("T1").copy([V("RUNELOOP", True, is_required=True,
+                                    info="Override T1's native disabled energy loop to initialize TAUT.")])
+    control.copy_member("PRINT", default_value=1,
+                        info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
+    schema = InputParameters(
+        task.name.lower(),
+        [control, TAU(), MODE, STRCONST, ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES],
+        validators=_validate_t1,
+        info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
+        description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "
+                    "Nuclear data come from internal tables; no temperature or isotope option is read. "
+                    "NREL/SREL, FULLPOT, DMFT and LDA+U are unavailable. PRINT=1 and RUNELOOP "
+                    "are explicitly written to avoid native initialization defects. RELT1 additionally "
+                    "uses signed kappa values as loop bounds, so numerical relaxation rates remain unverified."
+    )
+    return schema

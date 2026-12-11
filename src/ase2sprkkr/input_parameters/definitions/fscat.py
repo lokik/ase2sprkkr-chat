@@ -31,24 +31,19 @@ def _validate_fscat(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET_ADSI}_GEO?_*.agr",))
 
-class FSCATInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET_ADSI}_GEO?_*.agr",))
 
-    @classmethod
-    def create_definition(cls):
-        schema = cls(
-            "fscat",
-            [CONTROL("FSCAT"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES],
-            validators=_validate_fscat,
-            info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
-            description="All atomic types are evaluated. Initial directions are [001], [100], "
-                        "and [111]; final directions are their opposites. No task-specific options are read. "
-                        "The output energy axis is relative to EF in eV. FULLPOT, DMFT and LDA+U "
-                        "are unsupported. SPR-KKR 9.7 has an erroneous spherical-harmonic index "
-                        "and computes phase before guarding zero amplitude; numerical results are unverified."
-        )
-        return schema
-
-definition = FSCATInputParametersDefinition
+def definition():
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("FSCAT"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES],
+        validators=_validate_fscat,
+        info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
+        description="All atomic types are evaluated. Initial directions are [001], [100], "
+                    "and [111]; final directions are their opposites. No task-specific options are read. "
+                    "The output energy axis is relative to EF in eV. FULLPOT, DMFT and LDA+U "
+                    "are unsupported. SPR-KKR 9.7 has an erroneous spherical-harmonic index "
+                    "and computes phase before guarding zero amplitude; numerical results are unverified."
+    )
+    return schema

@@ -35,44 +35,39 @@ def _validate_band(p, why):
     return errors or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("BAND", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPEC",
+    **SPEC_FILES,
+)
 
-class BANDInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("BAND", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPEC",
-        **SPEC_FILES,
+
+def definition():
+    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
+    from ..input_parameters import InputParameters
+    out = InputParameters.input_parameters_registry["ARPES"].copy()
+    task_section = out["TASK"].copy(add=[
+        out["TASK"]["TASK"].copy(default_value="BAND"),
+    ])
+    energy = out["ENERGY"]
+    energy.copy_member("EWORK_EV", info="Work function in eV, used by the shared spectroscopic setup.")
+    energy.copy_member("IMV_INI_EV", default_value=0.0)
+    energy.copy_member("IMV_FIN_EV", default_value=0.0)
+    electron = out["SPEC_EL"]
+    electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
+    electron.copy_member("NK1", type=Integer(min=1), default_value=1, is_always_added=True)
+    electron.copy_member("NK2", type=Integer(min=1))
+    schema = out.copy(
+        new_schema=True,
+        name=task.name.lower(),
+        validators=_validate_band,
+        info="KKRSPEC Bloch band calculation",
+        description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "
+                    "It is not BSF or EKREL. Default momentum mesh is one k_parallel point; spectral range is relative to EF. "
+                    "Transmission, many-body, full-potential and parallel branches are not numerically certified.",
+        add=[CONTROL("BAND"), Section("SPEC_BAND", [
+            V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
+            V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
+            V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
+        ]), task_section, energy, electron],
     )
-
-    @classmethod
-    def create_definition(cls):
-        # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
-        from ..input_parameters import InputParameters
-        out = InputParameters.input_parameters_registry["ARPES"].copy()
-        task = out["TASK"].copy(add=[
-            out["TASK"]["TASK"].copy(default_value="BAND"),
-        ])
-        energy = out["ENERGY"]
-        energy.copy_member("EWORK_EV", info="Work function in eV, used by the shared spectroscopic setup.")
-        energy.copy_member("IMV_INI_EV", default_value=0.0)
-        energy.copy_member("IMV_FIN_EV", default_value=0.0)
-        electron = out["SPEC_EL"]
-        electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
-        electron.copy_member("NK1", type=Integer(min=1), default_value=1, is_always_added=True)
-        electron.copy_member("NK2", type=Integer(min=1))
-        schema = out.copy(
-            new_schema=True,
-            name="band",
-            validators=_validate_band,
-            info="KKRSPEC Bloch band calculation",
-            description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "
-                        "It is not BSF or EKREL. Default momentum mesh is one k_parallel point; spectral range is relative to EF. "
-                        "Transmission, many-body, full-potential and parallel branches are not numerically certified.",
-            add=[CONTROL("BAND"), Section("SPEC_BAND", [
-                V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
-                V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
-                V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
-            ]), task, energy, electron],
-        )
-        schema.task_selectors = ("BAND",)
-        return schema
-
-definition = BANDInputParametersDefinition
+    schema.task_selectors = (task.name,)
+    return schema

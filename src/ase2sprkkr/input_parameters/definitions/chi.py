@@ -25,37 +25,32 @@ def _validate_chi(p, why):
     return errors or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("CHI", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(
+        "{DATASET_ADSI}*_dens.agr",
+        "{DATASET_ADSI}*_chifmag.agr",
+        "{DATASET_ADSI}_*_GAMMA-OP.dat",
+        "{DATASET_ADSI}_*_CHI-r.dat",
+        "{DATASET_ADSI}_*_*_I-spin.dat",
+    ), cache_files=("{DATASET_ADSI}.tau", "TKTK_tables"))
 
-class CHIInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("CHI", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(
-            "{DATASET_ADSI}*_dens.agr",
-            "{DATASET_ADSI}*_chifmag.agr",
-            "{DATASET_ADSI}_*_GAMMA-OP.dat",
-            "{DATASET_ADSI}_*_CHI-r.dat",
-            "{DATASET_ADSI}_*_*_I-spin.dat",
-        ), cache_files=("{DATASET_ADSI}.tau", "TKTK_tables"))
 
-    @classmethod
-    def create_definition(cls):
-        mode = MODE.copy([V("PRINT", Integer(min=0), is_optional=True,
-                             info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
-            V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
-                   info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
-        schema = cls(
-            "chi",
-            [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
-                Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
-                TASK("CHI", add=[
-                    V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
-                    V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry in native INITVAR."),
-                ]), SITES],
-            validators=_validate_chi,
-            info="Magnetic susceptibility in the serial ASA workflow",
-            description="Periodic ASA FREL CHI, one pass only. Native MPI terminates as under construction; "
-                        "native magnetization iteration is forcibly disabled. FULLPOT is unavailable in the public version. "
-                        "Converge energy and k meshes; this definition does not expose restart, AF signs or manual NEF arrays."
-        )
-        return schema
-
-definition = CHIInputParametersDefinition
+def definition():
+    mode = MODE.copy([V("PRINT", Integer(min=0), is_optional=True,
+                         info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
+        V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
+               info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
+            Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+            TASK("CHI", add=[
+                V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
+                V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry in native INITVAR."),
+            ]), SITES],
+        validators=_validate_chi,
+        info="Magnetic susceptibility in the serial ASA workflow",
+        description="Periodic ASA FREL CHI, one pass only. Native MPI terminates as under construction; "
+                    "native magnetization iteration is forcibly disabled. FULLPOT is unavailable in the public version. "
+                    "Converge energy and k meshes; this definition does not expose restart, AF signs or manual NEF arrays."
+    )
+    return schema

@@ -36,23 +36,18 @@ def _validate_socpar(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=("{DATASET_ADSI}_soc_*.agr", "{DATASET_ADSI}_exc_*.agr"))
 
-class SOCPARInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=("{DATASET_ADSI}_soc_*.agr", "{DATASET_ADSI}_exc_*.agr"))
 
-    @classmethod
-    def create_definition(cls):
-        schema = cls(
-            "socpar",
-            [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES],
-            validators=_validate_socpar,
-            info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
-            description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "
-                        "SPR-KKR forces BS-SOC, suppresses the magnetic field and sets SOC scaling to 1e-3. "
-                        "FULLPOT, DMFT and LDA+U are unsupported. The exchange-output eV label "
-                        "does not match its unconverted Ry values in the 9.7 source."
-        )
-        return schema
-
-definition = SOCPARInputParametersDefinition
+def definition():
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES],
+        validators=_validate_socpar,
+        info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
+        description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "
+                    "SPR-KKR forces BS-SOC, suppresses the magnetic field and sets SOC scaling to 1e-3. "
+                    "FULLPOT, DMFT and LDA+U are unsupported. The exchange-output eV label "
+                    "does not match its unconverted Ry values in the 9.7 source."
+    )
+    return schema

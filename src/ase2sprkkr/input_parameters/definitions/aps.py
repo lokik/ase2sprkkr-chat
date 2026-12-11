@@ -37,37 +37,34 @@ def _validate_aps(parameters, why):
     return issues or None
 
 
-class APSInputParametersDefinition(InputParametersDefinition):
-    _task_definition = TaskDefinition(
-        "APS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
-        input_files=("{DATASET_ADSI}.dos",),
-        result_files=(*nr_spectroscopy_files("aps"), TaskFile(_broadened_dos)),
+task = TaskDefinition(
+    "APS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+    input_files=("{DATASET_ADSI}.dos",),
+    result_files=(*nr_spectroscopy_files("aps"), TaskFile(_broadened_dos)),
+)
+
+
+def definition():
+    mode = MODE.copy(
+        add=[
+            MODE["MODE"].copy(default_value="SREL"),
+        ],
     )
-
-    @classmethod
-    def create_definition(cls):
-        mode = MODE.copy(
-            add=[
-                MODE["MODE"].copy(default_value="SREL"),
-            ],
-        )
-        schema = cls(
-            "aps",
-            [CONTROL("APS"), TAU(), mode, STRCONST,
-            ENERGY(emin=False, grid=1, ne=300),
-            TASK("APS", [
-                V("IT", Integer(min=1), 1, is_always_added=False),
-                V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
-                V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
-                V("OUTGNU", False, info="Write additional gnuplot data."),
-                V("GAMMA", float, is_optional=True, info="Native parameter printed in eV; positive values enable DOS broadening."),
-            ]), SITES],
-            validators=_validate_aps,
-            info="Appearance-potential spectroscopy from existing DATASET.dos (ASA).",
-            description="Requires old-format spin-polarized DOS on a uniform increasing mesh starting at EF. "
-                        "ENERGY.NE supplies allocation capacity; actual energies come from DOS. "
-                        "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
-        )
-        return schema
-
-definition = APSInputParametersDefinition
+    schema = InputParametersDefinition(
+        task.name.lower(),
+        [CONTROL("APS"), TAU(), mode, STRCONST,
+        ENERGY(emin=False, grid=1, ne=300),
+        TASK("APS", [
+            V("IT", Integer(min=1), 1, is_always_added=False),
+            V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
+            V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
+            V("OUTGNU", False, info="Write additional gnuplot data."),
+            V("GAMMA", float, is_optional=True, info="Native parameter printed in eV; positive values enable DOS broadening."),
+        ]), SITES],
+        validators=_validate_aps,
+        info="Appearance-potential spectroscopy from existing DATASET.dos (ASA).",
+        description="Requires old-format spin-polarized DOS on a uniform increasing mesh starting at EF. "
+                    "ENERGY.NE supplies allocation capacity; actual energies come from DOS. "
+                    "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
+    )
+    return schema

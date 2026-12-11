@@ -139,7 +139,7 @@ def test_copy_with_replaced_and_removed_members(remove_replaced):
 def test_customized_spectroscopy_definitions_are_independent(task):
     from importlib import import_module
 
-    factory = import_module(f"ase2sprkkr.input_parameters.definitions.{task}").definition.create_definition
+    factory = import_module(f"ase2sprkkr.input_parameters.definitions.{task}").definition
     first = factory()
     second = factory()
     first["ENERGY"]["NE"].default_value = [10]

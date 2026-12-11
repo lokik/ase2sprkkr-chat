@@ -7,38 +7,31 @@ from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition, TaskFile
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition(
+    "DOS",
+    executable="kkrgen",
+    supports={"3d", "2d", "embedded"},
+    mpi=True,
+    output_reader="DOS",
+    cache_files=(REQUESTED_TAU_CACHE,),
+    output_files=(REQUESTED_TAU_OUTPUT,),
+    result_files=(TaskFile("{DATASET_ADSI}.dos", type="DOS", result_name="DOS"),),
+)
 
-class DOSInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition(
-        "DOS",
-        name="DOS",
-        executable="kkrgen",
-        supports={"3d", "2d", "embedded"},
-        mpi=True,
-        output_reader="DOS",
-        cache_files=(REQUESTED_TAU_CACHE,),
-        output_files=(REQUESTED_TAU_OUTPUT,),
-        result_files=(TaskFile("{DATASET_ADSI}.dos", type="DOS", result_name="DOS"),),
+def definition():
+    schema = InputParametersDefinition(
+        task.name.lower(),
+        [
+            CONTROL("DOS", add=[RDTAU, WRTAU]),
+            TAU(directory=True),
+            ENERGY(emax=1.0, grid=3, ne=300, ime=0.01),
+            MODE,
+            CPA,
+            STRCONST,
+            TASK("DOS"),
+            SITES,
+        ],
+        info="DOS - The density of states computation",
+        validators=_validate_dos,
     )
-
-    @classmethod
-    def create_definition(cls):
-        schema = cls(
-            "dos",
-            [
-                CONTROL("DOS", add=[RDTAU, WRTAU]),
-                TAU(directory=True),
-                ENERGY(emax=1.0, grid=3, ne=300, ime=0.01),
-                MODE,
-                CPA,
-                STRCONST,
-                TASK("DOS"),
-                SITES,
-            ],
-            info="DOS - The density of states computation",
-            validators=_validate_dos,
-        )
-        return schema
-
-definition = DOSInputParametersDefinition
+    return schema

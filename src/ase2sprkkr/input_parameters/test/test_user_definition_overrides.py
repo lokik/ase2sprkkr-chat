@@ -31,20 +31,14 @@ def _run_with_modules(tmp_path, modules, script):
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
 
 
-def _dos_override(class_name, schema_name, *, preset=False):
+def _dos_override(schema_name, *, preset=False):
     return f'''
-        from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
+        task_selectors = ("DOS",)
 
-        class {class_name}(InputParametersDefinition):
-            task_selectors = ("DOS",)
-
-            @classmethod
-            def create_definition(cls):
-                from ase2sprkkr.input_parameters.input_parameters import InputParameters
-                base = InputParameters.input_parameters_registry["DOS"]
-                return base.copy(name="{schema_name}", new_schema={not preset!r})
-
-        definition = {class_name}
+        def definition():
+            from ase2sprkkr.input_parameters.input_parameters import InputParameters
+            base = InputParameters.input_parameters_registry["DOS"]
+            return base.copy(name="{schema_name}", new_schema={not preset!r})
     '''
 
 
@@ -53,7 +47,7 @@ def test_user_ipd_overrides_native_dos_without_loading_other_schemas(tmp_path):
     _run_with_modules(
         tmp_path,
         {
-            "mydos.py": _dos_override("MyDOS", "CUSTOM_DOS"),
+            "mydos.py": _dos_override("CUSTOM_DOS"),
             "other.py": '''
                 from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
 
@@ -106,8 +100,8 @@ def test_two_user_ipds_claiming_same_selector_are_error(tmp_path):
     _run_with_modules(
         tmp_path,
         {
-            "dos_custom_a.py": _dos_override("CustomA", "CUSTOM_A"),
-            "dos_custom_b.py": _dos_override("CustomB", "CUSTOM_B"),
+            "dos_custom_a.py": _dos_override("CUSTOM_A"),
+            "dos_custom_b.py": _dos_override("CUSTOM_B"),
         },
         f'''
         from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
@@ -128,7 +122,7 @@ def test_user_presets_reuse_canonical_tasks_without_autodetection_ambiguity(tmp_
     _run_with_modules(
         tmp_path,
         {
-            "my_preset.py": _dos_override("MyDOSPreset", "MY_PRESET", preset=True),
+            "my_preset.py": _dos_override("MY_PRESET", preset=True),
             "myarpes.py": '''
                 from ase2sprkkr import InputParameters
                 def input_parameters_definition():

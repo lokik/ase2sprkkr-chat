@@ -150,24 +150,21 @@ class BSFInputParametersDefinition(InputParametersDefinition):
     def task_definition_name(self, parameters):
         return BSFEK if ek_mode(parameters) else BSFKK
 
-    @classmethod
-    def create_definition(cls):
-        """Construct the schema shared by both registered BSF tasks."""
-        return cls(
-            "bsf",
-            [
-                CONTROL("BLOCHSF"),
-                TAU(directory=True),
-                _TASK(),
-                _ENERGY(),
-                MODE,
-                STRCONST,
-                CPA,
-                SITES,
-            ],
-            info="BSF - Bloch spectral functions in the E-K or K-K plane",
-            assignment_priority=("ENERGY", "NE"),
-        )
 
-
-definition = BSFInputParametersDefinition
+def definition():
+    """Construct the schema shared by both registered BSF tasks."""
+    return BSFInputParametersDefinition(
+        "bsf",
+        [
+            CONTROL("BLOCHSF"),
+            TAU(directory=True),
+            _TASK(),
+            _ENERGY(),
+            MODE,
+            STRCONST,
+            CPA,
+            SITES,
+        ],
+        info="BSF - Bloch spectral functions in the E-K or K-K plane",
+        assignment_priority=("ENERGY", "NE"),
+    )

@@ -7,31 +7,29 @@ from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 
 
-class TDOBSInputParametersDefinition(InputParametersDefinition):
-    _task_definition = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrgen", mpi=False, cache_files=(TAU_DIR,), output_files=("{DATASET_ADSI}.dos",))
+task = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrgen", mpi=False, cache_files=(TAU_DIR,), output_files=("{DATASET_ADSI}.dos",))
 
-    @classmethod
-    def create_definition(cls):
-        energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
-        schema = cls(
-            "tdobs",
-            [
-                CONTROL("TDOBS"),
-                TAU(directory=True),
-                energy,
-                MODE,
-                CPA,
-                STRCONST,
-                TASK("TDOBS"),
-                SITES,
-            ],
-            validators=_validate_tdobs,
-            info="TDOBS: native generic energy-loop DOS and observable calculation with attempted reuse of stored tau. "
-                 "SPR-KKR 9.7 has no separate TDOBS postprocessing branch. A missing tau file triggers its normal "
-                 "recomputation fallback. Serial only: native GEN MPI guard does not permit TDOBS."
-        )
-        return schema
 
-definition = TDOBSInputParametersDefinition
+def definition():
+    energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
+    schema = InputParametersDefinition(
+        task.name.lower(),
+        [
+            CONTROL("TDOBS"),
+            TAU(directory=True),
+            energy,
+            MODE,
+            CPA,
+            STRCONST,
+            TASK("TDOBS"),
+            SITES,
+        ],
+        validators=_validate_tdobs,
+        info="TDOBS: native generic energy-loop DOS and observable calculation with attempted reuse of stored tau. "
+             "SPR-KKR 9.7 has no separate TDOBS postprocessing branch. A missing tau file triggers its normal "
+             "recomputation fallback. Serial only: native GEN MPI guard does not permit TDOBS."
+    )
+    return schema
+
 
 """ DOS - density of states input parameters definition"""

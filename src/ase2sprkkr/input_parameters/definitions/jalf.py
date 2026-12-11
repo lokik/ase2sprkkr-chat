@@ -21,22 +21,17 @@ def _validate_jalf(parameters, why):
     return issues or None
 
 
-from ..input_parameters_definitions import InputParametersDefinition as _BaseInputParametersDefinition
+task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET}_JALF.dat", "curdns1", "curdns2", "curdns3"), result_files=("{DATASET}_JALF.dat",))
 
-class JALFInputParametersDefinition(_BaseInputParametersDefinition):
-    _task_definition = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET}_JALF.dat", "curdns1", "curdns2", "curdns3"), result_files=("{DATASET}_JALF.dat",))
 
-    @classmethod
-    def create_definition(cls):
-        schema = cls(
-            "jalf",
-            [CONTROL("JALF"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("JALF"), SITES],
-            validators=_validate_jalf,
-            info="Valence current density from Dirac alpha matrices, with magnetic moment.",
-            description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "
-                        "The final CURDNS call is skipped by the native MPI postprocessing guard. "
-                        "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
-        )
-        return schema
-
-definition = JALFInputParametersDefinition
+def definition():
+    schema = InputParameters(
+        task.name.lower(),
+        [CONTROL("JALF"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("JALF"), SITES],
+        validators=_validate_jalf,
+        info="Valence current density from Dirac alpha matrices, with magnetic moment.",
+        description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "
+                    "The final CURDNS call is skipped by the native MPI postprocessing guard. "
+                    "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
+    )
+    return schema
