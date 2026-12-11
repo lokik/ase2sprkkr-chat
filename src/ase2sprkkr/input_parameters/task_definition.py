@@ -5,13 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import cache
 import os
-import string
 from typing import Callable, Iterable, Optional, Tuple, Union
 from types import ModuleType
 
-from .task_file import TaskFile
-
-from .definitions._filenames import dataset_adsi
+from .task_file import TaskFile, resolve_file_templates
 from ..common.doc import process_input_parameters_definition
 from ..common.module_registry import (
     ModuleRegistry,
@@ -38,32 +35,6 @@ def _validate_executable(value: str) -> str:
     if not value.strip():
         raise ValueError("executable must not be empty")
     return value
-
-
-class _MissingTaskFileValue(ValueError):
-    """Optional filename template field is unset."""
-
-
-class _TaskFileFormatter(string.Formatter):
-    def __init__(self, parameters):
-        self.parameters = parameters
-
-    def get_field(self, field_name, args, kwargs):
-        if field_name in ("DATASET", "dataset"):
-            value = self.parameters.CONTROL.DATASET()
-        elif field_name == "DATASET_ADSI":
-            value = dataset_adsi(self.parameters)
-        else:
-            value = self.parameters
-            for key in field_name.split("."):
-                value = value[key]
-            if callable(value):
-                value = value()
-        if value is None:
-            raise _MissingTaskFileValue(field_name)
-        if value == "":
-            raise ValueError(f"TaskFile template field {field_name!r} must not be empty")
-        return value, field_name
 
 
 def _normalize_task_files(files: Iterable[_FileTemplate], field: str) -> Tuple[TaskFile, ...]:
@@ -430,52 +401,9 @@ class InputParametersRegistry(ModuleRegistry):
         definition.initialize_from_result(out, result)
         return out
 
-    @staticmethod
-    def _resolve_file_templates(parameters, directory, templates):
-        """Resolve templates to concrete TaskFile values without losing metadata."""
-        formatter = _TaskFileFormatter(parameters)
-        files = []
-        for value in templates:
-            declaration = value if isinstance(value, TaskFile) else TaskFile(value)
-            if declaration.condition is not None and not declaration.condition(parameters):
-                continue
-            callback = callable(declaration.pathname)
-            paths = declaration.pathname(parameters) if callback else declaration.pathname
-            if paths is None:
-                continue
-            if isinstance(paths, (str, os.PathLike, TaskFile)):
-                paths = (paths,)
-            elif not callback or isinstance(paths, (bytes, dict)):
-                raise TypeError("File callback must return a path, TaskFile, iterable of paths or None")
-            for value in paths:
-                if isinstance(value, TaskFile):
-                    if value.condition is not None or (value.scientific and not declaration.scientific):
-                        raise TypeError("File callback cannot introduce a condition or scientific role")
-                    file, path = value, value.pathname
-                else:
-                    file, path = declaration, value
-                path = os.fspath(path)
-                if not isinstance(path, str):
-                    raise TypeError("File callback must return string paths")
-                if not path:
-                    raise ValueError("TaskFile pathname must not be empty")
-                if not callback:
-                    try:
-                        path = formatter.format(path)
-                    except _MissingTaskFileValue as exc:
-                        if declaration.optional:
-                            continue
-                        raise ValueError(
-                            f"Required TaskFile template {path!r} has unset field {exc}"
-                        ) from exc
-                resolved = path if os.path.isabs(path) else os.path.join(directory, path)
-                files.append(replace(file, pathname=resolved, condition=None,
-                                     scientific=declaration.scientific))
-        return tuple(files)
-
     def files_for_task(self, task, parameters, directory, kind):
         """Resolve declarations; scientific results are a subset of outputs."""
-        files = self._resolve_file_templates(parameters, directory, getattr(task, f"{kind}_files"))
+        files = resolve_file_templates(parameters, directory, getattr(task, f"{kind}_files"))
         if kind in ("output", "result"):
             seen = set()
             for file in files:

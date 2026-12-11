@@ -5,7 +5,7 @@ import pytest
 from ...common.warnings import DataValidityError
 
 from ..input_parameters import InputParameters
-from ..task_definition import InputParametersRegistry, TaskFile
+from ..task_file import TaskFile, resolve_file_templates
 
 
 @pytest.mark.parametrize("adsi, effective", [("", "Fe"), ("CUSTOM", "Fe_CUSTOM")])
@@ -13,7 +13,7 @@ def test_dataset_template_fields_and_compatibility_alias(tmp_path, adsi, effecti
     parameters = InputParameters.create("DOS")
     parameters.CONTROL.DATASET = "Fe"
     parameters.CONTROL.ADSI = adsi
-    declared = InputParametersRegistry._resolve_file_templates(
+    declared = resolve_file_templates(
         parameters, tmp_path,
         ("{DATASET}.raw", "{dataset}.legacy", TaskFile("{DATASET_ADSI}.dos", type="DOS")),
     )
