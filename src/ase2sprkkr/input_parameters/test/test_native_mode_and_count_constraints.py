@@ -317,7 +317,6 @@ def test_native_save_diagnostic(task, section, option, value, message):
     pytest.param("MECHECK","ENERGY","NE",10,"ENERGY does not select",
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
     ("XAS", None, None, {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
-    ("T1", None, None, {"ENERGY.GRID": 1, "ENERGY.NE": 20}, "overwritten"),
     ("VBPES", None, None, {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
     ("PSHIFT", None, None, {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
 ])
@@ -376,3 +375,9 @@ def test_native_option_combination_rejected(task, values, message):
     errors = (DataValidityError, DataValidityErrors) if task in ("SCF","COMPTON","POSANI") else DataValidityError
     with pytest.raises(errors, match=message):
         p.validate("save")
+
+@pytest.mark.parametrize("name,value", [("GRID", 1), ("NE", 20)])
+def test_t1_energy_mesh_is_fixed(name, value):
+    p = _parameters("T1")
+    with pytest.raises((DataValidityError, ValueError)):
+        p.ENERGY[name].set(value)

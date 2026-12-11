@@ -34,7 +34,7 @@ task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
+    energy = ENERGY(emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
                     grid=3, ne=180, ime=0.01)
     return InputParametersDefinition(
         "chixas",
@@ -66,8 +66,8 @@ def _validate_chixas(p):
         yield DataValidityError("Native RSP does not support CHIXAS with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This CHIXAS definition requires BZINT=POINTS.")
-    if p.ENERGY.GRID().tolist() != ["3"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.NE()[0] < 2 or p.ENERGY.SPLITSS():
-        yield DataValidityError("Use one GRID=3 spectral mesh with NE>=2, without SPLITSS.")
+    if p.ENERGY.GRID().tolist() != ["3"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
+        yield DataValidityError("Use one GRID=3 spectral mesh without SPLITSS.")
     if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
         yield DataValidityError("ImE must be finite and positive.")
     t = p.TASK

@@ -14,8 +14,6 @@ def validate_xray(parameters):
     shell = task.CL()
     if "SPDF".index(shell[1]) >= int(shell[0]):
         yield DataValidityError("CL requires l < n.")
-    if energy.SPLITSS() or len(energy.GRID()) != 1 or len(energy.NE()) != 1:
-        yield DataValidityError(f"{name} XRAYSPEC expects one TAU energy path.")
     if "EMAX3" in task:
         upper = energy.EMAX()
         if not np.isfinite(task.EMAX3()) or (upper is not None and task.EMAX3() <= upper):

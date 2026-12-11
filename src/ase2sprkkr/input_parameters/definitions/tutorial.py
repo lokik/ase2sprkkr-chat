@@ -76,10 +76,12 @@ def _validate_tutorial(p):
     if task in ("POT-DECOMP", "POT-XC", "CORE-ALL", "RWF-L", "RWF-E") and p.SCF.FULLPOT():
         yield DataValidityError(f"{task} requires ASA in this definition; native FULLPOT is unsupported or inconsistent.")
     if task.startswith("RWF-"):
+        if e.GRID().tolist() != ["3"]:
+            yield DataValidityError("RWF uses the fixed GRID=3 energy path (native EPATH(3)).")
         if p.MODE.MODE() not in ("NREL", "SREL", "SP-SREL"):
             yield DataValidityError("RWF uses WAVFUN_READ_SRA; choose NREL, SREL or SP-SREL.")
-        if len(e.NE()) != 1 or e.NE()[0] < 2 or e.SPLITSS():
-            yield DataValidityError("RWF requires one mesh with NE>=2 and no SPLITSS (native EPATH(3)).")
+        if len(e.NE()) != 1 or e.SPLITSS():
+            yield DataValidityError("RWF requires one mesh without SPLITSS (native EPATH(3)).")
         if e.EMINEV.is_set() or e.EMAXEV.is_set():
             yield DataValidityError("RWF rereads absolute EMIN/EMAX in Ry and ignores EMINEV/EMAXEV.")
         if e.EMIN() is None or e.EMAX() is None or not np.isfinite(e.EMIN()) or not np.isfinite(e.EMAX()) or e.EMAX() <= e.EMIN():
@@ -90,8 +92,6 @@ def _validate_tutorial(p):
     if task.startswith("DOS-") or task == "GEN":
         if len(e.NE()) != 1 or len(e.GRID()) != 1 or e.SPLITSS():
             yield DataValidityError("Use a single TUTORIAL DOS mesh without SPLITSS.")
-        if e.GRID()[0] in ("2", "3") and e.NE()[0] < 2:
-            yield DataValidityError("DOS GRID=2/3 requires NE>=2.")
         if not np.isfinite(e.ImE()) or e.ImE() < 0:
             yield DataValidityError("DOS ImE must be finite and nonnegative.")
         for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):

@@ -17,7 +17,7 @@ task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
+    energy = ENERGY(allow_single_point=True, emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
                     grid=1, ne=300)
     return InputParametersDefinition(
         "pshift",

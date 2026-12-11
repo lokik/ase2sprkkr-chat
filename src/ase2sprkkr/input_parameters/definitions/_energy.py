@@ -10,9 +10,6 @@ from ..input_parameters_definitions import InputValueDefinition as V
 @only_complete
 def validate_dos_energy(p):
     """Validate the shared DOS/TDOBS energy-grid requirements."""
-    for grid, ne in zip(p.ENERGY.GRID(), p.ENERGY.NE()):
-        if grid in ("2", "3") and ne < 2:
-            yield DataValidityError("DOS GRID=2/3 requires at least two energy points.")
     if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() < 0:
         yield DataValidityError("DOS ImE must be finite and nonnegative.")
     if "3" in p.ENERGY.GRID() and p.ENERGY.ImE() == 0:

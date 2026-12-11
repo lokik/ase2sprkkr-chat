@@ -20,7 +20,7 @@ task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, execu
 
 
 def definition():
-    energy = ENERGY(emax=None, emax_info="Upper CORE final-state energy in Ry; omitted means the Fermi energy",
+    energy = ENERGY(allow_single_point=True, emax=None, emax_info="Upper CORE final-state energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=1, ime=0.01)
     return InputParametersDefinition(
         "mecheck",

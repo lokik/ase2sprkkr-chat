@@ -163,7 +163,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.ENERGY.NE = 1
             for grid in (2, 3):
                 parsed.ENERGY.GRID = [grid]
-                with pytest.raises((DataValidityError, DataValidityErrors), match="two energy"):
+                with pytest.raises((DataValidityError, DataValidityErrors), match=f"GRID={grid} requires NE>="):
                     parsed.validate("save")
             parsed.ENERGY.GRID = [0]
             parsed.validate("save")

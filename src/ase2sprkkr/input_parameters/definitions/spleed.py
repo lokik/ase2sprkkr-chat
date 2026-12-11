@@ -38,7 +38,7 @@ def _validate_spleed(p):
     lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
     if lo is None or hi is None or not np.isfinite(lo) or not np.isfinite(hi) or lo <= 0 or hi < lo:
         yield DataValidityError("Set finite positive incident EMINEV<=EMAXEV in eV.")
-    if len(p.ENERGY.NE()) != 1 or p.ENERGY.NE()[0] < 2 or p.ENERGY.SPLITSS():
+    if len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
         yield DataValidityError("Use a single SPLEED mesh with NE>=2 without SPLITSS; native one-point energy handling is inconsistent.")
     if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
         yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")

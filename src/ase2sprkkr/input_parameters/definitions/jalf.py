@@ -8,10 +8,8 @@ from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 @only_complete
 def _validate_jalf(parameters):
-    if parameters.ENERGY.GRID()[0] != "5":
+    if parameters.ENERGY.GRID()[0] not in ("5", "11"):
         yield DataValidityWarning("JALF expects an occupied-state integration contour; the E-INTEGRAL default is GRID=5.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) > 1 or len(parameters.ENERGY.NE()) > 1:
-        yield DataValidityError("JALF forces NEPATH=1 and CURDNS uses the first energy path; no split contour is supported.")
     if parameters.MODE.MODE() is not None:
         yield DataValidityError("JALF uses relativistic wave functions and angular couplings; use FREL.")
     nl = parameters.SITES.NL()
@@ -25,7 +23,7 @@ task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executab
 def definition():
     return InputParametersDefinition(
         "jalf",
-        [CONTROL("JALF"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JALF"), SITES()],
+        [CONTROL("JALF"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30, allow_grid11=True, single_contour=True), TASK("JALF"), SITES()],
         validators=_validate_jalf,
         info="Valence current density from Dirac alpha matrices, with magnetic moment.",
         description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "
