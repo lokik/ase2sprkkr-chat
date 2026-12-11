@@ -489,7 +489,7 @@ class _ExtraTaskRegistry(ModuleRegistry):
     """Validate explicit task declarations at materialization time."""
 
     def __init__(self, package, input_parameters_registry):
-        super().__init__(package, "task_definition", factory=True)
+        super().__init__(package, "task")
         self.input_parameters_registry = input_parameters_registry
 
     def prepare_value(self, name, module, task):
