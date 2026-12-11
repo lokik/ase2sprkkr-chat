@@ -113,6 +113,9 @@ def plot_grace_dataset(dataset, axis, *, colormap=None, norm=None, **kwargs):
     if dataset.type.startswith("bar"):
         style.pop("linestyle", None)
         style.pop("marker", None)
+        # Avoid scalar conversion of one-element arrays in older Matplotlib.
+        if yerr is not None and yerr.ndim == 2:
+            yerr = yerr.tolist()
         return axis.bar(x, y, yerr=yerr, **style)
     if dataset.type == "xyvmap":
         for key in ("linestyle", "marker", "linewidth"):

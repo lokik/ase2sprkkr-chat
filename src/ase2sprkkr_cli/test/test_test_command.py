@@ -34,8 +34,8 @@ def test_test_command_smoke_and_fast_flags(options, expected, monkeypatch):
         test_command.run(args, {})
     assert error.value.code == 0
     assert len(calls) == 1
-    assert calls[0][1:3] == ["-m", "pytest"]
-    assert calls[0][8:] == expected
+    assert calls[0][1:5] == ["-m", "pytest", "--doctest-modules", "--import-mode=append"]
+    assert calls[0][9:] == expected
 
 
 def test_smoke_and_no_smoke_are_mutually_exclusive():
