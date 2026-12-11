@@ -159,7 +159,7 @@ class DependentValue:
 
         return self(
             *(
-                item._container.get_member(path, unknown="fail")()
+                item._parent.get_member(path, unknown="fail")()
                 for path in self.paths
             )
         )

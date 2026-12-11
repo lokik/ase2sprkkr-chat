@@ -22,7 +22,7 @@ def relative_energy_supported(section):
 @only_complete
 def _validate_energy_reference(section):
     """Reject energy references silently ignored by INIT_MOD_ENERGY."""
-    task = section._container.TASK
+    task = section._parent.TASK
     if 'INPVER' in task and (task.INPVER() == 0 or task.TASK() == 'SPLEED'):
         return
     if sum(name in section and section[name]() is not None
@@ -35,7 +35,7 @@ def _validate_energy_reference(section):
 
 
 def _validate_single_site_contour(section, why):
-    if why not in ('setup', 'save') or not section._container.uses_separate_single_site_contour():
+    if why not in ('setup', 'save') or not section._parent.uses_separate_single_site_contour():
         return
     for name in ("GRID", "NE"):
         values = section[name](unpack=False)
@@ -47,23 +47,23 @@ def _validate_single_site_contour(section, why):
 
 
 def _sections_tau_bzint_default_value(option):
-    return None if option._container.CLUSTER() or option._container.MOL() else "POINTS"
+    return None if option._parent.CLUSTER() or option._parent.MOL() else "POINTS"
 
 
 def _sections_sfnfil_default_value(option):
-    return option._container.DATASET() + ".sfn"
+    return option._parent.DATASET() + ".sfn"
 
 
 def _sections_tau_bzint_weyl_write_condition(option):
-    return option._container.BZINT() == "WEYL"
+    return option._parent.BZINT() == "WEYL"
 
 
 def _sections_energy_emax_from_emin_default_value(option):
-    return option._container.EMIN()
+    return option._parent.EMIN()
 
 
 def _sections_energy_emaxev_from_eminev_default_value(option):
-    return option._container.EMINEV()
+    return option._parent.EMINEV()
 
 
 _SECTIONS_XC_INFO = {
@@ -99,7 +99,7 @@ def _map_filename(option, value):
         return value
     # Without an explicit run directory, use this process's cwd. Dropping the
     # parent directory would silently redirect references to a different file.
-    return os.path.relpath(value, option._get_root_container().directory)
+    return os.path.relpath(value, option._root.directory)
 
 
 def _tau_directory_default(option):
@@ -109,11 +109,11 @@ def _tau_directory_default(option):
     prefix, writing TAUDIR explicitly prevents TAUPATH from being prepended to
     the newly relative DATASET prefix a second time.
     """
-    control = option._container._get_root_container().CONTROL
+    control = option._parent._root.CONTROL
     dataset = control.DATASET()
     if not dataset or not os.path.isabs(dataset):
         return None
-    return dataset_adsi(option._container._get_root_container()) + ".tau.dir"
+    return dataset_adsi(option._parent._root) + ".tau.dir"
 
 
 def _map_tau_filename(option, value):
@@ -124,11 +124,11 @@ def _map_tau_filename(option, value):
     """
     if not os.path.isabs(value):
         return value
-    parent = option._container.TAUPATH()
+    parent = option._parent.TAUPATH()
     if not parent or parent == ".":
         return _map_filename(option, value)
     if not os.path.isabs(parent):
-        directory = option._get_root_container().directory or os.curdir
+        directory = option._root.directory or os.curdir
         parent = os.path.join(directory, parent)
     return os.path.relpath(value, parent)
 
@@ -283,7 +283,7 @@ class TauSection(Section):
 
 
 def _nktab_value(option):
-    return option._container.NKTAB()
+    return option._parent.NKTAB()
 
 
 def TAU(directory: bool = False, *, bzint=_sections_tau_bzint_default_value):

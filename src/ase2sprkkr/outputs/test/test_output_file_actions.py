@@ -86,7 +86,7 @@ def test_plot_forwards_options_to_native_plotter(tmp_path, monkeypatch, associat
     option, path = _file(tmp_path, associated)
     calls = []
     def read(*args, **kwargs):
-        assert kwargs["potential_source"] is option._container.result
+        assert kwargs["potential_source"] is option._parent.result
         if calls:
             path.write_text("changed during parsing")
         return SimpleNamespace(plot=lambda **kw: calls.append(kw) or "plot")

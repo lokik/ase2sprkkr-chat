@@ -559,7 +559,7 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
         )
         if legacy is not None and not merge:
             self._values["legacy"] = legacy
-            legacy._container = self
+            legacy._parent = self
         return changed
 
     def _stage_persisted(
@@ -593,7 +593,7 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
             raise ValueError(f"{name!r} is a reserved profile name")
         if name not in self._values:
             raise KeyError(name)
-        if self._container.default_profile() == name:
+        if self._parent.default_profile() == name:
             raise ValueError(
                 f"Cannot remove default execution profile {name!r}; "
                 "unset or change default_profile first"
@@ -705,7 +705,7 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
         profile, never a persistent profile called "default".
         """
         if name in (None, "default"):
-            name = self._container.default_profile()
+            name = self._parent.default_profile()
             if name == "default":
                 raise ValueError("default_profile cannot refer to the 'default' alias")
         if name is not None:
@@ -726,7 +726,7 @@ class ProfilesConfigurationContainer(RepeatedConfigurationContainer):
         A write to a missing ASE profile creates that section in the
         authoritative ASE config.ini, rather than a parallel YAML copy.
         """
-        name = self._container.default_profile()
+        name = self._parent.default_profile()
         if name == "default":
             raise ValueError("default_profile cannot refer to the default alias")
         if name == "legacy":

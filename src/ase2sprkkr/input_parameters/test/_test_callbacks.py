@@ -46,13 +46,13 @@ def repeated_validator_reject_two(section, why):
 
 
 def get_cross_section_generated(section, key=None):
-    target = section._get_root_container().find("SECTION_B.VALUE")
+    target = section._root.find("SECTION_B.VALUE")
     return target()
 
 
 def set_cross_section_generated(section, value, key=None):
     transaction = ConfigurationTransaction.current(section)
-    target = section._get_root_container().find("SECTION_B.VALUE")
+    target = section._root.find("SECTION_B.VALUE")
     target.stage(transaction, value)
 
 
@@ -68,4 +68,4 @@ def reject_negative_raw_data(root, why):
 
 
 def required_in_mode_one(option):
-    return option._container["MODE"]() == 1
+    return option._parent["MODE"]() == 1

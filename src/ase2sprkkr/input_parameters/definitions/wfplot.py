@@ -78,7 +78,7 @@ def definition():
 
 def _print_default(option):
     """An omitted TASK.PRINT retains the current CONTROL.PRINT."""
-    return option._container._get_root_container().CONTROL.PRINT()
+    return option._parent._root.CONTROL.PRINT()
 
 
 @only_complete

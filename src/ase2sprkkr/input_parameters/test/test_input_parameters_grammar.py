@@ -113,7 +113,7 @@ def test_value_presence_in_unordered_input_sections():
             V("OTHER", int, is_optional=True),
             V("NOT_REQUIRED", int, is_required=False),
             V("LATER", int, is_required="save"),
-            V("DYNAMIC", int, is_required=lambda item: item._container["VALUE"]() == 0),
+            V("DYNAMIC", int, is_required=lambda item: item._parent["VALUE"]() == 0),
         ], is_optional=False),
         cd.InputSectionDefinition("EXTRA", [V("FLAG", 1)]),
     ])
@@ -137,7 +137,7 @@ def test_value_presence_in_unordered_input_sections():
 
     copied = definition.copy(
         modify={"MAIN": {
-            "defaults": {"NEEDED": lambda option: option._container.VALUE() + 1},
+            "defaults": {"NEEDED": lambda option: option._parent.VALUE() + 1},
             "modify": {"NEEDED": {"is_optional": None}},
         }},
     )

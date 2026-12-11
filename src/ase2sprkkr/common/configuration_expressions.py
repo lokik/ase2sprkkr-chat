@@ -14,7 +14,7 @@ def _evaluate(value, item):
 
 
 def _value(path, item):
-    return item._get_root_container()[path]()
+    return item._root[path]()
 
 
 def Value(path):

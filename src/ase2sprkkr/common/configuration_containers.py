@@ -89,7 +89,7 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
         if isinstance(name, str) and not name:
             return
         if isinstance(name, str) and name.startswith(".."):
-            parent = self._logical_parent()
+            parent = self._logical_parent
             if parent is not None:
                 yield from parent.get_members(
                     name[2:],
@@ -796,7 +796,7 @@ class CustomSection(BaseSection):
 
     def remove(self):
         """Remove the custom section from the parent container"""
-        self._container.remove_member(self.name)
+        self._parent.remove_member(self.name)
 
     @classmethod
     def factory(cls, definition_type):

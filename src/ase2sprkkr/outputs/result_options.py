@@ -169,7 +169,7 @@ class OutputFileOption(OutputOption):
 
     def _assess_file(self):
         """Return attribution, evidence and the usable current fingerprint."""
-        owner = self._container.result
+        owner = self._parent.result
         manifest = result_file_manifest(owner)
         recorded = self._version_from_manifest(manifest)
         original, evidence, observed, _ = self._file_evidence
@@ -223,7 +223,7 @@ class OutputFileOption(OutputOption):
     @property
     def recorded_version(self):
         """Resolve the authoritative version without copying it from a manifest."""
-        return self._version_from_manifest(result_file_manifest(self._container.result))
+        return self._version_from_manifest(result_file_manifest(self._parent.result))
 
     def _version_from_manifest(self, manifest):
         if manifest is not None:
@@ -313,14 +313,14 @@ class OutputFileOption(OutputOption):
             if result_class.can_be_plotted():
                 out.append(plot_action)
             if usable and result_class.additional_actions:
-                owner = self._container.result
+                owner = self._parent.result
                 try:
                     task = owner.task_name if owner is not None else None
                 except ValueError:
                     task = None
                 out.extend(result_class.additional_actions_for_task(task))
         if usable:
-            owner = self._container.result
+            owner = self._parent.result
             reason = ("imported_provenance" if owner is not None and owner.run_record is None
                       and self.name.casefold() != "output" and attribution is not FileAttribution.VERIFIED
                       and owner._imported_manifest else None)
@@ -360,7 +360,7 @@ class OutputFileOption(OutputOption):
         with self._verified_path() as path:
             return read_plottable_file(
                 path, try_only=self.file_type, potential=potential,
-                potential_source=self._container.result if potential is None else None,
+                potential_source=self._parent.result if potential is None else None,
             )
 
     def read_text(self, read=None):
@@ -378,7 +378,7 @@ class OutputFileOption(OutputOption):
         exporter = getattr(spectrum, "to_nexus", None)
         if not callable(exporter):
             raise ValueError(f"NeXus export is unavailable for {self.path()}")
-        owner = self._container.result
+        owner = self._parent.result
         if owner is not None:
             # An associated TaskResult is authoritative: never rediscover a
             # possibly unrelated neighboring .inp from the SPC filename.
@@ -437,7 +437,7 @@ class ResultFileDefinition(ValueDefinition):
 
     def convert_value(self, option: Option, value: Any) -> FilePath:
         """Resolve ``value`` relative to the result owning ``option``."""
-        owner = option._container.result
+        owner = option._parent.result
         directory = owner.directory if owner is not None else None
         return FilePath(value, directory)
 
@@ -457,7 +457,7 @@ class OutputFilesSection(Section):
                 option.file_type = file_type
             return option
         definition = ResultFileDefinition(name, file_type)
-        definition.added_to_container(self._definition)
+        definition.added_to_parent(self._definition)
         self._definition._members[name] = definition
         option = definition.create_object(self)
         option.set(filename)

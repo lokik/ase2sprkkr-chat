@@ -28,7 +28,7 @@ TUTORIAL_TASKS = {
 
 
 def _subtask(option):
-    return option._container._container.TASK["TUT-TASK"]()
+    return option._parent._parent.TASK["TUT-TASK"]()
 
 
 def _tutorial_ne(option):
@@ -55,7 +55,7 @@ def _tutorial_mode(option):
 
 
 def _tutorial_bzint(option):
-    tau = option._container
+    tau = option._parent
     return "CLUSTER" if tau.CLUSTER() or tau.MOL() else "POINTS"
 
 

@@ -35,7 +35,7 @@ class OccupationSection(PotentialSection):
             raise ValueError("OCCUPATION must contain one row per site")
         types, meshes = io_data["types"], io_data["meshes"]
         if cluster:
-            root = self._container
+            root = self._parent
             mesh_ids = data["IMQCLU"]
             if root.GLOBAL_SYSTEM_PARAMETER.NMCLU() == 0 or root.SCF_INFO.SCFSTATUS() == "START":
                 mesh_ids = root.host.OCCUPATION.DATA()["IMQ"][root.SITES.DATA()["IQ"] - 1]
