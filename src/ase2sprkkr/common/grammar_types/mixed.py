@@ -81,7 +81,7 @@ class Range(BaseMixed):
 
     @cached_property
     def types(self):
-        return [self._type, SetOf(self._type, min_length=2, max_length=2)]
+        return [self._type, SetOf(self._type, length=2)]
 
     def get_type(self, value):
         return self.types[1 if isinstance(value, recognized_set_types) else 0]

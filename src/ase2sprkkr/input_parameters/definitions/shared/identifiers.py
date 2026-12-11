@@ -36,6 +36,10 @@ class _IdentifierString(_FilenameString):
 class _DatasetString(_IdentifierString):
     """A native filename prefix, optionally including directories."""
 
+    # Reused native inputs need not be serialized or validated again before
+    # execution. Reject shell expansion and command options during parsing.
+    _grammar = pp.Regex(r"(?![-~])" + _IdentifierString._grammar.pattern)
+
     def _validate(self, value, why="set"):
         if value.startswith("-"):
             return "DATASET must not start with a hyphen (-); SPR-KKR interprets it as a command option."

@@ -14,7 +14,7 @@ from .backward_compatibility import ExceptionGroup
 
 
 ValidationReason = Literal["set", "parse", "setup", "save"]
-RetainInvalidPolicy = Literal["none", "typed", "all"]
+RetainInvalidPolicy = Literal["none", "typed", "all", "adapt"]
 ReportInvalidPolicy = Literal["raise", "warn", "ignore"]
 
 
@@ -219,7 +219,8 @@ class ValidationContext:
     ) -> None:
         """Create a context for validation phase ``why``.
 
-        ``retain_invalid`` is ``"none"``, ``"typed"`` or ``"all"``;
+        ``retain_invalid`` is ``"none"``, ``"typed"``, ``"all"`` or ``"adapt"``.
+        Adaptation requests type-specific adjustments before strict retention;
         ``report_invalid`` is ``"raise"``, ``"warn"`` or ``"ignore"``.
         Phase-dependent defaults are used when either argument is ``None``.
         """
@@ -229,7 +230,7 @@ class ValidationContext:
             retain_invalid = "typed" if why == "parse" else "none"
         if report_invalid is None:
             report_invalid = "warn" if why == "parse" else "raise"
-        if retain_invalid not in ("none", "typed", "all"):
+        if retain_invalid not in ("none", "typed", "all", "adapt"):
             raise ValueError(
                 f"Unknown invalid-value retention policy: {retain_invalid!r}"
             )

@@ -35,9 +35,10 @@ def test_dataset_specific_restrictions(value):
     with pytest.raises(DataValidityError):
         parameters.CONTROL.DATASET = value
     assert parameters.CONTROL.DATASET() == "Fe"
-    if value == "-3":
-        with pytest.raises((DataValidityError, ValueError, pp.ParseBaseException)):
-            parameters._definition.read_from_string("CONTROL DATASET=-3 POTFIL=Fe.pot\nTASK SCF\n")
+    if value:
+        source = f"CONTROL DATASET={value} POTFIL=Fe.pot\nTASK SCF\n"
+        with pytest.raises(pp.ParseBaseException):
+            parameters._definition.read_from_string(source, report_invalid="ignore")
     parameters.CONTROL.ADSI = value
     assert parameters.CONTROL.ADSI() == value
 

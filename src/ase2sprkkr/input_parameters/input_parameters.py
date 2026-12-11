@@ -450,7 +450,7 @@ class InputParameters(ConfigurationFile):
             self.set(
                 vals,
                 unknown="ignore",
-                retain_invalid="none",
+                retain_invalid="adapt",
                 report_invalid="ignore",
             )
 
@@ -467,6 +467,6 @@ class InputParameters(ConfigurationFile):
                     self.set(
                         values,
                         unknown="ignore",
-                        retain_invalid="none",
+                        retain_invalid="adapt",
                         report_invalid="ignore",
                     )

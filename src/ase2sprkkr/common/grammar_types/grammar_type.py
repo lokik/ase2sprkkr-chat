@@ -161,20 +161,20 @@ class GrammarType:
         """
         return a == b
 
-    def grammar(self, param_name: str = False):
-        """Return a pyparsing grammar for the named value."""
+    def grammar(self, param_name: str = False, *, defer_validation=False):
+        """Return a grammar; defer validation only when the caller will validate the value."""
         # A compiled definition must own the wrappers and dynamic data
         # grammars built in its construction context, including static syntax:
         # pyparsing propagates ignore rules recursively through the tree.
         if grammar_build_active():
-            return self._compile_grammar(param_name)
-        return self._cached_grammar(param_name)
+            return self._compile_grammar(param_name, defer_validation=defer_validation)
+        return self._cached_grammar(param_name, defer_validation)
 
     @cache
-    def _cached_grammar(self, param_name):
-        return self._compile_grammar(param_name)
+    def _cached_grammar(self, param_name, defer_validation):
+        return self._compile_grammar(param_name, defer_validation=defer_validation)
 
-    def _compile_grammar(self, param_name):
+    def _compile_grammar(self, param_name, *, defer_validation=False):
         """Return a pyparsing grammar for the type
 
         Parameters
@@ -202,7 +202,8 @@ class GrammarType:
             def validate(s, loc, x):
                 try:
                     x[0] = self._finish_conversion(x[0])
-                    self.validate(x[0], why="parse", param_name=param_name)
+                    if not defer_validation:
+                        self.validate(x[0], why="parse", param_name=param_name)
                 except ValueError as e:
                     raise pp.ParseException(s, loc, str(e) + "\nValidating of the parsed value failed") from e
                 return x
@@ -213,7 +214,7 @@ class GrammarType:
 
     @cache
     def _complete_value_grammar(self):
-        return complete_grammar(self._cached_grammar(False))
+        return complete_grammar(self._cached_grammar(False, False))
 
     def parse(self, str, whole_string=True):
         """Parse the string, return the obtained value."""
@@ -325,6 +326,10 @@ class GrammarType:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message)) from error_message
         else:
             raise ValueError("Value '{}' {} is not valid: {}".format(value, param, error_message))
+
+    def adapt(self, value):
+        """Adapt a transferred value without mutating it; default to no adaptation."""
+        return value
 
     def convert(self, value):
         """Convert user input and finalize its canonical value once."""

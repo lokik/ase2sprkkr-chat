@@ -259,8 +259,10 @@ def test_length():
         assert section.NK() == length
     section.set(K1=[1, 2, 3], K2=[2, 2, 3])
     parsed = definition.read_from_string(parameters.to_string(), report_invalid="raise")
-    with pytest.raises(pp.ParseBaseException):
-        definition.read_from_string("ENERGY A=1 NK=4 K1=1 1 1 1 K2=2 2 2 2")
+    with pytest.warns(DataValidityError, match="less than or equal to 3") as issues:
+        invalid_length = definition.read_from_string("ENERGY A=1 NK=4 K1=1 1 1 1 K2=2 2 2 2")
+    assert [issue.message.path for issue in issues] == [("ENERGY", "NK")]
+    assert invalid_length.ENERGY.NK() == 4
 
     for sources in ("K1=1 2 3", "K2=2 2 3"):
         with pytest.raises(pp.ParseBaseException, match="Missing non-optional input item ENERGY.NK"):
