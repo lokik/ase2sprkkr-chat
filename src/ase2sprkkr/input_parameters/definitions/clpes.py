@@ -4,7 +4,7 @@ from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from ._spec import spec_sections, spec_task
+from ._spec import SPEC_ENERGY, spec_sections, spec_task
 
 
 task = spec_task(
@@ -14,19 +14,18 @@ task = spec_task(
 
 
 def definition():
-    sections = spec_sections(task.name)
-    energy = sections["ENERGY"]
-    photon = sections["SPEC_PH"]
-    photon.copy_member("EPHOT", default_value=1000.0)
-    for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
-        energy.copy_member(name, info="Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV.")
+    info = "Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV."
+    sections = spec_sections("CLPES", energy=SPEC_ENERGY(
+        emin_info=info, emax_info=info, eminev_info=info, emaxev_info=info,
+    ))
+    sections["SPEC_PH"]["EPHOT"].default_value = 1000.0
     sections["SPEC_CL"] = Section("SPEC_CL", [
         V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),
         V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
         V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
     ])
     return InputParametersDefinition(
-        task.name.lower(), sections,
+        "clpes", sections,
         validators=_validate_clpes,
         info="Core-level photoemission and photoelectron diffraction",
         description="Ordered potential only: native CLPES stops for CPA. Energy window is generated from core levels +/-3 eV; NE=1 selects IE_ICST. Photon energy must exceed the emission threshold.",

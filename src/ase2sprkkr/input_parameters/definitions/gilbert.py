@@ -5,7 +5,8 @@ from ...common.configuration_expressions import And, Equal, Value
 from ...common.grammar_types import real, Keyword, Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST, _map_filename
 
@@ -21,8 +22,8 @@ task = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cac
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "gilbert",
         [
             CONTROL("GILBERT"),
             TAU(directory=True),
@@ -75,7 +76,6 @@ def definition():
                     "MCS, RDLM and NLCPA workflows are not audited here.",
         info="The Gilbert damping parameter calculation"
     )
-    return schema
 
 
 @only_complete

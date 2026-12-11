@@ -17,11 +17,11 @@ def definition():
         eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
         emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
     )
-    sections = spec_sections(task.name, energy=energy, photon=False, theta=45., phi=270., spol=1)
-    sections["SPEC_STR"].copy_member("N_LAYER", default_value=1)
-    sections["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
+    sections = spec_sections("SPLEED", energy=energy, photon=False, theta=45., phi=270., spol=1)
+    sections["SPEC_STR"]["N_LAYER"].default_value = 1
+    sections["SPEC_STR"]["NLAT_G_VEC"].default_value = 30
     return InputParametersDefinition(
-        task.name.lower(), sections,
+        "spleed", sections,
         validators=_validate_spleed,
         info="Spin-polarized low-energy electron diffraction",
         description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "

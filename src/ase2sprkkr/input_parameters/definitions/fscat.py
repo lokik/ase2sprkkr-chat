@@ -1,7 +1,8 @@
 """FSCAT input for the fixed backscattering geometries in SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -32,8 +33,8 @@ task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrge
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "fscat",
         [CONTROL("FSCAT"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES()],
         validators=_validate_fscat,
         info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
@@ -43,4 +44,3 @@ def definition():
                     "are unsupported. SPR-KKR 9.7 has an erroneous spherical-harmonic index "
                     "and computes phase before guarding zero amplitude; numerical results are unverified."
     )
-    return schema

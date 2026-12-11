@@ -1,7 +1,8 @@
 """SOCPAR: single-site SOC and exchange parameters (SPR-KKR 9.7)."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -37,8 +38,8 @@ task = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "socpar",
         [CONTROL("SOCPAR"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES()],
         validators=_validate_socpar,
         info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
@@ -47,4 +48,3 @@ def definition():
                     "FULLPOT, DMFT and LDA+U are unsupported. The exchange-output eV label "
                     "does not match its unconverted Ry values in the 9.7 source."
     )
-    return schema

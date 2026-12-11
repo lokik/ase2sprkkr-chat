@@ -117,7 +117,7 @@ task = TaskDefinition("TUTORIAL", supports={"3d", "2d"}, experimental=True, exec
 
 
 def definition():
-    task = TASK("TUTORIAL", add=[
+    task_section = TASK("TUTORIAL", add=[
         V("TUT-TASK", Keyword(TUTORIAL_TASKS), "YLM", is_always_added=True,
           info="Select the native educational or diagnostic calculation."),
         V("L", Integer(min=0), 2, info="YLM angular momentum; RWF-E selected l (must be below NL)."),
@@ -137,13 +137,14 @@ def definition():
     mode = MODE(_tutorial_mode, mode_type=Keyword("NREL", "SREL", "SP-SREL", "FREL"),
                 is_expert=False, is_optional=False)
     tau = TAU(bzint=_tutorial_bzint)
-    tau.copy_member("KKRMODE", default_value=_tutorial_kkrmode, is_always_added=True)
+    tau["KKRMODE"].default_value = _tutorial_kkrmode
+    tau["KKRMODE"].is_always_added = True
     energy = ENERGY(emin=_tutorial_emin, emin_info="Absolute lower energy in Ry; RWF ignores relative eV bounds",
         emax=1.0, emax_info="Absolute upper energy in Ry",
         grid=_tutorial_grid, ne=_tutorial_ne, ime=_tutorial_ime)
-    schema = InputParametersDefinition(
+    return InputParametersDefinition(
         "tutorial",
-        [CONTROL("TUTORIAL"), tau, energy, SITES(), task, scf, mode, CPA(), STRCONST()],
+        [CONTROL("TUTORIAL"), tau, energy, SITES(), task_section, scf, mode, CPA(), STRCONST()],
         validators=_validate_tutorial,
         info="Educational and diagnostic KKR calculations selected by TASK.TUT-TASK: real spherical harmonics "
              "(YLM), spherical Bessel/Neumann functions and asymptotes (JLX, JLX-ASYMPT), stored potential and "
@@ -157,4 +158,3 @@ def definition():
                     "wave functions and absolute Ry bounds. DOS-CLU requires explicit TAU cluster geometry; DOS-BULK "
                     "and GEN retain the supplied TAU settings. Native diagnostic branches are not certified for MPI."
     )
-    return schema

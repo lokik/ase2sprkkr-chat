@@ -46,7 +46,7 @@ def plot2d_parameters(task):
     ])
     scf = Section("SCF", [V("FULLPOT", task == "PLOT2DRHO", is_always_added=task == "PLOT2DRHO")],
         is_optional=task != "PLOT2DRHO", is_expert=task != "PLOT2DRHO")
-    schema = InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
+    return InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
         ENERGY(emin=False, grid=0, ne=1), t, SITES(), scf],
         validators=_validate_plot2d,
         info=f"{task}: native plane-window graphics from an existing potential. ASA supports potential only. "
@@ -54,5 +54,3 @@ def plot2d_parameters(task):
              "selector, then terminates before the ordinary plane-grid writer. This is not a complete selective plotting implementation.",
         description="Requires consistent stored data. FULLPOT=true does not convert an ASA potential. "
                     "The native test writer has fixed sampling details and output filenames; no numerical run certified here.")
-
-    return schema

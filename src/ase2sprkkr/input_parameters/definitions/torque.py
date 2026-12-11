@@ -48,7 +48,7 @@ task = TaskDefinition(
 
 def definition():
     schema = InputParametersDefinition(
-        task.name.lower(),
+        "torque",
         [
             CONTROL("TORQUE"),
             TAU(),

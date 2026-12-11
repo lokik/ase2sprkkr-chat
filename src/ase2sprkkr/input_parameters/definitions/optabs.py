@@ -3,7 +3,8 @@ import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
@@ -37,8 +38,8 @@ task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "optabs",
         [CONTROL("OPTABS"), TAU(directory=True), MODE(), CPA(), STRCONST(),
             ENERGY(emin=False, grid=0, ne=1, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
@@ -59,4 +60,3 @@ def definition():
                     "TASK.NEB controls energy and photon grids; initialization ENERGY bounds are unused by OPT_ABS. "
                     "Native low-temperature KBT and frequency allocation require safeguards. MPI not certified here."
     )
-    return schema

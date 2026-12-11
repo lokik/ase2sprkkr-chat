@@ -47,10 +47,10 @@ task = TaskDefinition("EKREL", supports={"3d", "2d"}, experimental=True, executa
 def definition():
     energy = ENERGY(emax=None, emax_info="Initialization-only upper energy; native fallback EF",
                     grid=1, ne=1)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "ekrel",
         [CONTROL("EKREL"), TAU(), MODE(), STRCONST(), energy,
-        TASK("EKREL", [
+        TASK("EKREL", add=[
             V("NK", Integer(min=2), 1000, is_always_added=False, info="Requested number of k-points; path/grid construction may change it."),
             V("EMIN", float, 0.01, is_always_added=False, info="Search lower energy in absolute Ry (TASK, not ENERGY)."),
             V("EMAX", float, 1.0, is_always_added=False, info="Search upper energy in absolute Ry."),
@@ -70,4 +70,3 @@ def definition():
                     "even for F-SURF, so its lattice restrictions remain relevant. "
                     "MPI is implemented in the native k-loop; numerical output is unverified."
     )
-    return schema

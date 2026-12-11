@@ -1,6 +1,6 @@
 """2D plot windows for ASA and experimental FULLPOT PLY output."""
 import numpy as np
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, DefKeyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -41,7 +41,7 @@ task = TaskDefinition("PLOT2DPR", supports={"3d", "2d"}, experimental=True, exec
 def definition():
     energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
                     grid=1, ne=1)
-    task = TASK("PLOT2DPR", [
+    task_section = TASK(DefKeyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"), add=[
         V("AVEC", SetOf(float, length=3), [2.0, 0.0, 0.0], is_always_added=False,
           info="First plot-window edge in Cartesian coordinates, units ALAT."),
         V("BVEC", SetOf(float, length=3), [0.0, 2.0, 0.0], is_always_added=False,
@@ -53,10 +53,9 @@ def definition():
         V("NB", Integer(min=1), is_optional=True,
           info="Intervals along BVEC; omitted means NINT(NA*|BVEC|/|AVEC|), not a fixed 50."),
     ])
-    task.copy_member("TASK", type=Keyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"), default_value="PLOT2DPR")
-    schema = InputParametersDefinition(
+    return InputParametersDefinition(
         "plot2dpr",
-        [CONTROL("PLOT2DPR"), TAU(), MODE(), STRCONST(), energy, task, SITES()],
+        [CONTROL("PLOT2DPR"), TAU(), MODE(), STRCONST(), energy, task_section, SITES()],
         validators=_validate_plot2dpr,
         info="2D windows for stored potential/density data (serial).",
         description="Select PLOT2DPOT or PLOT2DRHO through TASK.TASK. The ASA routine writes "
@@ -65,4 +64,3 @@ def definition():
                     "Window vectors are Cartesian in units ALAT, not fractional lattice coordinates. "
                     "DMFT and LDA+U are unsupported; numerical output is unverified."
     )
-    return schema

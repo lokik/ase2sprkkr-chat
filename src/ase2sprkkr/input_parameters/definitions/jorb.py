@@ -19,8 +19,8 @@ task = TaskDefinition("JORB", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "jorb",
         [CONTROL("JORB"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JORB"), SITES()],
         validators=_validate_jorb,
         info="Valence paramagnetic current density in the full-potential formalism.",
@@ -28,4 +28,3 @@ def definition():
                     "The final ORBCURDNS call is skipped by the native MPI postprocessing guard. "
                     "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
     )
-    return schema

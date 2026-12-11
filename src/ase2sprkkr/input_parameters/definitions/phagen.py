@@ -4,7 +4,8 @@
 from ...common.configuration_expressions import Value
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 
 
@@ -20,8 +21,8 @@ task = TaskDefinition(
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "phagen",
         [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(), SCF(phagen=True), MODE()],
         info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",
         description="Requires an existing non-spin-polarized ASA VWN potential with NT=1, no CPA/NLCPA "
@@ -31,7 +32,6 @@ def definition():
                     "PHAGEN_CALCTYPE is hardcoded EXP; no phase-shift solver is invoked.",
         validators=_validate_phagen,
     )
-    return schema
 
 
 @only_complete

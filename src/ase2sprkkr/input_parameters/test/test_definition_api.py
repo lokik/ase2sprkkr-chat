@@ -1,7 +1,9 @@
 """Public definition API contracts."""
 
+import numpy as np
+
 from ...common.configuration_expressions import Value, Equal, Greater, First, If
-from ...common.grammar_types import SetOf
+from ...common.grammar_types import Integer, Keyword, SetOf
 from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
@@ -31,3 +33,52 @@ def test_definition_callbacks_and_member_names():
     row.root = 5
     assert row.root() == row.parent() == 5
     assert row._root is parameters and row._parent is parameters
+
+
+def test_definition_default_assignment_converts_without_changing_presence():
+    keyword = V("MODE", Keyword("A", "B"), is_required=True)
+    array = V("POINTS", SetOf(int), [1])
+    presence = keyword.is_required, keyword.is_optional
+    keyword.default_value = "b"
+    array.default_value = [2, 3]
+    assert keyword.default_value == "B"
+    assert isinstance(array.default_value, np.ndarray)
+    assert array.default_value.tolist() == [2, 3]
+    assert (keyword.is_required, keyword.is_optional) == presence
+    keyword.default_value = lambda option: "a"
+    assert callable(keyword.default_value)
+    assert keyword.get_value() == "A"
+    keyword.default_value = None
+    assert keyword.default_value is None
+    assert (keyword.is_required, keyword.is_optional) == presence
+
+
+def test_assigned_default_is_converted_only_once():
+    definition = V("N", Integer(after_convert=lambda _, value: value + 1), 0)
+    definition.default_value = 10
+    assert definition.get_value() == 11
+    assert definition.copy().get_value() == 11
+
+
+def test_definition_info_can_be_modified_and_copied():
+    definition = V("N", 1, info="Original")
+    definition.set_info("Updated")
+    assert definition.info(generic=False) == "Updated"
+    assert definition.copy().info(generic=False) == "Updated"
+    definition.set_info(None)
+    assert definition.info(generic=False) == ""
+
+
+def test_visible_result_default_is_converted_only_once():
+    definition = V("N", Integer(after_convert=lambda _, value: value + 1), 0,
+                   result_is_visible=True)
+    definition.default_value = 10
+    option = definition.create_object()
+    assert option.default_value == 11
+    assert definition.copy().create_object().default_value == 11
+    option.result = 20
+    assert option.default_value == 21
+    option.clear_result()
+    assert option.default_value == 11
+    definition.default_value = lambda option: 30
+    assert option.default_value == 31

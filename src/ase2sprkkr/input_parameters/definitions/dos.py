@@ -1,8 +1,9 @@
 """DOS input-parameter definition."""
 
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
-from ._energy import validate_dos_energy as _validate_dos
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
+from ._energy import validate_dos_energy
 from ._file_manifests import TAU_CACHE, TAU_OUTPUT
 from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 
@@ -19,8 +20,8 @@ task = TaskDefinition(
 )
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "dos",
         [
             CONTROL("DOS", add=[RDTAU(), WRTAU()]),
             TAU(directory=True),
@@ -32,6 +33,5 @@ def definition():
             SITES(),
         ],
         info="DOS - The density of states computation",
-        validators=_validate_dos,
+        validators=validate_dos_energy,
     )
-    return schema

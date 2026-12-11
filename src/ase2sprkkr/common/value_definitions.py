@@ -449,8 +449,8 @@ class ValueDefinition(RealItemDefinition):
 
     @default_value.setter
     def default_value(self, val):
-        """Change the default without changing the definition's presence contract."""
-        self._default_value = val
+        """Convert a new default without changing the definition's presence contract."""
+        self._default_value = self.type.convert(val) if val is not None and not callable(val) else val
 
     def normalize_default(self, value):
         """The declared default is a single occurrence, not a collection."""
@@ -814,7 +814,10 @@ class ValueDefinition(RealItemDefinition):
         this argument is passed to it. (E.g. to set the default value using some properties obtained from the
         configuration objects.
         """
-        value = self.default_value
+        if self.result_is_visible and option is not None and option._result is not _OptionState.MISSING:
+            value = option._result
+            return self.type.convert(value) if value is not None else None
+        value = self._default_value
         if callable(value):
             value = value(option)
             return self.type.convert(value) if value is not None else None

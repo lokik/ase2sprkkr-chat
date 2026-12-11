@@ -10,4 +10,4 @@ task = TaskDefinition(
 
 
 def definition():
-    return plot_parameters(task.name, 'Plot the stored charge and spin densities; FULLPOT includes nonspherical density components.')
+    return plot_parameters("PLOTRHO", 'Plot the stored charge and spin densities; FULLPOT includes nonspherical density components.')

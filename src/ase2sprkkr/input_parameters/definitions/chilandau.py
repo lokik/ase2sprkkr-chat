@@ -27,8 +27,8 @@ task = TaskDefinition("CHILANDAU", supports={"3d"}, experimental=True, executabl
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "chilandau",
         [CONTROL("CHILANDAU"), TAU(), MODE(), CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHILANDAU", add=[
@@ -45,4 +45,3 @@ def definition():
                     "Native MPI has allocation and reduction defects. Converge both energy mesh and neighbour radius. "
                     "Native output contains partial energy sums; use the last serial block."
     )
-    return schema

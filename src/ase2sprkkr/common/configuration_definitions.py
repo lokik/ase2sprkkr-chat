@@ -672,6 +672,10 @@ class RealItemDefinition(BaseDefinition):
                 out = ""
         return out
 
+    def set_info(self, info):
+        """Set the short help text for this definition."""
+        self._info = info
+
     _description_indentation = "    "
     """ Nested levels of description will be indented using this 'prefix' """
 

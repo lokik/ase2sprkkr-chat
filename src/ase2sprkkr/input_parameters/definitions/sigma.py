@@ -3,7 +3,8 @@ import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
@@ -37,8 +38,8 @@ task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executa
 
 def definition():
     energy = ENERGY(grid=0, ne=1, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "sigma",
         [CONTROL("SIGMA"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("SIGMA", add=[
@@ -57,4 +58,3 @@ def definition():
                     "use GRID=5 and NE>1 to include it. Native surface point is EF+i*ImE. "
                     "Layer, NLCPA, PROJECT, thermal and many-body workflows are not audited here; MPI not certified."
     )
-    return schema

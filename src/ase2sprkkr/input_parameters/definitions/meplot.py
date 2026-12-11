@@ -9,7 +9,8 @@ from ...common.configuration_expressions import Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import orbital_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -43,10 +44,10 @@ def definition():
     # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
     energy = ENERGY(emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=300, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "meplot",
         [CONTROL("MEPLOT"), TAU(), MODE(), STRCONST(), energy,
-         TASK("MEPLOT", [
+         TASK("MEPLOT", add=[
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index. SPR-KKR defaults to 1."),
              V("IPRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
@@ -77,7 +78,6 @@ def definition():
                     "Full-potential branches exist but have not been tested here. "
                     "Photon scans must use a single initial electron energy."
     )
-    return schema
 
 
 @only_complete

@@ -3,7 +3,8 @@ import numpy as np
 from ...common.grammar_types import Integer, SetOf, real
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import xray_shell_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
@@ -35,8 +36,8 @@ task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, execut
 def definition():
     energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
                     grid=3, ne=180, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "chixas",
         [CONTROL("CHIXAS"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHIXAS", add=[
@@ -55,7 +56,6 @@ def definition():
                     "Input-only validation cannot establish agreement with the potential or DOS normalization. "
                     "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
     )
-    return schema
 
 
 @only_complete

@@ -2,7 +2,8 @@
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
@@ -34,8 +35,8 @@ def definition():
                          info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
         V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
                info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "chi",
         [CONTROL("CHI"), TAU(), mode, CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHI", add=[
@@ -48,4 +49,3 @@ def definition():
                     "native magnetization iteration is forcibly disabled. FULLPOT is unavailable in the public version. "
                     "Converge energy and k meshes; this definition does not expose restart, AF signs or manual NEF arrays."
     )
-    return schema
