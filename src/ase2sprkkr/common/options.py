@@ -235,8 +235,9 @@ class Option(BaseOption):
     ) -> None:
         """Set a value using independent retention and reporting policies.
 
-        ``retain_invalid`` accepts ``"none"``, ``"typed"`` or ``"all"``.
-        The latter stores unconvertible values as :class:`DangerousValue`.
+        ``retain_invalid`` accepts ``"none"``, ``"typed"``, ``"all"`` or ``"adapt"``.
+        ``"all"`` stores unconvertible values as :class:`DangerousValue`;
+        ``"adapt"`` requests type-specific adaptation before strict validation.
         ``report_invalid`` accepts ``"raise"``, ``"warn"`` or ``"ignore"``.
         ``unknown`` is accepted for the common container/option assignment
         interface; leaf options do not perform member lookup.

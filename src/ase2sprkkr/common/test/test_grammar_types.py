@@ -564,3 +564,26 @@ def test_explicit_nan_syntax():
     value_type = gt.Real(nan="NaN")
     assert np.isnan(value_type.parse("NaN"))
     assert value_type.validate(float("nan")) is True
+
+
+def test_structural_and_validation_length():
+    for bound in ("min_length", "max_length"):
+        with pytest.raises(ValueError):
+            gt.Array(int, length=3, **{bound: 3})
+    bounded = gt.SetOf(int, min_length=1, max_length=1)
+    assert bounded.numpy_dtype() == (object, ())
+    assert gt.SetOf(int, length=1).numpy_dtype() == (int, (1,))
+    np.testing.assert_equal(bounded.grammar("ITEM", defer_validation=True).parse_string("{1,2}", True)[0], [1, 2])
+    with pytest.raises(pyparsing.ParseException):
+        bounded.grammar("ITEM").parse_string("{1,2}", True)
+    assert gt.SetOf(int, length=1).adapt([4, 5]) == [4, 5]
+    source = np.array([4, 5])
+    bounded.adapt(source)[0] = 9
+    np.testing.assert_equal(source, [4, 5])
+    for fixed, text in (
+        (gt.SetOf(int, length=1), "{1,2}"),
+        (gt.Array(int, length=2, write_length=True), "1 4"),
+        (gt.SetOf(gt.QString(), length=2, require_brackets=True), "{a}"),
+    ):
+        with pytest.raises(pyparsing.ParseException):
+            fixed.grammar(defer_validation=True).parse_string(text, parse_all=True)

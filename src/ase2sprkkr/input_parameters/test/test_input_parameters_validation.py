@@ -329,3 +329,34 @@ def test_complete_validator():
             with pytest.raises(DataValidityError, match="complete error") as caught:
                 parameters.validate(why)
         assert caught.value.path == ("CONTROL", "OTHER")
+
+
+def test_named_option_defers_domain_validation():
+    from ...common.grammar_types import SetOf, Integer
+
+    for grammar_type, text, expected in (
+        (Integer(min=1), "-1", -1),
+        (SetOf(Integer(min=1), max_length=1), "{4,5}", [4, 5]),
+    ):
+        definition = cd.InputParametersDefinition.definition_from_dict({
+            "CONTROL": [V("VALUE", grammar_type)],
+        })
+        source = "CONTROL VALUE=" + text
+        with pytest.warns(DataValidityError) as issues:
+            p = definition.read_from_string(source).CONTROL
+        assert [issue.message.path for issue in issues] == [("CONTROL", "VALUE")]
+        assert_equal(p.VALUE(), expected)
+        assert not p.VALUE.is_dangerous()
+        with pytest.raises(DataValidityError):
+            p.validate("save")
+        with pytest.raises(DataValidityError):
+            definition.read_from_string(source, report_invalid="raise")
+        with pytest.raises(pp.ParseBaseException):
+            V("VALUE", grammar_type, name_in_grammar=False).grammar().parse_string(text, True)
+
+    with pytest.raises(DataValidityError):
+        p.VALUE.set([7, 8])
+    p.VALUE.set([7, "not an integer"], retain_invalid="adapt")
+    p.VALUE.set([0, 7], retain_invalid="adapt", report_invalid="ignore")
+    assert_equal(p.VALUE(), [7])
+    p.validate("save")

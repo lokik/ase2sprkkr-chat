@@ -119,9 +119,9 @@ class Length(InheritingValueModifier):
             length = parsed.checks[option.name]
         elif lengths:
             length = lengths[0][1]
-            option._definition.validate(option, length, why)
         else:
             return
+        option._definition.validate(option, length, why)
         if any(size != length for _, size in lengths):
             issue = LengthMismatchWarning if why in ("set", "setup") and parsed is None else DataValidityError
             details = ", ".join(f"{name}={size}" for name, size in lengths)
