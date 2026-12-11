@@ -31,11 +31,11 @@ def definition():
         [
             CONTROL("GILBERT"),
             TAU(directory=True),
-            MODE,
-            CPA,
-            STRCONST,
+            MODE(),
+            CPA(),
+            STRCONST(),
             ENERGY(emin=False, grid=0, ne=1),
-            SITES.copy(defaults={"NL": 4}),
+            SITES(nl=4),
             TASK("GILBERT", add=[
                 V("NTMP", Integer(min=1), is_required=False, info="Number of temperature points used for α(T)"),
                 V(

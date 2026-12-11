@@ -38,7 +38,7 @@ def definition():
     ])
     schema = InputParameters(
         "bsdosij",
-        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE, STRCONST, ENERGY(emax=None, grid=3, ne=300, ime=0.01), task, SITES],
+        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(emax=None, grid=3, ne=300, ime=0.01), task, SITES()],
         validators=_validate,
         info="Experimental site-resolved back-scattering DOS.",
         description="Native 9.7 component and output indexing appear faulty; numerical results are unverified. "

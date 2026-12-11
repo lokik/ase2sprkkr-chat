@@ -46,7 +46,7 @@ def plot2d_parameters(task):
     scf = Section("SCF", [V("FULLPOT", task == "PLOT2DRHO", is_always_added=task == "PLOT2DRHO")],
         is_optional=task != "PLOT2DRHO", is_expert=task != "PLOT2DRHO")
     schema = InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
-        ENERGY(emin=False, grid=0, ne=1), t, SITES, scf],
+        ENERGY(emin=False, grid=0, ne=1), t, SITES(), scf],
         validators=_validate_plot2d,
         info=f"{task}: native plane-window graphics from an existing potential. ASA supports potential only. "
              "FULLPOT invokes the native test PLY writer, produces both potential/density data regardless of the "

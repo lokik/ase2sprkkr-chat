@@ -28,14 +28,14 @@ def definition():
                     grid=3, ne=300, ime=.01)
     schema = InputParametersDefinition(
         task.name.lower(),
-        [CONTROL("AES"), TAU(directory=True), MODE, STRCONST, energy,
+        [CONTROL("AES"), TAU(directory=True), MODE(), STRCONST(), energy,
         TASK("AES", [
             V("IT", Integer(min=1), 1, is_always_added=False),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
             V("NEME", Integer(min=3), 10, is_always_added=False, info="Coarse matrix-element mesh; actual count is min(NEME, NE from TAU)."),
             V("PRINTME", False, info="Write matrix-element diagnostics."),
             V("PRINTAME", False, info="Print angular-matrix-element diagnostics."),
-        ]), SITES],
+        ]), SITES()],
         validators=_validate_aes,
         info="Fully relativistic Auger electron spectroscopy (ASA, NQ=1).",
         description="Requires an initial-state TAU directory on a uniform increasing mesh with at least three energies. "

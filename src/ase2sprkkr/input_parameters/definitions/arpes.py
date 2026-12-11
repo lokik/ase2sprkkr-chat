@@ -46,7 +46,7 @@ def definition():
                 ],
                 grid=1, ne=300,
             ),
-            SITES.copy(defaults={"NL": 4}),
+            SITES(nl=4),
             Section(
                 "TASK",
                 [

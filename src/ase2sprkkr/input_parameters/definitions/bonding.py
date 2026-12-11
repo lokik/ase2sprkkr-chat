@@ -28,7 +28,7 @@ def definition():
     energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("BONDING"), tau, MODE, STRCONST, energy, TASK("BONDING"), SITES],
+        [CONTROL("BONDING"), tau, MODE(), STRCONST(), energy, TASK("BONDING"), SITES()],
         validators=_validate,
         info="Experimental bonding analysis of molecular site 1.",
         description="Native 9.7 TAU_DRIVE supplies KTAUIJ=0, while CLUBONDING reads scratch units "

@@ -24,7 +24,7 @@ task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executab
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("FMAG"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("FMAG"), SITES],
+        [CONTROL("FMAG"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("FMAG"), SITES()],
         validators=_validate_fmag,
         info="Magnetic form factor from charge, spin and orbital densities (ASA).",
         description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "

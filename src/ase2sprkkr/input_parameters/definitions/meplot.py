@@ -50,7 +50,7 @@ def definition():
                     grid=3, ne=300, ime=0.01)
     schema = MeplotInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("MEPLOT"), TAU(), MODE, STRCONST, energy,
+        [CONTROL("MEPLOT"), TAU(), MODE(), STRCONST(), energy,
          TASK("MEPLOT", [
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index. SPR-KKR defaults to 1."),
@@ -75,7 +75,7 @@ def definition():
                info="Number of photon energies. For >1 supply both bounds and ENERGY.NE=1."),
              V("EPHOTMIN", float, is_optional=True, info="Minimum photon energy in eV (NEPHOT>1)."),
              V("EPHOTMAX", float, is_optional=True, info="Maximum photon energy in eV (NEPHOT>1)."),
-         ]), SITES],
+         ]), SITES()],
         validators=_validate_meplot,
         info="Plot dipole matrix elements for core/band initial states (serial).",
         description="ME_PLOT fixes initial m_j=1/2 and polarization q=0. "

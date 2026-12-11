@@ -57,7 +57,7 @@ def definition():
                     add=[V("ERANGE", float, is_optional=True, info="Occupied energy window below EF, in eV; overrides EMIN.")])
     schema = InputParametersDefinition(
         task.name.lower(),
-        [CONTROL("VBPES"), TAU(directory=True), MODE, STRCONST, energy,
+        [CONTROL("VBPES"), TAU(directory=True), MODE(), STRCONST(), energy,
         TASK("VBPES", [
             V("EPHOT", float, 1253.6, is_always_added=False, info="Photon energy in eV; values rounding to 1/2 select 1253.6/1486.6 eV."),
             V("DEFEP0", float, 0.0, is_always_added=False, info="Read and printed in eV; not used to shift energies in VBPES."),
@@ -73,7 +73,7 @@ def definition():
             V("ImEFIN", float, is_optional=True, info="Final-state broadening in Ry; omitted means Im(ETAB(NE,1))."),
             V("USETAUNN", False, info="Use or calculate the final-state TAU directory."),
             V("USETFIN", False, info="Single-site final state; disables USETAUNN."),
-        ]), SITES],
+        ]), SITES()],
         validators=_validate_vbpes,
         info="Angle-integrated valence-band photoemission (KKRGEN).",
         description="Requires the initial-state TAU directory. Full relativity is required. "

@@ -140,12 +140,8 @@ def definition():
     scf = Section("SCF", [V("FULLPOT", False,
         info="Native potential format takes precedence; POT-DECOMP/POT-XC/CORE-ALL and audited RWF require ASA.")],
         is_optional=True, is_expert=True)
-    mode = MODE.copy(
-        add=[
-            MODE["MODE"].copy(type=Keyword("NREL", "SREL", "SP-SREL", "FREL"), default_value=_tutorial_mode),
-        ],
-        is_expert=False, is_optional=False,
-    )
+    mode = MODE(_tutorial_mode, mode_type=Keyword("NREL", "SREL", "SP-SREL", "FREL"),
+                is_expert=False, is_optional=False)
     tau = TAU(bzint=_tutorial_bzint)
     tau.copy_member("KKRMODE", default_value=_tutorial_kkrmode, is_always_added=True)
     energy = ENERGY(emin=_tutorial_emin, emin_info="Absolute lower energy in Ry; RWF ignores relative eV bounds",
@@ -153,7 +149,7 @@ def definition():
         grid=_tutorial_grid, ne=_tutorial_ne, ime=_tutorial_ime)
     schema = InputParametersDefinition(
         "tutorial",
-        [CONTROL("TUTORIAL"), tau, energy, SITES, task, scf, mode, CPA, STRCONST],
+        [CONTROL("TUTORIAL"), tau, energy, SITES(), task, scf, mode, CPA(), STRCONST()],
         validators=_validate_tutorial,
         info="Educational and diagnostic KKR calculations selected by TASK.TUT-TASK: real spherical harmonics "
              "(YLM), spherical Bessel/Neumann functions and asymptotes (JLX, JLX-ASYMPT), stored potential and "

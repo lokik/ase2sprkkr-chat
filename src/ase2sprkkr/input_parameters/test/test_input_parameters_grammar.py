@@ -128,7 +128,20 @@ def test_value_presence_in_unordered_input_sections():
     with pytest.raises(pp.ParseBaseException, match=r"MAIN"):
         definition.read_from_string("EXTRA FLAG=1")
 
-    copied = definition.copy(add=[definition["MAIN"].copy(defaults={"NEEDED": 5})])
-    assert copied["MAIN"]["NEEDED"].default_value == 5
-    with pytest.raises(pp.ParseBaseException, match=r"MAIN\.NEEDED"):
-        copied.read_from_string("MAIN VALUE=7 MESSAGE=2")
+    for changes in ({"defaults": {"NEEDED": 5}},
+                    {"modify": {"NEEDED": {"default_value": 5}}}):
+        copied = definition.copy(modify={"MAIN": changes})
+        assert copied["MAIN"]["NEEDED"].default_value == 5
+        with pytest.raises(pp.ParseBaseException, match=r"MAIN\.NEEDED"):
+            copied.read_from_string("MAIN VALUE=7 MESSAGE=2")
+
+    copied = definition.copy(
+        modify={"MAIN": {
+            "defaults": {"NEEDED": lambda option: option._container.VALUE() + 1},
+            "modify": {"NEEDED": {"is_optional": None}},
+        }},
+    )
+    assert copied.read_from_string("MAIN VALUE=7 MESSAGE=2").MAIN.NEEDED() == 8
+    assert definition["MAIN"]["NEEDED"].default_value is None
+    with pytest.raises(KeyError, match="UNKNOWN"):
+        definition.copy(modify={"UNKNOWN": {}})

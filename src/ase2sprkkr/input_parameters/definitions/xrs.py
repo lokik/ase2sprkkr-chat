@@ -62,7 +62,7 @@ def definition():
     ])
     schema = InputParametersDefinition(
         "xrs",
-        [CONTROL("XRS"), TAU(directory=True), MODE, energy, task, SITES],
+        [CONTROL("XRS"), TAU(directory=True), MODE(), energy, task, SITES()],
         validators=_validate,
         info="X-ray resonant scattering through the common XRAYSPEC workflow.",
         description="Three-integration resonant scattering tensor; requires NE matching the first TAU contour. "

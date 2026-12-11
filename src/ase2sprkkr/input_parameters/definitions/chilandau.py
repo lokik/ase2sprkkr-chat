@@ -34,7 +34,7 @@ task = TaskDefinition("CHILANDAU", supports={"3d"}, experimental=True, executabl
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("CHILANDAU"), TAU(), MODE, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
+        [CONTROL("CHILANDAU"), TAU(), MODE(), CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHILANDAU", add=[
                 V("CLURAD", 2.2, info="Neighbour radius in ALAT units; explicit convergence choice, not a native default."),
@@ -43,7 +43,7 @@ def definition():
                 V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Exclude neighbouring sites by element."),
                 V("QREPONLY", False, info="Representative central sites only; check multiplicities before enabling."),
                 V("PRINT", Integer(min=0), is_optional=True, info="Native TASK print control."),
-            ]), SITES],
+            ]), SITES()],
         validators=_validate_chilandau,
         info="Landau orbital magnetic susceptibility",
         description="Serial periodic ASA FREL workflow; KMROT=0 required by native calculation. "

@@ -34,7 +34,7 @@ def definition():
                     grid=1, ne=1)
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("PLOTPRS"), TAU(), MODE, STRCONST, energy, TASK("PLOTPRS"), SITES],
+        [CONTROL("PLOTPRS"), TAU(), MODE(), STRCONST(), energy, TASK("PLOTPRS"), SITES()],
         validators=_validate_plotprs,
         info="Plot existing radial potentials, densities and full-potential shape functions (serial).",
         description="PLOTPRS enables all three plot groups. ASA writes spherical potentials and "

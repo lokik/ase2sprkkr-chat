@@ -42,7 +42,7 @@ def definition():
                     grid=6, ne=180, ime=0.01)
     schema = InputParametersDefinition(
         task.name.lower(),
-        [CONTROL("XAS"), TAU(directory=True), MODE, energy,
+        [CONTROL("XAS"), TAU(directory=True), MODE(), energy,
         TASK("XAS", add=[
             V("IT", Integer(min=1), 1, info="Atom type index, not site index."),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", info="Initial core shell."),
@@ -55,7 +55,7 @@ def definition():
             V("FRAMETET", float, 0.0, is_expert=True, is_optional=True, info="Frame Euler polar angle in degrees."),
             V("FRAMEPHI", float, 0.0, is_expert=True, is_optional=True, info="Frame Euler azimuth in degrees."),
             V("FRAMEGAM", float, 0.0, is_expert=True, is_optional=True, info="Third frame Euler angle in degrees."),
-        ]), SITES],
+        ]), SITES()],
         validators=_validate_xas,
         info="Calculates X-ray absorption spectra",
         description="Requires NE to match the first TAU contour and a valid core shell in the potential. "

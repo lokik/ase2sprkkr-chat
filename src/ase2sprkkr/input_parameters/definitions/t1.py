@@ -32,13 +32,13 @@ task = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen",
 
 
 def definition():
-    control = CONTROL("T1").copy([V("RUNELOOP", True, is_required=True,
+    control = CONTROL("T1", add=[V("RUNELOOP", True, is_required=True,
                                     info="Override T1's native disabled energy loop to initialize TAUT.")])
     control.copy_member("PRINT", default_value=1,
                         info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
     schema = InputParameters(
         task.name.lower(),
-        [control, TAU(), MODE, STRCONST, ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES],
+        [control, TAU(), MODE(), STRCONST(), ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES()],
         validators=_validate_t1,
         info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
         description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "

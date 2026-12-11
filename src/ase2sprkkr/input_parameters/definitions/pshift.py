@@ -29,7 +29,7 @@ def definition():
                     grid=1, ne=300)
     schema = PshiftInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("PSHIFT"), TAU(), MODE, STRCONST, energy, TASK("PSHIFT"), SITES],
+        [CONTROL("PSHIFT"), TAU(), MODE(), STRCONST(), energy, TASK("PSHIFT"), SITES()],
         validators=_validate_pshift,
         info="Calculate single-site phase shifts and resonance diagnostics (ASA, serial).",
         description="All atomic types are evaluated; no task-specific options are read. "

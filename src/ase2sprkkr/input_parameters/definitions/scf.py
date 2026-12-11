@@ -1,7 +1,6 @@
 """SCF input-parameter definition."""
 
 import numpy as np
-from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
 from ._file_manifests import REQUESTED_TAU_OUTPUT, resolve_file
 from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
@@ -44,19 +43,9 @@ class SCFInputParametersDefinition(InputParametersDefinition):
 
 
 def definition():
-    scf = SCF.copy(
-        add=[
-            SCF["ALG"].copy(type=Keyword({"BROYDEN2": "Broyden's second method", "TCHEBY": "Tchebychev mixing", "ANDERSON": "Anderson mixing"}), default_value="BROYDEN2"),
-            SCF["NITER"].copy(type=Integer(min=1)),
-            SCF["ISTBRY"].copy(type=Integer(min=1)),
-            SCF["ITDEPT"].copy(type=Integer(min=3, max=40), info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
-            SCF["MIXOP"].copy(info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
-            SCF["EFGUESS"].copy(info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
-        ],
-    )
     schema = SCFInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("SCF", add=[WRTAU]), TASK("SCF"), TAU(directory=True), ENERGY(), scf, SITES, STRCONST, CPA, MODE],
+        [CONTROL("SCF", add=[WRTAU()]), TASK("SCF"), TAU(directory=True), ENERGY(), SCF(), SITES(), STRCONST(), CPA(), MODE()],
         info="Calculate a self-consistent potential",
         validators=_validate_scf,
     )

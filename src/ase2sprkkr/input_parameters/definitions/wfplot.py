@@ -45,8 +45,8 @@ def definition():
         [
             CONTROL("WFPLOT"),
             TAU(),
-            MODE,
-            STRCONST,
+            MODE(),
+            STRCONST(),
             energy,
             TASK("WFPLOT", [
                 # ITSEL=1 is an ASE2SPRKKR convenience. It MUST be written:
@@ -66,7 +66,7 @@ def definition():
                   "1/2", is_always_added=False,
                   info="Half-integer m_j, written as e.g. +3/2 or -1/2; decimals are not accepted."),
             ]),
-            SITES,
+            SITES(),
         ],
         validators=_validate_wfplot,
         info="Plot radial core or band wave functions (ASA, fully relativistic, serial).",

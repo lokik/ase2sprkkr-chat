@@ -59,8 +59,8 @@ def definition():
     control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
     schema = PosaniInputParametersDefinition(
         task.name.lower(),
-        [control, tau, MODE, STRCONST, CPA,
-                           energy, TASK("POSANI", add=members), SITES],
+        [control, tau, MODE(), STRCONST(), CPA(),
+                           energy, TASK("POSANI", add=members), SITES()],
         validators=_validate_posani,
         info="Positron annihilation momentum density and profiles",
         description="Periodic FREL workflow using electron potential, electron TAU data and DATASET_pos_dat.pan from POSANIPREP. Native TAUQQ reader/writer assumes NQ=NT; other systems are unsafe. "
