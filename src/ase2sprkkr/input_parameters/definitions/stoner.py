@@ -1,8 +1,8 @@
 """Stoner parameter input audited against SPR-KKR 9.7."""
 import numpy as np
+from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
-from ...common.warnings import DataValidityError, only_complete
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 

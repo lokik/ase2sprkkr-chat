@@ -7,6 +7,11 @@ The registry caches the factory result and reads metadata independently.
 A factory may instantiate a specialized InputParametersDefinition subclass.
 Shared schemas have no co-located task; their tasks are declared separately.
 Existing class-based and legacy user factories are read for compatibility.
+
+Use InputValueDefinition as V and InputSectionDefinition as Section in
+definition modules. Import grammar types from common.grammar_types, task
+metadata from task_definition and shared sections from definitions._sections.
+Callback arguments expose _parent, _root and _logical_parent for navigation.
 """
 
 import os

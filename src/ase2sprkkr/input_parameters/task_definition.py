@@ -243,7 +243,6 @@ class InputParametersRegistry(ModuleRegistry):
             package,
             "input_parameters_definition",
             factory=True,
-            include=lambda name: not name.startswith("_") and name != "sections",
         )
 
     @staticmethod

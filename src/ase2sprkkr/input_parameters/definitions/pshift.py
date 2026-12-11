@@ -1,16 +1,16 @@
 """Phase-shift diagnostics, based on PSHIFT in SPR-KKR 9.7."""
-from ._filenames import dataset_adsi
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ._file_manifests import resolve_file
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
-class PshiftInputParametersDefinition(InputParameters):
+class PshiftInputParametersDefinition(InputParametersDefinition):
     """PSHIFT definition with branch-dependent native XMGR outputs."""
 
     def result_files(self, parameters, directory):

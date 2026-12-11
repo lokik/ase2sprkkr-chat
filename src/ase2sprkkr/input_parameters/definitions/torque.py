@@ -3,9 +3,9 @@
 import numpy as np
 from ...common.grammar_types import SetOf
 from ...common.warnings import DataValidityError, only_complete
-from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
+from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 
 
 def _torque_mode_warning_condition(option, why):

@@ -1,16 +1,16 @@
 """Definitions of sections to be used in definitions of input parameters
 (input files for SPR-KKR tasks)"""
 
+from functools import partial
 import os
 
-from ...common.grammar_types import SetOf, DefKeyword, flag, energy, Integer, Keyword
-from ._filenames import dataset_adsi
-from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
-from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
-from functools import partial
-from ...common.warnings import DataValidityError, only_complete
 from ...common.dangerous_values import DangerousValue
+from ...common.grammar_types import SetOf, DefKeyword, flag, energy, Integer, Keyword
+from ...common.warnings import DataValidityError, only_complete
+from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
+from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 from ._energy import energy_bound
+from ._filenames import dataset_adsi
 from ._identifiers import _DatasetString, _AdsiString, _FilenameString
 
 

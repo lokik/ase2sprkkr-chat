@@ -2,9 +2,9 @@
 
 import functools
 import numpy as np
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 
 from ..input_parameters_definitions import InputValueDefinition as V
-from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 
 
 @only_complete

@@ -2,8 +2,8 @@
 import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 
 
 task = spec_task("BAND")

@@ -1,7 +1,7 @@
 """Shared native PLOTPRS selectors (not a separate task)."""
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
 from ...common.warnings import DataValidityError
-from ..input_parameters_definitions import InputParametersDefinition, InputSectionDefinition as Section, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
 
 
 _OUTPUTS = {

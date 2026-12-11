@@ -5,19 +5,19 @@ at one initial electron energy. CORE scans final electron energies. The source
 fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 """
 
-from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import orbital_label, resolve_file
+from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
-class MeplotInputParametersDefinition(InputParameters):
+class MeplotInputParametersDefinition(InputParametersDefinition):
     """MEPLOT definition with its native state/self-energy XMGR outputs."""
 
     def result_files(self, parameters, directory):
