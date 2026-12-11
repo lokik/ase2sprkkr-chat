@@ -118,7 +118,7 @@ class BaseDefinition:
         self.is_optional = self._resolve_is_optional(is_optional)
         self.condition = condition
         self.grammar_hooks = []
-        self.container = None
+        self._parent = None
         self._tree_state = _TreeState.UNFINALIZED
 
     def __getstate__(self):
@@ -202,10 +202,10 @@ class BaseDefinition:
                     clear_subtree(member)
 
         clear_subtree(self)
-        parent = self.container
+        parent = self._parent
         while parent is not None:
             parent.__dict__.pop("_grammar_cache", None)
-            parent = parent.container
+            parent = parent._parent
 
     def add_grammar_hook(self, hook):
         """Register a grammar hook and invalidate affected compiled grammars."""
@@ -237,16 +237,14 @@ class BaseDefinition:
                     )
             return cache[key]
 
-    def _get_root_definition(self):
-        """Return the root of the definition tree containing this item."""
-        root = self
-        while root.container is not None:
-            root = root.container
-        return root
+    @property
+    def _root(self):
+        """Root of the definition tree containing this item."""
+        return self._parent._root if self._parent is not None else self
 
     def _finalize(self):
         """Finalize the complete definition tree before its first use."""
-        root = self._get_root_definition()
+        root = self._root
         if root._tree_state is _TreeState.FINALIZED:
             return
         with _definition_lock:
@@ -255,7 +253,7 @@ class BaseDefinition:
             root._tree_state = _TreeState.FINALIZING
             try:
                 root.equivalence_switches = []
-                root.added_to_container(None)
+                root.added_to_parent(None)
             except Exception:
                 root._tree_state = _TreeState.UNFINALIZED
                 raise
@@ -305,15 +303,14 @@ class BaseDefinition:
                     grammar = hooked
         return grammar
 
-    def added_to_container(self, container):
-        """Hook called, when the object is assigned to the container (currently from the container
-        constructor)"""
-        self.container = container
+    def added_to_parent(self, parent):
+        """Attach this definition to its parent."""
+        self._parent = parent
 
     def get_path(self):
         out = self.name
-        if self.container and self.container.container:
-            return self.container.get_path() + "." + out
+        if self._parent and self._parent._parent:
+            return self._parent.get_path() + "." + out
         return out
 
     def info(self, *args, **kwargs):
@@ -560,17 +557,17 @@ class RealItemDefinition(BaseDefinition):
     def repeated_delimiter(self):
         if self._repeated_delimiter is not None:
             return self._repeated_delimiter
-        if self.repeated_with_name and self.container:
-            return self.container.delimiter
+        if self.repeated_with_name and self._parent:
+            return self._parent.delimiter
         return pp.Empty().set_name("")
 
-    def added_to_container(self, container):
+    def added_to_parent(self, parent):
         """Hook called when this item is assigned to a parent container.
 
         Used to attach grammar hooks for dynamic repeated-count behavior.
         """
-        super().added_to_container(container)
-        self.repeated_count.apply_hooks(container)
+        super().added_to_parent(parent)
+        self.repeated_count.apply_hooks(parent)
 
     @property
     def all_names(self):
@@ -615,8 +612,8 @@ class RealItemDefinition(BaseDefinition):
     def get_generated(self, option: Any, key: Any = _NO_GENERATED_KEY) -> Any:
         """Invoke a generated getter using its section-oriented API."""
         if key is _NO_GENERATED_KEY:
-            return self.getter(option._container)
-        return self.getter(option._container, key)
+            return self.getter(option._parent)
+        return self.getter(option._parent, key)
 
     def stage_generated(
         self,
@@ -627,9 +624,9 @@ class RealItemDefinition(BaseDefinition):
     ) -> None:
         """Invoke a generated setter using its section-oriented API."""
         if key is _NO_GENERATED_KEY:
-            self.setter(option._container, value)
+            self.setter(option._parent, value)
         else:
-            self.setter(option._container, value, key)
+            self.setter(option._parent, value, key)
 
     intrinsic_validators = (_validate_warning_condition,)
 
@@ -820,11 +817,11 @@ class ControlDefinition(VirtualDefinition):
         """All declared members, or the selected members of a runtime container."""
         raise NotImplementedError
 
-    def added_to_container(self, container):
-        super().added_to_container(container)
-        if container is not None:
+    def added_to_parent(self, parent):
+        super().added_to_parent(parent)
+        if parent is not None:
             for name in self.member_names():
-                member = container[name]
+                member = parent[name]
                 owner = member.structural_owner
                 if owner is not None and owner is not self:
                     raise ValueError(f"Multiple structural owners of {name}")
@@ -848,16 +845,16 @@ class Gather(ControlDefinition):
     def member_names(self, container=None):
         return self.items
 
-    def added_to_container(self, container):
-        super().added_to_container(container)
-        if container is not None:
-            items = [container[name] for name in self.items]
+    def added_to_parent(self, parent):
+        super().added_to_parent(parent)
+        if parent is not None:
+            items = [parent[name] for name in self.items]
             self.is_optional = all(item.is_optional or item.condition is not None for item in items)
             self.is_independent_on_the_predecessor = (any(item.name_in_grammar for item in items)
                                                       or items[0].is_independent_on_the_predecessor)
 
     def _grammar(self, allow_dangerous=False, *, allow_incomplete=False, **kwargs):
-        items = [self.container[name] for name in self.items]
+        items = [self._parent[name] for name in self.items]
         parts = [pp.Suppress(item._grammar_of_name()) for item in items if item.name_in_grammar]
         delimiter = bool(parts)
         for item in items:
@@ -1011,7 +1008,7 @@ class Switch(ControlDefinition):
         if callable(self.selector_name):
             return self.selector_name(container), container
         if "." in self.selector_name:
-            selector = container._get_root_container().get_member(
+            selector = container._root.get_member(
                 self.selector_name, unknown=None, lower_case=False
             )
         else:
@@ -1025,7 +1022,7 @@ class Switch(ControlDefinition):
 
     def native_members(self, container=None):
         for name in self.member_names(container):
-            yield from self.container[name].native_members(container)
+            yield from self._parent[name].native_members(container)
 
     def resolve_alias(self, container, name):
         """Select a visible member of the active branch exposing the given alias."""
@@ -1042,10 +1039,10 @@ class Switch(ControlDefinition):
     def active_equivalences(self, container):
         """Map active options to their excluded alternatives."""
         owner = container
-        while owner._container is not None:
+        while owner._parent is not None:
             if not owner.is_allowed():
                 return {}
-            owner = owner._container
+            owner = owner._parent
         out = {}
         for first, second in self.equivalence:
             a, b = container[first], container[second]
@@ -1068,10 +1065,10 @@ class Switch(ControlDefinition):
 
     def ordered_grammar(self, occurrence, allow_incomplete):
         members = {name: grammar for name in self.member_names()
-                   if (grammar := self.container[name].ordered_grammar(occurrence, allow_incomplete)) is not None}
+                   if (grammar := self._parent[name].ordered_grammar(occurrence, allow_incomplete)) is not None}
         if not members:
             return
-        selector = self.container[self.selector_name]
+        selector = self._parent[self.selector_name]
 
         def choose(tokens):
             pairs = [(key, value) for key, value in tokens
@@ -1111,24 +1108,24 @@ class Switch(ControlDefinition):
                 f"Unknown variant of {self.name}: {value!r}", path=selector._get_path()
             )
 
-    def added_to_container(self, container):
-        super().added_to_container(container)
-        if container is None:
+    def added_to_parent(self, parent):
+        super().added_to_parent(parent)
+        if parent is None:
             return
-        if container.force_order and (callable(self.selector_name) or "." in self.selector_name):
+        if parent.force_order and (callable(self.selector_name) or "." in self.selector_name):
             raise ValueError("Callable and cross-section switch selectors require an unordered container")
-        if self.validate_structure not in container.intrinsic_validators:
-            container.intrinsic_validators += (self.validate_structure,)
+        if self.validate_structure not in parent.intrinsic_validators:
+            parent.intrinsic_validators += (self.validate_structure,)
         if self.equivalence:
-            if any(container[name].is_repeated.is_dict for pair in self.equivalence for name in pair):
+            if any(parent[name].is_repeated.is_dict for pair in self.equivalence for name in pair):
                 raise ValueError("Switch equivalences require scalar or dense repeated options")
             path = []
-            while not container.is_repeated and container.container is not None:
-                path.append(container.name)
-                container = container.container
-            if container.is_repeated:
+            while not parent.is_repeated and parent._parent is not None:
+                path.append(parent.name)
+                parent = parent._parent
+            if parent.is_repeated:
                 raise ValueError("Switch equivalences require non-repeated containers")
-            container.equivalence_switches.append((tuple(reversed(path)), self))
+            parent.equivalence_switches.append((tuple(reversed(path)), self))
 
 class SeparatorDefinition(VirtualDefinition):
     """Basic class for separators"""

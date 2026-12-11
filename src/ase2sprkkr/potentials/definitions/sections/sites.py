@@ -35,7 +35,7 @@ class SitesSection(PotentialSection):
         if atoms is not None and len(atoms) == len(positions):
             atoms.set_positions(positions)
             return
-        atoms = SPRKKRAtoms(positions=positions, potential=self._container)
+        atoms = SPRKKRAtoms(positions=positions, potential=self._parent)
         read_io_data.update_atoms(atoms)
         return atoms
 

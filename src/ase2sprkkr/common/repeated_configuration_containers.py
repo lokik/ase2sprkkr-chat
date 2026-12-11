@@ -37,7 +37,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
             self.section = section
             self.old_values = section._values
             self.old_parents = tuple(
-                (child, child._container) for child in proposed._raw_values()
+                (child, child._parent) for child in proposed._raw_values()
             )
 
         def commit(self) -> None:
@@ -47,9 +47,9 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
             section = self.section
             section._values = self.old_values
             for child, parent in self.old_parents:
-                child._container = parent
+                child._parent = parent
             for child in section._raw_values():
-                child._container = section
+                child._parent = section
 
     def __init__(self, definition, container=None):
         """Create the container and its members, according to the definition"""
@@ -266,7 +266,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         updates the current collection instead of replacing it; ``kwargs`` are
         forwarded to descendant staging.
         """
-        proposed = self._definition.create_object(self._container)
+        proposed = self._definition.create_object(self._parent)
         if merge:
             proposed._values = self._values.copy()
         if isinstance(values, str):
@@ -307,7 +307,7 @@ class RepeatedConfigurationContainer(BaseConfigurationContainer):
         change = self.ContentsChange(self, proposed)
         self._values = proposed._values
         for child in self._raw_values():
-            child._container = self
+            child._parent = self
         transaction.push(change)
         return True
 

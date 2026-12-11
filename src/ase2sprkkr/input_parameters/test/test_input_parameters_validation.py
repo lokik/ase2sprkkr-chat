@@ -97,7 +97,7 @@ def test_is_required():
                     "F",
                     int,
                     None,
-                    is_required=lambda option: option._container["E"]() != 2,
+                    is_required=lambda option: option._parent["E"]() != 2,
                 ),
             ]
         }

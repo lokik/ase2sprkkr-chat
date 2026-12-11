@@ -103,7 +103,7 @@ def create_definition():
                 colormap = mcolors.LinearSegmentedColormap.from_list(
                     "my_colormap", np.vstack((cmap1, cmap2))
                 )
-            c = option._container
+            c = option._parent
             k, y = axes(c)
             data = option()
             if fermi is True:

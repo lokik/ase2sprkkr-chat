@@ -31,7 +31,7 @@ class BaseOption(Configuration):
 
     def _find_members(self, name, is_option=None, lower_case=True):
         if (self._definition.has_name(name, lower_case) and is_option is not False
-                and (self._container is None or self._container._resolve_alias(name, self) is self)):
+                and (self._parent is None or self._parent._resolve_alias(name, self) is self)):
             yield self
 
     def get_path(self):
@@ -283,10 +283,10 @@ class Option(BaseOption):
             elif _source != "stored" and value is not None:
                 value = definition.prepare_value(self, value, transaction.validation, parsed=_source == "parsed")
             if (value is None and _source == "user" and transaction.validation.why == "set"
-                    and self._container is not None):
+                    and self._parent is not None):
                 with transaction.savepoint():
                     self._stage_value(transaction, None)
-                    self._container._resize_related(self, transaction, 0)
+                    self._parent._resize_related(self, transaction, 0)
                 return True
             return self._stage_value(transaction, value, explicit=_source == "user")
         except _DiscardInvalidValue:
@@ -322,8 +322,8 @@ class Option(BaseOption):
             if (not first_only or len(self._value) == 1) and not self.stage(transaction, None, _source="equivalent"):
                 raise _DiscardInvalidValue
             changed = savepoint.changed_options()
-            related = (option._container[d.name] for option in changed
-                       for d in option._container._definition._lengths_by_source.get(option.name, ()))
+            related = (option._parent[d.name] for option in changed
+                       for d in option._parent._definition._lengths_by_source.get(option.name, ()))
             if any(isinstance(issue, (DataValidityError, LengthMismatchWarning))
                    for option in dict.fromkeys((*changed, *related))
                    for issue in ValidationResult.collect(option._validate, "set")):
@@ -357,8 +357,8 @@ class Option(BaseOption):
                         if issue := definition.repeated_count.validate(self, size, "grow"):
                             raise issue
                         with transaction.savepoint():
-                            if self._container is not None:
-                                self._container._resize_related(self, transaction, size)
+                            if self._parent is not None:
+                                self._parent._resize_related(self, transaction, size)
                             return self._resize(transaction, size, current, append=(converted,), explicit=explicit)
                 else:
                     if isinstance(current, DangerousValue) or isinstance(value, DangerousValue):
@@ -672,7 +672,7 @@ class CustomOption(Option):
 
     def remove(self):
         """Remove me from my "parent" section"""
-        self._container.remove_member(self._definition.name)
+        self._parent.remove_member(self._definition.name)
 
     @classmethod
     def factory(cls, value_definition, type=mixed):

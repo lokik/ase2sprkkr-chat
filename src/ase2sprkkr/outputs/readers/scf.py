@@ -300,8 +300,8 @@ atomic_types_definition = Section(
 class PlottableValue(V):
     def enrich(self, option):
         def plot(options, **kwargs):
-            c = option._container._container
-            plot_iterations(option._container._container, self.get_path[len(c.get_path) :], **kwargs)
+            c = option._parent._parent
+            plot_iterations(option._parent._parent, self.get_path[len(c.get_path) :], **kwargs)
 
         option.plot = lambda **kwargs: plot(option, **kwargs)
         super().enrich(option)

@@ -67,7 +67,7 @@ class _SFNRadialValue(_SFNValueDefinition):
     """Choose the native output format from the file's IFMTSFN field."""
 
     def write_value(self, file, option, value, delimiter=""):
-        if value is not None and option._get_root_container().IFMTSFN() == 0:
+        if value is not None and option._root.IFMTSFN() == 0:
             file.write(str(delimiter))
             file.write(self.type._string(value, legacy=True))
             return True

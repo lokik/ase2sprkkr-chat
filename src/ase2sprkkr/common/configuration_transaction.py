@@ -106,7 +106,7 @@ class ConfigurationTransaction:
         transfer_equivalences: Optional[bool] = None,
     ) -> None:
         """Create a root-scoped transaction; disable transfers for exact state restoration."""
-        self._container = configuration._get_root_container()
+        self._root = configuration._root
         self._rules = (why, retain_invalid, report_invalid)
         self._validation = None
         self._changes = []
@@ -123,7 +123,7 @@ class ConfigurationTransaction:
         cls, configuration: "BaseConfiguration"
     ) -> Optional["ConfigurationTransaction"]:
         """Return the active transaction for ``configuration``, if any."""
-        return configuration._get_root_container()._active_transaction
+        return configuration._root._active_transaction
 
     @classmethod
     def parsed_values(cls, section):
@@ -184,17 +184,17 @@ class ConfigurationTransaction:
                 yield transaction
 
     def __enter__(self) -> "ConfigurationTransaction":
-        if self._container._active_transaction is not None:
+        if self._root._active_transaction is not None:
             raise RuntimeError("Use ConfigurationTransaction.use() to join an active transaction")
-        if self._container._running_post_change_hooks:
+        if self._root._running_post_change_hooks:
             raise RuntimeError("A configuration cannot be changed from its post-change hooks")
-        root = self._container
+        root = self._root
         switches = getattr(root._definition, "equivalence_switches", ()) if self._transfer_equivalences else ()
         self._equivalence_states = [(switch, section, switch.active_equivalences(section))
                                     for path, switch in switches
                                     for section in (root[path] if path else root,)]
         self._validation = ValidationContext(*self._rules)
-        self._container._active_transaction = self
+        self._root._active_transaction = self
         return self
 
     def __exit__(
@@ -212,7 +212,7 @@ class ConfigurationTransaction:
                     for switch, container, previous in self._equivalence_states:
                         switch.transfer_equivalences(container, previous, self)
                 validation.add_semantic(
-                    ValidationResult.collect(self._container._validate, validation.why)
+                    ValidationResult.collect(self._root._validate, validation.why)
                 )
             if exception_type is not None or validation.rollback_required:
                 self._rollback_after(0)
@@ -225,7 +225,7 @@ class ConfigurationTransaction:
             self._changes.clear()
             self._equivalence_states.clear()
             self._validation = None
-            self._container._active_transaction = None
+            self._root._active_transaction = None
 
         if exception_type is None:
             self._report(validation, hooks)
@@ -256,7 +256,7 @@ class ConfigurationTransaction:
             raise group("Configuration validation and post-change hooks failed", errors)
 
     def _require_active(self) -> None:
-        if self._container._active_transaction is not self:
+        if self._root._active_transaction is not self:
             raise RuntimeError(
                 "A configuration transaction can only be used inside its "
                 "active context manager"
@@ -320,7 +320,7 @@ class ConfigurationTransaction:
     def _run_hooks(self, hooks: Dict[Any, Callable[[Any], None]]) -> None:
         """Run registered ``hooks`` after closing the transaction."""
         errors = []
-        self._container._running_post_change_hooks = True
+        self._root._running_post_change_hooks = True
         try:
             for option, hook in hooks.items():
                 try:
@@ -328,7 +328,7 @@ class ConfigurationTransaction:
                 except Exception as error:
                     errors.append(error)
         finally:
-            self._container._running_post_change_hooks = False
+            self._root._running_post_change_hooks = False
         if errors:
             raise PostChangeHookError(
                 "Configuration was already committed, but post-change hooks failed",
@@ -336,4 +336,4 @@ class ConfigurationTransaction:
             )
 
     def __repr__(self) -> str:
-        return f"<Configuration transaction for {self._container}>"
+        return f"<Configuration transaction for {self._root}>"

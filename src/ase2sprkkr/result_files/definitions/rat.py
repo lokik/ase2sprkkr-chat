@@ -680,7 +680,7 @@ def plot(
         **kwargs):
 
     if not data_generated:
-        option._container.generate_data(
+        option._parent.generate_data(
             interpolate_to_fermi,
             interpolation_threshold,
             zero_below,
@@ -704,7 +704,7 @@ def plot(
             with plotter(title, kwargs) as (axis, kw):
                 draw_plot(axis, energy, d, tit, name=option.name, kunit=kunit, edge=c.xray_edge, **kw)
 
-    c = option._container
+    c = option._parent
     kunit = c.GROUPS[0].IFMT()[1]
     data = c.data
     titles = {
@@ -729,7 +729,7 @@ def plot(
         just_plot(single_plot, kwargs)
 
 def nktypes(option):
-    return len(option._container.core_state_types[0])
+    return len(option._parent.core_state_types[0])
 
 def create_definition():
 

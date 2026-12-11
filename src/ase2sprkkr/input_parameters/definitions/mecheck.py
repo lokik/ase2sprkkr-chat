@@ -56,7 +56,7 @@ def definition():
 
 
 def _print_default(option):
-    return option._container._get_root_container().CONTROL.PRINT()
+    return option._parent._root.CONTROL.PRINT()
 
 
 def _validate_mecheck(parameters, why):

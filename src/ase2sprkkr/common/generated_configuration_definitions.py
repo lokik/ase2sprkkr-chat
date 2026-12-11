@@ -104,7 +104,7 @@ class Length(InheritingValueModifier):
 
     @staticmethod
     def _length_is_optional(option: Option) -> bool:
-        return all(source(all_values=True) is None for source in option._definition.sources(option._container))
+        return all(source(all_values=True) is None for source in option._definition.sources(option._parent))
 
     def _resolve_is_optional(self, is_optional):
         return self._length_is_optional if is_optional is None else is_optional
@@ -112,8 +112,8 @@ class Length(InheritingValueModifier):
     @staticmethod
     def _validate_length(option: Option, why: str) -> Optional[DataValidityWarning]:
         """Check length bounds and report all inconsistent source lengths together."""
-        lengths = list(option._definition._source_lengths(option._container))
-        parsed = ConfigurationTransaction.parsed_values(option._container)
+        lengths = list(option._definition._source_lengths(option._parent))
+        parsed = ConfigurationTransaction.parsed_values(option._parent)
         has_explicit_length = parsed is not None and option.name in parsed.checks
         if has_explicit_length:
             length = parsed.checks[option.name]
@@ -147,11 +147,11 @@ class Length(InheritingValueModifier):
     def _length(self):
         return next(modifier for modifier in self._modifiers if isinstance(modifier, Length))
 
-    def added_to_container(self, container):
-        super().added_to_container(container)
-        if container is not None:
+    def added_to_parent(self, parent):
+        super().added_to_parent(parent)
+        if parent is not None:
             for source in self._length.of:
-                container._register_length_source(source, self)
+                parent._register_length_source(source, self)
 
     def sources(self, container):
         return (container[name] for name in self._length.of)
@@ -190,7 +190,7 @@ class Length(InheritingValueModifier):
                                     path=tuple(option._get_path().split(".")))
 
         size = int(size)
-        for source in self.sources(option._container):
+        for source in self.sources(option._parent):
             if source is exclude:
                 continue
             if size:

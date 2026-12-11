@@ -126,7 +126,7 @@ def definition():
     return schema
 
 def _requested_task_name(option):
-    return option._get_root_container().requested_task_name
+    return option._root.requested_task_name
 
 
 def _jxc_default(option):
@@ -134,7 +134,7 @@ def _jxc_default(option):
     requested = _requested_task_name(option)
     if requested is not None:
         return requested == "JXC"
-    return not option._container.DMI()
+    return not option._parent.DMI()
 
 
 def _dmi_default(option):

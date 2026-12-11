@@ -464,7 +464,7 @@ class GrammarType:
     def used_in_definition(self, definition):
         pass
 
-    def added_to_container(self, definition):
+    def added_to_parent(self, parent):
         pass
 
     def numpy_dtype(self):
