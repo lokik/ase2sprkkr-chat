@@ -13,6 +13,23 @@ from ..input_parameters import InputParameters
 from ..task_definition import InputParametersRegistry, TaskDefinition, TaskRegistry, TaskFile
 
 
+def test_ipd_task_name_can_be_constant_or_callback():
+    from ..input_parameters_definitions import InputParametersDefinition
+    from ..expressions import RequestedTask
+    from ...common.configuration_expressions import If
+
+    schema = InputParametersDefinition("custom", [], task_name="DOS")
+    assert schema.create_object().task_name == "DOS"
+    assert schema.copy().create_object().task_name == "DOS"
+
+    dynamic = schema.copy(task_name=If(RequestedTask("SCF"), "SCF", "DOS"))
+    assert dynamic.create_object().task_name == "DOS"
+    assert InputParameters(dynamic, requested_task_name="SCF").task_name == "SCF"
+    assert InputParameters(dynamic.copy(), requested_task_name="SCF").task_name == "SCF"
+
+    assert schema.copy(task_name=None).create_object().task_name is None
+
+
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     schema = InputParameters.input_parameters_registry["BSF"]
     assert schema._task_definition is None

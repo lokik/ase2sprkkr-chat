@@ -5,6 +5,7 @@ The implementation in wfplot.f rejects full-potential calculations. BAND uses
 only ETAB(1, 1), not a spectrum over the supplied energy mesh.
 """
 
+from ...common.configuration_expressions import Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -49,7 +50,7 @@ def definition():
                   info="One-based atomic-type index, not a lattice-site index. Required by WFPLOT."),
                 V("STATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False,
                   info="Plot band or core radial wave functions."),
-                V("PRINT", int, _print_default, is_required=False, is_always_added=False,
+                V("PRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
                   info="Override CONTROL.PRINT inside WFPLOT."),
                 V("L", Integer(min=0), is_optional=True,
                   info="BAND orbital angular momentum. If omitted, SPR-KKR uses NLQ(IQAT(1,ITSEL))-1."),
@@ -68,11 +69,6 @@ def definition():
                     "FULLPOT, DMFT and LDA+U are unsupported by SPR-KKR 9.7."
     )
     return schema
-
-
-def _print_default(option):
-    """An omitted TASK.PRINT retains the current CONTROL.PRINT."""
-    return option._root.CONTROL.PRINT()
 
 
 @only_complete

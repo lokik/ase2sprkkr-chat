@@ -1,6 +1,6 @@
 """Matrix-element diagnostics implemented by ME_TEST_11 in SPR-KKR 9.7."""
 
-from ...common.configuration_expressions import And, Equal, First, Greater
+from ...common.configuration_expressions import And, Equal, First, Greater, Value
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -27,7 +27,7 @@ def definition():
          TASK("MECHECK", [
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index; native default 1."),
-             V("PRINT", int, _print_default, is_required=False, is_always_added=False,
+             V("PRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
                info="Override CONTROL.PRINT in ME_TEST_11 (key PRINT, not IPRINT)."),
              V("INITIALSTATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False),
              V("CL", Keyword(*(f"{n}{s}" for n in range(1, 7) for s in "SPDF")),
@@ -47,10 +47,6 @@ def definition():
                     "The compiled K_CALC_ME=2 disables the J-to-Z consistency test."
     )
     return schema
-
-
-def _print_default(option):
-    return option._root.CONTROL.PRINT()
 
 
 @only_complete

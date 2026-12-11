@@ -4,14 +4,14 @@ from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from ._spec import spec_sections, spec_energy, spec_task
+from ._spec import spec_sections, SPEC_ENERGY, spec_task
 
 
 task = spec_task("BAND")
 
 
 def definition():
-    sections = spec_sections(task.name, energy=spec_energy(imv_ini_ev=0.0, imv_fin_ev=0.0))
+    sections = spec_sections(task.name, energy=SPEC_ENERGY(imv_ini_ev=0.0, imv_fin_ev=0.0))
     electron = sections["SPEC_EL"]
     electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
     electron.copy_member("NK1", default_value=1, is_always_added=True)

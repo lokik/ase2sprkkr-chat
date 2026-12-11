@@ -1,7 +1,7 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import spec_sections, spec_energy, spec_task
+from ._spec import spec_sections, SPEC_ENERGY, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
 
 
@@ -9,7 +9,7 @@ task = spec_task("SPLEED", output_reader="SPLEED")
 
 
 def definition():
-    energy = spec_energy(
+    energy = SPEC_ENERGY(
         eminev=11.0, emaxev=60.0, ne=200, ne_min=2,
         imv_ini_ev=0.2, imv_fin_ev=0.2,
         emin_info="Incident energy lower bound",

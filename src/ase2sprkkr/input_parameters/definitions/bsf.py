@@ -15,6 +15,7 @@ from ._bsf_kpaths import kpaths, kpaths_full, kpaths_for_atoms, kpaths_cli_help
 from ._sections import CONTROL, CPA, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
+# Native BSF selects E-K mode when the energy mesh has more than one point.
 ek_mode = Greater(First("ENERGY.NE", fallback=1), 1)
 
 
@@ -29,17 +30,21 @@ def _validate_bsf_mode(option, why):
         )
 
 
-def _ENERGY():
+def _BSF_ENERGY():
+    # NE itself selects the mode, so only its initial default depends on
+    # the requested task. The other defaults follow the actual NE.
+    requested_ek = RequestedTask(BSFEK)
     energy = ENERGY(
         emin=If(ek_mode, -0.2, 0.7),
         emax=If(ek_mode, -1.0, Value("ENERGY.EMIN")),
         emaxev=If(ek_mode, None, Value("ENERGY.EMINEV")),
         emin_info="The energy at which the BSF mesh starts",
         emax_info="The energy at which the BSF mesh ends",
-        grid=If(ek_mode, (3,), (0,)),
-        ne=If(RequestedTask(BSFEK), (200,), (1,)), ime=0.001,
+        grid=If(ek_mode, 3, 0),
+        ne=If(requested_ek, 200, 1),
+        ime=0.001,
     )
-    energy.copy_member("NE", validators=_validate_bsf_mode)
+    energy["NE"].validators += (_validate_bsf_mode,)
     return energy
 
 
@@ -74,7 +79,7 @@ class BSFTaskSection(InputSection):
             )
 
 
-def _TASK():
+def _BSF_TASK():
     no_kpath = Equal("TASK.KPATH", None)
     vectors_required = "Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
 
@@ -150,25 +155,21 @@ def _TASK():
     return out
 
 
-class BSFInputParametersDefinition(InputParametersDefinition):
-    def task_definition_name(self, parameters):
-        return BSFEK if ek_mode(parameters) else BSFKK
-
-
 def definition():
     """Construct the schema shared by both registered BSF tasks."""
-    return BSFInputParametersDefinition(
+    return InputParametersDefinition(
         "bsf",
         [
             CONTROL("BLOCHSF"),
             TAU(directory=True),
-            _TASK(),
-            _ENERGY(),
+            _BSF_TASK(),
+            _BSF_ENERGY(),
             MODE(),
             STRCONST(),
             CPA(),
             SITES(),
         ],
         info="BSF - Bloch spectral functions in the E-K or K-K plane",
+        task_name=If(ek_mode, BSFEK, BSFKK),
         assignment_priority=("ENERGY", "NE"),
     )

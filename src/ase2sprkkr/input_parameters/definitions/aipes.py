@@ -1,7 +1,7 @@
 """Native AIPES local/incoherent angle-integrated PES workflow."""
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import spec_sections, spec_energy, spec_task
+from ._spec import spec_sections, SPEC_ENERGY, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
 
 
@@ -9,7 +9,7 @@ task = spec_task("AIPES")
 
 
 def definition():
-    sections = spec_sections(task.name, energy=spec_energy(emaxev=0.0))
+    sections = spec_sections(task.name, energy=SPEC_ENERGY(emaxev=0.0))
     return InputParametersDefinition(
         task.name.lower(), sections,
         validators=_validate_aipes,
