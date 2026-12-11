@@ -37,9 +37,9 @@ class STONERInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emin=(None, "Omitted bound delegates to EF", None),
-                        emax=(None, "Omitted bound delegates to EF", None),
-                        defaults={"GRID": 0, "NE": 1, "ImE": 0.0})
+        energy = ENERGY(emin=None, emin_info="Omitted bound delegates to EF",
+                        emax=None, emax_info="Omitted bound delegates to EF",
+                        grid=0, ne=1)
         for name in ("EMIN", "EMAX"):
             energy.copy_member(name, is_optional=True)
         schema = cls(

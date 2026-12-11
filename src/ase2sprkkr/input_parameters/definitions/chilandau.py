@@ -35,11 +35,9 @@ class CHILANDAUInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [5], "NE": [30], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "chilandau",
-            [CONTROL("CHILANDAU"), TAU(), MODE, CPA, STRCONST, energy,
+            [CONTROL("CHILANDAU"), TAU(), MODE, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("CHILANDAU", add=[
                     V("CLURAD", 2.2, info="Neighbour radius in ALAT units; explicit convergence choice, not a native default."),

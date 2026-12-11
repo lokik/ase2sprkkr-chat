@@ -56,10 +56,8 @@ class PLOT2DPRInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Unused upper energy; omitted retains the native Fermi-energy default", None),
-                        defaults={"GRID": 1, "NE": 1, "ImE": 0.0})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
+                        grid=1, ne=1)
         task = TASK("PLOT2DPR", [
             V("AVEC", SetOf(float, length=3), [2.0, 0.0, 0.0], is_always_added=False,
               info="First plot-window edge in Cartesian coordinates, units ALAT."),

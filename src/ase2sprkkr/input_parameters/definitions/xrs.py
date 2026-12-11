@@ -44,8 +44,7 @@ class XRSInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emin=None, emax=(4.0, "Explicit upper scan bound in Ry", None), defaults={"GRID": 6, "NE": 180, "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
+        energy = ENERGY(ne_min=2, emin=False, emax=4.0, emax_info="Explicit upper scan bound in Ry", grid=6, ne=180, ime=0.01)
         task = TASK("XRS", add=[
             V("IT", Integer(min=1), 1, is_always_added=False, info="Atom type, not site index."),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),

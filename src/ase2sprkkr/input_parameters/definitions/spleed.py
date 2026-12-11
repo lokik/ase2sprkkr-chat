@@ -1,6 +1,6 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
-from ...common.grammar_types import Integer, SetOf
+from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
 from ..task_definition import TaskDefinition
 from ..tasks._spec_files import SPEC_FILES
@@ -50,12 +50,18 @@ class SPLEEDInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emin=(None, "Incident energy lower bound", 11.0), emax=(None, "Incident energy upper bound", 60.0),
-                        add=[V("EWORK_EV", 4.2, info="Work function in eV."), V("IMV_INI_EV", 0.2, info="Initial optical potential imaginary part in eV."),
-                             V("IMV_FIN_EV", 0.2, info="Final optical potential imaginary part in eV.")], defaults={"GRID": 1, "NE": 200})
-        energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
-        energy.copy_member("EMINEV", info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.")
-        energy.copy_member("EMAXEV", info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.")
+        energy = ENERGY(
+            eminev=11.0, emaxev=60.0, grid=1, ne=200, ne_min=2,
+            emin_info="Incident energy lower bound",
+            emax_info="Incident energy upper bound",
+            eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
+            emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
+            add=[
+                V("EWORK_EV", 4.2, info="Work function in eV."),
+                V("IMV_INI_EV", 0.2, info="Initial optical potential imaginary part in eV."),
+                V("IMV_FIN_EV", 0.2, info="Final optical potential imaginary part in eV."),
+            ],
+        )
 
         # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
         from ..input_parameters import InputParameters

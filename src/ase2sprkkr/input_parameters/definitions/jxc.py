@@ -81,21 +81,14 @@ class JxcInputParametersDefinition(InputParametersDefinition):
     @classmethod
     def create_definition(cls):
         mmode = MODE["MODE"].copy(warning_condition=_jxc_mode_warning_condition)
-        energy = ENERGY(defaults={"NE": [30], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
-        tau = TAU().copy(
-            add=[
-                TAU()["BZINT"].copy(default_value="POINTS"),
-            ],
-        )
         schema = JxcInputParametersDefinition(
             "jxc",
             [
                 CONTROL("JXC"),
-                tau,
+                TAU(bzint="POINTS"),
                 MODE.copy(add=[mmode]),
                 STRCONST,
-                energy,
+                ENERGY(ne=30, ime=0.01),
                 Section(
                     "TASK",
                     [

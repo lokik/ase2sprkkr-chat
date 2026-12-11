@@ -1,5 +1,4 @@
 """Dirac-alpha current density from integrated Green functions, SPR-KKR 9.7."""
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
@@ -29,13 +28,9 @@ class JALFInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Omitted upper bound delegates to EF", None),
-                        defaults={"GRID": 5, "NE": 30, "ImE": 0.0})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "jalf",
-            [CONTROL("JALF"), TAU(), MODE, STRCONST, energy, TASK("JALF"), SITES],
+            [CONTROL("JALF"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("JALF"), SITES],
             validators=_validate_jalf,
             info="Valence current density from Dirac alpha matrices, with magnetic moment.",
             description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "

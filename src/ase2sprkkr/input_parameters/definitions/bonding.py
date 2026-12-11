@@ -1,5 +1,4 @@
 """Experimental molecular bonding analysis (SPR-KKR 9.7)."""
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
@@ -26,15 +25,10 @@ class BONDINGInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        tau = TAU().copy(
-            add=[
-                TAU()["BZINT"].copy(default_value="CLUSTER"),
-                TAU()["MOL"].copy(default_value=True, is_always_added=True),
-                TAU()["NSHLCLU"].copy(default_value=0, is_always_added=True),
-            ],
-        )
-        energy = ENERGY(emax=(1.0, "Explicit upper scan bound in Ry", None), defaults={"GRID": 3, "NE": 300, "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
+        tau = TAU(bzint="CLUSTER")
+        tau.copy_member("MOL", default_value=True, is_always_added=True)
+        tau.copy_member("NSHLCLU", default_value=0, is_always_added=True)
+        energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
         schema = cls(
             "bonding",
             [CONTROL("BONDING"), tau, MODE, STRCONST, energy, TASK("BONDING"), SITES],

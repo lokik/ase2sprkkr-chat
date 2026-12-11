@@ -31,17 +31,15 @@ def _validate_bsf_mode(option, why):
 
 def _ENERGY():
     energy = ENERGY(
-        emin=(If(ek_mode, -0.2, 0.7), "The energy at which the BSF mesh starts", None),
-        emax=(If(ek_mode, -1.0, Value("ENERGY.EMIN")),
-              "The energy at which the BSF mesh ends",
-              If(ek_mode, None, Value("ENERGY.EMINEV"))),
-        defaults={"GRID": If(ek_mode, (3,), (0,)),
-                  "NE": If(RequestedTask(BSFEK), (200,), (1,)), "ImE": 0.001},
+        emin=If(ek_mode, -0.2, 0.7),
+        emax=If(ek_mode, -1.0, Value("ENERGY.EMIN")),
+        emaxev=If(ek_mode, None, Value("ENERGY.EMINEV")),
+        emin_info="The energy at which the BSF mesh starts",
+        emax_info="The energy at which the BSF mesh ends",
+        grid=If(ek_mode, (3,), (0,)),
+        ne=If(RequestedTask(BSFEK), (200,), (1,)), ime=0.001,
     )
-    energy.copy_member(
-        "NE", type=SetOf(Integer(min=1), min_length=1, max_length=2),
-        validators=_validate_bsf_mode,
-    )
+    energy.copy_member("NE", validators=_validate_bsf_mode)
     return energy
 
 

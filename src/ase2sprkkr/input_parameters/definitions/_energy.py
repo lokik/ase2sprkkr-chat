@@ -68,17 +68,16 @@ def energy_relative_default(name, val):
 
     return out
 
-def energy_bound(name, values):
+def energy_bound(name, absolute_default, relative_default, info, relative_info=None):
     """Define a paired absolute/relative bound with task-specific defaults.
 
-    values contains (absolute Ry default, description, relative eV default).
     Either default may be a top-level callable accepting its Option. Shared
     precedence and validation are independent of the task's numerical values.
     Both absolute bounds are optional in the native input: when omitted,
     SPRKKR uses its task-specific or Fermi-energy fallback.
     """
-    absolute = V(name, float, energy_absolute_default(name, values[0]) , info=values[1],
+    absolute = V(name, float, energy_absolute_default(name, absolute_default), info=info,
                  is_optional=True)
-    relative = V(name + 'EV', float, energy_relative_default(name, values[2]),
-                 info=f'{name}, given in eV with respect to the Fermi level', is_optional=True)
+    relative = V(name + 'EV', float, energy_relative_default(name, relative_default),
+                 info=relative_info or f'{name}, given in eV with respect to the Fermi level', is_optional=True)
     return [absolute, relative]

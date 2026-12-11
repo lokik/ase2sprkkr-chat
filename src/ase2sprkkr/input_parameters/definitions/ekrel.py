@@ -51,10 +51,8 @@ class EKRELInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Initialization-only upper energy; native fallback EF", None),
-                        defaults={"GRID": 1, "NE": 1, "ImE": 0.0})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=None, emax_info="Initialization-only upper energy; native fallback EF",
+                        grid=1, ne=1)
         schema = cls(
             "ekrel",
             [CONTROL("EKREL"), TAU(), MODE, STRCONST, energy,

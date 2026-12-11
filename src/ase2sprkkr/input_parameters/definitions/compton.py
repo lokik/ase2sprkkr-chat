@@ -42,10 +42,9 @@ class ComptonInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [5, 5], "NE": [30, 50], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(grid=[5, 5], ne=[30, 50], ime=0.01)
         energy.copy_member("SPLITSS", default_value=True, is_always_added=True)
-        tau = TAU(directory=True).copy(add=[TAU(directory=True)["BZINT"].copy(default_value="POINTS")])
+        tau = TAU(directory=True, bzint="POINTS")
         members = [
             V("SPLITSS", True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
             V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),

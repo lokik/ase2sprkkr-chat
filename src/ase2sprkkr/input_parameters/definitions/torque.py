@@ -1,7 +1,7 @@
 """Torque input-parameter definition."""
 
 import numpy as np
-from ...common.grammar_types import Integer, SetOf
+from ...common.grammar_types import SetOf
 from ...common.warnings import DataValidityError
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -53,8 +53,6 @@ class TORQUEInputParametersDefinition(_BaseInputParametersDefinition):
     @classmethod
     def create_definition(cls):
         mmode = MODE["MODE"].copy(warning_condition=_torque_mode_warning_condition)
-        energy = ENERGY(defaults={"ImE": 0.0, "GRID": 8, "NE": 36})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "torque",
             [
@@ -62,7 +60,7 @@ class TORQUEInputParametersDefinition(_BaseInputParametersDefinition):
                 TAU(),
                 MODE.copy(add=[mmode]),
                 STRCONST,
-                energy,
+                ENERGY(grid=8, ne=36),
                 TASK("TORQUE", add=[
                     V("THETAQ", SetOf(float, min_length=1), [90.0], info="Polar angles of the torque axis per site, in degrees."),
                     V("PHIQ", SetOf(float, min_length=1), [90.0], info="Azimuthal angles of the torque axis per site, in degrees."),

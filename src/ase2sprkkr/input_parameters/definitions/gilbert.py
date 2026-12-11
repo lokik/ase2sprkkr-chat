@@ -34,7 +34,7 @@ class GilbertInputParametersDefinition(InputParametersDefinition):
                 MODE,
                 CPA,
                 STRCONST,
-                ENERGY(emin=None, emax=None, defaults={"GRID": 0, "NE": 1}),
+                ENERGY(emin=False, grid=0, ne=1),
                 SITES.copy(defaults={"NL": 4}),
                 TASK("GILBERT", add=[
                     V("NTMP", Integer(min=1), is_required=False, info="Number of temperature points used for α(T)"),

@@ -27,9 +27,8 @@ class AESInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Omitted bound delegates to EF", None),
-                        defaults={"GRID": 3, "NE": 300, "ImE": .01})
-        energy.copy_member("EMAX", is_optional=True)
+        energy = ENERGY(emax=None, emax_info="Native AES forces the upper bound to EF.",
+                        grid=3, ne=300, ime=.01)
         schema = AESInputParametersDefinition(
             "aes",
             [CONTROL("AES"), TAU(directory=True), MODE, STRCONST, energy,

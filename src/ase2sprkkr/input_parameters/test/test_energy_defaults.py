@@ -5,7 +5,7 @@ import pickle
 import pytest
 
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
-from ase2sprkkr.input_parameters.definitions._sections import ENERGY, TASK
+from ase2sprkkr.input_parameters.definitions._sections import ENERGY, TASK, TAU
 from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
 from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.common.dangerous_values import DangerousValue
@@ -19,7 +19,8 @@ def test_energy_reference_precedence(native, defaults):
         p.validate("save")
     else:
         definition = InputParametersDefinition('energy-test', [
-            TASK('DOS'), ENERGY(emin=(.1, 'Minimum', -6.), emax=(.7, 'Maximum', 4.))])
+            TASK('DOS'), ENERGY(emin=.1, eminev=-6., emax=.7, emaxev=4.,
+                                emin_info='Minimum', emax_info='Maximum')])
         p = definition.create_object()
         copied = definition.copy().create_object()
         assert (copied.ENERGY.EMINEV(), copied.ENERGY.EMAXEV()) == defaults
@@ -95,3 +96,36 @@ def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
         p.ENERGY.validate("setup")
         p.ENERGY.GRID.set([3, 3])
         p.validate("setup")
+
+
+@pytest.mark.parametrize("relative", [None, 5.0])
+def test_energy_bound_presence_and_single_point_mesh(relative):
+    definition = InputParametersDefinition('energy-test', [
+        TASK('DOS'), ENERGY(emin=False, emax=None, grid=0, ne=1)
+        if relative is None else ENERGY(emin=False, emaxev=relative, grid=0, ne=1)])
+    energy = definition.create_object().ENERGY
+    assert "EMIN" not in energy and "EMINEV" not in energy
+    assert "EMAX" in energy and "EMAXEV" in energy
+    assert energy.EMAX() is None and energy.EMAXEV() == relative
+    assert energy.NE().tolist() == [1]
+    with pytest.raises(DataValidityError):
+        energy.NE.set(0)
+
+
+def test_relative_defaults_without_absolute_fallback():
+    energy = InputParametersDefinition('energy-test', [
+        TASK('DOS'), ENERGY(eminev=lambda option: None, emaxev=lambda option: None)
+    ]).create_object().ENERGY
+    assert energy.EMIN() is None and energy.EMAX() is None
+    for kwargs in ({"emin": False, "eminev": -8.}, {"emax": False, "emaxev": 5.},
+                   {"emin": False, "emax": "emin"}, {"emax": "emin", "emaxev": 5.}):
+        with pytest.raises(ValueError):
+            ENERGY(**kwargs)
+
+
+def test_tau_definitions_are_independent():
+    first = TAU(bzint="POINTS")
+    first.copy_member("BZINT", default_value="CLUSTER")
+    second = TAU(bzint="POINTS")
+    assert first["BZINT"].default_value == "CLUSTER"
+    assert second["BZINT"].default_value == "POINTS"

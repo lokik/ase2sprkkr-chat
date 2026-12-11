@@ -1,7 +1,7 @@
 """Complete native SPR-KKR 9.7 TUTORIAL dispatch and input parameters."""
 import numpy as np
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
 from ..task_definition import TaskDefinition
 from ..input_parameters_definitions import (
@@ -147,16 +147,11 @@ class TUTORIALInputParametersDefinition(_BaseInputParametersDefinition):
             ],
             is_expert=False, is_optional=False,
         )
-        tau = TAU().copy(
-            add=[
-                TAU()["BZINT"].copy(default_value=_tutorial_bzint),
-                TAU()["KKRMODE"].copy(default_value=_tutorial_kkrmode, is_always_added=True),
-            ],
-        )
-        energy = ENERGY(emin=(_tutorial_emin, "Absolute lower energy in Ry; RWF ignores relative eV bounds", None),
-            emax=(1.0, "Absolute upper energy in Ry", None),
-            defaults={"GRID": _tutorial_grid, "NE": _tutorial_ne, "ImE": _tutorial_ime})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        tau = TAU(bzint=_tutorial_bzint)
+        tau.copy_member("KKRMODE", default_value=_tutorial_kkrmode, is_always_added=True)
+        energy = ENERGY(emin=_tutorial_emin, emin_info="Absolute lower energy in Ry; RWF ignores relative eV bounds",
+            emax=1.0, emax_info="Absolute upper energy in Ry",
+            grid=_tutorial_grid, ne=_tutorial_ne, ime=_tutorial_ime)
         schema = cls(
             "tutorial",
             [CONTROL("TUTORIAL"), tau, energy, SITES, task, scf, mode, CPA, STRCONST],

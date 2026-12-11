@@ -45,9 +45,8 @@ class ChixasInputParametersDefinition(InputParameters):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(4.0, "Upper spectral energy in Ry; explicit ASE choice.", None),
-                        defaults={"GRID": [3], "NE": [180], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
+        energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
+                        grid=3, ne=180, ime=0.01)
         schema = ChixasInputParametersDefinition(
             "chixas",
             [CONTROL("CHIXAS"), TAU(), MODE, CPA, STRCONST, energy,

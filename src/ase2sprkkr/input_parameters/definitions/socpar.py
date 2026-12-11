@@ -1,5 +1,4 @@
 """SOCPAR: single-site SOC and exchange parameters (SPR-KKR 9.7)."""
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
@@ -44,13 +43,9 @@ class SOCPARInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Upper energy in Ry; omitted means the actual Fermi energy", None),
-                        defaults={"GRID": 1, "NE": 300, "ImE": 0.0})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "socpar",
-            [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, energy, TASK("SOCPAR"), SITES],
+            [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES],
             validators=_validate_socpar,
             info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
             description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "

@@ -1,6 +1,5 @@
 """TDOBS native generic DOS/observable path"""
 
-from ...common.grammar_types import Integer, SetOf
 from ._energy import validate_dos_energy as _validate_tdobs
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
@@ -13,8 +12,7 @@ class TDOBSInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(1.0, "value of the highest energy", None), defaults={"GRID": 3, "NE": 300, "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
         schema = cls(
             "tdobs",
             [

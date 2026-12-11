@@ -22,7 +22,7 @@ def plot_parameters(task, info, *, task_definition=None):
         info="PLOTSFN needs an existing FULLPOT potential with shape-function data; this flag does not generate it.")],
         is_optional=task != "PLOTSFN", is_expert=task != "PLOTSFN")
     schema = InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
-        ENERGY(emin=None, emax=None, defaults={"GRID": 0, "NE": 1, "ImE": 0.0}), TASK(task), SITES, scf],
+        ENERGY(emin=False, grid=0, ne=1), TASK(task), SITES, scf],
         validators=_validate_plot, info=info,
         description="Selective native PLOTPRS output from the existing potential, without an SCF or DOS calculation. "
                     "Native initialization maps this selector to internal TASK=PLOTPRS while retaining its output flag.")

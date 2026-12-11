@@ -1,7 +1,7 @@
 """SCF input-parameter definition."""
 
 import numpy as np
-from ...common.grammar_types import Integer, SetOf, Keyword
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
 from ._file_manifests import REQUESTED_TAU_OUTPUT, resolve_file
 from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
@@ -55,11 +55,9 @@ class SCFInputParametersDefinition(InputParametersDefinition):
                 SCF["EFGUESS"].copy(info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
             ],
         )
-        energy = ENERGY()
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = SCFInputParametersDefinition(
             "scf",
-            [CONTROL("SCF").copy(add=[WRTAU]), TASK("SCF"), TAU(directory=True), energy, scf, SITES, STRCONST, CPA, MODE],
+            [CONTROL("SCF", add=[WRTAU]), TASK("SCF"), TAU(directory=True), ENERGY(), scf, SITES, STRCONST, CPA, MODE],
             info="Calculate a self-consistent potential",
             validators=_validate_scf,
         )
