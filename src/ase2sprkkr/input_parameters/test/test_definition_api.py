@@ -3,6 +3,7 @@
 import numpy as np
 
 from ...common.configuration_expressions import Value, Equal, Greater, First, If
+from ...common.dangerous_values import DangerousValue
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
@@ -33,6 +34,21 @@ def test_definition_callbacks_and_member_names():
     row.root = 5
     assert row.root() == row.parent() == 5
     assert row._root is parameters and row._parent is parameters
+
+
+def test_first_falls_back_for_missing_empty_and_dangerous_values():
+    p = InputParametersDefinition("example", [
+        Section("TASK", [V("NK", SetOf(int), is_optional=True)])
+    ]).create_object()
+    first = First("TASK.NK", fallback=9)
+    explicit = First(Value("TASK.NK"), fallback=9)
+    for value in (None, [], DangerousValue(4, validate=False),
+                  DangerousValue([4, 5], validate=False)):
+        p.TASK.NK.set(value)
+        assert first(p) == explicit(p) == 9
+    assert Value("TASK.NK")(p) is None
+    assert Value("TASK.NK", allow_dangerous=True)(p) == [4, 5]
+    assert First(Value("TASK.NK", allow_dangerous=True))(p) == 4
 
 
 def test_definition_default_assignment_converts_without_changing_presence():

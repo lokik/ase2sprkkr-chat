@@ -13,13 +13,26 @@ def _evaluate(value, item):
     return value(item) if callable(value) else value
 
 
-def _value(path, item):
-    return item._root[path]()
+def _value(path, item, *, allow_dangerous):
+    return item._root[path](allow_dangerous=allow_dangerous)
 
 
-def Value(path):
-    """Read an option's effective value at a root-relative dotted path."""
-    return partial(_value, tuple(path.split(".")))
+def Value(path, *, allow_dangerous=False):
+    """Create an expression reading an effective option value.
+
+    Parameters
+    ----------
+    path : str
+        Root-relative dotted option path.
+    allow_dangerous : bool, optional
+        Whether to include dangerous values. By default, they evaluate to None.
+
+    Returns
+    -------
+    callable
+        Expression accepting the current runtime configuration item.
+    """
+    return partial(_value, tuple(path.split(".")), allow_dangerous=allow_dangerous)
 
 
 def _source(value):
@@ -48,7 +61,20 @@ def _first(source, fallback, item):
 
 
 def First(source, fallback=None):
-    """First element of a sequence, or the evaluated fallback if empty."""
+    """Create an expression returning the first element of a sequence.
+
+    Parameters
+    ----------
+    source : str or callable or sequence
+        Root-relative option path, expression, or literal sequence.
+    fallback : object or callable, optional
+        Value or expression used when the sequence is missing or empty.
+
+    Returns
+    -------
+    callable
+        Expression accepting the current runtime configuration item.
+    """
     return partial(_first, _source(source), fallback)
 
 

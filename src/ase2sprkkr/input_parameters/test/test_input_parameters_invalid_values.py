@@ -5,6 +5,7 @@ import pytest
 
 from ...common import grammar_types as gt
 from ...common.configuration_transaction import ConfigurationTransaction
+from ...common.dangerous_values import DangerousValue
 from ...common.generated_configuration_definitions import (
     GeneratedValueDefinition,
     NumpyViewDefinition,
@@ -41,12 +42,28 @@ def test_invalid_value_policy(value, retain, report, expected, dangerous, messag
         parameters.set(VALUE=value, VALID=2, retain_invalid=retain, report_invalid=report)
     assert parameters.CONTROL.VALUE() == expected
     assert parameters.CONTROL.VALUE.is_dangerous() == dangerous
+    assert parameters.CONTROL.VALUE(allow_dangerous=False) == (None if dangerous else expected)
     if report != "raise":
         assert parameters.CONTROL.VALID() == 2
     if dangerous:
         assert "VALUE=not-an-integer" in parameters.to_string(validate=False)
         copied = parameters.copy(copy_values=True)
         assert copied.CONTROL.VALUE() == expected and copied.CONTROL.VALUE.is_dangerous()
+
+
+def test_getter_can_exclude_dangerous_effective_values():
+    option = V("VALUE", int, 5).create_object()
+    assert option(allow_dangerous=False) == 5
+    option.set(DangerousValue("invalid"))
+    assert isinstance(option.get(unpack=False), DangerousValue)
+    assert option.get(unpack=False, allow_dangerous=False) is None
+    option.result = 7
+    assert option(allow_dangerous=False) == 7
+    option.set(2)
+    option.result = DangerousValue("invalid result")
+    assert option(allow_dangerous=False) is None
+    option.clear_result()
+    assert option(allow_dangerous=False) == 2
 
 
 @pytest.mark.parametrize("value,expected", [([-1], [-1]), (["not-an-integer"], [1])])

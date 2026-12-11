@@ -1,5 +1,5 @@
 """Phase-shift diagnostics, based on PSHIFT in SPR-KKR 9.7."""
-from ...common.configuration_expressions import Equal, Not
+from ...common.configuration_expressions import Equal, Not, Value
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
@@ -7,7 +7,7 @@ from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-fully_relativistic = Equal("MODE.MODE", None)
+fully_relativistic = Equal(Value("MODE.MODE", allow_dangerous=True), None)
 
 
 task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,

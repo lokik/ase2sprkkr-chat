@@ -4,6 +4,7 @@ import numpy as np
 
 from ...common.configuration_definitions import switch
 from ...common.configuration_expressions import Value, First, Equal, Greater, If
+from ...common.dangerous_values import DangerousValue
 from ...common.generated_configuration_definitions import Length
 from ...common.grammar_types import Keyword, SetOf, Integer
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
@@ -64,11 +65,9 @@ class BSFTaskSection(InputSection):
     def _validate_kk_geometry(task):
         if ek_mode(task):
             return
-        vectors = (task["KA"], task["K1"], task["K2"])
-        if any(vector.is_dangerous() for vector in vectors):
-            return
-        ka, k1, k2 = (vector() for vector in vectors)
-        if k1 is None or k2 is None:
+        ka = task["KA"](unpack=False)
+        k1, k2 = (task[name](allow_dangerous=False) for name in ("K1", "K2"))
+        if isinstance(ka, DangerousValue) or k1 is None or k2 is None:
             return
         origin = ka if ka is not None else 0
         directions = np.asarray([k1, k2]) - origin
@@ -80,7 +79,7 @@ class BSFTaskSection(InputSection):
 
 
 def _BSF_TASK():
-    no_kpath = Equal("TASK.KPATH", None)
+    no_kpath = Equal(Value("TASK.KPATH", allow_dangerous=True), None)
     vectors_required = "Please, specify either TASK.KPATH or TASK.KA and TASK.KE"
 
     out = TASK(

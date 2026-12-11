@@ -126,6 +126,7 @@ def test_repeated_collection_contract(mode, storage):
         savepoint.rollback()
     assert_equal(option(), expected)
     option.set_dangerous("bad", index=0)
+    assert option(allow_dangerous=False) is None
     option[:] = 9
     assert not option.is_dangerous()
     assert_equal(option(), [9, 9])
@@ -385,6 +386,8 @@ def test_sparse_numbered():
         option.set_dangerous("uu", index=index)
         assert option.is_dangerous() and option(all_values=True) == expected
         assert option() == expected["def"]
+        assert option.get(all_values=True, allow_dangerous=False) is None
+        assert option(allow_dangerous=False) == (None if index is None else expected["def"])
         out = parameters.ENERGY.to_string()
         assert compact(out) == "ENERGY GRID={3} NE={1} " + written
         with pytest.raises(pp.ParseBaseException):
