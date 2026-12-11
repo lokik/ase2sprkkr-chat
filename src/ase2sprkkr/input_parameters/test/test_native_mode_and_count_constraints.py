@@ -104,7 +104,7 @@ def test_invalid_native_option(task, section, option, value):
         ("TASK.CHIVV", [1., 2.], "same contiguous"),
         ("TASK.NEF", [[1.], [2.]], "same contiguous"),
         ("TASK.NEF", [[-1.]], "nonnegative"),
-        ("TASK.CHISPN", [float("nan")], "finite"),
+        ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
         ("ENERGY.NE", [1], None),
         ("ENERGY.GRID", [5], "spectral mesh"),
         ("ENERGY.ImE", 0., "ImE"),
@@ -152,6 +152,7 @@ def test_invalid_native_option(task, section, option, value):
         (("SPLEED",), "SPEC_EL.POL0", [0,0,1]),
     ] for task in tasks
     ),
+    ("TORQUE", "TASK.THETAQ", [float("nan")], "NaN is not allowed"),
     ("CLPES", "SPEC_CL.IE_ICST", 7, "state count"),
     *(("TDOBS", option, value, None) for option, value in [("ENERGY.NE", [0]), ("ENERGY.NE", [1]), ("ENERGY.ImE", -1.), ("ENERGY.EMIN", float("nan"))]),
 ])
@@ -220,7 +221,6 @@ def test_native_input_domain(task, option, value, message):
     ("XAS","TASK","FRAMEGAM",float("inf"),None),
     *((task,"TASK","TAUCORE",[-.1],None) for task in ("XES","XRS")),
     *(("XRS","TASK","EMAX3",value,None) for value in (4.,float("inf"))),
-    ("TORQUE","TASK","THETAQ",[float("nan")],None),
     ("TORQUE","TASK","PHIQ",[float("inf")],None),
     *(pytest.param(task,section,key,value,None,
                    marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))

@@ -1,4 +1,5 @@
 import os
+from math import isnan
 from pathlib import Path
 from shutil import copyfile
 
@@ -30,11 +31,16 @@ def embedded_scf_result(tmp_path):
     return ScfResult(parameters, None, tmp_path)
 
 
-def test_native_magnetic_dipole_table_is_preserved():
+@pytest.mark.parametrize("overflow", (False, True))
+def test_native_magnetic_dipole_table_is_preserved(overflow):
     text = CLUSTER_OUTPUT.read_text()
     start = text.index("  33 E=")
     end = text.index("\n -------------------------------------------------------------------------------", start)
-    atom = scf_reader.atomic_types_definition.parse(text[start:end])
+    text = text[start:end]
+    if overflow:
+        text = text.replace("E= 0.7354", "E= *******", 1)
+    atom = scf_reader.atomic_types_definition.parse(text)
+    assert isnan(atom["E"]) if overflow else atom["E"] == pytest.approx(0.7354)
     assert atom["IT"] == 1
     data = atom["magnetic_dipole"]
     assert list(data["l"]) == ["s", "p", "d", "sum"]

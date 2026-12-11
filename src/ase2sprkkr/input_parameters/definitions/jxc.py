@@ -149,21 +149,21 @@ def _selected_task_name(section):
     return "JXC"
 
 
-def _jxc_mode_warning_condition(value):
+def _jxc_mode_warning_condition(option, why):
     return (
         "JXC task does not support SREL (scalar relativity without spin) or "
         "NREL (no relativity at all) MODE. Please change SCF.MODE, or "
         "the computation will fail."
-        if value in ("SREL", "NREL")
+        if option() in ("SREL", "NREL")
         else None
     )
 
 
-def _jxc_nonmag_warning_condition(value):
+def _jxc_nonmag_warning_condition(option, why):
     return (
         "JXC task does not support non-magnetic computation. Please disable "
         "CONTROL.NONMAG, or the computation will fail."
-        if value
+        if option()
         else None
     )
 

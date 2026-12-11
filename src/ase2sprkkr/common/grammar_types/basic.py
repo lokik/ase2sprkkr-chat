@@ -1,6 +1,7 @@
 """Common GrammarTypes as numbers, strings etc."""
 
 import datetime
+from math import isnan
 from copy import deepcopy
 import numbers
 import pyparsing as pp
@@ -206,6 +207,10 @@ class Real(Number):
             self._grammar = self._grammar | pp.Regex(nan).set_parse_action(lambda _s, _loc, x: float("NaN"))
         super().__init__(*args, **kwargs)
 
+    @add_to_parent_validation
+    def _validate(self, value, why="set"):
+        return self.nan is not None or not isnan(value) or "NaN is not allowed"
+
     def _convert(self, value):
         if isinstance(value, (int, np.integer)):
             from .warnings import SuspiciousValueWarning
@@ -298,7 +303,7 @@ class BaseRealWithUnits(Real):
             )
         if str(value.units) not in self.unit_strings:
             return f"Invalid unit {value.units}, allowed are {','.join(self.unit_strings.keys())}"
-        return True
+        return self.nan is not None or not isnan(value.value) or "NaN is not allowed"
 
     def _string(self, value):
         if self.default_unit:

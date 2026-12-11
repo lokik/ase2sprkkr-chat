@@ -4,7 +4,6 @@ import os
 import re
 from dataclasses import dataclass
 from math import isfinite
-import pyparsing as pp
 import unyt
 
 from ..output_definitions import (
@@ -21,7 +20,6 @@ from ..sprkkr_output_reader import SprKkrOutputParser
 from ...common.decorators import cached_property
 from ...sprkkr.calculator import SPRKKR
 from ...common.formats import fortran_format
-from ...common.grammar import replace_whitechars
 from ..task_result import KkrOutputReader
 
 
@@ -52,12 +50,6 @@ def plot_iterations(
         fig.savefig(filename)
     else:
         pyplot.show()
-
-
-class RealOrStars(Real):
-    """A real value, where ``****`` means ``NaN``"""
-
-    _grammar = Real._grammar | replace_whitechars(pp.Word("*")).set_parse_action(lambda _s, _loc, x: float("NaN"))
 
 
 class ScfResult(TaskResult):
@@ -263,7 +255,7 @@ atomic_types_definition = Section(
     "atoms",
     [
         VN("IECURR", integer),
-        VE("E", RealOrStars()),
+        VE("E", Real(nan=r"\*+")),
         VN("L", float),
         VE("IT", integer),
         VN("symbol", string),

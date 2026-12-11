@@ -14,9 +14,9 @@ def validator_error_if_three(option, why):
         return DataValidityError(f"{why}: VALUE must not be three")
 
 
-def warning_condition_if_two(value):
-    if value == 2:
-        return "VALUE should not be two"
+def warning_condition_if_two(option, why):
+    if option() == 2:
+        return f"{why}: VALUE should not be two"
 
 
 def section_validator_warning(section, why):

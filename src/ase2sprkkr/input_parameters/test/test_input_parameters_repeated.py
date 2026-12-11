@@ -183,6 +183,9 @@ def test_repeated_index_growth():
     assert section.A() == [2, 6, 7, 9]
 
     section.B[0,] = 1
+    with pytest.raises(DataValidityError, match="between 2 and 3") as caught:
+        section.B.validate("save")
+    assert caught.value.path == ("ENERGY", "B")
     with pytest.raises(DataValidityError, match="item_default"):
         section.B[2] = 4
     np.testing.assert_array_equal(section.B(), [1])

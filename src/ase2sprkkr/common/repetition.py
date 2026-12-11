@@ -302,7 +302,9 @@ class ValidatedRepeatedItemGrammar(RepeatedItemGrammar):
                 requirement = f"exactly {lower}"
             else:
                 requirement = f"between {lower} and {upper}"
-            return DataValidityError(f"Item {item._get_path()} has to occur {requirement} times")
+            path = item._get_path()
+            return DataValidityError(f"Item {path} has to occur {requirement} times",
+                                     path=tuple(path.split(".")))
 
 
 class ConstRepeatedItemGrammar(ValidatedRepeatedItemGrammar):

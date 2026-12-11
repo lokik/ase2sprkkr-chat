@@ -44,13 +44,12 @@ def _definition_write_condition_always_true(_):
     return True
 
 
-def _validate_warning_condition(item: Any, _why: str) -> Any:
-    """Run the legacy one-value warning condition as an ordinary validator."""
+def _validate_warning_condition(item: Any, why: str) -> Any:
+    """Allow a validator to return a warning message directly."""
     condition = item._definition.warning_condition
     if condition is None:
         return None
-    value = item() if item._definition.is_option else item
-    result = condition(value)
+    result = condition(item, why)
     if result is None or isinstance(result, ValidationResult):
         return result
     return DataValidityWarning(result)
@@ -424,7 +423,7 @@ class RealItemDefinition(BaseDefinition):
         repeated_delimiter=None,
         repeated_count=None,
         repeated_with_name=None,
-        warning_condition: Optional[Callable[[Any], Any]] = None,
+        warning_condition: Optional[Validator] = None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
         plot=None,
         indent=None
@@ -494,14 +493,16 @@ class RealItemDefinition(BaseDefinition):
             If True, the whole value-name pair is repeated
 
          warning_condition
-            A one-value warning condition executed through the validator
-            pipeline.
+            A validator accepting the runtime item and validation reason, like
+            ``validators``. Returns None, one ValidationResult, or a message
+            wrapped in DataValidityWarning.
 
          validators
             A callable or an iterable of callables accepting the runtime item
             and the validation reason (``set``, ``parse``, ``setup`` or ``save``). Validators return a
             :class:`DataValidityWarning`, :class:`DataValidityError`, an
-            iterable of such issues, or None.
+            iterable of such issues, or None. Return fresh diagnostic instances;
+            errors without a path receive the option path when emitted.
 
           indent
             Vytiskne daný string před názvem
@@ -610,7 +611,8 @@ class RealItemDefinition(BaseDefinition):
     def run_validators(self, item: Any, why: str) -> None:
         """Run validators for runtime ``item`` during ``why``."""
         for validator in itertools.chain(self.intrinsic_validators, self.validators):
-            ValidationResult.emit(validator(item, why))
+            ValidationResult.emit(validator(item, why),
+                                  path=item._get_path if self.is_option else None)
 
     def get_generated(self, option: Any, key: Any = _NO_GENERATED_KEY) -> Any:
         """Invoke a generated getter using its section-oriented API."""
