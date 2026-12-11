@@ -41,10 +41,9 @@ class PosaniInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [5], "NE": [30], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(grid=5, ne=30, ime=0.01)
         energy.copy_member("SPLITSS", default_value=False)
-        tau = TAU(directory=True).copy(add=[TAU(directory=True)["BZINT"].copy(default_value="POINTS")])
+        tau = TAU(directory=True, bzint="POINTS")
         members = [
             V("SPLITSS", False, info="Excluded from this single-contour workflow."),
             V("MEMODE", Integer(min=1, max=2), 1, info="1 interpolates radial matrix elements; 2 evaluates each momentum."),
@@ -57,7 +56,7 @@ class PosaniInputParametersDefinition(InputParametersDefinition):
         members += [V(name, SetOf(float, min_length=3, max_length=3), is_optional=True)
                     for name in ("PNVEC", "PPVEC1", "PPVEC2")]
         members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
-        control = CONTROL("POSANI").copy(add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
+        control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
         schema = PosaniInputParametersDefinition(
             "posani",
             [control, tau, MODE, STRCONST, CPA,

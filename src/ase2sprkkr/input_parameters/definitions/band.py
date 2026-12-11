@@ -1,6 +1,6 @@
 """KKRSPEC band calculation, distinct from BSF and EKREL."""
 import numpy as np
-from ...common.grammar_types import Integer, SetOf
+from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
 from ..task_definition import TaskDefinition
 from ..tasks._spec_files import SPEC_FILES
@@ -51,7 +51,6 @@ class BANDInputParametersDefinition(_BaseInputParametersDefinition):
             out["TASK"]["TASK"].copy(default_value="BAND"),
         ])
         energy = out["ENERGY"]
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         energy.copy_member("EWORK_EV", info="Work function in eV, used by the shared spectroscopic setup.")
         energy.copy_member("IMV_INI_EV", default_value=0.0)
         energy.copy_member("IMV_FIN_EV", default_value=0.0)

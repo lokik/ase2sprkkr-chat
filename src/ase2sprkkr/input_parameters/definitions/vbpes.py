@@ -56,10 +56,8 @@ class VbpesInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Omitted upper bound uses EF", None),
-                        defaults={"GRID": 3, "NE": 300, "ImE": 0.01},
+        energy = ENERGY(emax=None, grid=3, ne=300, ime=0.01,
                         add=[V("ERANGE", float, is_optional=True, info="Occupied energy window below EF, in eV; overrides EMIN.")])
-        energy.copy_member("EMAX", is_optional=True)
         schema = VbpesInputParametersDefinition(
             "vbpes",
             [CONTROL("VBPES"), TAU(directory=True), MODE, STRCONST, energy,

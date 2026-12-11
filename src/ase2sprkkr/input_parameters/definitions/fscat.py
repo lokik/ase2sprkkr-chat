@@ -1,5 +1,4 @@
 """FSCAT input for the fixed backscattering geometries in SPR-KKR 9.7."""
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
@@ -39,13 +38,9 @@ class FSCATInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Upper energy in Ry; omitted means the actual Fermi energy", None),
-                        defaults={"GRID": 1, "NE": 300, "ImE": 0.0})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "fscat",
-            [CONTROL("FSCAT"), TAU(), MODE, STRCONST, energy, TASK("FSCAT"), SITES],
+            [CONTROL("FSCAT"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES],
             validators=_validate_fscat,
             info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
             description="All atomic types are evaluated. Initial directions are [001], [100], "

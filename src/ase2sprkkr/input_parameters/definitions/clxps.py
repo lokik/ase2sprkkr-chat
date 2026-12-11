@@ -28,10 +28,8 @@ class CLXPSInputParametersDefinition(InputParametersDefinition):
     @classmethod
     def create_definition(cls):
         # Allocate enough space even for 4f (14 states); native CLXPS default is 18.
-        energy = ENERGY(emax=(None, "Initialization bound; actual final energies come from core levels plus EPHOT", None),
-                        defaults={"GRID": 3, "NE": 18, "ImE": 0.01})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=None, emax_info="Initialization bound; actual final energies come from core levels plus EPHOT",
+                        grid=3, ne=18, ime=0.01)
         values = [
             V("ME", Keyword("ADA"), "ADA", is_always_added=False, info="Only ADA reaches the implemented matrix-element branch."),
             V("IT", Integer(min=1), 1, is_always_added=False, info="One-based atomic type index."),

@@ -40,7 +40,7 @@ class NRAESInputParametersDefinition(InputParametersDefinition):
         schema = cls(
             "nraes",
             [CONTROL("NRAES"), TAU(), mode, STRCONST,
-            ENERGY(emin=None, defaults={"GRID": 1, "NE": 300, "ImE": 0.0}),
+            ENERGY(emin=False, grid=1, ne=300),
             TASK("NRAES", [
                 V("IT", Integer(min=1), 1, is_always_added=False),
                 V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),

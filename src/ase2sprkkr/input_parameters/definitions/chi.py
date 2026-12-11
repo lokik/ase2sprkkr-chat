@@ -1,5 +1,5 @@
 """Serial ASA magnetic susceptibility; native iterations are disabled."""
-from ...common.grammar_types import Integer, SetOf
+from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
@@ -38,15 +38,13 @@ class CHIInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [5], "NE": [30], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         mode = MODE.copy([V("PRINT", Integer(min=0), is_optional=True,
                              info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
             V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
                    info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
         schema = cls(
             "chi",
-            [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, energy,
+            [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("CHI", add=[
                     V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),

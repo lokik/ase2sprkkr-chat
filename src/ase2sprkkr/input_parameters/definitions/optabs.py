@@ -48,7 +48,7 @@ class OPTABSInputParametersDefinition(_BaseInputParametersDefinition):
         schema = cls(
             "optabs",
             [CONTROL("OPTABS"), TAU(directory=True), MODE, CPA, STRCONST,
-                ENERGY(emin=None, emax=None, defaults={"GRID": [0], "NE": [1], "ImE": 0.01}),
+                ENERGY(emin=False, grid=0, ne=1, ime=0.01),
                 Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                 TASK("OPTABS", add=[
                     V("NEB", Integer(min=3), 30, info="Initial-state energy resolution; also actual frequency count before thermal extension."),

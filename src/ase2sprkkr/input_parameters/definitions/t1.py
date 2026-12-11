@@ -1,5 +1,4 @@
 """Nuclear spin relaxation, with initialization safeguards for SPR-KKR 9.7."""
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -40,11 +39,9 @@ class T1InputParametersDefinition(_BaseInputParametersDefinition):
                                         info="Override T1's native disabled energy loop to initialize TAUT.")])
         control.copy_member("PRINT", default_value=1,
                             info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
-        energy = ENERGY(emin=None, defaults={"GRID": 3, "NE": 1, "ImE": 0.0})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "t1",
-            [control, TAU(), MODE, STRCONST, energy, TASK("T1"), SITES],
+            [control, TAU(), MODE, STRCONST, ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES],
             validators=_validate_t1,
             info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
             description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "

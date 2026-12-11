@@ -6,7 +6,7 @@ only ETAB(1, 1), not a spectrum over the supplied energy mesh.
 """
 
 from ._filenames import dataset_adsi
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -39,8 +39,7 @@ class WfplotInputParametersDefinition(InputParameters):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax="emin", defaults={"GRID": 3, "NE": 1, "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax="emin", grid=3, ne=1, ime=0.01)
         schema = WfplotInputParametersDefinition(
             "wfplot",
             [

@@ -1,7 +1,6 @@
 """PHAGEN input-parameter definition."""
 
 from ._file_manifests import resolve_file
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError
 from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 from ..input_parameters_definitions import InputParametersDefinition
@@ -32,11 +31,9 @@ class PhagenInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY()
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = PhagenInputParametersDefinition(
             "phagen",
-            [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), energy, SCF, MODE],
+            [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(), SCF, MODE],
             info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",
             description="Requires an existing non-spin-polarized ASA VWN potential with NT=1, no CPA/NLCPA "
                         "and no thermal fluctuations. Native export runs one Hartree SCF step with NITER=1 "

@@ -4,7 +4,7 @@ import numpy as np
 from ..task_definition import TaskDefinition
 from ..tasks._spec_files import SPEC_FILES
 from ._sections import CONTROL
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 
@@ -57,7 +57,6 @@ class CLPESInputParametersDefinition(_BaseInputParametersDefinition):
             out["TASK"]["TASK"].copy(type=Keyword("CLPES"), default_value="CLPES"),
         ])
         energy = out["ENERGY"]
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         photon = out["SPEC_PH"]
         photon.copy_member("EPHOT", default_value=1000.0)
         for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):

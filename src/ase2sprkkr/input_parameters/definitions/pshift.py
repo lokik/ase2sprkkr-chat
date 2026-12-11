@@ -1,6 +1,5 @@
 """Phase-shift diagnostics, based on PSHIFT in SPR-KKR 9.7."""
 from ._filenames import dataset_adsi
-from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
@@ -26,9 +25,8 @@ class PshiftInputParametersDefinition(InputParameters):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(1.0, "Upper absolute energy in Ry; 1 Ry includes the resonance search window", None),
-                        defaults={"GRID": 1, "NE": 300, "ImE": 0.0})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
+                        grid=1, ne=300)
         schema = PshiftInputParametersDefinition(
             "pshift",
             [CONTROL("PSHIFT"), TAU(), MODE, STRCONST, energy, TASK("PSHIFT"), SITES],

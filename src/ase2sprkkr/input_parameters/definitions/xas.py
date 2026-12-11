@@ -1,6 +1,6 @@
 """X-ray absorption input, audited against SPR-KKR 9.7 XRAYSPEC."""
 import numpy as np
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ._file_manifests import TAU_DIR, XRAY_RATE
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
@@ -39,9 +39,8 @@ class XASInputParametersDefinition(InputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(4.0, "Upper bound in Ry; native XAS default", None),
-                        defaults={"ImE": 0.01, "GRID": 6, "NE": 180})
-        energy.copy_member("NE", type=SetOf(Integer(min=2), min_length=1, max_length=2))
+        energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper bound in Ry; native XAS default",
+                        grid=6, ne=180, ime=0.01)
         schema = cls(
             "xas",
             [CONTROL("XAS"), TAU(directory=True), MODE, energy,

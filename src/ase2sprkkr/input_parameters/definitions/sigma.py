@@ -44,8 +44,7 @@ class SIGMAInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [0], "NE": [1], "ImE": 0.01})
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(grid=0, ne=1, ime=0.01)
         schema = cls(
             "sigma",
             [CONTROL("SIGMA"), TAU(), MODE, CPA, STRCONST, energy,

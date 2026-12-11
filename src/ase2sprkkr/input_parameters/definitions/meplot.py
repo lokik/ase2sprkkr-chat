@@ -6,7 +6,7 @@ fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 """
 
 from ._filenames import dataset_adsi
-from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -46,10 +46,8 @@ class MeplotInputParametersDefinition(InputParameters):
     @classmethod
     def create_definition(cls):
         # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
-        energy = ENERGY(emax=(None, "Upper electron energy in Ry; omitted means the Fermi energy", None),
-                        defaults={"GRID": 3, "NE": 300, "ImE": 0.01})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
+                        grid=3, ne=300, ime=0.01)
         schema = MeplotInputParametersDefinition(
             "meplot",
             [CONTROL("MEPLOT"), TAU(), MODE, STRCONST, energy,

@@ -1,6 +1,5 @@
 """DOS input-parameter definition."""
 
-from ...common.grammar_types import Integer, SetOf
 from ._energy import validate_dos_energy as _validate_dos
 from ._file_manifests import REQUESTED_TAU_CACHE, REQUESTED_TAU_OUTPUT
 from ._sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
@@ -25,17 +24,12 @@ class DOSInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(
-            emax=(1.0, "value of the highest energy", None),
-            defaults={"GRID": 3, "NE": 300, "ImE": 0.01},
-        )
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         schema = cls(
             "dos",
             [
-                CONTROL("DOS").copy(add=[RDTAU, WRTAU]),
+                CONTROL("DOS", add=[RDTAU, WRTAU]),
                 TAU(directory=True),
-                energy,
+                ENERGY(emax=1.0, grid=3, ne=300, ime=0.01),
                 MODE,
                 CPA,
                 STRCONST,

@@ -25,10 +25,8 @@ class MecheckInputParametersDefinition(InputParameters):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Upper CORE final-state energy in Ry; omitted means the Fermi energy", None),
-                        defaults={"GRID": 3, "NE": 1, "ImE": 0.01})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
+        energy = ENERGY(emax=None, emax_info="Upper CORE final-state energy in Ry; omitted means the Fermi energy",
+                        grid=3, ne=1, ime=0.01)
         schema = MecheckInputParametersDefinition(
             "mecheck",
             [CONTROL("MECHECK"), TAU(), MODE, STRCONST, energy,

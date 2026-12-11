@@ -7,7 +7,7 @@ from ...common.grammar_types import SetOf, DefKeyword, flag, energy, Integer, Ke
 from ._filenames import dataset_adsi
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 from ...sprkkr.sprkkr_grammar_types import Site, AtomicType
-from functools import cache, partial
+from functools import partial
 from ...common.warnings import DataValidityError
 from ...common.dangerous_values import DangerousValue
 from ._energy import energy_bound
@@ -138,13 +138,15 @@ def _adsi_write_condition(option):
     return bool(option())
 
 
-def CONTROL(ADSI):
+def CONTROL(ADSI, add=()):
     """Create the definition of the CONTROL section of the task input file.
 
     Parameters
     ----------
     ADSI: string
       the default value for the ADSI parameter of the resulting section
+    add: iterable
+      additional CONTROL options
 
     Return
     ------
@@ -251,7 +253,8 @@ def CONTROL(ADSI):
                 "SPLITSS",
                 False,
                 info="Evaluate single-site contributions on a separate energy contour. GRID and NE must each contain two values.", description="Forced to true, if TASK=COMPTON or FSOHFF"
-            )
+            ),
+            *add,
         ],
     )
 
@@ -284,9 +287,8 @@ def _nktab_value(option):
     return option._container.NKTAB()
 
 
-@cache
-def TAU(directory: bool = False):
-    """Create the TAU section, optionally including its on-disk directory."""
+def TAU(directory: bool = False, *, bzint=_sections_tau_bzint_default_value):
+    """Create TAU, optionally with its directory and a task-specific BZINT default."""
     members = [
         V(
             "BZINT",
@@ -304,7 +306,7 @@ regular mesh.
 """,
             ),
             is_required=False,
-            default_value=_sections_tau_bzint_default_value,
+            default_value=bzint,
             info="The mode of BZ-integration used for calculation of the scattering  path operator τ",
         ),
         V(
@@ -397,16 +399,31 @@ WRTAU = V("WRTAU", False, info="Write scattering-path matrices to the TAU direct
 RDTAU = V("RDTAU", False, info="Reuse a compatible TAU directory, or calculate it if unavailable.")
 
 
-def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, add=[], defaults={}):
+def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
+           emin_info="The real part of the lowest E-value", emax_info=None,
+           eminev_info=None, emaxev_info=None,
+           grid=5, ne=32, ime=0.0, ne_min=1, add=()):
     """Define energy meshes and paired bounds.
 
-    emin/emax tuples supply (absolute Ry default, description, relative eV
-    default). An explicit absolute bound suppresses its relative default;
-    an active relative bound suppresses the absolute default. Explicit relative
-    values take precedence if both representations are set, as in SPRKKR.
-    Absolute bounds may be omitted; that does not suppress their configured
-    defaults when saving an input file.
+    emin/emax are absolute defaults in Ry, eminev/emaxev relative defaults
+    in eV. If unspecified, the lower bound defaults to -0.2 Ry and
+    the upper bound is omitted. Supplying a relative default without an
+    absolute default defines both representations with no absolute fallback.
+    False omits a pair of bounds; None defines it without an absolute
+    default. Use emax="emin" to link both upper bounds to the lower ones.
+    Defaults may be callable. Explicit absolute bounds suppress relative
+    defaults; explicit relative bounds take precedence. The *_info arguments
+    override the corresponding descriptions. grid/ne accept one value or a pair.
+    ne_min is the minimum explicit mesh size (normally one). Native SPLITSS
+    interprets a zero second count as 200; specify 200 directly here.
     """
+    if emin is ...:
+        emin = -0.2 if eminev is None else None
+    if emax is ...:
+        emax = False if emaxev is None else None
+    if (emin is False and eminev is not None) or (emax is False and emaxev is not None):
+        raise ValueError("An omitted energy bound cannot have a relative default.")
+
     egrid = Keyword({
        0:'only real energies -- Gauss integration mesh',
        1:'only real energies -- equidistant path',
@@ -425,24 +442,26 @@ def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, 
         V(
             "GRID",
             SetOf(egrid, min_length=1, max_length=2),
-            defaults.get("GRID", [5]),
+            grid,
             is_required=True,
             info="Type of the grid for the energy-mesh",
         ),
-        V("NE", SetOf(int, min_length=1, max_length=2), defaults.get("NE", [32]), is_required=True, info="Number of points in energy-mesh"),
-        V("ImE", energy, defaults.get("ImE", 0.0)),
+        V("NE", SetOf(Integer(min=ne_min), min_length=1, max_length=2), ne, is_required=True, info="Number of points in energy-mesh"),
+        V("ImE", energy, ime),
         V("SPLITSS", False, info="Evaluate single-site contributions on a separate energy contour. GRID and NE must each contain two values.", description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF")
     ]
 
-    if emin:
-        vals += energy_bound("EMIN", emin)
+    if emin is not False:
+        vals += energy_bound("EMIN", emin, eminev, emin_info, eminev_info)
     if emax == "emin":
+        if emin is False or emaxev is not None:
+            raise ValueError("Linked upper bounds require lower bounds and no independent relative default.")
         vals += [
             V(
                 "EMAX",
                 float,
                 _sections_energy_emax_from_emin_default_value,
-                info="The same value as EMIN",
+                info=emax_info or "The same value as EMIN",
                 is_hidden=True,
                 is_optional=True,
             ),
@@ -450,13 +469,16 @@ def ENERGY(emin=(-0.2, "The real part of the lowest E-value", None), emax=None, 
                 "EMAXEV",
                 float,
                 _sections_energy_emaxev_from_eminev_default_value,
-                info="The same value as EMAXEV",
+                info=emaxev_info or "The same value as EMINEV",
                 is_hidden=True,
                 is_optional=True,
             ),
         ]
-    elif emax:
-        vals += energy_bound("EMAX", emax)
+    elif emax is not False:
+        if emax_info is None:
+            emax_info = ("Upper energy in Ry; if omitted, native default is the Fermi energy."
+                         if emax is None and emaxev is None else "The real part of the highest E-value")
+        vals += energy_bound("EMAX", emax, emaxev, emax_info, emaxev_info)
     vals += add
     return Section("ENERGY", vals, validators=(_validate_energy_reference, _validate_single_site_contour))
 
@@ -725,8 +747,8 @@ SPEC = Section(
 )
 
 
-def TASK(task, add=[]):
-    """Create the definition of the CONTROL section of the task input file.
+def TASK(task, add=()):
+    """Create the definition of the TASK section of the task input file.
 
     Parameters
     ----------
@@ -753,7 +775,7 @@ def TASK(task, add=[]):
             "This option takes precedence over CONTROL.NOHFF."
         ),
       ),
-    ] + add)
+    ] + list(add))
 
 
 __all__ = ["CONTROL", "TAU", "ENERGY", "SCF", "SITES", "TASK", "STRCONST", "CPA", "MODE"]

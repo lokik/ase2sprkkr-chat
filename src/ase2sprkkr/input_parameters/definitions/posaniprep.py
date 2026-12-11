@@ -33,15 +33,10 @@ class POSANIPREPInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(defaults={"GRID": [0], "NE": [1], "ImE": 0.0})
-        tau = TAU().copy(
-            add=[
-                TAU()["BZINT"].copy(default_value="POINTS"),
-            ],
-        )
+        tau = TAU(bzint="POINTS")
         schema = cls(
             "posaniprep",
-            [CONTROL("POSANIPREP"), tau, MODE, STRCONST, CPA, energy, Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+            [CONTROL("POSANIPREP"), tau, MODE, STRCONST, CPA, ENERGY(grid=0, ne=1), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                            TASK("POSANIPREP", add=[
                                V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
                                  info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),

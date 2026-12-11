@@ -1,6 +1,6 @@
 """Native AIPES local/incoherent angle-integrated PES workflow."""
 import numpy as np
-from ...common.grammar_types import Integer, SetOf
+from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
 from ..task_definition import TaskDefinition
 from ..tasks._spec_files import SPEC_FILES
@@ -52,7 +52,6 @@ class AIPESInputParametersDefinition(_BaseInputParametersDefinition):
             out["TASK"]["TASK"].copy(default_value="AIPES"),
         ])
         energy = out["ENERGY"]
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
         energy["EMAXEV"].default_value = energy_relative_default('EMAX', 0.0)
         energy.copy_member("EWORK_EV", info="Work function in eV.")
         for name in ("NT", "NP"):

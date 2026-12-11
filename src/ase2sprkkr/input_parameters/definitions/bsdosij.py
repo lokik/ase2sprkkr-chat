@@ -32,14 +32,6 @@ class BSDOSIJInputParametersDefinition(_BaseInputParametersDefinition):
 
     @classmethod
     def create_definition(cls):
-        energy = ENERGY(emax=(None, "Omitted upper bound delegates to EF", None), defaults={"GRID": 3, "NE": 300, "ImE": 0.01})
-        energy.copy_member("EMAX", is_optional=True)
-        energy.copy_member("NE", type=SetOf(Integer(min=1), min_length=1, max_length=2))
-        tau = TAU().copy(
-            add=[
-                TAU()["BZINT"].copy(default_value="POINTS"),
-            ],
-        )
         task = TASK("BSDOSIJ", add=[
             V("CLURAD", 2.2, info="Cluster radius in ALAT units; explicit convenience default."),
             V("NSHLCLU", Integer(min=0), is_optional=True, info="Shell count; overrides CLURAD."),
@@ -49,7 +41,7 @@ class BSDOSIJInputParametersDefinition(_BaseInputParametersDefinition):
         ])
         schema = cls(
             "bsdosij",
-            [CONTROL("BSDOSIJ"), tau, MODE, STRCONST, energy, task, SITES],
+            [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE, STRCONST, ENERGY(emax=None, grid=3, ne=300, ime=0.01), task, SITES],
             validators=_validate,
             info="Experimental site-resolved back-scattering DOS.",
             description="Native 9.7 component and output indexing appear faulty; numerical results are unverified. "

@@ -32,8 +32,8 @@ class ArpesInputParametersDefinition(InputParameters):
                 CONTROL("ARPES"),
                 TAU(),
                 ENERGY(
-                    emin=(None, "Minimum of the energy window in Ry (absolute energy)", -8.0),
-                    emax=(None, "Maximum of the energy window in Ry (absolute energy)", 5.0),
+                    eminev=-8.0, emin_info="Minimum of the energy window in Ry (absolute energy)",
+                    emaxev=5.0, emax_info="Maximum of the energy window in Ry (absolute energy)",
                     add=[
                         V("EWORK_EV", 4.2, info="Work function in eV."),
                         V(
@@ -43,7 +43,7 @@ class ArpesInputParametersDefinition(InputParameters):
                             "IMV_FIN_EV", 2.0, info="Imaginary part of the potential in eV (final state)"
                         ),
                     ],
-                    defaults={"GRID": 1, "NE": 300},
+                    grid=1, ne=300,
                 ),
                 SITES.copy(defaults={"NL": 4}),
                 Section(
