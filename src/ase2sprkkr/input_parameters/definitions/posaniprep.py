@@ -33,11 +33,11 @@ def definition():
     tau = TAU(bzint="POINTS")
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("POSANIPREP"), tau, MODE, STRCONST, CPA, ENERGY(grid=0, ne=1), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+        [CONTROL("POSANIPREP"), tau, MODE(), STRCONST(), CPA(), ENERGY(grid=0, ne=1), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANIPREP", add=[
                            V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
                              info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
-                       ]), SITES],
+                       ]), SITES()],
         validators=_validate_posaniprep,
         info="Prepare positron wavefunction and scattering data for POSANI",
         description="Periodic 3D ASA FREL preparation at a user-chosen energy near the positron band bottom. "

@@ -41,21 +41,8 @@ task = TaskDefinition("BAND", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
     from ..input_parameters import InputParameters
-    out = InputParameters.input_parameters_registry["ARPES"].copy()
-    task_section = out["TASK"].copy(add=[
-        out["TASK"]["TASK"].copy(default_value="BAND"),
-    ])
-    energy = out["ENERGY"]
-    energy.copy_member("EWORK_EV", info="Work function in eV, used by the shared spectroscopic setup.")
-    energy.copy_member("IMV_INI_EV", default_value=0.0)
-    energy.copy_member("IMV_FIN_EV", default_value=0.0)
-    electron = out["SPEC_EL"]
-    electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
-    electron.copy_member("NK1", type=Integer(min=1), default_value=1, is_always_added=True)
-    electron.copy_member("NK2", type=Integer(min=1))
-    schema = out.copy(
+    schema = InputParameters.input_parameters_registry["ARPES"].copy(
         new_schema=True,
         name=task.name.lower(),
         validators=_validate_band,
@@ -67,7 +54,18 @@ def definition():
             V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
             V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
             V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
-        ]), task_section, energy, electron],
+        ])],
+        modify={
+            "TASK": {"defaults": {"TASK": "BAND"}},
+            "ENERGY": {"defaults": {"IMV_INI_EV": 0.0, "IMV_FIN_EV": 0.0},
+                       "modify": {"EWORK_EV": {"info": "Work function in eV, used by the shared spectroscopic setup."}}},
+            "SPEC_EL": {"modify": {
+                "K1": {"default_value": [0., 0.], "is_always_added": True},
+                "NK1": {"type": Integer(min=1), "default_value": 1, "is_always_added": True},
+                "NK2": {"type": Integer(min=1)},
+            }},
+        },
     )
     schema.task_selectors = (task.name,)
     return schema
+

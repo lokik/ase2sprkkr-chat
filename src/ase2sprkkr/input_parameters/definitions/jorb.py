@@ -24,7 +24,7 @@ task = TaskDefinition("JORB", supports={"3d", "2d"}, experimental=True, executab
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("JORB"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("JORB"), SITES],
+        [CONTROL("JORB"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JORB"), SITES()],
         validators=_validate_jorb,
         info="Valence paramagnetic current density in the full-potential formalism.",
         description="No task-specific options are read. JORB becomes E-INTEGRAL internally. "

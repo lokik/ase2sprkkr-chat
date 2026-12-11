@@ -45,7 +45,7 @@ def definition():
     ])
     schema = InputParameters(
         "nucsscpl",
-        [control, tau, MODE, STRCONST, energy, task, SITES],
+        [control, tau, MODE(), STRCONST(), energy, task, SITES()],
         validators=_validate,
         info="Experimental nuclear spin-spin coupling tensor (ASA).",
         description="Native 9.7 deallocates unallocated arrays on intermediate energies and clears "

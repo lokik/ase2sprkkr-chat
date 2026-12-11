@@ -45,14 +45,10 @@ task = TaskDefinition(
 
 
 def definition():
-    mode = MODE.copy(
-        add=[
-            MODE["MODE"].copy(default_value="SREL"),
-        ],
-    )
+    mode = MODE("SREL")
     schema = InputParametersDefinition(
         task.name.lower(),
-        [CONTROL("APS"), TAU(), mode, STRCONST,
+        [CONTROL("APS"), TAU(), mode, STRCONST(),
         ENERGY(emin=False, grid=1, ne=300),
         TASK("APS", [
             V("IT", Integer(min=1), 1, is_always_added=False),
@@ -60,7 +56,7 @@ def definition():
             V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
             V("OUTGNU", False, info="Write additional gnuplot data."),
             V("GAMMA", float, is_optional=True, info="Native parameter printed in eV; positive values enable DOS broadening."),
-        ]), SITES],
+        ]), SITES()],
         validators=_validate_aps,
         info="Appearance-potential spectroscopy from existing DATASET.dos (ASA).",
         description="Requires old-format spin-polarized DOS on a uniform increasing mesh starting at EF. "

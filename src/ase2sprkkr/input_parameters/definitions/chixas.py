@@ -49,7 +49,7 @@ def definition():
                     grid=3, ne=180, ime=0.01)
     schema = ChixasInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("CHIXAS"), TAU(), MODE, CPA, STRCONST, energy,
+        [CONTROL("CHIXAS"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHIXAS", add=[
                 V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
@@ -60,7 +60,7 @@ def definition():
                 V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
                 V("ABSUNIT", False, info="Use absolute absorption units."),
                 V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
-            ]), SITES],
+            ]), SITES()],
         validators=_validate_chixas,
         info="Field-induced magnetic circular dichroism in XAS",
         description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "

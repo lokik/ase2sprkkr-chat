@@ -29,7 +29,7 @@ def definition():
                     grid=3, ne=1, ime=0.01)
     schema = MecheckInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("MECHECK"), TAU(), MODE, STRCONST, energy,
+        [CONTROL("MECHECK"), TAU(), MODE(), STRCONST(), energy,
          TASK("MECHECK", [
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index; native default 1."),
@@ -45,7 +45,7 @@ def definition():
              V("NONMAG", False, info="Suppress the magnetic field of the selected atomic type."),
              V("NMEFORM", Integer(min=1, max=3), 3, is_always_added=False,
                info="Native reader default 3, but SPR-KKR 9.7 unconditionally overwrites this with 2."),
-         ]), SITES],
+         ]), SITES()],
         validators=_validate_mecheck,
         info="Compare NAB and ADA matrix elements (fully relativistic, serial).",
         description="BAND uses two complex TASK energies; CORE uses CL and the ENERGY mesh. "

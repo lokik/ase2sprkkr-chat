@@ -335,13 +335,15 @@ class BaseDefinition:
         """
 
         if "_copy_args" not in self.__class__.__dict__:
-            args = inspect.getfullargspec(self.__class__.__init__).args[1:]
-            self.__class__._copy_args = {
-                value: "_" + value if "_" + value in self.__dict__ else value
-                for value in args
-                if value not in self._copy_excluded_args
-            }
-        return self.__class__._copy_args
+            spec = inspect.getfullargspec(self.__class__.__init__)
+            self.__class__._copy_args = tuple(
+                name for name in (*spec.args[1:], *spec.kwonlyargs)
+                if name not in self._copy_excluded_args
+            )
+        return {
+            name: "_" + name if "_" + name in self.__dict__ else name
+            for name in self.__class__._copy_args
+        }
 
     def _get_init_args_for_copy(self, **kwargs) -> Dict[str, Any]:
         """Compute the dictionary-kwargs to create copy"""
@@ -510,7 +512,7 @@ class RealItemDefinition(BaseDefinition):
         else:
             self._aliases = ()
         super().__init__(name, is_optional, condition)
-        self.written_name = written_name or self.name
+        self.written_name = written_name
 
 
         """ The name of the option/section """
@@ -520,7 +522,7 @@ class RealItemDefinition(BaseDefinition):
         self.is_hidden = is_hidden
         self.write_condition = write_condition or _definition_write_condition_always_true
         if name_in_grammar is not None:
-            self.__dict__['name_in_grammar'] = name_in_grammar
+            self.name_in_grammar = name_in_grammar
         self._info = info
         """ A short help text describing the content for the users. """
         self._description = description
@@ -567,8 +569,8 @@ class RealItemDefinition(BaseDefinition):
 
         Used to attach grammar hooks for dynamic repeated-count behavior.
         """
-        self.repeated_count.apply_hooks(container)
         super().added_to_container(container)
+        self.repeated_count.apply_hooks(container)
 
     @property
     def all_names(self):
@@ -589,6 +591,14 @@ class RealItemDefinition(BaseDefinition):
     def option_attribute_index(self, name):
         """Return an index exposed as ``option.<name>``, or ``None``."""
         return None
+
+    @property
+    def written_name(self):
+        return self.__dict__.get("_written_name", self.__dict__.get("written_name")) or self.name
+
+    @written_name.setter
+    def written_name(self, value):
+        self._written_name = value
 
     @property
     def formated_name(self):
@@ -769,6 +779,8 @@ class RealItemDefinition(BaseDefinition):
         out = super()._get_init_args_for_copy(**kwargs)
         if self._aliases and "name" in out and "name" not in kwargs:
             out["name"] = (self.name, *self._aliases)
+        if not self.is_repeated and kwargs.get("is_repeated") and "repeated_count" in out and "repeated_count" not in kwargs:
+            out["repeated_count"] = None
         return out
 
     _copy_excluded_args = BaseDefinition._copy_excluded_args + ["expert", "indent"]
@@ -989,7 +1001,7 @@ class Switch(ControlDefinition):
         super().__init__(name or (None if callable(selector_name) else f"_SWITCH_{selector_name}"))
         self.selector_name = selector_name
         self._condition = condition
-        self.values = dict(values)
+        self.values = {key: tuple(branch) for key, branch in values.items()}
         self.strict = strict
         self.allow_inactive_values = allow_inactive_values
         self.equivalence = tuple(map(tuple, equivalence))

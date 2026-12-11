@@ -42,7 +42,7 @@ def definition():
          for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
     schema = InputParametersDefinition(
         task.name.lower(),
-        [CONTROL("CLXPS"), TAU(directory=True), MODE, STRCONST, energy, TASK("CLXPS", values), SITES],
+        [CONTROL("CLXPS"), TAU(directory=True), MODE(), STRCONST(), energy, TASK("CLXPS", values), SITES()],
         validators=_validate_clxps,
         info="Core-level XPS (ASA, fully relativistic).",
         description="TASK sets core shell, photon energy and optional angular geometries. "

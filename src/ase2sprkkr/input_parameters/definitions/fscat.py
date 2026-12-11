@@ -37,7 +37,7 @@ task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrge
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("FSCAT"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES],
+        [CONTROL("FSCAT"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("FSCAT"), SITES()],
         validators=_validate_fscat,
         info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
         description="All atomic types are evaluated. Initial directions are [001], [100], "

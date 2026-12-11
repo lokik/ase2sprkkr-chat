@@ -60,17 +60,8 @@ def definition():
         ],
     )
 
-    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
     from ..input_parameters import InputParameters
-    out = InputParameters.input_parameters_registry["ARPES"].copy()
-    out["SPEC_EL"].copy_member("NT", type=Integer(min=1))
-    out["SPEC_EL"].copy_member("NP", type=Integer(min=1))
-    out["SPEC_STR"].copy_member("N_LAYER", default_value=1)
-    out["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
-    task_section = out["TASK"].copy(add=[
-        out["TASK"]["TASK"].copy(default_value="SPLEED"),
-    ])
-    schema = out.copy(
+    schema = InputParameters.input_parameters_registry["ARPES"].copy(
         new_schema=True,
         name=task.name.lower(),
         remove=["SPEC_PH"],
@@ -78,7 +69,13 @@ def definition():
         info="Spin-polarized low-energy electron diffraction",
         description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
                     "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
-        add=[CONTROL("SPLEED"), energy, task_section, out["SPEC_EL"], out["SPEC_STR"]],
+        add=[CONTROL("SPLEED"), energy],
+        modify={
+            "TASK": {"defaults": {"TASK": "SPLEED"}},
+            "SPEC_STR": {"defaults": {"N_LAYER": 1, "NLAT_G_VEC": 30}},
+            "SPEC_EL": {"modify": {"NT": {"type": Integer(min=1)}, "NP": {"type": Integer(min=1)}}},
+        },
     )
     schema.task_selectors = (task.name,)
     return schema
+

@@ -498,7 +498,7 @@ class InputParametersDefinition(ConfigurationFileDefinition):
         return f"Input parameters format {self.name}"
 
     def copy(self, *args, new_schema=False, **kwargs):
-        copied = super().copy(**kwargs)
+        copied = super().copy(*args, **kwargs)
         if not new_schema:
             copied._derived_from_name = self.derived_from_name
         copied.is_user_defined = self.is_user_defined

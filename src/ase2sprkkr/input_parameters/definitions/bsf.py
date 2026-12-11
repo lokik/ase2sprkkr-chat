@@ -43,6 +43,10 @@ def _ENERGY():
     return energy
 
 
+class KPathValueDefinition(V):
+    choices_for_atoms = staticmethod(kpaths_for_atoms)
+
+
 class BSFTaskSection(InputSection):
     def k_path_gui(self, atoms, *, parent=None):
         from ase2sprkkr.gui.k_path import k_path_gui
@@ -81,7 +85,7 @@ def _TASK():
             values={
                 True: [
                     V("NK", Integer(min=2), 300, info="total number of k-points"),
-                    V(
+                    KPathValueDefinition(
                         "KPATH",
                         Keyword(kpaths),
                         info="Predefined path in k-space",
@@ -140,7 +144,6 @@ def _TASK():
             },
         )),
     )
-    out["KPATH"].choices_for_atoms = kpaths_for_atoms
     out.result_class = BSFTaskSection
     out.validators += (BSFTaskSection._validate_kk_geometry,)
     return out
@@ -160,10 +163,10 @@ def definition():
             TAU(directory=True),
             _TASK(),
             _ENERGY(),
-            MODE,
-            STRCONST,
-            CPA,
-            SITES,
+            MODE(),
+            STRCONST(),
+            CPA(),
+            SITES(),
         ],
         info="BSF - Bloch spectral functions in the E-K or K-K plane",
         assignment_priority=("ENERGY", "NE"),

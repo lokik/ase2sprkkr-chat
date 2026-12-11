@@ -59,8 +59,8 @@ def definition():
     members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
     schema = ComptonInputParametersDefinition(
         task.name.lower(),
-        [CONTROL("COMPTON"), tau, MODE, STRCONST, CPA,
-                           energy, TASK("COMPTON", add=members), SITES],
+        [CONTROL("COMPTON"), tau, MODE(), STRCONST(), CPA(),
+                           energy, TASK("COMPTON", add=members), SITES()],
         validators=_validate_compton,
         info="Compton momentum density and profiles",
         description="Periodic FREL split-contour workflow using an existing compatible TAU directory. "

@@ -35,18 +35,18 @@ task = TaskDefinition("CHI", supports={"3d", "2d"}, experimental=True, executabl
 
 
 def definition():
-    mode = MODE.copy([V("PRINT", Integer(min=0), is_optional=True,
+    mode = MODE(add=[V("PRINT", Integer(min=0), is_optional=True,
                          info="SUSC print control; overrides the incoming CHIPRINT when supplied."),
         V("NCHIITER", Integer(min=1, max=1), 1, is_always_added=True,
                info="One pass only: SPR-KKR 9.7 resets NCHIITER to 1 before the convergence loop.")], is_expert=False, is_optional=False)
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("CHI"), TAU(), mode, CPA, STRCONST, ENERGY(ne=30, ime=0.01),
+        [CONTROL("CHI"), TAU(), mode, CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHI", add=[
                 V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
                 V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry in native INITVAR."),
-            ]), SITES],
+            ]), SITES()],
         validators=_validate_chi,
         info="Magnetic susceptibility in the serial ASA workflow",
         description="Periodic ASA FREL CHI, one pass only. Native MPI terminates as under construction; "

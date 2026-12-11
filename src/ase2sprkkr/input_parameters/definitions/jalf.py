@@ -27,7 +27,7 @@ task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executab
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("JALF"), TAU(), MODE, STRCONST, ENERGY(emax=None, ne=30), TASK("JALF"), SITES],
+        [CONTROL("JALF"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JALF"), SITES()],
         validators=_validate_jalf,
         info="Valence current density from Dirac alpha matrices, with magnetic moment.",
         description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "

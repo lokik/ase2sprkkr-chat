@@ -48,20 +48,19 @@ task = TaskDefinition(
 
 
 def definition():
-    mmode = MODE["MODE"].copy(warning_condition=_torque_mode_warning_condition)
     schema = InputParametersDefinition(
         task.name.lower(),
         [
             CONTROL("TORQUE"),
             TAU(),
-            MODE.copy(add=[mmode]),
-            STRCONST,
+            MODE(warning_condition=_torque_mode_warning_condition),
+            STRCONST(),
             ENERGY(grid=8, ne=36),
             TASK("TORQUE", add=[
                 V("THETAQ", SetOf(float, min_length=1), [90.0], info="Polar angles of the torque axis per site, in degrees."),
                 V("PHIQ", SetOf(float, min_length=1), [90.0], info="Azimuthal angles of the torque axis per site, in degrees."),
             ]),
-            SITES,
+            SITES(),
         ],
         info="TORQUE",
         validators=_validate_torque,

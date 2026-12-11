@@ -67,6 +67,8 @@ class InheritingValueModifier(ValueModifier):
 
     def copy(self, **kwargs: Any) -> Any:
         """Copy a modified definition together with its modifier objects."""
+        if isinstance(kwargs.get("type"), ValueModifier):
+            raise TypeError("Copying a modified definition may change its underlying grammar type, not its modifier")
         out = super().copy(**kwargs)
         out._modifiers = tuple(
             copy_module.copy(modifier) for modifier in self._modifiers
@@ -337,10 +339,9 @@ class ValueDefinition(RealItemDefinition):
         elif type is None:
             raise TypeError("The data-type of the configuration value is required.")
 
-        if is_always_added is None:
-            self.is_always_added = not is_expert
-        else:
-            self.is_always_added = is_always_added
+        self.is_expert = is_expert
+        self._is_always_added = is_always_added
+        self._name_in_grammar = name_in_grammar
 
         self.is_stored = self.__class__.is_stored if is_stored is None else is_stored
 
@@ -420,15 +421,30 @@ class ValueDefinition(RealItemDefinition):
     """ Redefine this in descendants, if you need to create different types that the defaults to be
   'guessed' from the default values """
 
-    @cached_property
+    @property
     def name_in_grammar(self):
-        return self.type.name_in_grammar
+        declared = self.__dict__.get("_name_in_grammar", self.__dict__.get("name_in_grammar"))
+        return self.type.name_in_grammar if declared is None else declared
+
+    @name_in_grammar.setter
+    def name_in_grammar(self, value):
+        self._name_in_grammar = value
+
+    @property
+    def is_always_added(self):
+        declared = self.__dict__.get("_is_always_added", self.__dict__.get("is_always_added"))
+        return not self.is_expert if declared is None else declared
+
+    @is_always_added.setter
+    def is_always_added(self, value):
+        self._is_always_added = value
 
     @property
     def default_value(self):
         defval = self._default_value
         if self.result_is_visible:
-            return lambda o: o._result if o._result is not _OptionState.MISSING else defval
+            return lambda o: (o._result if o._result is not _OptionState.MISSING
+                              else defval(o) if callable(defval) else defval)
         return defval
 
     @default_value.setter
@@ -925,21 +941,22 @@ class ValueDefinition(RealItemDefinition):
            { name of the argument of the __init__ function : name of the object attribute }
         """
         out = super()._get_init_args_for_copy(**kwargs)
-        if "type" not in kwargs:
+        if "type" in out and "type" not in kwargs:
             out["type"] = self.type.copy()
-        if "default_value" in out and not kwargs.keys() & {"type", "default_value", "fixed_value", "expert"}:
+        if "default_value" in out and not kwargs.keys() & {"type", "default_value", "expert"}:
             value = out["default_value"]
             if not callable(value):
                 out["default_value"] = _CanonicalDefault(self.type.copy_value(value) if value is not None else None)
         if self.is_fixed and "fixed_value" not in kwargs:
             out["fixed_value"] = out["default_value"]
-        if "delimiter" in self.__dict__:
+        if "delimiter" not in kwargs and "delimiter" in self.__dict__:
             out["delimiter"] = self.delimiter
+        if "item_default" in out and "item_default" not in kwargs and not callable(out["item_default"]):
+            out["item_default"] = copy_module.deepcopy(out["item_default"])
         return out
 
     _copy_excluded_args = RealItemDefinition._copy_excluded_args + [
         "fixed_value",
-        "result_is_visible",
         "delimiter",
         "delimiter_grammar",
     ]

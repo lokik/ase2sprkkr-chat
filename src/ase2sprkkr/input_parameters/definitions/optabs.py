@@ -44,7 +44,7 @@ task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, execut
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("OPTABS"), TAU(directory=True), MODE, CPA, STRCONST,
+        [CONTROL("OPTABS"), TAU(directory=True), MODE(), CPA(), STRCONST(),
             ENERGY(emin=False, grid=0, ne=1, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("OPTABS", add=[
@@ -57,7 +57,7 @@ def definition():
                 V("FRAMETET", float, is_optional=True, info="Response-frame Euler polar angle in degrees."),
                 V("FRAMEPHI", float, is_optional=True, info="Response-frame Euler azimuth in degrees."),
                 V("FRAMEGAM", float, is_optional=True, info="Response-frame third Euler angle in degrees."),
-            ]), SITES],
+            ]), SITES()],
         validators=_validate_optabs,
         info="Absorptive optical conductivity",
         description="Standard periodic ASA FREL OPTABS. Native task name becomes OPTICS-ABS. "

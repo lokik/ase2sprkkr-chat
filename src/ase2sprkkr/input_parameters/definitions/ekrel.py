@@ -52,7 +52,7 @@ def definition():
                     grid=1, ne=1)
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("EKREL"), TAU(), MODE, STRCONST, energy,
+        [CONTROL("EKREL"), TAU(), MODE(), STRCONST(), energy,
         TASK("EKREL", [
             V("NK", Integer(min=2), 1000, is_always_added=False, info="Requested number of k-points; path/grid construction may change it."),
             V("EMIN", float, 0.01, is_always_added=False, info="Search lower energy in absolute Ry (TASK, not ENERGY)."),
@@ -65,7 +65,7 @@ def definition():
             V("NKDIR", Integer(min=0, max=9), 0, is_always_added=False, info="Manual segments, each requires KAi and KEi; native maximum 9."),
         ] + [V(f"{name}{i}", SetOf(float, length=3), is_optional=True,
                 info="Manual segment endpoint in Cartesian multiples of 2*pi/a.")
-             for i in range(1, 10) for name in ("KA", "KE")]), SITES],
+             for i in range(1, 10) for name in ("KA", "KE")]), SITES()],
         validators=_validate_ekrel,
         info="E(k) bands or Fermi-surface search for ordered systems.",
         description="CPA alloys are rejected by SPR-KKR: use BSF for disorder. TASK sets the actual "

@@ -42,7 +42,7 @@ task = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, execut
 def definition():
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("SOCPAR"), TAU(), MODE, STRCONST, ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES],
+        [CONTROL("SOCPAR"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES()],
         validators=_validate_socpar,
         info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
         description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "

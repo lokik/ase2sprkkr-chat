@@ -42,18 +42,8 @@ task = TaskDefinition("AIPES", supports={"3d", "2d"}, experimental=True, executa
 
 
 def definition():
-    # Work on a copy: sibling SPEC schemas must not mutate cached ARPES.
     from ..input_parameters import InputParameters
-    out = InputParameters.input_parameters_registry["ARPES"].copy()
-    task_section = out["TASK"].copy(add=[
-        out["TASK"]["TASK"].copy(default_value="AIPES"),
-    ])
-    energy = out["ENERGY"]
-    energy["EMAXEV"].default_value = energy_relative_default('EMAX', 0.0)
-    energy.copy_member("EWORK_EV", info="Work function in eV.")
-    for name in ("NT", "NP"):
-        out["SPEC_EL"].copy_member(name, type=Integer(min=1))
-    schema = out.copy(
+    schema = InputParameters.input_parameters_registry["ARPES"].copy(
         new_schema=True,
         name=task.name.lower(),
         validators=_validate_aipes,
@@ -61,7 +51,14 @@ def definition():
         description="AIPES is a native local/incoherent photoemission approximation plus surface contribution, "
                     "not numerical integration of an ARPES angular mesh. Fixed electron geometry is audited here; "
                     "converge layers, angular-momentum cutoff and optical potentials.",
-        add=[CONTROL("AIPES"), task_section, energy, out["SPEC_EL"]],
+        add=[CONTROL("AIPES")],
+        modify={
+            "TASK": {"defaults": {"TASK": "AIPES"}},
+            "ENERGY": {"defaults": {"EMAXEV": energy_relative_default('EMAX', 0.0)},
+                       "modify": {"EWORK_EV": {"info": "Work function in eV."}}},
+            "SPEC_EL": {"modify": {"NT": {"type": Integer(min=1)}, "NP": {"type": Integer(min=1)}}},
+        },
     )
     schema.task_selectors = (task.name,)
     return schema
+

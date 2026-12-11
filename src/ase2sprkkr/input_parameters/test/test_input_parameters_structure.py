@@ -124,7 +124,12 @@ def test_copy_with_replaced_and_removed_members(remove_replaced):
         V("KEPT", 1, experimental=True), V("REPLACED", 2), V("LAST", 3), V("REMOVED", 4),
     ], experimental=True)
     removed = ["REMOVED", "REPLACED"] if remove_replaced else ["REMOVED"]
-    copied = section.copy(add=[V("REPLACED", 5), V("NEW", 6)], remove=removed)
+    new = V("NEW", 6)
+    replacement = V("REPLACED", 5)
+    copied = section.copy(add=[replacement, new], remove=removed,
+                          defaults={"LAST": 8}, modify={"LAST": {"default_value": 9}})
+    assert copied["NEW"] is new and copied["REPLACED"] is replacement
+    assert copied["LAST"].default_value == 9 and section["LAST"].default_value == 3
     expected = ["KEPT", "LAST", "REPLACED", "NEW"] if remove_replaced else ["KEPT", "REPLACED", "LAST", "NEW"]
     assert list(copied.names()) == expected and copied["REPLACED"].default_value == 5
     assert copied.experimental and copied["KEPT"].experimental
@@ -133,6 +138,74 @@ def test_copy_with_replaced_and_removed_members(remove_replaced):
     assert list(section.names()) == ["KEPT", "REPLACED", "LAST", "REMOVED"]
     with pytest.raises(KeyError):
         section.copy(remove=["MISSING"])
+    with pytest.raises(KeyError, match="REPLACED"):
+        section.copy(add=[replacement], defaults={"REPLACED": 8})
+    with pytest.raises(ValueError, match="Cannot rename"):
+        section.copy(modify={"KEPT": {"name": "LAST"}})
+
+
+def test_shared_simple_value_definition():
+    member = V("VALUE", 1)
+    first = cd.InputParametersDefinition("first", [
+        cd.InputSectionDefinition("MAIN", [member]),
+    ])
+    second = cd.InputParametersDefinition("second", [
+        cd.InputSectionDefinition("OTHER", [member]),
+    ])
+    assert first.read_from_string("MAIN VALUE=2").MAIN.VALUE() == 2
+    assert second.read_from_string("OTHER VALUE=3").OTHER.VALUE() == 3
+
+
+def test_builtin_shared_sections_are_independent():
+    from ..input_parameters import InputParameters
+
+    scf = InputParameters.definition("SCF")
+    dos = InputParameters.definition("DOS")
+    for name in ("MODE", "CPA", "SITES", "STRCONST"):
+        assert scf[name] is not dos[name]
+        assert scf[name].container is scf and dos[name].container is dos
+        assert all(member.container is scf[name] for member in scf[name].members())
+
+
+def test_definition_copy_keeps_declarative_behavior():
+    from ..input_parameters import InputParameters
+
+    scf = InputParameters.definition("SCF").copy().create_object()
+    assert scf.SCF.VXC.libxc_name() == scf.SCF.VXC.xc_info[scf.SCF.VXC()][1]
+    bsf = InputParameters.definition("BSF")
+    assert bsf.copy()["TASK"]["KPATH"].choices_for_atoms is bsf["TASK"]["KPATH"].choices_for_atoms
+    band = InputParameters.definition("BAND")
+    assert band.copy(name="preset").accepted_task_selectors() == ("BAND",)
+
+
+def test_copy_rederives_type_and_expert_defaults():
+    value = V("A", int)
+    table = gt.Table([int])
+    assert not value.copy(type=table).name_in_grammar
+    assert value.copy(type=table, name_in_grammar=True).name_in_grammar
+    assert not value.copy(is_expert=True).is_always_added
+    assert V("A", int, is_always_added=True).copy(is_expert=True).is_always_added
+    assert value.copy(name="B").written_name == "B"
+    assert V("A", int, written_name="NATIVE").copy(name="B").written_name == "NATIVE"
+
+    class SpecializedValue(V):
+        def __init__(self, name, *, tag=None):
+            super().__init__(name, int)
+            self._tag = tag
+
+    assert SpecializedValue("A", tag="metadata").copy()._tag == "metadata"
+
+
+def test_modified_definition_copy_preserves_modifier():
+    section = cd.InputSectionDefinition("MAIN", [
+        V("N", Length("A")), V("A", gt.Array(int)),
+    ])
+    copied = section.copy(modify={"N": {"type": gt.Integer(min=1)}})
+    root = cd.InputParametersDefinition("length", [copied]).create_object()
+    root.MAIN.A = [1, 2]
+    assert root.MAIN.N() == 2
+    with pytest.raises(TypeError, match="modifier"):
+        section["N"].copy(type=Length("A"))
 
 
 @pytest.mark.parametrize("task", ["aipes", "band", "clpes", "spleed"])
@@ -297,7 +370,7 @@ def test_option_result_state_survives_rollback_and_pickle():
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"CONTROL": [V("VALUE", 1, result_is_visible=True)]}
     )
-    section = definition.create_object().CONTROL
+    section = definition.copy().create_object().CONTROL
     option = section.VALUE
     assert option.result == option.default_value == 1
     option.result = None
@@ -841,9 +914,13 @@ def test_switch_gathered_selector():
         *switch("MODE", {1: [*gather(V("X", int), V("Y", int), name="XY_GROUP")], 2: []},
                 name="MODE_SWITCH"),
     ])["ENERGY"]
-    copied = section.copy()
-    copied.copy_member("HEAD", type=float)
+    copied = section.copy(modify={"HEAD": {"type": float}})
     schema = cd.InputParametersDefinition("TEST", [copied])
+    # Copy a controlled member to retain its native behavior without sharing
+    # structural ownership.
+    replacement = schema.copy(modify={"ENERGY": {"add": [section["X"].copy()]}})
+    assert replacement.read_from_string("ENERGY HEAD MODE=9.5 1 X Y=7 8").ENERGY.X() == 7
+    assert section.container.read_from_string("ENERGY HEAD MODE=9 1 X Y=7 8").ENERGY.X() == 7
     native = "ENERGY HEAD MODE=9.5 1 X Y=7 8"
     parsed = schema.read_from_string(native).ENERGY
     assert compact(parsed.to_string()) == native

@@ -81,14 +81,13 @@ class JxcInputParametersDefinition(InputParametersDefinition):
 
 
 def definition():
-    mmode = MODE["MODE"].copy(warning_condition=_jxc_mode_warning_condition)
     schema = JxcInputParametersDefinition(
         "jxc",
         [
             CONTROL("JXC"),
             TAU(bzint="POINTS"),
-            MODE.copy(add=[mmode]),
-            STRCONST,
+            MODE(warning_condition=_jxc_mode_warning_condition),
+            STRCONST(),
             ENERGY(ne=30, ime=0.01),
             Section(
                 "TASK",
@@ -115,7 +114,7 @@ def definition():
                     ),
                 ],
             ),
-            SITES,
+            SITES(),
         ],
         info="JXC / DMI",
         validators=_validate_jxc,
@@ -125,7 +124,6 @@ def definition():
     )
     schema["CONTROL"]["NONMAG"].warning_condition = _jxc_nonmag_warning_condition
     return schema
-
 
 def _requested_task_name(option):
     return option._get_root_container().requested_task_name

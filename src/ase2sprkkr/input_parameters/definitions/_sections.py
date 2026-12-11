@@ -395,8 +395,10 @@ regular mesh.
     return TauSection("TAU", members)
 
 
-WRTAU = V("WRTAU", False, info="Write scattering-path matrices to the TAU directory.")
-RDTAU = V("RDTAU", False, info="Reuse a compatible TAU directory, or calculate it if unavailable.")
+def WRTAU():
+    return V("WRTAU", False, info="Write scattering-path matrices to the TAU directory.")
+def RDTAU():
+    return V("RDTAU", False, info="Reuse a compatible TAU directory, or calculate it if unavailable.")
 
 
 def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
@@ -483,268 +485,289 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     return Section("ENERGY", vals, validators=(_validate_energy_reference, _validate_single_site_contour))
 
 
-def xc(*args, **kwargs):
-    xc = V(*args, **kwargs)
+class XCValueDefinition(V):
+    def enrich(self, option):
+        super().enrich(option)
+        _sections_xc_enrich(option)
 
-    xc.enrich = _sections_xc_enrich
+
+def xc(*args, **kwargs):
+    xc = XCValueDefinition(*args, **kwargs)
     for k, v in xc.type.choices.items():
         info = _SECTIONS_XC_INFO[k]
         xc.type.choices[k] = v + f" (type: {info[0]}, libxc equivalent: {info[1] or '-'})"
     return xc
 
 
-SCF = Section(
-    "SCF",
-    [
-        V("NITER", 200, info="Maximal number of iterations of the SCF cycle"),
-        V("MIX", 0.2, info="Mixing parameter"),
-        V("MIXOP", float, is_required=False),
-        xc(
-            "VXC",
-            DefKeyword(
-                {
-                    "VWN": "Vosko, Wilk, Nusair",
-                    "MJW": "Janak, Williams, Moruzzigit g",
-                    "VBH": "von Barth, Hedin",
-                    "PBE": "Perdew, Burke, Ernzendorfer GGA",
-                    "PW92": "Perdew Wang",
-                    "EV-GGA": "Engel and Vosko GGA",
-                    "BJ": "Becke-Johnson",
-                    "MBJ": "modified Becke-Johnson",
-                }
+def SCF(*, phagen=False):
+    """Create SCF options; PHAGEN retains its less restricted input schema."""
+    algorithms = {
+        "BROYDEN2": "Broyden's second method",
+        "TCHEBY": "Tchebychev mixing",
+        "ANDERSON": "Anderson mixing",
+    }
+    if phagen:
+        algorithms["PULAY"] = "Anderson-Pulay mixing"
+    return Section(
+        "SCF",
+        [
+            V("NITER", int if phagen else Integer(min=1), 200, info="Maximal number of iterations of the SCF cycle"),
+            V("MIX", 0.2, info="Mixing parameter"),
+            V("MIXOP", float, is_required=False,
+              info="Orbital-polarization mixing; omitted native value is initialized before reading MIX and is not necessarily the user-supplied MIX."),
+            xc(
+                "VXC",
+                DefKeyword(
+                    {
+                        "VWN": "Vosko, Wilk, Nusair",
+                        "MJW": "Janak, Williams, Moruzzigit g",
+                        "VBH": "von Barth, Hedin",
+                        "PBE": "Perdew, Burke, Ernzendorfer GGA",
+                        "PW92": "Perdew Wang",
+                        "EV-GGA": "Engel and Vosko GGA",
+                        "BJ": "Becke-Johnson",
+                        "MBJ": "modified Becke-Johnson",
+                    }
+                ),
+                info="parametrisation of the exchange-correlation potential",
             ),
-            info="parametrisation of the exchange-correlation potential",
-        ),
-        V("ALG", DefKeyword({"BROYDEN2": "Broyden’s second method",
-                             "TCHEBY": "Tchebychev",
-                             "ANDERSON": "Anderson mixing",
-                             "PULAY": "Anderson-Pulay mixing"
-                            }),
-          info="Mixing algorithm"),
-        V("EFGUESS", float, is_required=False, info="Skip the Fermi energy search in the beginning."),
-        V("TOL", 0.00001, info="Tolerance threshold for the mixing algorithm"),
-        V("ISTBRY", 1, info="Start Broyden after ISTBRY iterations"),
-        V("FULLPOT", False, info="Non-spherical callculation (full-potential) instead of ASA"),
-        V("ITDEPT", 40, info="Iteration depth for Broyden algorithm (length of used history)"),
-        V("QION", SetOf(float), is_required=False, info="Guess for the ionic charges Qt for atomic types"),
-        V("QIONSCL", float, is_required=False, info="Guess for the ionic charges Qt for atomic types"),
-        V("MSPIN", SetOf(float), is_required=False, info="Guess for the magnetic moment μ_{spin,t} for atomic types"),
-        V(
-            "USEVMATT",
-            False,
-            info="Set up the starting potential using the original Mattheiss"
-            "construction for the potential V instead of the charge density",
-        ),
-    ],
-)
+            V("ALG", DefKeyword(algorithms) if phagen else Keyword(algorithms), "BROYDEN2",
+              info="Mixing algorithm"),
+            V("EFGUESS", float, is_required=False,
+              info="Initial Fermi-energy guess in Ry; skips the initial search when building a starting potential, not all later EF updates."),
+            V("TOL", 0.00001, info="Tolerance threshold for the mixing algorithm"),
+            V("ISTBRY", int if phagen else Integer(min=1), 1, info="Start Broyden after ISTBRY iterations"),
+            V("FULLPOT", False, info="Non-spherical callculation (full-potential) instead of ASA"),
+            V("ITDEPT", int if phagen else Integer(min=3, max=40), 40,
+              info="Broyden/Anderson history depth; native resets values below 3 to 40 and caps values above 40."),
+            V("QION", SetOf(float), is_required=False, info="Guess for the ionic charges Qt for atomic types"),
+            V("QIONSCL", float, is_required=False, info="Guess for the ionic charges Qt for atomic types"),
+            V("MSPIN", SetOf(float), is_required=False, info="Guess for the magnetic moment μ_{spin,t} for atomic types"),
+            V(
+                "USEVMATT",
+                False,
+                info="Set up the starting potential using the original Mattheiss"
+                "construction for the potential V instead of the charge density",
+            ),
+        ],
+    )
 """The definition of the SCF section of the task input file """
 
-STRCONST = Section(
-    "STRCONST",
-    [
-        V("ETA", float, is_optional=True, info="Ewald parameter"),
-        V("RMAX", float, is_optional=True, info="Convergency radius in real space"),
-        V("GMAX", float, is_optional=True, info="Convergency radius in reciprocal space"),
-    ],
-    is_expert=True,
-    is_optional=True,
-    info="The calculation of the ~k-dependent KKR structure constant matrix G(~k, E) is controlled by "
-    "three convergence parameters. ETA determines the relative weight of the real and reciprocal "
-    "space lattice sums, that are determined by the convergence radii RMAX and GMAX, respectively. "
-    "These convergence parameters have to be optimised anew if the lattice structure, the "
-    "lattice parameter or the energy or ~k-range used is changed. This is done by the program if "
-    "no values are applied via the input file. In some cases, in particular if one works at high "
-    "energies, it might be necessery to set the convergence by hand. For this purpose one can start "
-    "from the values set by kkrgen or kkrscf (see the output file).",
-)
+def STRCONST():
+    return Section(
+        "STRCONST",
+        [
+            V("ETA", float, is_optional=True, info="Ewald parameter"),
+            V("RMAX", float, is_optional=True, info="Convergency radius in real space"),
+            V("GMAX", float, is_optional=True, info="Convergency radius in reciprocal space"),
+        ],
+        is_expert=True,
+        is_optional=True,
+        info="The calculation of the ~k-dependent KKR structure constant matrix G(~k, E) is controlled by "
+        "three convergence parameters. ETA determines the relative weight of the real and reciprocal "
+        "space lattice sums, that are determined by the convergence radii RMAX and GMAX, respectively. "
+        "These convergence parameters have to be optimised anew if the lattice structure, the "
+        "lattice parameter or the energy or ~k-range used is changed. This is done by the program if "
+        "no values are applied via the input file. In some cases, in particular if one works at high "
+        "energies, it might be necessery to set the convergence by hand. For this purpose one can start "
+        "from the values set by kkrgen or kkrscf (see the output file).",
+    )
 """The definition of the STRCONST section of the task input file """
 
-SITES = Section(
-    "SITES",
-    [
-        V(
-            "NL",
-            SetOf(Integer.I),
-            is_optional=True,
-            info="Angula momentum cutoff (the first discarded l-space)",
-            description="The KKR-method is a minimum basis set method. This means that the angular-momentum "
-            "expansion can be chosen according to the atomic properties of the atomic types. For transition "
-            "metals it is therefore normally sufficient to have a maximum l-value of 2 (NL = 3). "
-            "For systems with many atoms per unit cell it is in principle possible to set the l-expansion "
-            "according to the atom types on the lattice sites. For US having the NaCl-structure one could "
-            "choose NL = 4 for the U-site and NL = 2 for the S-site. At the moment this possibility, that "
-            "would save storage and computer time, is not supported by all subroutines. For this reason "
-            "a common l-expansion cutoff is used, that is fixed by the highest that occurs. For US "
-            "this implies that NL = 4 is used for all sites. Default is 3 for common and 4 for heavy elements.",
-        )
-    ],
-    is_optional=True
-)
+def SITES(nl=None):
+    return Section(
+        "SITES",
+        [
+            V(
+                "NL",
+                SetOf(Integer.I), nl,
+                is_optional=True,
+                info="Angula momentum cutoff (the first discarded l-space)",
+                description="The KKR-method is a minimum basis set method. This means that the angular-momentum "
+                "expansion can be chosen according to the atomic properties of the atomic types. For transition "
+                "metals it is therefore normally sufficient to have a maximum l-value of 2 (NL = 3). "
+                "For systems with many atoms per unit cell it is in principle possible to set the l-expansion "
+                "according to the atom types on the lattice sites. For US having the NaCl-structure one could "
+                "choose NL = 4 for the U-site and NL = 2 for the S-site. At the moment this possibility, that "
+                "would save storage and computer time, is not supported by all subroutines. For this reason "
+                "a common l-expansion cutoff is used, that is fixed by the highest that occurs. For US "
+                "this implies that NL = 4 is used for all sites. Default is 3 for common and 4 for heavy elements.",
+            )
+        ],
+        is_optional=True
+    )
 """The definition of the SITES section of the task input file """
 
 
-CPA = Section(
-    "CPA",
-    [
-        V("NITER", 20, info="Maximum number of CPA iterations"),
-        V("TOL", 0.0001, info="Threshold for stopping CPA-cycle"),
-    ],
-    is_expert=True,
-    is_optional=True,
-    info="""For a system with substitutional disorder, the CPA is used. The listed variables control the CPA cycle """,
-)
+def CPA():
+    return Section(
+        "CPA",
+        [
+            V("NITER", 20, info="Maximum number of CPA iterations"),
+            V("TOL", 0.0001, info="Threshold for stopping CPA-cycle"),
+        ],
+        is_expert=True,
+        is_optional=True,
+        info="""For a system with substitutional disorder, the CPA is used. The listed variables control the CPA cycle """,
+    )
 """CPA section definition"""
 
 
-MODE = Section(
-    "MODE",
-    [
-        V(
-            "MODE",
-            Keyword(
-                {
-                    "NREL": "work in the nonrelativistic mode",
-                    "SREL": "work in the scalar-relativistic mode",
-                    "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
-                },
-                aliases={"FREL": None},
+def MODE(default=None, *, warning_condition=None, mode_type=None,
+         add=(), is_expert=True, is_optional=True):
+    """Create MODE with an optional default, warning and extra options."""
+    return Section(
+        "MODE",
+        [
+            V(
+                "MODE",
+                mode_type if mode_type is not None else Keyword(
+                    {
+                        "NREL": "work in the nonrelativistic mode",
+                        "SREL": "work in the scalar-relativistic mode",
+                        "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
+                    },
+                    aliases={"FREL": None},
+                ),
+                default,
+                is_required=False,
+                warning_condition=warning_condition,
+                name_in_grammar=False,
+                info="Using this option you can switch on the spin polarization and relativistic mode. If it"
+                "s not set (or set to "
+                "FREL"
+                "), the "
+                "full"
+                " relativity mode is used.",
             ),
-            None,
-            is_required=False,
-            name_in_grammar=False,
-            info="Using this option you can switch on the spin polarization and relativistic mode. If it"
-            "s not set (or set to "
-            "FREL"
-            "), the "
-            "full"
-            " relativity mode is used.",
-        ),
-        V(
-            "LLOYD",
-            False,
-            info="Use LLoyd formula for scattering operator. It can improve the accuracy of the Fermi energy.",
-        ),
-        V(
-            "MDIR",
-            SetOf(float, length=3),
-            is_required=False,
-            info="Common magnetisation direction vector with x, y and z in Cartesian coordinates. The normalisation is arbitrary.",
-            is_repeated="DEFAULTDICT",
-            is_always_added=False,
-        ),
-        V(
-            "MALF",
-            float,
-            is_required=False,
-            info="the (first) angle characterizing the orientation  of the magnetic moment direction n.",
-            description="If it is not set, angle of MDIR is used",
-        ),
-        V(
-            "MBET",
-            float,
-            is_required=False,
-            info="the (second) angle characterizing the orientation of the magnetic moment direction n.",
-            description="If it is not set, angle of MDIR is used",
-        ),
-        V(
-            "MGAM",
-            float,
-            is_required=False,
-            info="the (third) angle characterizing the orientation of the magnetic moment direction n.",
-        ),
-        V(
-            "C",
-            1.0,
-            info="Scale the speed of light for a given atom type.",
-            is_repeated="DEFAULTDICT",
-            is_required=False,
-            is_always_added=False,
-        ),
-        V(
-            "SOC",
-            1.0,
-            info="Scale the strength of the spin-orbit coupling for atom type.",
-            is_repeated="DEFAULTDICT",
-            is_required=False,
-            is_always_added=False,
-        ),
-        V(
-            "OP",
-            DefKeyword({
-              "NONE": "Use just DFT approach.",
-              "DMFT": "Density mean field theory",
-              "LDA+U": "Hubbard correction",
-              "BROOKS": "Brooks orbital polarization correction",
-              "SIGMA": "Self-energy–based many-body approach",
-            }),
-            info = "Beyond-DFT methods",
-            is_required = False,
-            is_always_added = False
-        ),
-        V(
-            "LOPT",
-            SetOf(Keyword("d", "f", "n")),
-            info = "Correlated orbital manifold (d or f shell) where the Hubbard U correction is applied",
-            is_required = False,
-            is_always_added = False
-        ),
-        V(
-            "IEREF",
-            DefKeyword({
-              0: "EREF = EBAND_LOP/NOS_LOP, e.g. centre of mass for LOP band (Don't work well for f-states)",
-              1: "EREF = resonance energy of the phase shift.",
-              2: "EREF = energy where the single-site DOS shows a maximum for the desired d or f states",
-              -1: "EREF taken from input",
-            }),
-            info = "How is the reference energy EREF defined for the Hubbard correction?",
-            is_required = False,
-            is_always_added = False
-        ),
-        V(
-            "EREF",
-            0.7,
-            info="The default value for the Hubbard correction reference energy, used if IEREF = -1",
-            is_required = False,
-            is_always_added = False
-        ),
-        V(
-            "UMODE",
-            DefKeyword({
-              "ROTI": 'Fully rotational invariant(Lichtenstein et al.)',
-              "DUDA": 'Spherically averaged (Dudarev et al.) (U_eff = U - J)',
-            }),
-            info="Choice of DFT+U formulation",
-            is_required = False,
-            is_always_added = False
-        ),
-        V( "UEFF",
-            SetOf(float),
-            info="Array of U parameter (on-site Coulomb repulsions) for each atomic type",
-            is_required = False,
-            is_always_added = False
-        ),
-        V( "JEFF",
-            SetOf(float),
-            info="Array of J parameter (Hund’s exchange interaction) for each atomic type",
-            is_required = False,
-            is_always_added = False
-        ),
-    ],
-    is_expert=True,
-    is_optional=True,
-    info="This section contains options that describe, how to consider relativity and/or spin. If the MODE is not specified otherwise the programs of the SPRKKR-package "
-    "assume that a magnetic system should be treated in a fully relativistic way. By setting the parameter SP-SREL a slightly faster scalar relativistic calculation "
-    "can be done instead for a magnetic system.",
-)
+            V(
+                "LLOYD",
+                False,
+                info="Use LLoyd formula for scattering operator. It can improve the accuracy of the Fermi energy.",
+            ),
+            V(
+                "MDIR",
+                SetOf(float, length=3),
+                is_required=False,
+                info="Common magnetisation direction vector with x, y and z in Cartesian coordinates. The normalisation is arbitrary.",
+                is_repeated="DEFAULTDICT",
+                is_always_added=False,
+            ),
+            V(
+                "MALF",
+                float,
+                is_required=False,
+                info="the (first) angle characterizing the orientation  of the magnetic moment direction n.",
+                description="If it is not set, angle of MDIR is used",
+            ),
+            V(
+                "MBET",
+                float,
+                is_required=False,
+                info="the (second) angle characterizing the orientation of the magnetic moment direction n.",
+                description="If it is not set, angle of MDIR is used",
+            ),
+            V(
+                "MGAM",
+                float,
+                is_required=False,
+                info="the (third) angle characterizing the orientation of the magnetic moment direction n.",
+            ),
+            V(
+                "C",
+                1.0,
+                info="Scale the speed of light for a given atom type.",
+                is_repeated="DEFAULTDICT",
+                is_required=False,
+                is_always_added=False,
+            ),
+            V(
+                "SOC",
+                1.0,
+                info="Scale the strength of the spin-orbit coupling for atom type.",
+                is_repeated="DEFAULTDICT",
+                is_required=False,
+                is_always_added=False,
+            ),
+            V(
+                "OP",
+                DefKeyword({
+                  "NONE": "Use just DFT approach.",
+                  "DMFT": "Density mean field theory",
+                  "LDA+U": "Hubbard correction",
+                  "BROOKS": "Brooks orbital polarization correction",
+                  "SIGMA": "Self-energy–based many-body approach",
+                }),
+                info = "Beyond-DFT methods",
+                is_required = False,
+                is_always_added = False
+            ),
+            V(
+                "LOPT",
+                SetOf(Keyword("d", "f", "n")),
+                info = "Correlated orbital manifold (d or f shell) where the Hubbard U correction is applied",
+                is_required = False,
+                is_always_added = False
+            ),
+            V(
+                "IEREF",
+                DefKeyword({
+                  0: "EREF = EBAND_LOP/NOS_LOP, e.g. centre of mass for LOP band (Don't work well for f-states)",
+                  1: "EREF = resonance energy of the phase shift.",
+                  2: "EREF = energy where the single-site DOS shows a maximum for the desired d or f states",
+                  -1: "EREF taken from input",
+                }),
+                info = "How is the reference energy EREF defined for the Hubbard correction?",
+                is_required = False,
+                is_always_added = False
+            ),
+            V(
+                "EREF",
+                0.7,
+                info="The default value for the Hubbard correction reference energy, used if IEREF = -1",
+                is_required = False,
+                is_always_added = False
+            ),
+            V(
+                "UMODE",
+                DefKeyword({
+                  "ROTI": 'Fully rotational invariant(Lichtenstein et al.)',
+                  "DUDA": 'Spherically averaged (Dudarev et al.) (U_eff = U - J)',
+                }),
+                info="Choice of DFT+U formulation",
+                is_required = False,
+                is_always_added = False
+            ),
+            V( "UEFF",
+                SetOf(float),
+                info="Array of U parameter (on-site Coulomb repulsions) for each atomic type",
+                is_required = False,
+                is_always_added = False
+            ),
+            V( "JEFF",
+                SetOf(float),
+                info="Array of J parameter (Hund’s exchange interaction) for each atomic type",
+                is_required = False,
+                is_always_added = False
+            ),
+            *add,
+        ],
+        is_expert=is_expert,
+        is_optional=is_optional,
+        info="This section contains options that describe, how to consider relativity and/or spin. If the MODE is not specified otherwise the programs of the SPRKKR-package "
+        "assume that a magnetic system should be treated in a fully relativistic way. By setting the parameter SP-SREL a slightly faster scalar relativistic calculation "
+        "can be done instead for a magnetic system.",
+    )
 """MODE Section definition"""
 
-SPEC = Section(
-    "SPEC",
-    [V("FEGFINAL", flag, is_required=False)],
-    is_expert=True,
-    is_optional=True,
-    info="Sets the final state as a free electron gas final state. By default it is TRLEED final state which is time reverse low energy electron diffraction final state.",
-)
+def SPEC():
+    return Section(
+        "SPEC",
+        [V("FEGFINAL", flag, is_required=False)],
+        is_expert=True,
+        is_optional=True,
+        info="Sets the final state as a free electron gas final state. By default it is TRLEED final state which is time reverse low energy electron diffraction final state.",
+    )
 
 
 def TASK(task, add=()):

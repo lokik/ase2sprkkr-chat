@@ -35,11 +35,11 @@ def definition():
     tau = TAU(bzint="POINTS")
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("POSANITAU"), tau, MODE, STRCONST, CPA, ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+        [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANITAU", add=[
                            V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
                              info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
-                       ]), SITES],
+                       ]), SITES()],
         validators=_validate_posanitau,
         info="Positron annihilation rate and lifetime",
         description="Periodic 3D ASA FREL lifetime from integrated positron density. "

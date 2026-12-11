@@ -321,44 +321,45 @@ class ContainerDefinition(RealItemDefinition):
         del self._members[name]
         return self
 
-    def copy(self, add=[], remove=[], defaults={}, **kwargs):
-        """Get the args to copy the container.
-        The method is just repeated to add named argumets.
+    def copy(self, add=(), remove=(), defaults=None, *, modify=None, **kwargs):
+        """Derive a container, copying its existing members.
 
-        Parameters
-        ----------
+        add supplies new definitions or replacements; remove removes named
+        members before additions. modify maps member names to keyword arguments
+        for their copy(), including nested container copies. defaults is shorthand
+        for modifying default_value; explicit modify arguments take precedence.
+        Existing names and order are preserved unless removed. Additions are
+        used directly; modify and defaults apply only to retained members.
         """
-        arguments = self._get_init_args_for_copy(add, remove, defaults, **kwargs)
-        return self.__class__(**arguments)
+        return super().copy(add=add, remove=remove, defaults=defaults, modify=modify, **kwargs)
 
-    def _get_init_args_for_copy(self, add=[], remove=[], defaults={}, **kwargs):
-        """Get the args to copy the container."""
+    def _get_init_args_for_copy(self, add=(), remove=(), defaults=None, modify=None, **kwargs):
         members = dict(self._members)
-        for i in remove:
-            del members[i]
+        for name in remove:
+            del members[name]
         added = self._dict_from_named_values(add)
-        # Replacements are already supplied by the caller. Copy only members
-        # that survive, retaining the original order of replaced members.
-        members = {name: member if name in added else member.copy()
-                   for name, member in (members | added).items()}
-        for i, v in defaults.items():
-            members[i].default_value = members[i].type.convert(v)
+        defaults = {name: {"default_value": value} for name, value in (defaults or {}).items()}
+        modify = modify or {}
+        unknown = (defaults.keys() | modify.keys()) - (members.keys() - added.keys())
+        if unknown:
+            raise KeyError(f"Not retained members: {sorted(unknown)}")
 
         out = super()._get_init_args_for_copy(**kwargs)
-        out["members"] = members
+        out["members"] = {
+            name: member if name in added else member.copy(
+                **(defaults.get(name, {}) | modify.get(name, {}))
+            )
+            for name, member in (members | added).items()
+        }
+        if any(out["members"][name].name != name for name in modify):
+            raise ValueError("Cannot rename members via modify; use remove and add")
         return out
 
     def copy_member(self, name, **kwargs) -> BaseDefinition:
-        """Copy a member, allowing to redefine its properties.
-
-        Returns
-        -------
-        new_member: BaseDefinition
-          The newly created member
-        """
-        out = self._members[name].copy(**kwargs)
-        self[name] = out
-        return out
+        """Replace one member while constructing a definition."""
+        member = self[name].copy(**kwargs)
+        self[name] = member
+        return member
 
     def _grammar_of_values(
         self, allow_dangerous: bool = False, delimiter=None, *, allow_incomplete=False

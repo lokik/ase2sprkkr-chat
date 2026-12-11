@@ -44,7 +44,7 @@ def definition():
     energy = ENERGY(grid=0, ne=1, ime=0.01)
     schema = InputParameters(
         task.name.lower(),
-        [CONTROL("SIGMA"), TAU(), MODE, CPA, STRCONST, energy,
+        [CONTROL("SIGMA"), TAU(), MODE(), CPA(), STRCONST(), energy,
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("SIGMA", add=[
                 V("SIGSPROJ", SetOf(Integer(min=1, max=16), min_length=1, max_length=16), is_optional=True,
@@ -55,7 +55,7 @@ def definition():
                 V("FRAMETET", float, is_optional=True, info="Response-frame Euler polar angle in degrees."),
                 V("FRAMEPHI", float, is_optional=True, info="Response-frame Euler azimuth in degrees."),
                 V("FRAMEGAM", float, is_optional=True, info="Response-frame third Euler angle in degrees."),
-            ]), SITES],
+            ]), SITES()],
         validators=_validate_sigma,
         info="DC conductivity and selected response tensors",
         description="Standard periodic ASA FREL Kubo-Streda SIGMA. Default NE=1 omits the Fermi-sea integral; "

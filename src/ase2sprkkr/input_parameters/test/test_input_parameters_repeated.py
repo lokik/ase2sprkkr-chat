@@ -62,8 +62,8 @@ def test_set_values():
     (True, True, False, [[2, 3], [5, 9], [8, 16]]),
 ])
 def test_repeated_value_roundtrip(vector, numbered, ordered, values):
-    member = V("B", gt.Array(int, length=2) if vector else 2,
-               is_repeated=V.Repeated.NUMBERED if numbered else True)
+    member = V("B", gt.Array(int, length=2) if vector else 2).copy(
+        is_repeated=V.Repeated.NUMBERED if numbered else True)
     definition = cd.InputParametersDefinition.definition_from_dict(
         {"ENERGY": [V("A", 1), member, V("C", 3)]}
     )

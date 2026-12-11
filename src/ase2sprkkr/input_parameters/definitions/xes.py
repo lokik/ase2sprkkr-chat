@@ -57,7 +57,7 @@ def definition():
     ])
     schema = InputParametersDefinition(
         "xes",
-        [CONTROL("XES"), TAU(directory=True), MODE, energy, task, SITES],
+        [CONTROL("XES"), TAU(directory=True), MODE(), energy, task, SITES()],
         validators=_validate,
         info="X-ray emission through the common XRAYSPEC workflow.",
         description="Requires an occupied-state TAU directory with NE matching ENERGY.NE, or a workflow producing it. "
