@@ -4,7 +4,7 @@ from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 from .bsf import kpaths
 
 

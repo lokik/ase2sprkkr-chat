@@ -7,8 +7,8 @@ from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
 from ..task_file import TaskFile
-from ._filenames import dataset_adsi
-from ._sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
+from .shared.filenames import dataset_adsi
+from .sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 
 
 _COUPLING_FILES = {

@@ -15,50 +15,35 @@ from ..module_registry import (
 
 def test_discovery_and_membership_do_not_import_modules(tmp_path, monkeypatch):
     package = _package(
-        tmp_path,
-        monkeypatch,
-        "_ase2sprkkr_registry_lazy",
+        tmp_path, monkeypatch, "_ase2sprkkr_registry_lazy",
         {
             "alpha": "def value():\n    return 'called'\n",
-            "beta": "value = object()\n",
-            "_helper": "raise RuntimeError('private module imported')\n",
-            "helper": "raise RuntimeError('must not be imported')\n",
+            "_beta": "value = object()\n",
+            "helper/__init__": "raise RuntimeError('package must not be imported')\n",
+            "helper/nested": "raise RuntimeError('nested module must not be imported')\n",
         },
     )
-    registry = ModuleRegistry(
-        package,
-        "value",
-        aliases={"FIRST": "ALPHA"},
-        include=lambda name: name != "helper",
-    )
+    registry = ModuleRegistry(package, "value", aliases={"FIRST": "ALPHA"})
 
-    assert registry.names() == ("ALPHA", "BETA", "FIRST")
-    assert "alpha" in registry
-    assert "first" in registry
+    assert registry.names() == ("_BETA", "ALPHA", "FIRST")
+    assert all(name in registry for name in ("alpha", "_beta", "first"))
     assert "helper" not in registry
-    assert "_helper" not in registry
-    with pytest.raises(RegistryEntryNotFound):
-        registry["_helper"]
-    assert "_ase2sprkkr_registry_lazy.alpha" not in sys.modules
-    assert "_ase2sprkkr_registry_lazy.beta" not in sys.modules
-    assert "_ase2sprkkr_registry_lazy.helper" not in sys.modules
+    assert not any(name.startswith(package.__name__ + ".") for name in sys.modules)
 
     alpha = registry["alpha"]
     assert callable(alpha) and alpha() == "called"
-    assert "_ase2sprkkr_registry_lazy._helper" not in sys.modules
-    assert "_ase2sprkkr_registry_lazy.alpha" in sys.modules
     assert registry["FIRST"] is alpha
-    assert "_ase2sprkkr_registry_lazy.beta" not in sys.modules
+    assert package.__name__ + "._beta" not in sys.modules
 
     # Loading a module must not resolve its exported value.
     class ImportOnlyRegistry(ModuleRegistry):
         def value_from_module(self, name, module):
             raise AssertionError("modules must not materialize registry values")
 
-    modules = ImportOnlyRegistry(package, "value", include=lambda name: name != "helper").modules
-    assert tuple(modules) == ("ALPHA", "BETA")
-    assert modules["ALPHA"].__name__ == "_ase2sprkkr_registry_lazy.alpha"
-    assert modules["BETA"] is sys.modules["_ase2sprkkr_registry_lazy.beta"]
+    modules = ImportOnlyRegistry(package, "value").modules
+    assert tuple(modules) == ("_BETA", "ALPHA")
+    assert modules["ALPHA"].value is alpha
+    assert registry["_beta"] is modules["_BETA"].value
 
 
 def test_concurrent_first_lookup_imports_without_lock_and_materializes_factory_once(tmp_path, monkeypatch):

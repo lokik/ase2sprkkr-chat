@@ -2,7 +2,7 @@
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 @only_complete

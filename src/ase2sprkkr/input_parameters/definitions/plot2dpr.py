@@ -4,8 +4,8 @@ from ...common.grammar_types import Integer, DefKeyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._plot2d_selectors import _PLY_OUTPUTS
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .shared.plot2d_selectors import _PLY_OUTPUTS
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 @only_complete

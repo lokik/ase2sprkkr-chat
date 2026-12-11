@@ -7,8 +7,9 @@ from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._file_manifests import TAU_DIR
-from ._sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST, _map_filename
+from .shared.file_manifests import TAU_DIR
+from .sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST
+from .shared.filenames import map_filename
 
 
 task = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cache_files=(TAU_DIR,),
@@ -58,7 +59,7 @@ def definition():
                     "FLUCTFIL",
                     str,
                     is_required=False,
-                    value_mapping=_map_filename,
+                    value_mapping=map_filename,
                     info="Data ﬁle which contains the information about "
                     "temperature dependent magnetization, taken from the "
                     "experiment or Monte Carlo simulations",

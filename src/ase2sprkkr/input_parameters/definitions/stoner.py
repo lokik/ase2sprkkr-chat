@@ -4,8 +4,8 @@ from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._file_manifests import TAU_DIR
-from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
+from .shared.file_manifests import TAU_DIR
+from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
 @only_complete
