@@ -1,3 +1,5 @@
+import pickle
+
 import pytest
 
 from ase2sprkkr.input_parameters.task_file import TaskFile
@@ -133,19 +135,29 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
                 parameters.validate("save")
 
 
-@pytest.mark.parametrize(
-    ("task", "diagnostic"),
-    [("COMPTON", "Fe_COMPTON_data.mcp"), ("POSANI", "Fe_POSANI_data.mpa")],
-)
-def test_optional_diagnostic_dump_is_not_a_user_facing_result(tmp_path, task, diagnostic):
+@pytest.mark.parametrize(("task", "md2d", "emd2d", "suffix", "diagnostic"), [
+    ("COMPTON", False, False, ".mcp", "_data.mcp"),
+    ("COMPTON", True, False, "_mcp2d.dat", None),
+    ("COMPTON", False, True, "_emd2d.dat", None),
+    ("COMPTON", True, True, "_emd2d.dat", None),
+    ("POSANI", False, False, ".mpa", "_data.mpa"),
+    ("POSANI", True, False, "_pan2d.dat", None),
+    ("POSANI", False, True, "_pan2d.dat", None),
+])
+def test_momentum_density_file_roles(tmp_path, task, md2d, emd2d, suffix, diagnostic):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
     p.CONTROL.PRINT = 1
-    outputs = p.output_files(str(tmp_path))
-    results = p.result_files(str(tmp_path))
-    expected = str(tmp_path / diagnostic)
-    assert expected in tuple(map(str, outputs))
-    assert expected not in tuple(map(str, results))
+    p.TASK.set(MD2D=md2d, EMD2D=emd2d)
+    results = tuple(map(str, p.result_files(str(tmp_path))))
+    outputs = tuple(map(str, p.output_files(str(tmp_path))))
+    expected = tuple(str(tmp_path / f"Fe_{task}_{part}{suffix}") for part in ("BND", "COR", "TOT"))
+    assert results == expected
+    assert outputs == (expected + (str(tmp_path / ("Fe_" + task + diagnostic)),) if diagnostic else expected)
+    restored = pickle.loads(pickle.dumps(p.task_definition))
+    registry = p.input_parameters_registry
+    assert registry.files_for_task(restored, p, str(tmp_path), "output") == p.output_files(str(tmp_path))
+    assert registry.files_for_task(restored, p, str(tmp_path), "result") == p.result_files(str(tmp_path))
 
 
 @pytest.mark.parametrize("task, role", [
@@ -190,3 +202,32 @@ def test_requested_tau_files(task, tmp_path):
         assert roles() == {"cache"}
         p.CONTROL.WRTAU = False
         assert roles() == {"cache"}
+
+@pytest.mark.parametrize("task", (
+    "AES", "APS", "BSDOSIJ", "CHI", "CHIXAS", "CLXPS", "FMAG", "FSCAT",
+    "MECHECK", "MEPLOT", "NRAES", "NUCSSCPL", "OPTABS", "PLOT2DPOT",
+    "PLOT2DPR", "PLOT2DRHO", "PLOTPOT", "PLOTPRS", "PLOTRHO", "PLOTSFN",
+    "PSHIFT", "SIGMA", "SOCPAR", "STONER", "WFPLOT", "XAS", "XES", "XRS",
+))
+def test_native_output_patterns_are_resolved_as_patterns(tmp_path, task):
+    from glob import has_magic
+    from pathlib import Path
+    from ..task_file import as_file_spec
+    from ...outputs.file_provenance import match_result_declarations
+
+    parameters = InputParameters.create(task)
+    parameters.CONTROL.DATASET = "Fe"
+    if task == "MECHECK":
+        parameters.TASK.INITIALSTATE = "CORE"
+        parameters.ENERGY.NE = 2
+
+    outputs = parameters.output_files(str(tmp_path))
+    patterns = [file for file in outputs if has_magic(Path(file.pathname).name)]
+    assert patterns
+    for declaration in patterns:
+        assert declaration.kind == as_file_spec(declaration).kind == "pattern"
+        path = Path(declaration.pathname.replace("[xyz]", "x").replace("[UD]", "U")
+                    .replace("*", "1").replace("?", "1"))
+        assert list(match_result_declarations(tmp_path, (declaration,), (path,))) == [(path, declaration)]
+    assert all(file.kind == "file" for file in outputs
+               if not has_magic(Path(file.pathname).name) and file.kind != "directory")

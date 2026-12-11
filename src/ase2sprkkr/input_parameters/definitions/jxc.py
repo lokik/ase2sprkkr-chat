@@ -7,7 +7,6 @@ from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
 from ..task_file import TaskFile
-from ._file_manifests import resolve_file
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 
@@ -26,9 +25,35 @@ def jxc_file_kind(filename):
                  if name.endswith(suffix.lower())), None)
 
 
-def _coupling_file(directory, dataset, suffix):
-    return TaskFile(resolve_file(directory, dataset + suffix), type="jxc",
+def _coupling_file(dataset, suffix):
+    return TaskFile(dataset + suffix, type="jxc",
                     result_name=_COUPLING_FILES[suffix])
+
+
+def coupling_files(parameters):
+    dataset = dataset_adsi(parameters)
+    if parameters.CONTROL.CLUTYPE() == "embedded":
+        # CLUXCPLTENSOR writes both exchange and DM-vector outputs even
+        # when only DMI is requested; the names differ from periodic KKRGEN.
+        yield _coupling_file(dataset, "_JJij.dat")
+        yield TaskFile(f"{dataset}_Jij_*.agr", kind="pattern")
+        for axis in "xyz":
+            yield _coupling_file(dataset, f"_Dij_{axis}.dat")
+        yield TaskFile(f"{dataset}_Dij_[xyz]_*.agr", kind="pattern")
+        return
+
+    if parameters.TASK.JXC():
+        if parameters.MODE.MODE() == "SP-SREL":
+            yield _coupling_file(dataset, "_J_ij.dat")
+            yield TaskFile(f"{dataset}_Jij_*.agr", kind="pattern")
+        else:
+            yield _coupling_file(dataset, "_XCPLTEN_Jij.dat")
+            yield TaskFile(f"{dataset}_XCPLTEN_Jij_*.agr", kind="pattern")
+            yield _coupling_file(dataset, "_XCPLTEN_Dij.dat")
+            yield TaskFile(f"{dataset}_XCPLTEN_Dij_[xyz]_*.agr", kind="pattern")
+    if parameters.TASK.DMI():
+        yield _coupling_file(dataset, "_DMIVEC_Dij.dat")
+        yield TaskFile(f"{dataset}_DMIVEC_Dij_[xyz]_*.agr", kind="pattern")
 
 
 task_selectors = ("JXC", "DMI")
@@ -42,41 +67,6 @@ class JxcInputParametersDefinition(InputParametersDefinition):
 
     def initialize_from_result(self, parameters, result):
         parameters.ENERGY.EMIN.set_default(result.last_iteration.energy.EMIN())
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        embedded = parameters.CONTROL.CLUTYPE() == "embedded"
-        if embedded:
-            # CLUXCPLTENSOR writes both exchange and DM-vector outputs even
-            # when only the DMI selector is requested. These are *not* the
-            # XCPLTEN/DMIVEC filenames used by periodic KKRGEN.
-            files.extend((
-                _coupling_file(directory, dataset, "_JJij.dat"),
-                TaskFile(resolve_file(directory, f"{dataset}_Jij_*.agr"), kind="pattern"),
-                _coupling_file(directory, dataset, "_Dij_x.dat"),
-                _coupling_file(directory, dataset, "_Dij_y.dat"),
-                _coupling_file(directory, dataset, "_Dij_z.dat"),
-                TaskFile(resolve_file(directory, f"{dataset}_Dij_[xyz]_*.agr"), kind="pattern"),
-            ))
-        else:
-            if parameters.TASK.JXC():
-                if parameters.MODE.MODE() == "SP-SREL":
-                    files.extend((
-                        _coupling_file(directory, dataset, "_J_ij.dat"),
-                        TaskFile(resolve_file(directory, f"{dataset}_Jij_*.agr"), kind="pattern"),
-                    ))
-                else:
-                    files.extend((
-                        _coupling_file(directory, dataset, "_XCPLTEN_Jij.dat"),
-                        TaskFile(resolve_file(directory, f"{dataset}_XCPLTEN_Jij_*.agr"), kind="pattern"),
-                        _coupling_file(directory, dataset, "_XCPLTEN_Dij.dat"),
-                        TaskFile(resolve_file(directory, f"{dataset}_XCPLTEN_Dij_[xyz]_*.agr"), kind="pattern"),
-                    ))
-            if parameters.TASK.DMI():
-                files.append(_coupling_file(directory, dataset, "_DMIVEC_Dij.dat"))
-                files.append(TaskFile(resolve_file(directory, f"{dataset}_DMIVEC_Dij_[xyz]_*.agr"), kind="pattern"))
-        return tuple(files)
 
 
 def definition():
@@ -123,6 +113,7 @@ def definition():
     )
     schema["CONTROL"]["NONMAG"].warning_condition = _jxc_nonmag_warning_condition
     return schema
+
 
 def _requested_task_name(option):
     return option._root.requested_task_name

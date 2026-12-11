@@ -174,8 +174,8 @@ def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
     task = TaskDefinition(
         "DOS", name="FILE_CALLBACK_TEST",
         input_files=("{dataset}.required", _optional_task_file),
-        output_files=("data.dos", "log.out"),
-        result_files=(TaskFile("data.dos", type="DOS"),),
+        output_files=(TaskFile("data.dos", type="DOS", scientific=True), "log.out"),
+        result_files=("other.dos",),
     )
     registry = InputParameters.input_parameters_registry
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
@@ -185,10 +185,10 @@ def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
         str(tmp_path / "Fe.required"), str(tmp_path / "Fe.optional"),
     )
-    assert tuple(map(str, task.output_files)) == ("data.dos", "log.out")
-    assert tuple(map(str, task.result_files)) == ("data.dos",)
+    assert tuple(map(str, task.output_files)) == ("data.dos", "log.out", "other.dos")
+    assert tuple(map(str, task.result_files)) == ("data.dos", "other.dos")
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "output"))) == (
-        str(tmp_path / "data.dos"), str(tmp_path / "log.out"),
+        str(tmp_path / "data.dos"), str(tmp_path / "log.out"), str(tmp_path / "other.dos"),
     )
     restored = pickle.loads(pickle.dumps(task))
     assert restored == task

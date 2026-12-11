@@ -19,7 +19,7 @@ task = TaskDefinition(
     executable="kkrgen", mpi=False,
     input_files=(TAU_DIR,),
     cache_files=("ME", *(f"ME{i}" for i in range(1, 13))),
-    result_files=(TaskFile(_aes_filename),),
+    result_files=(TaskFile(_aes_filename, kind="pattern"),),
 )
 
 

@@ -1,7 +1,7 @@
 """Radial potential, density and shape-function plots (SPR-KKR 9.7)."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -17,11 +17,11 @@ def _validate_plotprs(parameters):
 
 
 task = TaskDefinition("PLOTPRS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=(
-        "{DATASET}_V_*.agr",
-        "{DATASET}_VNS_*.agr",
-        "{DATASET}_RHO_*.agr",
-        "{DATASET}_RNS_*.agr",
-        "{DATASET}_SFN_M*.agr",
+        TaskFile("{DATASET}_V_*.agr", kind="pattern"),
+        TaskFile("{DATASET}_VNS_*.agr", kind="pattern"),
+        TaskFile("{DATASET}_RHO_*.agr", kind="pattern"),
+        TaskFile("{DATASET}_RNS_*.agr", kind="pattern"),
+        TaskFile("{DATASET}_SFN_M*.agr", kind="pattern"),
     ))
 
 

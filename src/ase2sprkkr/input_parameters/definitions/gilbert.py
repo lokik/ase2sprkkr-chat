@@ -1,31 +1,27 @@
 """Gilbert task input parameters definition"""
 
 import numpy as np
+from ...common.configuration_expressions import And, Equal, Value
 from ...common.grammar_types import real, Keyword, Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import TAU_DIR, resolve_file
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, ENERGY, SITES, TASK, MODE, CPA, STRCONST, _map_filename
 
 
-task = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cache_files=(TAU_DIR,), result_files=(
+task = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cache_files=(TAU_DIR,),
+    input_files=(TaskFile("{TASK.FLUCTFIL}", condition=And(
+        Equal("TASK.SETFLUCT", "M_T"), Value("TASK.FLUCTFIL"))),),
+    result_files=(
         "{DATASET_ADSI}alfa_x.dat",
         "{DATASET_ADSI}alfa_T.dat",
         "{DATASET_ADSI}_alfa_T.agr",
     ))
 
 
-class GilbertInputParametersDefinition(InputParametersDefinition):
-    def input_files(self, parameters, directory):
-        files = list(super().input_files(parameters, directory))
-        if parameters.TASK.SETFLUCT() == "M_T" and parameters.TASK.FLUCTFIL():
-            files.append(resolve_file(directory, parameters.TASK.FLUCTFIL()))
-        return tuple(files)
-
-
 def definition():
-    schema = GilbertInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [
             CONTROL("GILBERT"),

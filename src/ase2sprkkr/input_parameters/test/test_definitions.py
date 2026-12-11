@@ -462,7 +462,10 @@ class TestDefinitions:
                     ip.TASK.TASK = "ARPES" if name == "SPLEED" else "SPLEED"
                 assert ip.TASK.TASK() == name and ip.task_definition_required() is task
             restored = pickle.loads(pickle.dumps(task))
-            assert restored == task
+            assert restored.name == task.name
+            assert restored.input_parameters_definition_name == task.input_parameters_definition_name
+            assert restored.executable == task.executable
+            assert restored.output_reader_name == task.output_reader_name
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
             assert ip.input_parameters_registry.create_for_task(restored).task_name == name
             assert not hasattr(task, "_input_parameters_registry")

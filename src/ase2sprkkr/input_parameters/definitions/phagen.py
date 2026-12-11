@@ -1,9 +1,10 @@
 """PHAGEN input-parameter definition."""
 
+
+from ...common.configuration_expressions import Value
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
-from ._file_manifests import resolve_file
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, TASK, TAU, ENERGY, SCF, MODE
 
 
@@ -12,25 +13,14 @@ task = TaskDefinition(
     supports={"3d", "2d"},
     executable="kkrscf",
     mpi=False,
+    result_files=tuple(TaskFile("{CONTROL.POTFIL}" + suffix,
+                                condition=Value("CONTROL.POTFIL"))
+                       for suffix in ("_ex_sprkkr", ".only_coulomb_new")),
 )
 
 
-class PhagenInputParametersDefinition(InputParametersDefinition):
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        potfil = parameters.CONTROL.POTFIL()
-        if potfil:
-            files.extend(
-                (
-                    resolve_file(directory, f"{potfil}_ex_sprkkr"),
-                    resolve_file(directory, f"{potfil}.only_coulomb_new"),
-                )
-            )
-        return tuple(files)
-
-
 def definition():
-    schema = PhagenInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("PHAGEN"), TASK("PHAGEN"), TAU(), ENERGY(), SCF(phagen=True), MODE()],
         info="Export radial potential, charge density and Coulomb potential for PHAGEN/MsSpec.",

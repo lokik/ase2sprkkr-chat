@@ -9,6 +9,8 @@ import string
 from typing import Callable, Iterable, Optional, Tuple, Union
 from types import ModuleType
 
+from .task_file import TaskFile
+
 from .definitions._filenames import dataset_adsi
 from ..common.doc import process_input_parameters_definition
 from ..common.module_registry import (
@@ -18,8 +20,7 @@ from ..common.module_registry import (
 )
 
 
-_FilePath = Union[str, os.PathLike[str]]
-_FileTemplate = Union[_FilePath, Callable[[object], Optional[_FilePath]]]
+_FileTemplate = Union[str, os.PathLike, Callable, TaskFile]
 
 
 def _normalize_identifier(value: str, field: str) -> str:
@@ -37,9 +38,6 @@ def _validate_executable(value: str) -> str:
     if not value.strip():
         raise ValueError("executable must not be empty")
     return value
-
-
-from .task_file import TaskFile
 
 
 class _MissingTaskFileValue(ValueError):
@@ -96,6 +94,19 @@ class TaskDefinition:
     registries; resolution and parsing policy does not live in this value object.
     System support is explicit: 3D periodic, 2D layered, free cluster, or
     embedded cluster. A native executable variant alone does not imply support.
+
+    File declarations belong to the task, not the input schema:
+
+    - input_files: auxiliary files required before execution.
+    - cache_files: reusable data (e.g. TAU directories).
+    - output_files: files produced by the executable, including diagnostics.
+    - result_files: constructor shorthand for scientific output declarations.
+
+    Use a filename template for a simple file, TaskFile for conditions or
+    metadata, and a filename callback only when the name needs computation.
+    Scientific results are stored only in output_files, with scientific=True.
+    result_files is a constructor shorthand, not a stored field; to replace
+    outputs in a dataclass copy, supply output_files to dataclasses.replace().
     """
 
     input_parameters_definition_name: str
@@ -106,8 +117,7 @@ class TaskDefinition:
     supports: frozenset[str]
     output_reader_name: Optional[str]
     input_files: Tuple[TaskFile, ...]
-    output_files: Tuple[TaskFile, ...]  # Explicit output declarations.
-    result_files: Tuple[TaskFile, ...]  # Scientific outputs, resolved into the full output contract.
+    output_files: Tuple[TaskFile, ...]
     cache_files: Tuple[TaskFile, ...]
     infer_output_files: Optional[Callable]  # result -> optional native filenames
     annotate_result_files: Optional[Callable]  # result, selected paths, declarations -> (path, TaskFile) pairs
@@ -176,14 +186,22 @@ class TaskDefinition:
         object.__setattr__(self, "annotate_result_files", annotate_result_files)
         for kind, values in (
             ("input", input_files),
-            ("output", output_files),
-            ("result", result_files),
             ("cache", cache_files),
         ):
             object.__setattr__(
                 self, f"{kind}_files",
                 _normalize_task_files(values, f"{kind}_files"),
             )
+
+        outputs = _normalize_task_files(output_files, "output_files")
+        results = _normalize_task_files(result_files, "result_files")
+        object.__setattr__(self, "output_files",
+                           (*outputs, *(replace(file, scientific=True) for file in results)))
+
+    @property
+    def result_files(self):
+        """Scientific subset of the output declarations."""
+        return tuple(file for file in self.output_files if file.scientific)
 
     def output_reader(
         self,
@@ -419,65 +437,51 @@ class InputParametersRegistry(ModuleRegistry):
         files = []
         for value in templates:
             declaration = value if isinstance(value, TaskFile) else TaskFile(value)
-            pathname = declaration.pathname
-            callback = callable(pathname)
-            if callback:
-                pathname = pathname(parameters)
-            if pathname is None:
+            if declaration.condition is not None and not declaration.condition(parameters):
                 continue
-            if isinstance(pathname, TaskFile):
-                declaration = pathname
-                pathname = declaration.pathname
-            path = os.fspath(pathname)
-            if not isinstance(path, str):
-                raise TypeError("File callback must return a string/path or None")
-            if not path:
-                raise ValueError("TaskFile pathname must not be empty")
-            if not callback:
-                try:
-                    path = formatter.format(path)
-                except _MissingTaskFileValue as exc:
-                    if declaration.optional:
-                        continue
-                    raise ValueError(
-                        f"Required TaskFile template {path!r} has unset field {exc}"
-                    ) from exc
-            resolved = path if os.path.isabs(path) else os.path.join(directory, path)
-            files.append(replace(declaration, pathname=resolved))
+            callback = callable(declaration.pathname)
+            paths = declaration.pathname(parameters) if callback else declaration.pathname
+            if paths is None:
+                continue
+            if isinstance(paths, (str, os.PathLike, TaskFile)):
+                paths = (paths,)
+            elif not callback or isinstance(paths, (bytes, dict)):
+                raise TypeError("File callback must return a path, TaskFile, iterable of paths or None")
+            for value in paths:
+                if isinstance(value, TaskFile):
+                    if value.condition is not None or (value.scientific and not declaration.scientific):
+                        raise TypeError("File callback cannot introduce a condition or scientific role")
+                    file, path = value, value.pathname
+                else:
+                    file, path = declaration, value
+                path = os.fspath(path)
+                if not isinstance(path, str):
+                    raise TypeError("File callback must return string paths")
+                if not path:
+                    raise ValueError("TaskFile pathname must not be empty")
+                if not callback:
+                    try:
+                        path = formatter.format(path)
+                    except _MissingTaskFileValue as exc:
+                        if declaration.optional:
+                            continue
+                        raise ValueError(
+                            f"Required TaskFile template {path!r} has unset field {exc}"
+                        ) from exc
+                resolved = path if os.path.isabs(path) else os.path.join(directory, path)
+                files.append(replace(file, pathname=resolved, condition=None,
+                                     scientific=declaration.scientific))
         return tuple(files)
 
     def files_for_task(self, task, parameters, directory, kind):
-        """Combine declarative task templates with schema-specific file rules."""
-        declared = self._resolve_file_templates(
-            parameters, directory, getattr(task, f"{kind}_files")
-        )
-        if kind == "cache":
-            return declared
-        definition = self.definition_for_task(task)
-        schema_files = getattr(definition, f"{kind}_files")(parameters, directory)
-        # Keep schema extension hooks; shared resolution lives in this registry.
-        # A TaskFile retains metadata, while plain paths remain valid shorthands.
-        schema_files = tuple(
-            value if isinstance(value, TaskFile) else TaskFile(value)
-            for value in schema_files
-        )
-        files = (*declared, *schema_files)
-        if kind == "result":
-            return tuple(replace(file, scientific=True) for file in files)
-        if kind == "output":
-            # Scientific-result declarations are also ordinary outputs.
-            # If an output was already declared explicitly, do not add a
-            # duplicate (and retain its original ordering and metadata).
-            # Duplicate declarations within one role remain validation errors.
-            result_files = self.files_for_task(task, parameters, directory, "result")
-            explicit_paths = {file.pathname for file in files}
-            scientific = {file.pathname: file for file in result_files if file.collect}
-            return (*(replace(file, scientific=True,
-                              result_name=file.result_name or scientific[file.pathname].result_name,
-                              type=file.type or scientific[file.pathname].type)
-                      if file.collect and file.pathname in scientific else file
-                      for file in files),
-                    *(file for file in result_files if file.pathname not in explicit_paths))
+        """Resolve declarations; scientific results are a subset of outputs."""
+        files = self._resolve_file_templates(parameters, directory, getattr(task, f"{kind}_files"))
+        if kind in ("output", "result"):
+            seen = set()
+            for file in files:
+                if file.pathname in seen:
+                    raise ValueError(f"Duplicate output file declaration: {file.pathname}")
+                seen.add(file.pathname)
         return files
 
 

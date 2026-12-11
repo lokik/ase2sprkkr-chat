@@ -8,47 +8,41 @@ fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
-from ._file_manifests import orbital_label, resolve_file
+from ..task_definition import TaskDefinition, TaskFile
+from ._file_manifests import orbital_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
+def _matrix_element_files(parameters):
+    dataset = dataset_adsi(parameters)
+    task = parameters.TASK
+
+    if task.INITIALSTATE() == "CORE":
+        state_label = task.CL()
+    else:
+        angular_momentum = task.L()
+        state_label = "VB" if angular_momentum is None else orbital_label(angular_momentum)
+
+    sefin = task.SEFIN()
+    if sefin:
+        state_label = f"{state_label}_SE{sefin}"
+    yield f"{dataset}_{state_label}_*.agr"
+
+    if sefin:
+        yield f"{dataset}_SEfin_E_SE{sefin}_*.agr"
+        yield f"{dataset}_SEfin_r_SE{sefin}_*.agr"
 
 
-class MeplotInputParametersDefinition(InputParametersDefinition):
-    """MEPLOT definition with its native state/self-energy XMGR outputs."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        task = parameters.TASK
-
-        if task.INITIALSTATE() == "CORE":
-            state_label = task.CL()
-        else:
-            angular_momentum = task.L()
-            state_label = "VB" if angular_momentum is None else orbital_label(angular_momentum)
-
-        sefin = task.SEFIN()
-        if sefin:
-            state_label = f"{state_label}_SE{sefin}"
-        files.append(resolve_file(directory, f"{dataset}_{state_label}_*.agr"))
-
-        if sefin:
-            files.extend((
-                resolve_file(directory, f"{dataset}_SEfin_E_SE{sefin}_*.agr"),
-                resolve_file(directory, f"{dataset}_SEfin_r_SE{sefin}_*.agr"),
-            ))
-        return tuple(files)
+task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+    result_files=(TaskFile(_matrix_element_files, kind="pattern"),))
 
 
 def definition():
     # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
     energy = ENERGY(emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=300, ime=0.01)
-    schema = MeplotInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("MEPLOT"), TAU(), MODE(), STRCONST(), energy,
          TASK("MEPLOT", [
@@ -86,7 +80,7 @@ def definition():
 
 
 def _iprint_default(option):
-    return option._parent._root.CONTROL.PRINT()
+    return option._root.CONTROL.PRINT()
 
 
 @only_complete

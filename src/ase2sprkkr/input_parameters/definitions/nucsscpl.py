@@ -2,7 +2,7 @@
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -24,8 +24,8 @@ task = TaskDefinition("NUCSSCPL", supports=(), experimental=True, executable="kk
         "{DATASET_ADSI}_A_ij.dat",
         "RK.dat",
         "tab_aij.dat",
-        "{DATASET_ADSI}_Aij_*.agr",
-        "{DATASET_ADSI}_Rij_*.agr",
+        TaskFile("{DATASET_ADSI}_Aij_*.agr", kind="pattern"),
+        TaskFile("{DATASET_ADSI}_Rij_*.agr", kind="pattern"),
     ))
 
 

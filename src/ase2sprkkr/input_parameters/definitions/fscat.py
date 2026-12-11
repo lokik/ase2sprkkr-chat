@@ -1,7 +1,7 @@
 """FSCAT input for the fixed backscattering geometries in SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -28,7 +28,7 @@ def _validate_fscat(parameters):
             yield DataValidityWarning("FSCAT overwrites local cutoffs with the global maximum NL.")
 
 
-task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("{DATASET_ADSI}_GEO?_*.agr",))
+task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(TaskFile("{DATASET_ADSI}_GEO?_*.agr", kind="pattern"),))
 
 
 def definition():

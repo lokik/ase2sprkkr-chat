@@ -4,40 +4,15 @@ from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import TAU_DIR, resolve_file
-from ._filenames import dataset_adsi
+from ._file_manifests import TAU_DIR, momentum_density_files
 from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 task = TaskDefinition(
     "POSANI", supports={"3d"}, experimental=True, executable="kkrgen", mpi=True,
     input_files=("{DATASET_ADSI}_pos_dat.pan", TAU_DIR),
+    output_files=momentum_density_files("mpa", md2d_suffix="_pan2d.dat"),
 )
-
-
-class PosaniInputParametersDefinition(InputParametersDefinition):
-    """POSANI definition with native 1D/2D momentum-density outputs."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        task = parameters.TASK
-        if task.MD2D() or task.EMD2D():
-            files.extend(resolve_file(directory, f"{dataset}_{part}_pan2d.dat")
-                         for part in ("BND", "COR", "TOT"))
-        else:
-            files.extend(resolve_file(directory, f"{dataset}_{part}.mpa")
-                         for part in ("BND", "COR", "TOT"))
-
-        return tuple(files)
-
-    def output_files(self, parameters, directory):
-        """Preserve the historical output order; mark diagnostic dumps auxiliary."""
-        files = list(self.result_files(parameters, directory))
-        files.extend(super().output_files(parameters, directory))
-        if not (parameters.TASK.MD2D() or parameters.TASK.EMD2D()) and parameters.CONTROL.PRINT() > 0:
-            files.append(resolve_file(directory, f"{dataset_adsi(parameters)}_data.mpa"))
-        return tuple(files)
 
 
 def definition():
@@ -57,7 +32,7 @@ def definition():
                 for name in ("PNVEC", "PPVEC1", "PPVEC2")]
     members += [V(name, False) for name in ("MD2D", "EMD2D", "SHFT", "SHFT_PP", "SHFT_PN", "INSIDE_SPHERE", "SQQ_RESOLVED")]
     control = CONTROL("POSANI", add=[V("RDTAU", True, is_always_added=True, info="Use existing electron TAU data.")])
-    schema = PosaniInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [control, tau, MODE(), STRCONST(), CPA(),
                            energy, TASK("POSANI", add=members), SITES()],

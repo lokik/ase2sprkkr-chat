@@ -1,33 +1,24 @@
 """Phase-shift diagnostics, based on PSHIFT in SPR-KKR 9.7."""
+from ...common.configuration_expressions import Equal, Not
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition
-from ._file_manifests import resolve_file
-from ._filenames import dataset_adsi
+from ..task_definition import TaskDefinition, TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
+fully_relativistic = Equal("MODE.MODE", None)
 
 
-class PshiftInputParametersDefinition(InputParametersDefinition):
-    """PSHIFT definition with branch-dependent native XMGR outputs."""
-
-    def result_files(self, parameters, directory):
-        files = list(super().result_files(parameters, directory))
-        dataset = dataset_adsi(parameters)
-        files.append(resolve_file(directory, f"{dataset}_pshift_*.agr"))
-        if parameters.MODE.MODE() is None:
-            files.append(resolve_file(directory, f"{dataset}_logdrv_*.agr"))
-        else:
-            files.append(resolve_file(directory, f"{dataset}_t-matrix_*.agr"))
-        return tuple(files)
+task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
+    result_files=(TaskFile("{DATASET_ADSI}_pshift_*.agr", kind="pattern"),
+                  TaskFile("{DATASET_ADSI}_logdrv_*.agr", kind="pattern", condition=fully_relativistic),
+                  TaskFile("{DATASET_ADSI}_t-matrix_*.agr", kind="pattern", condition=Not(fully_relativistic))))
 
 
 def definition():
     energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
                     grid=1, ne=300)
-    schema = PshiftInputParametersDefinition(
+    schema = InputParametersDefinition(
         task.name.lower(),
         [CONTROL("PSHIFT"), TAU(), MODE(), STRCONST(), energy, TASK("PSHIFT"), SITES()],
         validators=_validate_pshift,
