@@ -248,10 +248,8 @@ def test_autodetection_preserves_source_and_reads_once(monkeypatch):
 @pytest.mark.filterwarnings("ignore:^Set finite positive incident EMINEV:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^This SPLEED definition uses fixed finite incidence angles:ase2sprkkr.common.warnings.DataValidityError")
 @pytest.mark.filterwarnings("ignore:^Fixed-angle SPLEED requires NT=NP=1:ase2sprkkr.common.warnings.DataValidityError")
-@pytest.mark.filterwarnings("ignore:^This dedicated definition requires TASK SPLEED:ase2sprkkr.common.warnings.DataValidityError")
 def test_incomplete_explicit_ipd_accepts_missing_required_selector():
     from ...common.warnings import DataValidityError, DataValidityWarning
-    from ..task_definition import TaskMismatchError
     import warnings
     source = (_EXAMPLES / "arpes.in").read_text()
     incomplete = source.replace("TASK     ARPES\n", "TASK\n", 1)
@@ -305,8 +303,16 @@ def test_incomplete_explicit_ipd_accepts_missing_required_selector():
 
     # An explicitly supplied, incompatible selector cannot be overridden.
     for allow_incomplete in (False, True):
-        with pytest.raises(TaskMismatchError, match="read for task 'SPLEED'.*task 'ARPES'"):
+        with pytest.raises(pp.ParseBaseException):
             registry.read_for_task(spleed, io.StringIO(source), allow_incomplete=allow_incomplete)
+        for selector in ("AIPES", "DOS", "DMI", "T1"):
+            with pytest.raises(pp.ParseBaseException):
+                definition.read_from_string(source.replace("TASK     ARPES", f"TASK     ARPES {selector}"),
+                                            allow_incomplete=allow_incomplete)
+
+    # Real custom options, including numbered names, remain available.
+    parsed = definition.read_from_string(source.replace("TASK     ARPES", "TASK     ARPES T2=7"))
+    assert parsed.TASK.T2() == 7
 
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")

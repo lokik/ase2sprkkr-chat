@@ -38,7 +38,7 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         assert names == tuple(sorted(names))
         assert {"SCF", "DOS", "XAS", "BSFEK", "BSFKK", "JXC", "DMI"} <= set(names)
         assert "BSF" not in names
-        assert "ARPES" in names  # Declared separately in tasks/arpes.py.
+        assert tasks["ARPES"] is schemas.definition_metadata("ARPES").task
         assert schemas._values == {}, sorted(schemas._values)
 
         assert tasks["DOS"] is schemas.definition_metadata("DOS").task
@@ -86,13 +86,14 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         assert set(schemas._values) == {'JXC'}
 
         # Factories may return a base IPD, a specialized IPD, or a copy.
-        for name in ("DOS", "SCF", "AIPES", "BAND", "SPLEED",
+        for name in ("DOS", "SCF", "AIPES", "BAND", "SPLEED", "CLPES",
                      "PLOTPOT", "PLOT2DPOT", "PLOT2DRHO", "GILBERT"):
             expected = tasks[name]
             schema = schemas[name]
             assert schema._task_definition is expected, name
             assert schemas[name] is schema
             assert schema.accepted_task_selectors() == (name,)
+        assert "ARPES" not in schemas._values
         assert "BSF" not in tasks.names()
         assert schemas["BSF"]._task_definition is None
         assert schemas["JXC"]._task_definition is None
@@ -160,3 +161,19 @@ assert 'JXC' not in reg._modules
 assert 'ARPES' not in reg._modules
 """)
 
+
+@pytest.mark.smoke
+def test_explicit_task_grammar_does_not_discover_other_ipds(tmp_path):
+    path = Path(__file__).resolve().parent.parent / "examples" / "dos.in"
+    _cold_run(tmp_path, f"""
+from ase2sprkkr.input_parameters.input_parameters import InputParameters
+from ase2sprkkr.input_parameters.input_parameters_definitions import _task_selector_map, _user_task_selectors
+
+reg = InputParameters.input_parameters_registry
+parameters = reg['DOS'].read_from_file({str(path)!r})
+assert parameters.task_name == 'DOS'
+assert set(reg._values) == {{'DOS'}}
+assert set(reg._modules) == {{'DOS'}}
+assert _task_selector_map.cache_info().currsize == 0
+assert _user_task_selectors.cache_info().currsize == 0
+""")

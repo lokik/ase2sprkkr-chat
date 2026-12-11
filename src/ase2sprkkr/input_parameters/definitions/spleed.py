@@ -1,12 +1,31 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
-from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
-from ..task_definition import TaskDefinition
-from ..tasks._spec_files import SPEC_FILES
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 
-from ._sections import CONTROL, ENERGY
-from ..input_parameters_definitions import InputValueDefinition as V
+
+task = spec_task("SPLEED", output_reader="SPLEED")
+
+
+def definition():
+    energy = spec_energy(
+        eminev=11.0, emaxev=60.0, ne=200, ne_min=2,
+        imv_ini_ev=0.2, imv_fin_ev=0.2,
+        emin_info="Incident energy lower bound",
+        emax_info="Incident energy upper bound",
+        eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
+        emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
+    )
+    sections = spec_sections(task.name, energy=energy, photon=False, theta=45., phi=270., spol=1)
+    sections["SPEC_STR"].copy_member("N_LAYER", default_value=1)
+    sections["SPEC_STR"].copy_member("NLAT_G_VEC", default_value=30)
+    return SpecInputParametersDefinition(
+        task.name.lower(), sections,
+        validators=_validate_spleed,
+        info="Spin-polarized low-energy electron diffraction",
+        description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
+                    "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
+    )
 
 
 def _validate_spleed(p, why):
@@ -15,8 +34,6 @@ def _validate_spleed(p, why):
     errors = []
     def error(message):
         errors.append(DataValidityError(message))
-    if p.TASK.TASK() != "SPLEED":
-        error("This dedicated definition requires TASK SPLEED.")
     if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
         error("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
     lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
@@ -39,43 +56,3 @@ def _validate_spleed(p, why):
     if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
         error("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")
     return errors or None
-
-
-task = TaskDefinition("SPLEED", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPLEED",
-    **SPEC_FILES,
-)
-
-
-def definition():
-    energy = ENERGY(
-        eminev=11.0, emaxev=60.0, grid=1, ne=200, ne_min=2,
-        emin_info="Incident energy lower bound",
-        emax_info="Incident energy upper bound",
-        eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
-        emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
-        add=[
-            V("EWORK_EV", 4.2, info="Work function in eV."),
-            V("IMV_INI_EV", 0.2, info="Initial optical potential imaginary part in eV."),
-            V("IMV_FIN_EV", 0.2, info="Final optical potential imaginary part in eV."),
-        ],
-    )
-
-    from ..input_parameters import InputParameters
-    schema = InputParameters.input_parameters_registry["ARPES"].copy(
-        new_schema=True,
-        name=task.name.lower(),
-        remove=["SPEC_PH"],
-        validators=_validate_spleed,
-        info="Spin-polarized low-energy electron diffraction",
-        description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
-                    "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
-        add=[CONTROL("SPLEED"), energy],
-        modify={
-            "TASK": {"defaults": {"TASK": "SPLEED"}},
-            "SPEC_STR": {"defaults": {"N_LAYER": 1, "NLAT_G_VEC": 30}},
-            "SPEC_EL": {"modify": {"NT": {"type": Integer(min=1)}, "NP": {"type": Integer(min=1)}}},
-        },
-    )
-    schema.task_selectors = (task.name,)
-    return schema
-

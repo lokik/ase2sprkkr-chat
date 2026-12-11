@@ -21,6 +21,9 @@ _NATIVE_DEFAULTS = {
     "SCF": (True, {"ENERGY.EMIN": -.2, "SCF.NITER": 200, "SCF.MIX": .2, "SCF.TOL": 1e-5,
                    "SCF.ITDEPT": 40, "SCF.ALG": "BROYDEN2", "ENERGY.GRID": ["5"]}, "", (), ()),
     "ARPES": (False, {"ENERGY.EWORK_EV": 4.2, "SPEC_STR.N_LAYDBL": [10, 10],
+                      "ENERGY.EMINEV": -8., "ENERGY.EMAXEV": 5., "ENERGY.NE": [300],
+                      "ENERGY.IMV_INI_EV": .05, "ENERGY.IMV_FIN_EV": 2., "SPEC_PH.EPHOT": 25.,
+                      "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.], "SPEC_EL.SPOL": 2,
                       "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", (), ()),
     "DOS": (True, {"ENERGY.EMIN": -.2, "ENERGY.EMAX": 1., "ENERGY.GRID": ["3"], "ENERGY.NE": [300]}, "", (),
             ("GRID={3}", "NE={300}", "EMAX=1.0", "ImE=0.01")),
@@ -48,15 +51,26 @@ _NATIVE_DEFAULTS = {
                "", ("EMIN=", "EMAX="), ("OMEGA1=0.0",)),
     "SIGMA": (False, {"ENERGY.GRID": ["0"], "ENERGY.NE": [1]}, "",
               ("EMAX=", "SIGSPROJ", "SP_NO_ALPHA", "FULLPOT"), ()),
-    "AIPES": (False, {"ENERGY.EMINEV": -8, "ENERGY.EMAXEV": 0, "SPEC_PH.EPHOT": 25,
-                      "SPEC_EL.THETA": [0., 0.], "SPEC_EL.SPOL": 2}, "", ("CRYS_VEC\n",), ()),
-    "BAND": (False, {"ENERGY.IMV_INI_EV": 0, "ENERGY.IMV_FIN_EV": 0, "SPEC_EL.NK1": 1,
+    "AIPES": (False, {"ENERGY.EMINEV": -8, "ENERGY.EMAXEV": 0, "ENERGY.NE": [300],
+                      "ENERGY.IMV_INI_EV": .05, "ENERGY.IMV_FIN_EV": 2., "SPEC_PH.EPHOT": 25,
+                      "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.], "SPEC_EL.SPOL": 2,
+                      "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", ("CRYS_VEC\n",), ()),
+    "BAND": (False, {"ENERGY.EMINEV": -8., "ENERGY.EMAXEV": 5., "ENERGY.NE": [300],
+                     "ENERGY.IMV_INI_EV": 0, "ENERGY.IMV_FIN_EV": 0, "SPEC_EL.NK1": 1,
+                     "SPEC_PH.EPHOT": 25., "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.],
+                     "SPEC_EL.SPOL": 2, "SPEC_EL.NT": 1, "SPEC_EL.NP": 1,
                      "SPEC_BAND.EIG_IME": .01, "SPEC_BAND.NEIGMAX": 100000},
              "", ("CALC_TRANS_PROB",), ("EIG_IME=0.01",)),
-    "CLPES": (False, {"SPEC_CL.CL": "2P", "SPEC_CL.IT": 1}, "", (), ()),
+    "CLPES": (False, {"SPEC_CL.CL": "2P", "SPEC_CL.IT": 1,
+                      "ENERGY.EMINEV": -8., "ENERGY.EMAXEV": 5., "ENERGY.NE": [300],
+                      "ENERGY.IMV_INI_EV": .05, "ENERGY.IMV_FIN_EV": 2., "SPEC_PH.EPHOT": 1000.,
+                      "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.], "SPEC_EL.SPOL": 2,
+                      "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", (), ()),
     "SPLEED": (False, {"ENERGY.EMINEV": 11, "ENERGY.EMAXEV": 60, "ENERGY.NE": [200],
+                       "ENERGY.IMV_INI_EV": .2, "ENERGY.IMV_FIN_EV": .2,
                        "SPEC_EL.THETA": [45., 45.], "SPEC_EL.PHI": [270., 270.],
-                       "SPEC_EL.SPOL": 1, "SPEC_STR.N_LAYER": 1}, "", ("SPEC_PH", "EMIN="), ()),
+                       "SPEC_EL.SPOL": 1, "SPEC_EL.NT": 1, "SPEC_EL.NP": 1,
+                       "SPEC_STR.N_LAYER": 1}, "", ("SPEC_PH", "EMIN="), ()),
     "XAS": (False, {"ENERGY.EMAX": 4., "ENERGY.EMAXEV": None}, "",
             ("FRAMETET=", "OUTPUT="), ("EMAX=4.0",)),
     "XES": (False, {}, "", ("EMAX=", "POLOBS=", "DIPOL="), ()),
@@ -440,9 +454,13 @@ class TestDefinitions:
             if name in spec_names:
                 assert ip.task_name == ip.requested_task_name == definition.display_name == name
                 assert definition is registry[name]
-                assert definition._task_definition is (None if name == "ARPES" else task)
+                assert definition._task_definition is task
                 assert task.input_parameters_definition_name == name
                 assert ip.TASK.TASK() == name and not ip.TASK.TASK.is_set()
+                assert ("SPEC_PH" in ip) == (name != "SPLEED")
+                with pytest.raises(DataValidityError):
+                    ip.TASK.TASK = "ARPES" if name == "SPLEED" else "SPLEED"
+                assert ip.TASK.TASK() == name and ip.task_definition_required() is task
             restored = pickle.loads(pickle.dumps(task))
             assert restored == task
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
@@ -559,9 +577,6 @@ class TestDefinitions:
                     assert parameters.TASK.DMI()
                 if name == "scf":
                     assert "MODE" not in parameters.to_string()
-                if name == "arpes":
-                    for task in ["AIPES", "SPLEED", "BAND"]:
-                        parameters.TASK.TASK = task
 
             except Exception as exc:
                 raise Exception(

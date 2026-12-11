@@ -14,22 +14,24 @@ def _schema_for(task):
     return InputParameters.input_parameters_registry.definition_for_task(task)
 
 
-@pytest.mark.parametrize("initial, target, explicit", [
-    ("DOS", "SCF", None), ("SPLEED", "AIPES", None),
-    ("ARPES", "AIPES", "SPLEED"), ("ARPES", "SPLEED", "ARPES"),
+@pytest.mark.parametrize("initial, target, retain", [
+    ("DOS", "SCF", False), ("SPLEED", "AIPES", False),
+    ("ARPES", "AIPES", True), ("ARPES", "SPLEED", True),
 ])
-def test_change_task_retargets_schema_and_preserves_explicit_values(initial, target, explicit):
+def test_change_task_retargets_schema_and_preserves_explicit_values(initial, target, retain):
     parameters = InputParameters.create(initial)
     assert parameters.task_name == initial
     assert not parameters.TASK.TASK.is_set()
-    if explicit:
-        parameters.TASK.TASK = explicit
-    parameters.change_task(target, retain_values=explicit is not None)
-    effective = explicit or target
+    parameters.TASK.TASK = initial
+    parameters.CONTROL.POTFIL = "Fe.pot"
+    parameters.change_task(target, retain_values=retain)
     assert parameters.requested_task_name == target
-    assert parameters.task_name == parameters.task_definition.name == effective
-    assert parameters.TASK.TASK() == effective
-    assert parameters.TASK.TASK.is_set() == bool(explicit)
+    assert parameters.task_name == parameters.task_definition.name == target
+    assert parameters.TASK.TASK() == target
+    assert not parameters.TASK.TASK.is_set()
+    assert parameters.CONTROL.POTFIL.is_set() == retain
+    if retain:
+        assert parameters.CONTROL.POTFIL() == "Fe.pot"
     assert parameters._definition is _schema_for(parameters.task_definition)
     if target == "SCF":
         assert parameters.definition_name == "SCF"

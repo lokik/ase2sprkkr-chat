@@ -351,32 +351,3 @@ def test_missing_declared_files_are_inspectable_without_opening(tmp_path):
         assert option.actions() == ("open_directory",)
         assert not option.is_current()
 
-
-def test_historical_mismatched_schema_skips_declarations_but_keeps_result(tmp_path):
-    parameters = _parameters("ARPES")
-    parameters.TASK.TASK = "SPLEED"
-    output = tmp_path / "run.out"
-    output.write_text("historical output")
-
-    # Execution validation stays strict: this is a historical, not runnable,
-    # combination of effective task and input schema.
-    with pytest.raises(RuntimeError, match="different input schema"):
-        parameters.output_files(str(tmp_path))
-
-    from .test_task_result_input import _Reader
-    reader = _Reader(parameters, None, str(tmp_path))
-    assert reader.task_name == "SPLEED"
-    assert reader.create_result("run.out").task_name == "spleed"
-    result = TaskResult(parameters, None, str(tmp_path), output_file="run.out")
-    result.complete(None, 0)
-    ResultLoader().associate_result(result)
-    assert result.task_name == "spleed"
-    assert result.input_parameters.definition_name == "ARPES"
-    assert "output" in result.output_values
-    assert all(value.file_type != "spc" for value in result.output_values.values())
-
-    # Do not infer SPLEED outputs using the incompatible ARPES schema.
-    manifest = result.file_manifest
-    assert manifest.outputs.stdout.local_path == str(output)
-    assert manifest.outputs.entries == (manifest.outputs.stdout,)
-    assert manifest.input_path is None
