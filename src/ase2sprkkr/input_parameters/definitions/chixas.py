@@ -2,7 +2,7 @@
 import numpy as np
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, SetOf, real
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._file_manifests import resolve_file, xray_shell_label
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
@@ -70,35 +70,30 @@ def definition():
     return schema
 
 
-def _validate_chixas(p, why):
-    if why == "set":
-        return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
+@only_complete
+def _validate_chixas(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("This CHIXAS definition covers FREL only.")
+        yield DataValidityError("This CHIXAS definition covers FREL only.")
     if p.SCF.FULLPOT():
-        error("Native RSP does not support CHIXAS with FULLPOT.")
+        yield DataValidityError("Native RSP does not support CHIXAS with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
-        error("This CHIXAS definition requires BZINT=POINTS.")
+        yield DataValidityError("This CHIXAS definition requires BZINT=POINTS.")
     if p.ENERGY.GRID().tolist() != ["3"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.NE()[0] < 2 or p.ENERGY.SPLITSS():
-        error("Use one GRID=3 spectral mesh with NE>=2, without SPLITSS.")
+        yield DataValidityError("Use one GRID=3 spectral mesh with NE>=2, without SPLITSS.")
     if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
-        error("ImE must be finite and positive.")
+        yield DataValidityError("ImE must be finite and positive.")
     t = p.TASK
     spin, orbital, dos = t.CHISPN(), t.CHIVV(), t.NEF(all_values=True)
     if spin is None or orbital is None or dos is None:
-        error("CHISPN, CHIVV and numbered NEF arrays are required; supply physical data for every type.")
+        yield DataValidityError("CHISPN, CHIVV and numbered NEF arrays are required; supply physical data for every type.")
     else:
         count = len(spin)
         if len(orbital) != count or len(dos) != count:
-            error("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
+            yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
         if t.ITXRAY() > count:
-            error("ITXRAY exceeds the supplied type count.")
+            yield DataValidityError("ITXRAY exceeds the supplied type count.")
         if not np.all(np.isfinite(spin)) or not np.all(np.isfinite(orbital)) or not all(np.all(np.isfinite(row)) for row in dos):
-            error("Susceptibilities and NEF must be finite")
+            yield DataValidityError("Susceptibilities and NEF must be finite")
         if any(np.any(row < 0) for row in dos):
-            error("NEF must be nonnegative.")
+            yield DataValidityError("NEF must be nonnegative.")
 
-    return errors or None

@@ -1,24 +1,21 @@
 """Experimental site-resolved back-scattering DOS, SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate(parameters):
     if parameters.ENERGY.GRID().tolist() != ["3"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
-        issues.append(DataValidityError("BSDOSIJ requires a single GRID=3 energy path."))
+        yield DataValidityError("BSDOSIJ requires a single GRID=3 energy path.")
     if parameters.MODE.MODE() is not None or parameters.CONTROL.NONMAG():
-        issues.append(DataValidityError("BSDOSIJ requires magnetic FREL wave functions."))
+        yield DataValidityError("BSDOSIJ requires magnetic FREL wave functions.")
     if parameters.TAU.BZINT() != "POINTS":
-        issues.append(DataValidityError("BSDOSIJ requires BZINT=POINTS."))
+        yield DataValidityError("BSDOSIJ requires BZINT=POINTS.")
     if parameters.TASK.SELECT() is not None and parameters.TASK.EXCLUDE() is not None:
-        issues.append(DataValidityError("SELECT and EXCLUDE are mutually exclusive."))
-    return issues or None
+        yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")
 
 
 task = TaskDefinition("BSDOSIJ", supports=(), experimental=True, executable="kkrgen", mpi=True, output_files=(

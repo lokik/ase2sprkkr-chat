@@ -1,30 +1,28 @@
 """Ordered-system E(k) and Fermi-surface search, SPR-KKR 9.7."""
 import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 from .bsf import kpaths
 
 
-def _validate_ekrel(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_ekrel(parameters):
     task = parameters.TASK
     low, high = task.EMIN(), task.EMAX()
     if not np.isfinite(low) or not np.isfinite(high) or high <= low:
-        issues.append(DataValidityError("EKREL requires finite TASK.EMIN < TASK.EMAX."))
+        yield DataValidityError("EKREL requires finite TASK.EMIN < TASK.EMAX.")
     if task['F-SURF']():
         eslice = task.ESLICE()
         if eslice is not None and not low <= eslice <= high:
-            issues.append(DataValidityError("EKREL requires EMIN <= ESLICE <= EMAX."))
+            yield DataValidityError("EKREL requires EMIN <= ESLICE <= EMAX.")
         if task.NKDIR() or task.KPATH.is_set():
-            issues.append(DataValidityWarning(
-                "F-SURF samples the Brillouin-zone grid, not the selected k-path; KDIRTAB is still called first."))
+            yield DataValidityWarning(
+                "F-SURF samples the Brillouin-zone grid, not the selected k-path; KDIRTAB is still called first.")
     elif task.ESLICE.is_set():
-        issues.append(DataValidityWarning("TASK.ESLICE is ignored without F-SURF."))
+        yield DataValidityWarning("TASK.ESLICE is ignored without F-SURF.")
     count = task.NKDIR()
     ka = {i: task[f"KA{i}"]() for i in range(1, 10) if task[f"KA{i}"]() is not None}
     ke = {i: task[f"KE{i}"]() for i in range(1, 10) if task[f"KE{i}"]() is not None}
@@ -32,16 +30,15 @@ def _validate_ekrel(parameters, why):
         for index in range(1, count + 1):
             a, b = ka.get(index), ke.get(index)
             if a is None or b is None:
-                issues.append(DataValidityError(f"NKDIR={count} requires both KA{index} and KE{index}."))
+                yield DataValidityError(f"NKDIR={count} requires both KA{index} and KE{index}.")
             elif not np.all(np.isfinite(a)) or not np.all(np.isfinite(b)) or np.array_equal(a, b):
-                issues.append(DataValidityError(f"KA{index}/KE{index} must be finite and define a nonzero segment."))
+                yield DataValidityError(f"KA{index}/KE{index} must be finite and define a nonzero segment.")
         if task.KPATH.is_set():
-            issues.append(DataValidityWarning("Explicit NKDIR overrides TASK.KPATH."))
+            yield DataValidityWarning("Explicit NKDIR overrides TASK.KPATH.")
     if any(i < 1 or i > count for i in set(ka) | set(ke)):
-        issues.append(DataValidityError("KA/KE indices must lie in 1..NKDIR; set NKDIR for a manual path."))
+        yield DataValidityError("KA/KE indices must lie in 1..NKDIR; set NKDIR for a manual path.")
     if parameters.ENERGY.NE().tolist() != [1]:
-        issues.append(DataValidityWarning("EKREL uses TASK.NE for its search; ENERGY.NE is only initialization."))
-    return issues or None
+        yield DataValidityWarning("EKREL uses TASK.NE for its search; ENERGY.NE is only initialization.")
 
 
 task = TaskDefinition("EKREL", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=("{DATASET_ADSI}.bnd",))

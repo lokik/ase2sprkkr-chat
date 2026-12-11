@@ -7,7 +7,7 @@ fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import orbital_label, resolve_file
@@ -89,54 +89,51 @@ def _iprint_default(option):
     return option._container._get_root_container().CONTROL.PRINT()
 
 
-def _validate_meplot(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_meplot(parameters):
     task = parameters.TASK
     core = task.INITIALSTATE() == "CORE"
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityWarning(
+        yield DataValidityWarning(
             "MEPLOT constructs relativistic kappa/j/m_j channels. "
-            "Other MODE.MODE settings are not verified; use fully relativistic mode."))
+            "Other MODE.MODE settings are not verified; use fully relativistic mode.")
 
     if core:
         shell = task.CL()
         angular_momentum = "SPDF".index(shell[1])
         if angular_momentum >= int(shell[0]):
-            issues.append(DataValidityError("TASK.CL must describe a shell with l < n."))
+            yield DataValidityError("TASK.CL must describe a shell with l < n.")
         ignored = [name for name in ("L", "EPHOT", "NEPHOT", "EPHOTMIN", "EPHOTMAX")
                    if task[name].is_set()]
         if ignored:
-            issues.append(DataValidityWarning(
-                f"MEPLOT ignores TASK.{', TASK.'.join(ignored)} for INITIALSTATE=CORE."))
+            yield DataValidityWarning(
+                f"MEPLOT ignores TASK.{', TASK.'.join(ignored)} for INITIALSTATE=CORE.")
     else:
         angular_momentum = task.L()
         if task.CL.is_set():
-            issues.append(DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND."))
+            yield DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND.")
         nphot = task.NEPHOT()
         low, high = task.EPHOTMIN(), task.EPHOTMAX()
         if nphot > 1:
             if low is None or high is None:
-                issues.append(DataValidityError(
-                    "NEPHOT>1 requires both TASK.EPHOTMIN and TASK.EPHOTMAX."))
+                yield DataValidityError(
+                    "NEPHOT>1 requires both TASK.EPHOTMIN and TASK.EPHOTMAX.")
             elif high < low:
-                issues.append(DataValidityError("TASK.EPHOTMAX must be >= TASK.EPHOTMIN."))
+                yield DataValidityError("TASK.EPHOTMAX must be >= TASK.EPHOTMIN.")
             if parameters.ENERGY.NE()[0] != 1:
-                issues.append(DataValidityError(
+                yield DataValidityError(
                     "Photon scans require ENERGY.NE=1: ME_PLOT otherwise overwrites "
-                    "each photon curve at every initial electron energy."))
+                    "each photon curve at every initial electron energy.")
             if task.EPHOT.is_set():
-                issues.append(DataValidityWarning("TASK.EPHOT is ignored in a photon-energy scan."))
+                yield DataValidityWarning("TASK.EPHOT is ignored in a photon-energy scan.")
             if task.SEFIN() != 0:
-                issues.append(DataValidityWarning("SPR-KKR disables TASK.SEFIN when NEPHOT>1."))
+                yield DataValidityWarning("SPR-KKR disables TASK.SEFIN when NEPHOT>1.")
         elif low is not None or high is not None:
-            issues.append(DataValidityError(
+            yield DataValidityError(
                 "Use TASK.EPHOT for one photon energy; EPHOTMIN/EPHOTMAX require NEPHOT>1. "
-                "The SPR-KKR range reader does not reliably handle partial ranges."))
+                "The SPR-KKR range reader does not reliably handle partial ranges.")
 
     nl = parameters.SITES.NL()
     if nl is not None and len(set(nl)) == 1 and angular_momentum is not None:
         if angular_momentum >= int(nl[0]):
-            issues.append(DataValidityError("The selected initial orbital requires SITES.NL > l."))
-    return issues or None
+            yield DataValidityError("The selected initial orbital requires SITES.NL > l.")

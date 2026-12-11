@@ -1,6 +1,6 @@
 """Phase-shift diagnostics, based on PSHIFT in SPR-KKR 9.7."""
 from ._filenames import dataset_adsi
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
 from ._file_manifests import resolve_file
@@ -41,33 +41,30 @@ def definition():
     return schema
 
 
-def _validate_pshift(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_pshift(parameters):
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("PSHIFT does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("PSHIFT does not support DMFT or LDA+U (GEN).")
     energy = parameters.ENERGY
     if energy.ImE() != 0:
-        issues.append(DataValidityWarning("PSHIFT resets ENERGY.ImE to zero and uses real energies."))
+        yield DataValidityWarning("PSHIFT resets ENERGY.ImE to zero and uses real energies.")
     if energy.SPLITSS():
-        issues.append(DataValidityWarning("PSHIFT disables ENERGY.SPLITSS."))
+        yield DataValidityWarning("PSHIFT disables ENERGY.SPLITSS.")
     if len(energy.NE()) > 1 or len(energy.GRID()) > 1:
-        issues.append(DataValidityWarning("PSHIFT uses only the first ENERGY path."))
+        yield DataValidityWarning("PSHIFT uses only the first ENERGY path.")
     if energy.GRID()[0] != "1":
-        issues.append(DataValidityWarning(
+        yield DataValidityWarning(
             "PSHIFT unwraps phases along the ordered real parts of ETAB. "
-            "GRID=1 gives a direct ascending real-energy scan; other grids may repeat or reverse energies."))
+            "GRID=1 gives a direct ascending real-energy scan; other grids may repeat or reverse energies.")
     if parameters.MODE.MODE() is None and parameters.MODE.SOC.is_set():
-        issues.append(DataValidityWarning(
-            "Relativistic PSHIFT calls DIRBS directly without SOCTL; MODE.SOC does not scale its SOC."))
+        yield DataValidityWarning(
+            "Relativistic PSHIFT calls DIRBS directly without SOCTL; MODE.SOC does not scale its SOC.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if len(set(nl)) > 1 and parameters.MODE.MODE() is not None:
-            issues.append(DataValidityWarning(
+            yield DataValidityWarning(
                 "Nonrelativistic PSHIFT fills only each type's local NL but writes global NL curves; "
-                "nonuniform SITES.NL may expose uninitialized output entries."))
+                "nonuniform SITES.NL may expose uninitialized output entries.")
         if max(nl) > 5 and parameters.MODE.MODE() is None:
-            issues.append(DataValidityWarning(
-                "PSHIFT formats 2*j with I1; NL>5 produces invalid legends for j>=11/2."))
-    return issues or None
+            yield DataValidityWarning(
+                "PSHIFT formats 2*j with I1; NL>5 produces invalid legends for j>=11/2.")

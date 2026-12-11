@@ -1,6 +1,6 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 
 
@@ -28,31 +28,28 @@ def definition():
     )
 
 
-def _validate_spleed(p, why):
-    if why == "set" or p.TASK.INPVER() == 0:
+@only_complete
+def _validate_spleed(p):
+    if p.TASK.INPVER() == 0:
         return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
     if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
-        error("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
+        yield DataValidityError("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
     lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
     if lo is None or hi is None or not np.isfinite(lo) or not np.isfinite(hi) or lo <= 0 or hi < lo:
-        error("Set finite positive incident EMINEV<=EMAXEV in eV.")
+        yield DataValidityError("Set finite positive incident EMINEV<=EMAXEV in eV.")
     if len(p.ENERGY.NE()) != 1 or p.ENERGY.NE()[0] < 2 or p.ENERGY.SPLITSS():
-        error("Use a single SPLEED mesh with NE>=2 without SPLITSS; native one-point energy handling is inconsistent.")
+        yield DataValidityError("Use a single SPLEED mesh with NE>=2 without SPLITSS; native one-point energy handling is inconsistent.")
     if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
-        error("This SPLEED definition audits angular incidence only, not momentum scans.")
+        yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")
     for name in ("THETA", "PHI"):
         bounds = p.SPEC_EL[name]()
         if not np.all(np.isfinite(bounds)) or bounds[0] != bounds[-1]:
-            error("This SPLEED definition uses fixed finite incidence angles.")
+            yield DataValidityError("This SPLEED definition uses fixed finite incidence angles.")
     if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
-        error("Fixed-angle SPLEED requires NT=NP=1.")
+        yield DataValidityError("Fixed-angle SPLEED requires NT=NP=1.")
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
         value = p.ENERGY[name]()
         if not np.isfinite(value) or value < 0:
-            error(f"{name} must be finite and nonnegative.")
+            yield DataValidityError(f"{name} must be finite and nonnegative.")
     if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
-        error("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")
-    return errors or None
+        yield DataValidityError("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")

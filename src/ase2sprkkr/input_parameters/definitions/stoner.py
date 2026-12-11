@@ -2,28 +2,25 @@
 import numpy as np
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_stoner(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_stoner(parameters):
     energy = parameters.ENERGY
     if not np.array_equal(energy.GRID(), ["0"]) or not np.array_equal(energy.NE(), [1]):
-        issues.append(DataValidityError("STONER requires one energy at EF: GRID=0, NE=1."))
+        yield DataValidityError("STONER requires one energy at EF: GRID=0, NE=1.")
     if energy.ImE() != 0 or energy.SPLITSS():
-        issues.append(DataValidityError("STONER requires a real energy at EF and no SPLITSS."))
+        yield DataValidityError("STONER requires a real energy at EF and no SPLITSS.")
     for name in ("EMIN", "EMAX"):
         if energy[name]() is not None or energy[name + "EV"]() not in (None, 0):
-            issues.append(DataValidityError("STONER energy bounds must delegate to EF or use a zero relative offset."))
+            yield DataValidityError("STONER energy bounds must delegate to EF or use a zero relative offset.")
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("STONER uses relativistic wave functions (WAVFUN_READ_REL); use FREL."))
+        yield DataValidityError("STONER uses relativistic wave functions (WAVFUN_READ_REL); use FREL.")
     if parameters.SITES.NL() is not None and np.any(np.asarray(parameters.SITES.NL()) < 3):
-        issues.append(DataValidityError("STONER accesses the d channel unconditionally; every NL must be at least 3."))
-    return issues or None
+        yield DataValidityError("STONER accesses the d channel unconditionally; every NL must be at least 3.")
 
 
 task = TaskDefinition(

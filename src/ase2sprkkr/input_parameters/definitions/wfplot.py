@@ -7,7 +7,7 @@ only ETAB(1, 1), not a spectrum over the supplied energy mesh.
 
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import orbital_label, resolve_file
@@ -81,16 +81,14 @@ def _print_default(option):
     return option._container._get_root_container().CONTROL.PRINT()
 
 
-def _validate_wfplot(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_wfplot(parameters):
     task = parameters.TASK
     state = task.STATE()
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("WFPLOT does not support MODE.OP=DMFT or LDA+U (GEN)."))
+        yield DataValidityError("WFPLOT does not support MODE.OP=DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityWarning("WFPLOT forces fully relativistic IREL=3; MODE.MODE is ignored."))
+        yield DataValidityWarning("WFPLOT forces fully relativistic IREL=3; MODE.MODE is ignored.")
 
     nl = parameters.SITES.NL()
     uniform_nl = int(nl[0]) if nl is not None and len(set(nl)) == 1 else None
@@ -98,21 +96,20 @@ def _validate_wfplot(parameters, why):
         core = task.CL()
         angular_momentum = "SPDF".index(core[1])
         if angular_momentum >= int(core[0]):
-            issues.append(DataValidityError("TASK.CL must describe a shell with l < n."))
+            yield DataValidityError("TASK.CL must describe a shell with l < n.")
         if task.L.is_set():
-            issues.append(DataValidityWarning("TASK.L is ignored for STATE=CORE; TASK.CL selects the shell."))
+            yield DataValidityWarning("TASK.L is ignored for STATE=CORE; TASK.CL selects the shell.")
     else:
         angular_momentum = task.L()
         if angular_momentum is None and uniform_nl is not None:
             angular_momentum = uniform_nl - 1
         if task.CL.is_set():
-            issues.append(DataValidityWarning("TASK.CL is ignored for STATE=BAND."))
+            yield DataValidityWarning("TASK.CL is ignored for STATE=BAND.")
         if uniform_nl is not None and angular_momentum is not None and angular_momentum >= uniform_nl:
-            issues.append(DataValidityError("TASK.L must be smaller than SITES.NL."))
+            yield DataValidityError("TASK.L must be smaller than SITES.NL.")
         if parameters.ENERGY.NE()[0] > 1:
-            issues.append(DataValidityWarning("WFPLOT uses only the first energy point ETAB(1,1)."))
+            yield DataValidityWarning("WFPLOT uses only the first energy point ETAB(1,1).")
 
     mj = int(task.MJ().split("/")[0]) / 2.0
     if angular_momentum is not None and abs(mj) > angular_momentum + 0.5:
-        issues.append(DataValidityWarning("SPR-KKR reduces TASK.MJ to sign(MJ)*(l+1/2)."))
-    return issues or None
+        yield DataValidityWarning("SPR-KKR reduces TASK.MJ to sign(MJ)*(l+1/2).")

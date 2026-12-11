@@ -1,26 +1,23 @@
 """Experimental nuclear spin-spin coupling tensor, SPR-KKR 9.7."""
 from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate(parameters):
     if not parameters.CONTROL.NONMAG() or parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("NUCSSCPL requires NONMAG and fully relativistic IREL=3."))
+        yield DataValidityError("NUCSSCPL requires NONMAG and fully relativistic IREL=3.")
     if parameters.CONTROL.FINNUC():
-        issues.append(DataValidityError("NUCSSCPL does not support FINNUC."))
+        yield DataValidityError("NUCSSCPL does not support FINNUC.")
     if parameters.ENERGY.GRID().tolist() != ["5"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
-        issues.append(DataValidityError("NUCSSCPL requires one GRID=5 energy path."))
+        yield DataValidityError("NUCSSCPL requires one GRID=5 energy path.")
     if parameters.TAU.BZINT() != "POINTS":
-        issues.append(DataValidityError("NUCSSCPL off-diagonal TAU requires BZINT=POINTS."))
+        yield DataValidityError("NUCSSCPL off-diagonal TAU requires BZINT=POINTS.")
     if parameters.TASK.SELECT() is not None and parameters.TASK.EXCLUDE() is not None:
-        issues.append(DataValidityError("SELECT and EXCLUDE are mutually exclusive."))
-    return issues or None
+        yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")
 
 
 task = TaskDefinition("NUCSSCPL", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(

@@ -1,21 +1,18 @@
 """Magnetic form factor from integrated densities, SPR-KKR 9.7."""
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_fmag(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_fmag(parameters):
     if parameters.ENERGY.GRID()[0] != "5":
-        issues.append(DataValidityWarning("FMAG expects an occupied-state integration contour; native FMAG check requests GRID=5."))
+        yield DataValidityWarning("FMAG expects an occupied-state integration contour; native FMAG check requests GRID=5.")
     if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) > 1 or len(parameters.ENERGY.NE()) > 1:
-        issues.append(DataValidityError("FMAG forces NEPATH=1 and DENSITY uses the first energy path; no split contour is supported."))
+        yield DataValidityError("FMAG forces NEPATH=1 and DENSITY uses the first energy path; no split contour is supported.")
     if parameters.MODE.MODE() in ("NREL", "SREL"):
-        issues.append(DataValidityWarning("Non-spin-polarized FMAG can divide by zero while normalizing spin/orbital form factors."))
-    return issues or None
+        yield DataValidityWarning("Non-spin-polarized FMAG can divide by zero while normalizing spin/orbital form factors.")
 
 
 task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=("{DATASET_ADSI}_fmag_*.agr", "{DATASET_ADSI}_dens_*.agr"))

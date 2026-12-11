@@ -1,40 +1,35 @@
 """Periodic ASA FREL DC conductivity, surface or sea plus surface."""
 import numpy as np
 from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 
 
-def _validate_sigma(p, why):
-    if why == "set":
-        return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
+@only_complete
+def _validate_sigma(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("This SIGMA definition covers FREL only.")
+        yield DataValidityError("This SIGMA definition covers FREL only.")
     if p.SCF.FULLPOT():
-        error("This SIGMA definition audits the ASA workflow only.")
+        yield DataValidityError("This SIGMA definition audits the ASA workflow only.")
     if p.TAU.BZINT() != "POINTS":
-        error("This periodic SIGMA definition requires BZINT=POINTS.")
+        yield DataValidityError("This periodic SIGMA definition requires BZINT=POINTS.")
     ne = p.ENERGY.NE().tolist()
     grid = p.ENERGY.GRID().tolist()
     if len(ne) != 1 or p.ENERGY.SPLITSS() or not ((ne == [1] and grid == ["0"]) or (len(ne) == 1 and ne[0] > 1 and grid == ["5"])):
-        error("Use GRID=0, NE=1 for Fermi surface only, or one GRID=5 contour with NE>1 for sea plus surface; no SPLITSS.")
+        yield DataValidityError("Use GRID=0, NE=1 for Fermi surface only, or one GRID=5 contour with NE>1 for sea plus surface; no SPLITSS.")
     if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
-        error("SIGMA requires positive ImE in this workflow.")
+        yield DataValidityError("SIGMA requires positive ImE in this workflow.")
     projectors = p.TASK.SIGSPROJ()
     if projectors is not None:
         values = projectors.tolist()
         if values[0] not in (1, 9):
-            error("The first SIGSPROJ must be 1 or 9, as required by native SIG.")
+            yield DataValidityError("The first SIGSPROJ must be 1 or 9, as required by native SIG.")
         if len(values) != len(set(values)):
-            error("SIGSPROJ must not contain duplicates.")
+            yield DataValidityError("SIGSPROJ must not contain duplicates.")
     if p.MODE.OP() not in (None, "NONE", "BROOKS"):
-        error("Many-body SIGMA workflows are outside this definition.")
-    return errors or None
+        yield DataValidityError("Many-body SIGMA workflows are outside this definition.")
 
 
 task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=("sigma?????.dat",))

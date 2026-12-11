@@ -7,6 +7,7 @@ in configuration/data files.
 import warnings
 from collections.abc import Iterable
 from contextlib import contextmanager
+from functools import wraps
 from typing import Any, Callable, Generator, List, Literal, Optional, Sequence, Type
 
 from .backward_compatibility import ExceptionGroup
@@ -15,6 +16,19 @@ from .backward_compatibility import ExceptionGroup
 ValidationReason = Literal["set", "parse", "setup", "save"]
 RetainInvalidPolicy = Literal["none", "typed", "all"]
 ReportInvalidPolicy = Literal["raise", "warn", "ignore"]
+
+
+def only_complete(validator):
+    """Adapt an item-only validator to the parse, setup and save phases.
+
+    Assignment may leave an incomplete configuration. The returned validator
+    preserves the ordinary validation-result contract, including generators.
+    """
+    @wraps(validator)
+    def validate(item, why):
+        if why != "set":
+            return validator(item)
+    return validate
 
 
 @contextmanager

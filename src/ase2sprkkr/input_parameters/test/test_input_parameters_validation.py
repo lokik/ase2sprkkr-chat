@@ -8,7 +8,7 @@ import pyparsing as pp
 import pytest
 
 from ...common.grammar import generate_grammar
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, only_complete
 from ...common.configuration_transaction import PostChangeHookError
 from .. import input_parameters as input_parameters
 from .. import input_parameters_definitions as cd
@@ -299,3 +299,30 @@ def test_cross_section_validator_for_proposed_values():
     parameters.set(SECTION_A={"VALUE": 4}, SECTION_B={"MODE": 4})
     assert parameters.SECTION_A.VALUE() == 4
     assert parameters.SECTION_B.MODE() == 4
+
+
+@only_complete
+def _complete_value_validator(option):
+    if option() == 3:
+        yield DataValidityWarning("complete warning")
+        yield DataValidityError("complete error", path=("CONTROL", "VALUE"))
+
+
+def test_complete_validator():
+    root = cd.InputParametersDefinition.definition_from_dict({
+        "CONTROL": [V("VALUE", 1, validators=_complete_value_validator)]
+    })
+    pickle.dumps(root)
+    parameters = root.create_object()
+    parameters.CONTROL.VALUE = 3
+    parameters.validate("set")
+    assert parameters.CONTROL.VALUE() == 3
+    with pytest.warns(DataValidityWarning) as caught:
+        parsed = root.read_from_string("CONTROL\n\tVALUE=3\n")
+    assert [str(issue.message) for issue in caught] == ["complete warning", "complete error"]
+    assert parsed.CONTROL.VALUE() == 3
+    for why in ("setup", "save"):
+        with pytest.warns(DataValidityWarning, match="complete warning"):
+            with pytest.raises(DataValidityError, match="complete error") as caught:
+                parameters.validate(why)
+        assert caught.value.path == ("CONTROL", "VALUE")

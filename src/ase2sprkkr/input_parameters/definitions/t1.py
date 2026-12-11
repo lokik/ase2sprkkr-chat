@@ -1,31 +1,28 @@
 """Nuclear spin relaxation, with initialization safeguards for SPR-KKR 9.7."""
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_t1(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_t1(parameters):
     mode = parameters.MODE.MODE()
     if mode in ("NREL", "SREL"):
-        issues.append(DataValidityError("T1 NREL/SREL calls NONRELT1, which stops as not available."))
+        yield DataValidityError("T1 NREL/SREL calls NONRELT1, which stops as not available.")
     elif mode == "SP-SREL":
-        issues.append(DataValidityWarning("T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified."))
+        yield DataValidityWarning("T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified.")
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("T1 does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("T1 does not support DMFT or LDA+U (GEN).")
     if parameters.CONTROL.PRINT() < 1:
-        issues.append(DataValidityError("T1 requires PRINT>=1 to initialize NN/MM in SPR-KKR 9.7 RELT1."))
+        yield DataValidityError("T1 requires PRINT>=1 to initialize NN/MM in SPR-KKR 9.7 RELT1.")
     if not parameters.CONTROL.RUNELOOP():
-        issues.append(DataValidityError("T1 requires CONTROL.RUNELOOP to initialize TAUT before RELT1."))
+        yield DataValidityError("T1 requires CONTROL.RUNELOOP to initialize TAUT before RELT1.")
     if parameters.ENERGY.NE().tolist() != [1] or parameters.ENERGY.GRID().tolist() != ["3"]:
-        issues.append(DataValidityWarning("T1 forces one GRID=3 energy point at EF; GRID/NE selections are overwritten."))
+        yield DataValidityWarning("T1 forces one GRID=3 energy point at EF; GRID/NE selections are overwritten.")
     nl = parameters.SITES.NL()
     if nl is not None and max(nl) > 5:
-        issues.append(DataValidityError("RELT1 has only 10 kappa labels; explicit SITES.NL must be <=5."))
-    return issues or None
+        yield DataValidityError("RELT1 has only 10 kappa labels; explicit SITES.NL must be <=5.")
 
 
 task = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen", mpi=False)

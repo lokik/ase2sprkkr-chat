@@ -1,41 +1,36 @@
 """Absorptive optical conductivity, periodic ASA FREL workflow."""
 import numpy as np
 from ...common.grammar_types import Integer
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 
 
-def _validate_optabs(p, why):
-    if why == "set":
-        return None
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
+@only_complete
+def _validate_optabs(p):
     if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        error("This OPTABS definition covers FREL only.")
+        yield DataValidityError("This OPTABS definition covers FREL only.")
     if p.SCF.FULLPOT():
-        error("Public RSP does not allow OPTABS with FULLPOT.")
+        yield DataValidityError("Public RSP does not allow OPTABS with FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
-        error("This OPTABS definition requires BZINT=POINTS.")
+        yield DataValidityError("This OPTABS definition requires BZINT=POINTS.")
     if p.ENERGY.GRID().tolist() != ["0"] or p.ENERGY.NE().tolist() != [1] or p.ENERGY.SPLITSS():
-        error("Use GRID=0, NE=1 without SPLITSS for OPTABS initialization; TASK.NEB controls the actual grid.")
+        yield DataValidityError("Use GRID=0, NE=1 without SPLITSS for OPTABS initialization; TASK.NEB controls the actual grid.")
     t = p.TASK
     if not np.isfinite(t.TEMPEL()) or t.TEMPEL() <= 1:
-        error("TEMPEL must be finite and greater than 1 K; native KBT is uninitialized otherwise.")
+        yield DataValidityError("TEMPEL must be finite and greater than 1 K; native KBT is uninitialized otherwise.")
     if not np.isfinite(t.OMEGA2()) or t.OMEGA2() <= 0:
-        error("OMEGA2 must be finite and positive in eV.")
+        yield DataValidityError("OMEGA2 must be finite and positive in eV.")
     if t.OMEGA1() != 0:
-        error("Use OMEGA1=0 for the native commensurate frequency mesh.")
+        yield DataValidityError("Use OMEGA1=0 for the native commensurate frequency mesh.")
     if t.NOMEGA() < t.NEB():
-        error("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
+        yield DataValidityError("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
     if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
-        error("ImE must be finite and positive.")
+        yield DataValidityError("ImE must be finite and positive.")
     if p.MODE.OP() not in (None, "NONE", "BROOKS"):
-        error("Many-body optical workflows are outside this OPTABS definition.")
-    return errors or None
+        yield DataValidityError("Many-body optical workflows are outside this OPTABS definition.")
 
 
 task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, cache_files=(TAU_DIR,), result_files=("sig_?????_ISPR??_NV.dat", "sig_?????_ISPR??_VC.dat"))

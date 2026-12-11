@@ -2,7 +2,7 @@
 import numpy as np
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 from ..task_definition import TaskDefinition
 from ..input_parameters_definitions import (
     InputParametersDefinition, InputSectionDefinition as Section,
@@ -63,58 +63,53 @@ def _tutorial_kkrmode(option):
     return "STANDARD"
 
 
-def _validate_tutorial(p, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_tutorial(p):
     t, e = p.TASK, p.ENERGY
     task = t["TUT-TASK"]()
-    errors = []
-    def error(message):
-        errors.append(DataValidityError(message))
     if task == "YLM" and abs(t.M()) > t.L():
-        error("YLM requires abs(M)<=L; native silently clamps M.")
+        yield DataValidityError("YLM requires abs(M)<=L; native silently clamps M.")
     if task in ("JLX", "JLX-ASYMPT"):
         if not np.isfinite(t.XMIN()) or not np.isfinite(t.XMAX()) or t.XMIN() < .001 or t.XMAX() <= t.XMIN():
-            error("JLX requires finite XMAX>XMIN>=0.001.")
+            yield DataValidityError("JLX requires finite XMAX>XMIN>=0.001.")
         if task == "JLX-ASYMPT" and t["X-RANGE"]() == "SMALL" and t.XMIN() != .001:
-            error("JLX-ASYMPT SMALL forces XMIN=0.001.")
+            yield DataValidityError("JLX-ASYMPT SMALL forces XMIN=0.001.")
     if task in ("POT-DECOMP", "POT-XC", "CORE-ALL", "RWF-L", "RWF-E") and p.SCF.FULLPOT():
-        error(f"{task} requires ASA in this definition; native FULLPOT is unsupported or inconsistent.")
+        yield DataValidityError(f"{task} requires ASA in this definition; native FULLPOT is unsupported or inconsistent.")
     if task.startswith("RWF-"):
         if p.MODE.MODE() not in ("NREL", "SREL", "SP-SREL"):
-            error("RWF uses WAVFUN_READ_SRA; choose NREL, SREL or SP-SREL.")
+            yield DataValidityError("RWF uses WAVFUN_READ_SRA; choose NREL, SREL or SP-SREL.")
         if len(e.NE()) != 1 or e.NE()[0] < 2 or e.SPLITSS():
-            error("RWF requires one mesh with NE>=2 and no SPLITSS (native EPATH(3)).")
+            yield DataValidityError("RWF requires one mesh with NE>=2 and no SPLITSS (native EPATH(3)).")
         if e.EMINEV.is_set() or e.EMAXEV.is_set():
-            error("RWF rereads absolute EMIN/EMAX in Ry and ignores EMINEV/EMAXEV.")
+            yield DataValidityError("RWF rereads absolute EMIN/EMAX in Ry and ignores EMINEV/EMAXEV.")
         if e.EMIN() is None or e.EMAX() is None or not np.isfinite(e.EMIN()) or not np.isfinite(e.EMAX()) or e.EMAX() <= e.EMIN():
-            error("RWF requires finite absolute EMAX>EMIN.")
+            yield DataValidityError("RWF requires finite absolute EMAX>EMIN.")
         nl = p.SITES.NL()
         if task == "RWF-E" and nl is not None and t.L() >= max(nl):
-            error("RWF-E requires L<NL; native clamps L to NL-1.")
+            yield DataValidityError("RWF-E requires L<NL; native clamps L to NL-1.")
     if task.startswith("DOS-") or task == "GEN":
         if len(e.NE()) != 1 or len(e.GRID()) != 1 or e.SPLITSS():
-            error("Use a single TUTORIAL DOS mesh without SPLITSS.")
+            yield DataValidityError("Use a single TUTORIAL DOS mesh without SPLITSS.")
         if e.GRID()[0] in ("2", "3") and e.NE()[0] < 2:
-            error("DOS GRID=2/3 requires NE>=2.")
+            yield DataValidityError("DOS GRID=2/3 requires NE>=2.")
         if not np.isfinite(e.ImE()) or e.ImE() < 0:
-            error("DOS ImE must be finite and nonnegative.")
+            yield DataValidityError("DOS ImE must be finite and nonnegative.")
         for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
             value = e[name]()
             if value is not None and not np.isfinite(value):
-                error(f"ENERGY.{name} must be finite.")
+                yield DataValidityError(f"ENERGY.{name} must be finite.")
     cluster = p.TAU.CLUSTER() or p.TAU.MOL() or p.TAU.BZINT() == "CLUSTER"
     if task in ("DOS-FEG", "DOS-SS"):
         if cluster or p.TAU.KKRMODE() != "STANDARD":
-            error("DOS-FEG/DOS-SS require STANDARD KKR without a cluster to use native tau=t.")
+            yield DataValidityError("DOS-FEG/DOS-SS require STANDARD KKR without a cluster to use native tau=t.")
     if task == "DOS-CLU":
         if not cluster:
-            error("DOS-CLU needs TAU.CLUSTER, MOL or BZINT=CLUSTER; its name alone does not configure a cluster.")
+            yield DataValidityError("DOS-CLU needs TAU.CLUSTER, MOL or BZINT=CLUSTER; its name alone does not configure a cluster.")
         if p.TAU.CLURAD() is None and p.TAU.NSHLCLU() is None:
-            error("DOS-CLU requires TAU.CLURAD or NSHLCLU.")
+            yield DataValidityError("DOS-CLU requires TAU.CLURAD or NSHLCLU.")
     if task == "DOS-BULK" and (cluster or p.TAU.BZINT() not in ("POINTS", "WEYL")):
-        error("DOS-BULK requires periodic POINTS or WEYL integration.")
-    return errors or None
+        yield DataValidityError("DOS-BULK requires periodic POINTS or WEYL integration.")
 
 
 from ..input_parameters_definitions import InputParametersDefinition

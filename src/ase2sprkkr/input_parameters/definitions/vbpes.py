@@ -4,7 +4,7 @@ import numpy as np
 from ..task_file import TaskFile
 from ._filenames import dataset_adsi
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import TAU_DIR
@@ -83,31 +83,28 @@ def definition():
     return schema
 
 
-def _validate_vbpes(parameters, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_vbpes(parameters):
     task = parameters.TASK
-    issues = []
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityError("VBPES requires fully relativistic IREL=3."))
+        yield DataValidityError("VBPES requires fully relativistic IREL=3.")
     if not np.isfinite(task.EPHOT()):
-        issues.append(DataValidityError("TASK.EPHOT must be finite."))
+        yield DataValidityError("TASK.EPHOT must be finite.")
     for name in ("QVEC", "QVECPH", "NSPIN"):
         value = task[name]()
         if value is not None and (not np.all(np.isfinite(value)) or np.linalg.norm(value) == 0):
-            issues.append(DataValidityError(f"TASK.{name} must be finite and nonzero."))
+            yield DataValidityError(f"TASK.{name} must be finite and nonzero.")
     if task.GEOMETRY() in (3, 4):
         if task.TETPH() is not None:
             if task.PHIPH() is None:
-                issues.append(DataValidityError("TETPH requires PHIPH."))
+                yield DataValidityError("TETPH requires PHIPH.")
             if task.QVECPH() is not None:
-                issues.append(DataValidityWarning("TETPH/PHIPH override QVECPH."))
+                yield DataValidityWarning("TETPH/PHIPH override QVECPH.")
         elif task.QVECPH() is None:
-            issues.append(DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH."))
+            yield DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH.")
     elif task.QVEC() is not None and np.all(np.isfinite(task.QVEC())) and np.linalg.norm(task.QVEC()) != 0:
-        issues.append(DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing."))
+        yield DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing.")
     if task.USETFIN() and task.USETAUNN():
-        issues.append(DataValidityWarning("USETFIN disables USETAUNN in VBPES."))
+        yield DataValidityWarning("USETFIN disables USETAUNN in VBPES.")
     if max(parameters.ENERGY.NE()) < 1:
-        issues.append(DataValidityError("VBPES requires a nonempty energy mesh."))
-    return issues or None
+        yield DataValidityError("VBPES requires a nonempty energy mesh.")

@@ -10,7 +10,7 @@ from ..input_parameters_definitions import (
 )
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
 from ...common.grammar_types import flag, Integer, SetOf
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, only_complete
 
 
 _COUPLING_FILES = {
@@ -168,36 +168,33 @@ def _jxc_nonmag_warning_condition(value):
     )
 
 
-def _validate_jxc(parameters, why):
-    if why == "set":
-        return None
+@only_complete
+def _validate_jxc(parameters):
 
-    issues = []
     jxc = parameters.TASK.JXC()
     dmi = parameters.TASK.DMI()
     mode = parameters.MODE.MODE()
 
     if not jxc and not dmi:
-        issues.append(DataValidityError("At least one of TASK.JXC or TASK.DMI must be enabled."))
+        yield DataValidityError("At least one of TASK.JXC or TASK.DMI must be enabled.")
     if parameters.CONTROL.NONMAG():
-        issues.append(DataValidityError("JXC/DMI requires a magnetic calculation."))
+        yield DataValidityError("JXC/DMI requires a magnetic calculation.")
     embedded = parameters.CONTROL.CLUTYPE() == "embedded"
     if dmi and mode is not None:
-        issues.append(DataValidityError("DMI requires magnetic FREL."))
+        yield DataValidityError("DMI requires magnetic FREL.")
     elif embedded and mode is not None:
         # The explicit embedded tensor route (CLUXCPLTENSOR) is FREL-only.
         # In SP-SREL, GEN chooses XCPLJIJ vs CLUXCPLJIJ using IBZINT,
         # which is also needed for host TAUIJ setup. Do not claim that
         # this variant works until its full native workflow is validated.
-        issues.append(DataValidityError(
+        yield DataValidityError(
             "Embedded JXC/DMI currently requires FREL (unset MODE.MODE)."
-        ))
+        )
     elif jxc and mode in ("NREL", "SREL"):
-        issues.append(DataValidityError("JXC requires magnetic FREL or SP-SREL."))
+        yield DataValidityError("JXC requires magnetic FREL or SP-SREL.")
     if parameters.ENERGY.GRID().tolist() != ["5"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
-        issues.append(DataValidityError("JXC/DMI requires one GRID=5 integration contour."))
+        yield DataValidityError("JXC/DMI requires one GRID=5 integration contour.")
     if parameters.TAU.BZINT() != "POINTS":
-        issues.append(DataValidityError("JXC/DMI requires BZINT=POINTS for host TAUIJ construction."))
+        yield DataValidityError("JXC/DMI requires BZINT=POINTS for host TAUIJ construction.")
     if parameters.TASK.SELECT() is not None and parameters.TASK.EXCLUDE() is not None:
-        issues.append(DataValidityError("SELECT and EXCLUDE are mutually exclusive."))
-    return issues or None
+        yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")

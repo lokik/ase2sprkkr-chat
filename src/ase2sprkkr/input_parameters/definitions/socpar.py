@@ -1,39 +1,36 @@
 """SOCPAR: single-site SOC and exchange parameters (SPR-KKR 9.7)."""
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_socpar(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_socpar(parameters):
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("SOCPAR does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("SOCPAR does not support DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() is not None:
-        issues.append(DataValidityWarning(
+        yield DataValidityWarning(
             "SOCPAR uses relativistic wave-function channels and forces BS-SOC; "
-            "non-fully-relativistic MODE settings are unverified."))
+            "non-fully-relativistic MODE settings are unverified.")
     if parameters.MODE.SOC.is_set():
-        issues.append(DataValidityWarning("SOCPAR overwrites MODE.SOC scaling with SOCTL=1e-3."))
+        yield DataValidityWarning("SOCPAR overwrites MODE.SOC scaling with SOCTL=1e-3.")
     if parameters.ENERGY.ImE() != 0:
-        issues.append(DataValidityWarning("SOCPAR resets ENERGY.ImE to zero and uses real energies."))
+        yield DataValidityWarning("SOCPAR resets ENERGY.ImE to zero and uses real energies.")
     if parameters.ENERGY.SPLITSS():
-        issues.append(DataValidityWarning("SOCPAR disables ENERGY.SPLITSS and uses only the first path."))
+        yield DataValidityWarning("SOCPAR disables ENERGY.SPLITSS and uses only the first path.")
     if len(parameters.ENERGY.NE()) > 1 or len(parameters.ENERGY.GRID()) > 1:
-        issues.append(DataValidityWarning("SOCPAR uses only the first ENERGY path."))
+        yield DataValidityWarning("SOCPAR uses only the first ENERGY path.")
     if parameters.ENERGY.GRID()[0] != "1":
-        issues.append(DataValidityWarning(
+        yield DataValidityWarning(
             "SOCPAR uses the real part of ETAB; GRID=1 supplies a direct real-energy scan. "
-            "Complex contours are projected onto the real axis."))
+            "Complex contours are projected onto the real axis.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if max(nl) < 2:
-            issues.append(DataValidityError("SOCPAR needs SITES.NL>=2 to produce at least a p curve."))
+            yield DataValidityError("SOCPAR needs SITES.NL>=2 to produce at least a p curve.")
         if max(nl) > 51:
-            issues.append(DataValidityError("SOCPAR has room for at most 50 orbital legends (NL<=51)."))
-    return issues or None
+            yield DataValidityError("SOCPAR has room for at most 50 orbital legends (NL<=51).")
 
 
 task = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=("{DATASET_ADSI}_soc_*.agr", "{DATASET_ADSI}_exc_*.agr"))

@@ -1,22 +1,19 @@
 """Radial potential, density and shape-function plots (SPR-KKR 9.7)."""
-from ...common.warnings import DataValidityError, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition as InputParameters
 from ..task_definition import TaskDefinition
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
-def _validate_plotprs(parameters, why):
-    if why == "set":
-        return None
-    issues = []
+@only_complete
+def _validate_plotprs(parameters):
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        issues.append(DataValidityError("PLOTPRS does not support DMFT or LDA+U (GEN)."))
+        yield DataValidityError("PLOTPRS does not support DMFT or LDA+U (GEN).")
     if parameters.TASK.HFF():
-        issues.append(DataValidityWarning("PLOTPRS plots stored radial data and does not run the hyperfine-field calculation loop."))
+        yield DataValidityWarning("PLOTPRS plots stored radial data and does not run the hyperfine-field calculation loop.")
     if parameters.ENERGY.NE()[0] > 1:
-        issues.append(DataValidityWarning(
-            "PLOTPRS reads existing radial data; ENERGY.NE does not define a plot spectrum."))
-    return issues or None
+        yield DataValidityWarning(
+            "PLOTPRS reads existing radial data; ENERGY.NE does not define a plot spectrum.")
 
 
 task = TaskDefinition("PLOTPRS", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False, result_files=(
