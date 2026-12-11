@@ -6,7 +6,8 @@ import pytest
 
 from ..input_parameters import InputParameters
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile, resolve_file_templates
 from ...outputs.readers.default import DefaultOutputReader
 
 
@@ -118,7 +119,7 @@ def test_task_file_declarations(kind, tmp_path):
     assert declarations == (TaskFile("input.dat"), file)
     parameters = InputParameters.create("SCF")
     parameters.CONTROL.DATASET = "Fe"
-    resolved = parameters.input_parameters_registry._resolve_file_templates(parameters, str(tmp_path), declarations)
+    resolved = resolve_file_templates(parameters, str(tmp_path), declarations)
     assert len(resolved) == 2 and resolved[1].optional
     assert resolved[1].pathname == str(tmp_path / template.format(dataset="Fe"))
     assert resolved[1].type == file.type and resolved[1].info == file.info
@@ -148,14 +149,13 @@ def test_task_file_declarations(kind, tmp_path):
 def test_file_template_and_callback_resolution(tmp_path):
     from types import SimpleNamespace
 
-    registry = InputParameters.input_parameters_registry
     parameters = SimpleNamespace(CONTROL=SimpleNamespace(DATASET=lambda: None))
     with pytest.raises(ValueError, match="Required TaskFile template.*dataset"):
-        registry._resolve_file_templates(
+        resolve_file_templates(
             parameters, str(tmp_path), (TaskFile("{dataset}.dos"),)
         )
 
-    assert registry._resolve_file_templates(
+    assert resolve_file_templates(
         parameters, str(tmp_path),
         (TaskFile("{dataset}.dos", optional=True), TaskFile(lambda _: None),
          TaskFile(lambda _: "{literal}.dat")),
@@ -169,15 +169,15 @@ def test_conditional_and_grouped_task_files(tmp_path):
     declaration = TaskFile("{CONTROL.SFNFIL}", condition=Value("SCF.FULLPOT"))
     registry = parameters.input_parameters_registry
     restored = pickle.loads(pickle.dumps(declaration))
-    assert registry._resolve_file_templates(parameters, str(tmp_path), (restored,)) == ()
-    assert registry._resolve_file_templates(parameters, str(tmp_path), (
+    assert resolve_file_templates(parameters, str(tmp_path), (restored,)) == ()
+    assert resolve_file_templates(parameters, str(tmp_path), (
         replace(declaration, pathname="{NONEXISTENT.FIELD}"),
         declaration,
     )) == ()
     parameters.SCF.FULLPOT = True
     parameters.CONTROL.SFNFIL = "full.sfn"
     for file in (declaration, restored):
-        assert registry._resolve_file_templates(parameters, str(tmp_path), (file,)) == (
+        assert resolve_file_templates(parameters, str(tmp_path), (file,)) == (
             TaskFile(tmp_path / "full.sfn"),
         )
     group = TaskFile(lambda p: iter(("a{literal}", TaskFile("b", type="DOS"))),
@@ -190,11 +190,11 @@ def test_conditional_and_grouped_task_files(tmp_path):
         *expected, TaskFile(tmp_path / "diagnostic"),
     )
     with pytest.raises(TypeError, match="scientific role"):
-        registry._resolve_file_templates(parameters, str(tmp_path), (
+        resolve_file_templates(parameters, str(tmp_path), (
             TaskFile(lambda p: TaskFile("unexpected", scientific=True)),
         ))
     with pytest.raises(TypeError, match="condition"):
-        registry._resolve_file_templates(parameters, str(tmp_path), (
+        resolve_file_templates(parameters, str(tmp_path), (
             TaskFile(lambda p: TaskFile("unexpected", condition=Value("SCF.FULLPOT"))),
         ))
 
