@@ -179,8 +179,8 @@ def test_tilted_2d_lead_vectors_restrict_host_symmetry():
     host.LATTICE.NQ_L = 0
     host.LATTICE.NQ_R = 0
     host.LATTICE.ALAT = 1.0 / Bohr
-    host.LATTICE.A_L3 = (1, 0, 5)
-    host.LATTICE.A_R3 = (1, 0, 5)
+    host.LATTICE.A_L3 = (1., 0., 5.)
+    host.LATTICE.A_R3 = (1., 0., 5.)
     symmetry = EmbeddingSymmetry(host, HostSite(0, (0, 0)))
     # A quarter-turn would rotate the tilted lead vector into a direction
     # which is NOT equivalent by an integer in-plane translation.

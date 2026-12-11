@@ -49,7 +49,7 @@ _LAZY_EXPORTS = {
 def __getattr__(name):
     if name == "OutputFile":
         warnings.warn(
-            "ase2sprkkr.OutputFile is deprecated (the class have been renamed); "
+            "ase2sprkkr.OutputFile is deprecated (the class has been renamed); "
             "use ase2sprkkr.ResultFile instead.",
             DeprecationWarning,
             stacklevel=2,
@@ -67,7 +67,7 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(set(globals()) | set(__all__) | {"OutputFile"})
+    return sorted(set(globals()) | set(__all__))
 
 
 def _init():

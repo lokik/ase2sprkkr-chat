@@ -61,7 +61,7 @@ def test_const_e_bsf_grid(tmp_path, monkeypatch):
                             if not line.startswith("VECKA ")))
     assert ResultFile.from_file(path, unknown=False).VECKA() is None
     shifted = result.copy(copy_values=True)
-    shifted.VECKA.set([0.25, 0, 0])
+    shifted.VECKA.set([0.25, 0., 0.])
     with pytest.raises(ValueError, match="BSF VECKA grids"):
         _ = result + shifted
 

@@ -428,7 +428,8 @@ def test_switch_shared_alias_and_assignment_priority():
     with pytest.raises(DataValidityError):
         p.set(X=[3, 4], NE=1)
     assert p.ENERGY.NE() == 5
-    assert_equal(definition.read_from_string(p.to_string()).TASK.X(), [5])
+    with pytest.warns(DataValidityWarning, match=r"TASK\.SINGLE is inactive"):
+        assert_equal(definition.read_from_string(p.to_string()).TASK.X(), [5])
     p.ENERGY.NE = 3
     with pytest.raises(KeyError):
         p.get_member("X")
@@ -573,7 +574,7 @@ def test_switch_equivalence_respects_lengths(resizable):
         task.MODE = 1
     assert task.MODE() == 1 and not task.B.is_set() and task["A"]() == 2
     assert_equal(task.C(), [3, 4])
-    with pytest.raises(DataValidityError, match="Lengths"):
+    with pytest.warns(DataValidityWarning, match=r"TASK\.A is inactive"), pytest.raises(DataValidityError, match="Lengths"):
         task.validate("save")
 
 
