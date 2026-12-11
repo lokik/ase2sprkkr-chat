@@ -1,7 +1,8 @@
 """Dirac-alpha current density from integrated Green functions, SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -22,8 +23,8 @@ task = TaskDefinition("JALF", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "jalf",
         [CONTROL("JALF"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("JALF"), SITES()],
         validators=_validate_jalf,
         info="Valence current density from Dirac alpha matrices, with magnetic moment.",
@@ -31,4 +32,3 @@ def definition():
                     "The final CURDNS call is skipped by the native MPI postprocessing guard. "
                     "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
     )
-    return schema

@@ -1,7 +1,8 @@
 """Magnetic form factor from integrated densities, SPR-KKR 9.7."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -19,8 +20,8 @@ task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executab
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "fmag",
         [CONTROL("FMAG"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("FMAG"), SITES()],
         validators=_validate_fmag,
         info="Magnetic form factor from charge, spin and orbital densities (ASA).",
@@ -28,4 +29,3 @@ def definition():
                     "The momentum mesh is fixed to 100 points. FULLPOT stops in GEN. "
                     "Normalization of a zero magnetic moment is unguarded in SPR-KKR. Numerical output is unverified."
     )
-    return schema

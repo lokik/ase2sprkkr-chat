@@ -125,7 +125,7 @@ def test_relative_defaults_without_absolute_fallback():
 
 def test_tau_definitions_are_independent():
     first = TAU(bzint="POINTS")
-    first.copy_member("BZINT", default_value="CLUSTER")
+    first["BZINT"].default_value = "cluster"
     second = TAU(bzint="POINTS")
     assert first["BZINT"].default_value == "CLUSTER"
     assert second["BZINT"].default_value == "POINTS"

@@ -4,7 +4,8 @@ import numpy as np
 from ...common.configuration_expressions import And, Value
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_OUTPUT
 from ._sections import CONTROL, TAU, WRTAU, ENERGY, SCF, SITES, STRCONST, CPA, MODE, TASK
 
@@ -32,13 +33,12 @@ task = TaskDefinition(
 
 
 def definition():
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "scf",
         [CONTROL("SCF", add=[WRTAU()]), TASK("SCF"), TAU(directory=True), ENERGY(), SCF(), SITES(), STRCONST(), CPA(), MODE()],
         info="Calculate a self-consistent potential",
         validators=_validate_scf,
     )
-    return schema
 
 @only_complete
 def _validate_scf(p):

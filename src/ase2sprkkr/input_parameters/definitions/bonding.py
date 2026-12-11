@@ -20,11 +20,13 @@ task = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkr
 
 def definition():
     tau = TAU(bzint="CLUSTER")
-    tau.copy_member("MOL", default_value=True, is_always_added=True)
-    tau.copy_member("NSHLCLU", default_value=0, is_always_added=True)
+    tau["MOL"].default_value = True
+    tau["MOL"].is_always_added = True
+    tau["NSHLCLU"].default_value = 0
+    tau["NSHLCLU"].is_always_added = True
     energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "bonding",
         [CONTROL("BONDING"), tau, MODE(), STRCONST(), energy, TASK("BONDING"), SITES()],
         validators=_validate,
         info="Experimental bonding analysis of molecular site 1.",
@@ -32,4 +34,3 @@ def definition():
                     "that require KTAUIJ>=2. The native workflow needs repair before numerical use. "
                     "CLUBONDING also returns silently for KMROT!=0 and writes to unit 22."
     )
-    return schema

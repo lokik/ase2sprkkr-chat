@@ -11,17 +11,19 @@ task = spec_task("BAND")
 
 
 def definition():
-    sections = spec_sections(task.name, energy=SPEC_ENERGY(imv_ini_ev=0.0, imv_fin_ev=0.0))
+    sections = spec_sections("BAND", energy=SPEC_ENERGY(imv_ini_ev=0.0, imv_fin_ev=0.0))
     electron = sections["SPEC_EL"]
-    electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
-    electron.copy_member("NK1", default_value=1, is_always_added=True)
+    electron["K1"].default_value = [0., 0.]
+    electron["K1"].is_always_added = True
+    electron["NK1"].default_value = 1
+    electron["NK1"].is_always_added = True
     sections["SPEC_BAND"] = Section("SPEC_BAND", [
         V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
         V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
         V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
     ])
     return InputParametersDefinition(
-        task.name.lower(), sections,
+        "band", sections,
         validators=_validate_band,
         info="KKRSPEC Bloch band calculation",
         description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "

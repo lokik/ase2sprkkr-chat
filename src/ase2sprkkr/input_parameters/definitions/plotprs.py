@@ -1,7 +1,8 @@
 """Radial potential, density and shape-function plots (SPR-KKR 9.7)."""
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -29,8 +30,8 @@ def definition():
     # INIT_MOD_ENERGY requires NEMAX>0 even though no energy loop is run.
     energy = ENERGY(emax=None, emax_info="Unused upper energy; omitted retains the native Fermi-energy default",
                     grid=1, ne=1)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "plotprs",
         [CONTROL("PLOTPRS"), TAU(), MODE(), STRCONST(), energy, TASK("PLOTPRS"), SITES()],
         validators=_validate_plotprs,
         info="Plot existing radial potentials, densities and full-potential shape functions (serial).",
@@ -41,4 +42,3 @@ def definition():
                     "DMFT and LDA+U are unsupported. Selective PLOTPOT/PLOTRHO/PLOTSFN task aliases "
                     "are not registered by this definition; standalone PLOTRHO has a native allocation bug."
     )
-    return schema

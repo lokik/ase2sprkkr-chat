@@ -9,4 +9,4 @@ task = TaskDefinition(
 
 
 def definition():
-    return plot2d_parameters(task.name)
+    return plot2d_parameters("PLOT2DRHO")

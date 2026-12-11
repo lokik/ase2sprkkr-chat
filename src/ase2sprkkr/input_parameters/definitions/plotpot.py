@@ -10,4 +10,4 @@ task = TaskDefinition(
 
 
 def definition():
-    return plot_parameters(task.name, 'Plot the stored radial potential and exchange field; FULLPOT includes nonspherical potential components.')
+    return plot_parameters("PLOTPOT", 'Plot the stored radial potential and exchange field; FULLPOT includes nonspherical potential components.')

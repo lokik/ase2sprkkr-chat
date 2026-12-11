@@ -245,6 +245,9 @@ def test_native_input_domain(task, option, value, message):
     ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
     ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
     *((task, "TASK", "SHFT", True, "odd") for task in ("COMPTON", "POSANI")),
+    *((task, "TASK", option, value, "finite and nonnegative")
+      for task in ("COMPTON", "POSANI") for option in ("PNMAX", "PPMAX")
+      for value in (-1., float("inf"))),
     *((task, "ENERGY", "GRID", grid, "GRID=5")
       for task, grid in (("COMPTON", [3,5]), ("POSANI", [3]))),
     *((task, "TAU", "BZINT", "CLUSTER", "POINTS") for task in ("COMPTON", "POSANI")),

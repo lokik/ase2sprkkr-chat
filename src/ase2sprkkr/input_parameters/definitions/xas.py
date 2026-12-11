@@ -1,30 +1,10 @@
 """X-ray absorption input, audited against SPR-KKR 9.7 XRAYSPEC."""
-import numpy as np
 from ...common.grammar_types import Integer, Keyword
-from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import TAU_DIR, XRAY_RATE
 from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
-
-
-@only_complete
-def _validate_xas(parameters):
-    if parameters.MODE.MODE() is not None:
-        yield DataValidityError("XAS requires fully relativistic IREL=3.")
-    shell = parameters.TASK.CL()
-    if "SPDF".index(shell[1]) >= int(shell[0]):
-        yield DataValidityError("CL requires l < n.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        yield DataValidityError("XAS XRAYSPEC expects one TAU energy path.")
-    for name in ("FRAMETET", "FRAMEPHI", "FRAMEGAM"):
-        value = parameters.TASK[name]()
-        if value is not None and not np.isfinite(value):
-            yield DataValidityError("XAS frame angles must be finite.")
-    if parameters.TASK.NONDIPE2() and parameters.TASK.NONDIPM1():
-        yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
-    if parameters.TASK.ME() == "NAB" and parameters.TASK.DIPOL() == 0:
-        yield DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC.")
+from ._xray import validate_xray
 
 
 task = TaskDefinition(
@@ -37,8 +17,8 @@ task = TaskDefinition(
 def definition():
     energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper bound in Ry; native XAS default",
                     grid=6, ne=180, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "xas",
         [CONTROL("XAS"), TAU(directory=True), MODE(), energy,
         TASK("XAS", add=[
             V("IT", Integer(min=1), 1, info="Atom type index, not site index."),
@@ -53,11 +33,10 @@ def definition():
             V("FRAMEPHI", float, 0.0, is_expert=True, is_optional=True, info="Frame Euler azimuth in degrees."),
             V("FRAMEGAM", float, 0.0, is_expert=True, is_optional=True, info="Third frame Euler angle in degrees."),
         ]), SITES()],
-        validators=_validate_xas,
+        validators=validate_xray,
         info="Calculates X-ray absorption spectra",
         description="Requires NE to match the first TAU contour and a valid core shell in the potential. "
                     "Frame angles rotate the polarization frame. Native MPI exits before XRAYSPEC. "
                     "MECHECK is a separate task, not an XAS option; MESPLIT is forced true. "
                     "The DYNAMICAL alternative workflow is not covered by this definition."
     )
-    return schema

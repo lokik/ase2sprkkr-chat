@@ -9,9 +9,9 @@ task = spec_task("AIPES")
 
 
 def definition():
-    sections = spec_sections(task.name, energy=SPEC_ENERGY(emaxev=0.0))
+    sections = spec_sections("AIPES", energy=SPEC_ENERGY(emaxev=0.0))
     return InputParametersDefinition(
-        task.name.lower(), sections,
+        "aipes", sections,
         validators=_validate_aipes,
         info="Native angle-integrated valence photoemission with surface contribution",
         description="AIPES is a native local/incoherent photoemission approximation plus surface contribution, "

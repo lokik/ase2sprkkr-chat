@@ -4,7 +4,8 @@ from ...common.configuration_expressions import And, Equal, First, Greater, Valu
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -21,10 +22,10 @@ task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, execu
 def definition():
     energy = ENERGY(emax=None, emax_info="Upper CORE final-state energy in Ry; omitted means the Fermi energy",
                     grid=3, ne=1, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "mecheck",
         [CONTROL("MECHECK"), TAU(), MODE(), STRCONST(), energy,
-         TASK("MECHECK", [
+         TASK("MECHECK", add=[
              V("ITSEL", Integer(min=1), 1, is_always_added=False,
                info="One-based atomic-type index; native default 1."),
              V("PRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
@@ -46,7 +47,6 @@ def definition():
                     "Full-potential branches exist but are numerically unverified. "
                     "The compiled K_CALC_ME=2 disables the J-to-Z consistency test."
     )
-    return schema
 
 
 @only_complete

@@ -53,10 +53,10 @@ task = TaskDefinition(
 def definition():
     energy = ENERGY(emax=None, grid=3, ne=300, ime=0.01,
                     add=[V("ERANGE", float, is_optional=True, info="Occupied energy window below EF, in eV; overrides EMIN.")])
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "vbpes",
         [CONTROL("VBPES"), TAU(directory=True), MODE(), STRCONST(), energy,
-        TASK("VBPES", [
+        TASK("VBPES", add=[
             V("EPHOT", float, 1253.6, is_always_added=False, info="Photon energy in eV; values rounding to 1/2 select 1253.6/1486.6 eV."),
             V("DEFEP0", float, 0.0, is_always_added=False, info="Read and printed in eV; not used to shift energies in VBPES."),
             V("ME", Keyword("ADA", "NAB"), "ADA", is_always_added=False),
@@ -78,7 +78,6 @@ def definition():
                     "This is a separate implementation from KKRSPEC ARPES. GRV stops as unimplemented. "
                     "Numerical output and FULLPOT have not been verified."
     )
-    return schema
 
 
 @only_complete

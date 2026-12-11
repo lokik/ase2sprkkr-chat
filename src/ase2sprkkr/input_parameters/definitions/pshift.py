@@ -2,7 +2,8 @@
 from ...common.configuration_expressions import Equal, Not
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -18,8 +19,8 @@ task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, execut
 def definition():
     energy = ENERGY(emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
                     grid=1, ne=300)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "pshift",
         [CONTROL("PSHIFT"), TAU(), MODE(), STRCONST(), energy, TASK("PSHIFT"), SITES()],
         validators=_validate_pshift,
         info="Calculate single-site phase shifts and resonance diagnostics (ASA, serial).",
@@ -29,7 +30,6 @@ def definition():
                     "FULLPOT, DMFT and LDA+U are unsupported. "
                     "Relativistic output includes logarithmic derivatives; nonrelativistic output includes t matrices."
     )
-    return schema
 
 
 @only_complete

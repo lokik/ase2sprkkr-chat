@@ -1,35 +1,10 @@
 """X-ray resonant scattering input, based on the common SPR-KKR 9.7 XRAYSPEC reader."""
-import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
-from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ._file_manifests import TAU_DIR, XRAY_RATE
 from ._sections import CONTROL, ENERGY, MODE, SITES, TASK, TAU
-
-
-@only_complete
-def _validate(parameters):
-    if parameters.MODE.MODE() is not None:
-        yield DataValidityError("XRS requires fully relativistic IREL=3.")
-    shell = parameters.TASK.CL()
-    if "SPDF".index(shell[1]) >= int(shell[0]):
-        yield DataValidityError("CL requires l < n.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        yield DataValidityError("XRS XRAYSPEC expects one TAU energy path.")
-    upper = parameters.ENERGY.EMAX()
-    if not np.isfinite(parameters.TASK.EMAX3()) or (upper is not None and parameters.TASK.EMAX3() <= upper):
-        yield DataValidityError("EMAX3 must be finite and above ENERGY.EMAX.")
-    for name in ("TAUCORE", "FRAMETET", "FRAMEPHI", "FRAMEGAM"):
-        value = parameters.TASK[name]()
-        if value is not None and not np.isfinite(value).all():
-            yield DataValidityError("XRS widths and frame angles must be finite.")
-    if parameters.TASK.TAUCORE() is not None and np.any(parameters.TASK.TAUCORE() < 0):
-        yield DataValidityError("TAUCORE must be nonnegative; zero delegates to the native width table.")
-    if parameters.TASK.NONDIPE2() and parameters.TASK.NONDIPM1():
-        yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
-    if parameters.TASK.ME() == "NAB" and parameters.TASK.DIPOL() == 0:
-        yield DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC.")
+from ._xray import validate_xray
 
 
 task = TaskDefinition(
@@ -41,7 +16,7 @@ task = TaskDefinition(
 
 def definition():
     energy = ENERGY(ne_min=2, emin=False, emax=4.0, emax_info="Explicit upper scan bound in Ry", grid=6, ne=180, ime=0.01)
-    task = TASK("XRS", add=[
+    task_section = TASK("XRS", add=[
         V("IT", Integer(min=1), 1, is_always_added=False, info="Atom type, not site index."),
         V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
         V("ME", Keyword("ADA", "NAB", "GRV"), "ADA", is_always_added=False),
@@ -57,13 +32,12 @@ def definition():
         V("FRAMEPHI", float, is_optional=True, info="Frame Euler angle in degrees."),
         V("FRAMEGAM", float, is_optional=True, info="Frame Euler angle in degrees."),
     ])
-    schema = InputParametersDefinition(
+    return InputParametersDefinition(
         "xrs",
-        [CONTROL("XRS"), TAU(directory=True), MODE(), energy, task, SITES()],
-        validators=_validate,
+        [CONTROL("XRS"), TAU(directory=True), MODE(), energy, task_section, SITES()],
+        validators=validate_xray,
         info="X-ray resonant scattering through the common XRAYSPEC workflow.",
         description="Three-integration resonant scattering tensor; requires NE matching the first TAU contour. "
                     "Native SIG is only partly initialized, so numerical results require Fortran repair. "
                     "OUTPUT is forced to SIGMA and MESPLIT to true. Dynamic workflow is not read for XRS."
     )
-    return schema

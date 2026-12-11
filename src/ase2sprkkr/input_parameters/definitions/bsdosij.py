@@ -2,7 +2,8 @@
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
@@ -26,19 +27,18 @@ task = TaskDefinition("BSDOSIJ", supports=(), experimental=True, executable="kkr
 
 
 def definition():
-    task = TASK("BSDOSIJ", add=[
+    task_section = TASK("BSDOSIJ", add=[
         V("CLURAD", 2.2, info="Cluster radius in ALAT units; explicit convenience default."),
         V("NSHLCLU", Integer(min=0), is_optional=True, info="Shell count; overrides CLURAD."),
         V("SELECT", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Included element symbols."),
         V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True, info="Excluded element symbols."),
         V("QREPONLY", False, info="Treat only representative central sites."),
     ])
-    schema = InputParametersDefinition(
+    return InputParametersDefinition(
         "bsdosij",
-        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(emax=None, grid=3, ne=300, ime=0.01), task, SITES()],
+        [CONTROL("BSDOSIJ"), TAU(bzint="POINTS"), MODE(), STRCONST(), ENERGY(emax=None, grid=3, ne=300, ime=0.01), task_section, SITES()],
         validators=_validate,
         info="Experimental site-resolved back-scattering DOS.",
         description="Native 9.7 component and output indexing appear faulty; numerical results are unverified. "
                     "Potential-dependent native checks also require KMROT=0, NKM=NKMMAX and representative type sites."
     )
-    return schema

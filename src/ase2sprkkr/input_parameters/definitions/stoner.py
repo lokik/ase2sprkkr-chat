@@ -2,7 +2,8 @@
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_DIR
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -36,10 +37,8 @@ def definition():
     energy = ENERGY(emin=None, emin_info="Omitted bound delegates to EF",
                     emax=None, emax_info="Omitted bound delegates to EF",
                     grid=0, ne=1)
-    for name in ("EMIN", "EMAX"):
-        energy.copy_member(name, is_optional=True)
     schema = InputParametersDefinition(
-        task.name.lower(),
+        "stoner",
         [CONTROL("STONER"), TAU(directory=True), MODE(), STRCONST(), energy, TASK("STONER"), SITES()],
         validators=_validate_stoner,
         info="Stoner parameter from the DOS and radial wave functions at EF.",

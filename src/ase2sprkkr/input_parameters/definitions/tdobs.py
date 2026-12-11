@@ -12,8 +12,8 @@ task = TaskDefinition("TDOBS", supports=(), experimental=True, executable="kkrge
 
 def definition():
     energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "tdobs",
         [
             CONTROL("TDOBS"),
             TAU(directory=True),
@@ -29,7 +29,6 @@ def definition():
              "SPR-KKR 9.7 has no separate TDOBS postprocessing branch. A missing tau file triggers its normal "
              "recomputation fallback. Serial only: native GEN MPI guard does not permit TDOBS."
     )
-    return schema
 
 
 """ DOS - density of states input parameters definition"""

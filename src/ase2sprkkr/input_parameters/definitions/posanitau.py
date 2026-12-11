@@ -30,8 +30,8 @@ task = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executabl
 
 def definition():
     tau = TAU(bzint="POINTS")
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "posanitau",
         [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANITAU", add=[
                            V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
@@ -43,4 +43,3 @@ def definition():
                     "Uses an electronic potential and may reuse DATASET_positron.rho. "
                     "Integration bounds need physical verification. Lifetime enhancement is fixed independently of POSVC."
     )
-    return schema

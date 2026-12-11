@@ -61,10 +61,6 @@ task_selectors = ("JXC", "DMI")
 
 class JxcInputParametersDefinition(InputParametersDefinition):
 
-    def task_definition_name(self, parameters):
-        """The native flags identify DMI-only or JXC (also for combined runs)."""
-        return _selected_task_name(parameters.TASK)
-
     def initialize_from_result(self, parameters, result):
         parameters.ENERGY.EMIN.set_default(result.last_iteration.energy.EMIN())
 
@@ -105,6 +101,7 @@ def definition():
             ),
             SITES(),
         ],
+        task_name=_task_name,
         info="JXC / DMI",
         validators=_validate_jxc,
         description="Magnetic E-INTEGRAL JXC/DMI: periodic FREL tensor and DMIVECTOR "
@@ -129,6 +126,11 @@ def _jxc_default(option):
 
 def _dmi_default(option):
     return _requested_task_name(option) == "DMI"
+
+
+def _task_name(parameters):
+    """Identify DMI-only or JXC (including combined runs)."""
+    return _selected_task_name(parameters.TASK)
 
 
 def _selected_task_name(section):

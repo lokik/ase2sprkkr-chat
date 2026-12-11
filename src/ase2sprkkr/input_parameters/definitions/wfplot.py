@@ -9,7 +9,8 @@ from ...common.configuration_expressions import Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import orbital_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -35,15 +36,15 @@ task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 def definition():
     energy = ENERGY(emax="emin", grid=3, ne=1, ime=0.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "wfplot",
         [
             CONTROL("WFPLOT"),
             TAU(),
             MODE(),
             STRCONST(),
             energy,
-            TASK("WFPLOT", [
+            TASK("WFPLOT", add=[
                 # ITSEL=1 is an ASE2SPRKKR convenience. It MUST be written:
                 # SECTION_SET_INTEGER('ITSEL', ITSEL, 9999, 1) requires it.
                 V("ITSEL", Integer(min=1), 1, is_required=True,
@@ -68,7 +69,6 @@ def definition():
         description="BAND plots only the first ENERGY point. CORE uses CL and MJ. "
                     "FULLPOT, DMFT and LDA+U are unsupported by SPR-KKR 9.7."
     )
-    return schema
 
 
 @only_complete

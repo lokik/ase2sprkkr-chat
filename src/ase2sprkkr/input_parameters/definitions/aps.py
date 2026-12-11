@@ -3,7 +3,8 @@ import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import nr_spectroscopy_files
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
@@ -41,11 +42,11 @@ task = TaskDefinition(
 
 def definition():
     mode = MODE("SREL")
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "aps",
         [CONTROL("APS"), TAU(), mode, STRCONST(),
         ENERGY(emin=False, grid=1, ne=300),
-        TASK("APS", [
+        TASK("APS", add=[
             V("IT", Integer(min=1), 1, is_always_added=False),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
             V("CALCLS", False, info="Calculate (l,s)-resolved spectra."),
@@ -58,4 +59,3 @@ def definition():
                     "ENERGY.NE supplies allocation capacity; actual energies come from DOS. "
                     "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
     )
-    return schema

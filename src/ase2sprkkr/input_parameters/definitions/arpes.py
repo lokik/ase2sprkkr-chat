@@ -10,7 +10,7 @@ task = spec_task("ARPES", experimental=False, output_reader="ARPES")
 
 
 def definition():
-    return InputParametersDefinition(task.name.lower(), spec_sections(task.name),
+    return InputParametersDefinition("arpes", spec_sections("ARPES"),
                                         validators=_validate_angular_scan,
                                         info="Angle resolved photoemission spectroscopy")
 

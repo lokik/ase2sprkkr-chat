@@ -31,10 +31,10 @@ task = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen",
 def definition():
     control = CONTROL("T1", add=[V("RUNELOOP", True, is_required=True,
                                     info="Override T1's native disabled energy loop to initialize TAUT.")])
-    control.copy_member("PRINT", default_value=1,
-                        info="T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    control["PRINT"].default_value = 1
+    control["PRINT"].set_info("T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
+    return InputParametersDefinition(
+        "t1",
         [control, TAU(), MODE(), STRCONST(), ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES()],
         validators=_validate_t1,
         info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
@@ -44,4 +44,3 @@ def definition():
                     "are explicitly written to avoid native initialization defects. RELT1 additionally "
                     "uses signed kappa values as loop bounds, so numerical relaxation rates remain unverified."
     )
-    return schema

@@ -3,7 +3,8 @@ import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_DIR, xray_shell_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -40,8 +41,8 @@ def definition():
     ] + [V(f"{name}{i}", SetOf(float, length=2), is_optional=True,
            info="Polar and azimuthal angles in degrees; photon q, polarization e or electron k.")
          for i in range(11) for name in ("ANGQ", "ANGE", "ANGK")]
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "clxps",
         [CONTROL("CLXPS"), TAU(directory=True), MODE(), STRCONST(), energy, TASK("CLXPS", values), SITES()],
         validators=_validate_clxps,
         info="Core-level XPS (ASA, fully relativistic).",
@@ -50,7 +51,6 @@ def definition():
                     "Geometries use index 0 for one overriding geometry, or consecutive indices 1..10. "
                     "FULLPOT, DMFT and LDA+U are unsupported; numerical output is unverified."
     )
-    return schema
 
 
 @only_complete

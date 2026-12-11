@@ -2,7 +2,8 @@
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
-from ..task_definition import TaskDefinition, TaskFile
+from ..task_definition import TaskDefinition
+from ..task_file import TaskFile
 from ._file_manifests import TAU_DIR, xray_shell_label
 from ._filenames import dataset_adsi
 from ._sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -26,10 +27,10 @@ task = TaskDefinition(
 def definition():
     energy = ENERGY(emax=None, emax_info="Native AES forces the upper bound to EF.",
                     grid=3, ne=300, ime=.01)
-    schema = InputParametersDefinition(
-        task.name.lower(),
+    return InputParametersDefinition(
+        "aes",
         [CONTROL("AES"), TAU(directory=True), MODE(), STRCONST(), energy,
-        TASK("AES", [
+        TASK("AES", add=[
             V("IT", Integer(min=1), 1, is_always_added=False),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),
             V("NEME", Integer(min=3), 10, is_always_added=False, info="Coarse matrix-element mesh; actual count is min(NEME, NE from TAU)."),
@@ -42,7 +43,6 @@ def definition():
                     "The source stops for NQ>1. ENERGY.NE must allocate enough capacity for the TAU file. "
                     "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
     )
-    return schema
 
 
 @only_complete
