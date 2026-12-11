@@ -1,6 +1,6 @@
 """Native BSF k-path choices and their lattice-specific descriptions."""
 
-from ...physics.lattice_data import bravais_number
+from ....physics.lattice_data import bravais_number
 
 
 kpaths_full = {

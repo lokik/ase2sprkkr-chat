@@ -1,16 +1,16 @@
 """Common native KKRSPEC SPEC_INPUT sections and runtime behavior."""
 
-from ...common.configuration_expressions import Equal
-from ...common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, flag
-from ...sprkkr.sprkkr_grammar_types import Site
-from ..input_parameters_definitions import (
+from ....common.configuration_expressions import Equal
+from ....common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, flag
+from ....sprkkr.sprkkr_grammar_types import Site
+from ...input_parameters_definitions import (
     InputValueDefinition as V,
     InputSectionDefinition as Section,
 )
-from ..task_definition import TaskDefinition
-from ..task_file import TaskFile
-from ..tasks._spec_files import spec_result_files, infer_spec_outputs, annotate_spec_outputs
-from ._sections import CONTROL, TAU, ENERGY, SITES
+from ...task_definition import TaskDefinition
+from ...task_file import TaskFile
+from ...tasks.shared.spec_files import spec_result_files, infer_spec_outputs, annotate_spec_outputs
+from ..sections import CONTROL, TAU, ENERGY, SITES
 
 
 def spec_task(name, *, experimental=True, output_reader="SPEC", extra_output_files=()):

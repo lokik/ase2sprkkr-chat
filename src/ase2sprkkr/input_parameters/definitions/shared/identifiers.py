@@ -9,7 +9,7 @@ literal punctuation and directory separators in both identifiers.
 
 import pyparsing as pp
 
-from ...common.grammar_types import String
+from ....common.grammar_types import String
 
 
 class _FilenameString(String):

@@ -6,7 +6,7 @@ from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
 from ..task_definition import TaskDefinition
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
+from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
 
 TUTORIAL_TASKS = {
     "YLM": "Plot a real spherical harmonic, with positive and negative parts separated",

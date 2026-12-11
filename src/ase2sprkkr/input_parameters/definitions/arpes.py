@@ -2,7 +2,7 @@
 
 import numpy as np
 from ...common.warnings import DataValidityError, only_complete
-from ._spec import spec_sections, spec_task
+from .shared.spec import spec_sections, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
 
 

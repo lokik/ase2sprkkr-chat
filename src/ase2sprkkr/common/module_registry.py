@@ -10,6 +10,11 @@ from threading import RLock
 from types import MappingProxyType
 
 
+def iter_registry_modules(paths):
+    """Discover immediate modules, not packages, without importing them."""
+    return (item for item in pkgutil.iter_modules(paths) if not item.ispkg)
+
+
 class RegistryEntryNotFound(KeyError):
     """A requested registry key has no discoverable module."""
 
@@ -26,7 +31,8 @@ class ModuleRegistry:
     """Lazily discover and load one named value from package modules.
 
     Module names are discovered with :mod:`pkgutil` without importing the
-    modules. Values are imported and materialized only when requested.
+    modules. Packages are reserved for supporting code. Values are imported
+    and materialized only when requested.
     Subclasses can customize extraction, validation and aliasing without
     duplicating discovery machinery.
 
@@ -45,12 +51,10 @@ class ModuleRegistry:
         attribute=None,
         *,
         aliases=None,
-        include=None,
         factory=False,
     ):
         self.package = package
         self.attribute = attribute
-        self._include = include or (lambda name: True)
         self._factory = factory
         self.aliases = MappingProxyType(self._normalize_aliases(aliases or {}))
         self._lock = RLock()
@@ -93,11 +97,9 @@ class ModuleRegistry:
             if self._module_names is None:
                 discovered = {}
                 for item in sorted(
-                    pkgutil.iter_modules(self.package.__path__),
+                    iter_registry_modules(self.package.__path__),
                     key=lambda item: item.name,
                 ):
-                    if item.name.startswith("_") or not self._include(item.name):
-                        continue
                     name = self.normalize_name(item.name)
                     if name in discovered:
                         raise RegistryDefinitionError(

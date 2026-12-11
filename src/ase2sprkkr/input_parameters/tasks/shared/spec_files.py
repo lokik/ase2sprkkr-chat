@@ -6,7 +6,7 @@ Filename selection and scientific output metadata are shared by all SPEC tasks.
 
 from pathlib import Path
 
-from ..task_file import TaskFile
+from ...task_file import TaskFile
 
 
 _SPECTRUM_SUFFIXES = ("_data.spc", "_data_pol1.spc", "_data_pol2.spc")
@@ -14,7 +14,7 @@ _SPECTRUM_SUFFIXES = ("_data.spc", "_data_pol1.spc", "_data_pol2.spc")
 
 def spec_result_files(parameters):
     """Select the native spectrum filenames once for the shared SPEC schema."""
-    from ..definitions._filenames import dataset_adsi
+    from ...definitions.shared.filenames import dataset_adsi
 
     # BAND/SPLEED do not use photon polarization. For the other tasks NPOL,
     # not POL_P, determines whether one or two spectra are produced.
@@ -50,7 +50,7 @@ def annotate_spec_outputs(result, paths, declarations):
         for index, path in enumerate(spectra, 1):
             yield path, TaskFile(path, type=file_type, scientific=True,
                                  result_name="SPC" if index == 1 else f"SPC_{index}")
-    from ...outputs.file_provenance import match_result_declarations
+    from ....outputs.file_provenance import match_result_declarations
 
     yield from match_result_declarations(
         Path(result.directory), declarations, tuple(path for path in paths if path.suffix.lower() != ".spc"),

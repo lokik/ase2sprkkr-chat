@@ -5,9 +5,9 @@ from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from ._file_manifests import xray_shell_label
-from ._filenames import dataset_adsi
-from ._sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
+from .shared.file_manifests import xray_shell_label
+from .shared.filenames import dataset_adsi
+from .sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
 
 
 def _spectra(parameters):

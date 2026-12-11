@@ -1,7 +1,7 @@
 """Shared input validation for native XRAYSPEC tasks."""
 
 import numpy as np
-from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
+from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
 
 
 @only_complete

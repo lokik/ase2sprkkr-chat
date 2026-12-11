@@ -3,9 +3,9 @@ from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
-from ._file_manifests import TAU_DIR, momentum_density_files
-from ._momentum import validate_momentum
-from ._sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
+from .shared.file_manifests import TAU_DIR, momentum_density_files
+from .shared.momentum import validate_momentum
+from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
 
 
 task = TaskDefinition(

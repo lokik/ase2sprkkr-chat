@@ -4,9 +4,9 @@ import os
 from dataclasses import dataclass
 from functools import partial
 
-from ..task_file import TaskFile
-from ...common.configuration_expressions import And, Greater, Not, Or, Value
-from ._filenames import dataset_adsi
+from ...task_file import TaskFile
+from ....common.configuration_expressions import And, Greater, Not, Or, Value
+from .filenames import dataset_adsi
 
 
 _XRAY_SHELLS = "KLMNO"

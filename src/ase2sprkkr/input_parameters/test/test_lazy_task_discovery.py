@@ -61,6 +61,7 @@ def test_task_names_are_cached_without_materializing_ipds(tmp_path):
         aliases = _BUILTIN_TASK_SELECTOR_ALIASES
         assert aliases == {'DMI': 'JXC'}
         builtins = set(_builtin_ipd_names())
+        assert builtins == set(schemas.names(include_aliases=False))
         for name in schemas.names(include_aliases=False):
             metadata = schemas.definition_metadata(name)
             if name in builtins:

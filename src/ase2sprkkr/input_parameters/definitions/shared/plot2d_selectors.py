@@ -1,10 +1,10 @@
 """Native PLOT2DPR input selectors and their geometry."""
 import numpy as np
-from ...common.grammar_types import Integer, SetOf
-from ...common.warnings import DataValidityError
-from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
-from ..task_file import TaskFile
-from ._sections import CONTROL, TASK, TAU, ENERGY, SITES
+from ....common.grammar_types import Integer, SetOf
+from ....common.warnings import DataValidityError
+from ...input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ...task_file import TaskFile
+from ..sections import CONTROL, TASK, TAU, ENERGY, SITES
 
 
 _PLY_OUTPUTS = (
