@@ -2,11 +2,31 @@
 import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
-from ..task_definition import TaskDefinition
-from ..tasks._spec_files import SPEC_FILES
-
-from ._sections import CONTROL
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
+
+
+task = spec_task("BAND")
+
+
+def definition():
+    sections = spec_sections(task.name, energy=spec_energy(imv_ini_ev=0.0, imv_fin_ev=0.0))
+    electron = sections["SPEC_EL"]
+    electron.copy_member("K1", default_value=[0., 0.], is_always_added=True)
+    electron.copy_member("NK1", default_value=1, is_always_added=True)
+    sections["SPEC_BAND"] = Section("SPEC_BAND", [
+        V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
+        V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
+        V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
+    ])
+    return SpecInputParametersDefinition(
+        task.name.lower(), sections,
+        validators=_validate_band,
+        info="KKRSPEC Bloch band calculation",
+        description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "
+                    "It is not BSF or EKREL. Default momentum mesh is one k_parallel point; spectral range is relative to EF. "
+                    "Transmission, many-body, full-potential and parallel branches are not numerically certified.",
+    )
 
 
 def _validate_band(p, why):
@@ -15,8 +35,6 @@ def _validate_band(p, why):
     errors = []
     def error(message):
         errors.append(DataValidityError(message))
-    if p.TASK.TASK() != "BAND":
-        error("This dedicated definition requires TASK BAND.")
     if not np.isfinite(p.SPEC_BAND.EIG_IME()) or p.SPEC_BAND.EIG_IME() <= 0:
         error("EIG_IME must be finite and positive; native uses a strict inequality.")
     if p.ENERGY.SPLITSS() or len(p.ENERGY.NE()) != 1:
@@ -33,39 +51,3 @@ def _validate_band(p, why):
         if values is not None and (not np.all(np.isfinite(values)) or p.SPEC_EL[count]() is None):
             error(f"{vector} must be finite and requires {count}.")
     return errors or None
-
-
-task = TaskDefinition("BAND", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPEC",
-    **SPEC_FILES,
-)
-
-
-def definition():
-    from ..input_parameters import InputParameters
-    schema = InputParameters.input_parameters_registry["ARPES"].copy(
-        new_schema=True,
-        name=task.name.lower(),
-        validators=_validate_band,
-        info="KKRSPEC Bloch band calculation",
-        description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "
-                    "It is not BSF or EKREL. Default momentum mesh is one k_parallel point; spectral range is relative to EF. "
-                    "Transmission, many-body, full-potential and parallel branches are not numerically certified.",
-        add=[CONTROL("BAND"), Section("SPEC_BAND", [
-            V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),
-            V("EIG_IME", 0.01, info="Positive cutoff on abs(Im(kz)); explicitly supplied to prevent damping-dependent native fallback."),
-            V("CALC_TRANS_PROB", False, info="Also calculate TRLEED transmission probabilities; advanced numerical workflow."),
-        ])],
-        modify={
-            "TASK": {"defaults": {"TASK": "BAND"}},
-            "ENERGY": {"defaults": {"IMV_INI_EV": 0.0, "IMV_FIN_EV": 0.0},
-                       "modify": {"EWORK_EV": {"info": "Work function in eV, used by the shared spectroscopic setup."}}},
-            "SPEC_EL": {"modify": {
-                "K1": {"default_value": [0., 0.], "is_always_added": True},
-                "NK1": {"type": Integer(min=1), "default_value": 1, "is_always_added": True},
-                "NK2": {"type": Integer(min=1)},
-            }},
-        },
-    )
-    schema.task_selectors = (task.name,)
-    return schema
-

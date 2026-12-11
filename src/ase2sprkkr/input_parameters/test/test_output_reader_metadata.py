@@ -23,6 +23,7 @@ def test_builtin_task_metadata_and_reader_coverage():
     expected = {
         "SCF": "SCF", "DOS": "DOS", "JXC": "JXC", "BSFEK": "BSF", "BSFKK": "BSF",
         "ARPES": "ARPES", "AIPES": "SPEC", "BAND": "SPEC", "SPLEED": "SPLEED",
+        "CLPES": "ARPES",
         "PHAGEN": "DEFAULT", "TORQUE": "DEFAULT", "XAS": "XAS", "GILBERT": "DEFAULT",
     }
     assert reader_registry["DEFAULT"] is DefaultOutputReader
@@ -44,6 +45,8 @@ def test_builtin_task_metadata_and_reader_coverage():
             assert task.supports == frozenset(), task.name
         elif task.name in no_2d:
             assert task.supports == frozenset({"3d"}), task.name
+        elif task.name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
+            assert task.supports == frozenset({"3d", "2d"}), task.name
         else:
             assert {"3d", "2d"} <= task.supports, task.name
         assert "cluster" not in task.supports, task.name

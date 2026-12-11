@@ -84,6 +84,7 @@ def _normalized_task_selectors(declared, name):
 _BUILTIN_TASK_SELECTOR_ALIASES = {"DMI": "JXC"}
 
 
+@cache
 def _builtin_ipd_names():
     """Discover built-in IPD names without importing their modules."""
     package = InputParameters.input_parameters_registry.package
@@ -343,6 +344,17 @@ class InputSectionDefinition(ConfigurationSectionDefinition):
 
     do_not_skip_whitespaces_before_name = True
 
+    def excluded_names_condition(self):
+        condition = super().excluded_names_condition()
+        if self.name.upper() != "TASK":
+            return condition
+
+        # Native TASK selectors cannot masquerade as custom flags. Discover
+        # only built-in module names, without loading unrelated schemas.
+        selectors = set(_builtin_ipd_names()) | _BUILTIN_TASK_SELECTOR_ALIASES.keys()
+        return lambda s, loc, x: (x[0].upper() not in selectors
+                                  and (condition is None or condition(s, loc, x)))
+
 
 class InputParametersDefinition(ConfigurationFileDefinition):
     """Syntax and parameter semantics of one SPR-KKR input-file schema."""
@@ -377,7 +389,7 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     configuration_type_name = "INPUT PARAMETERS"
 
     task_selectors = None
-    """Native TASK selectors, defaulting to the IPD name.
+    """Native TASK selectors, defaulting to the original IPD name.
 
     A string denotes one selector; an iterable denotes multiple selectors.
     Like other registration metadata, this must not change once the singleton
@@ -385,7 +397,7 @@ class InputParametersDefinition(ConfigurationFileDefinition):
     """
 
     def accepted_task_selectors(self):
-        return _normalized_task_selectors(self.task_selectors, self.name)
+        return _normalized_task_selectors(self.task_selectors, self.derived_from_name)
 
     @maybeclassmethod
     def from_file(self, cls, file, allow_dangerous=False, *,

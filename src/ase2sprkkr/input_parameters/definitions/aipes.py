@@ -1,12 +1,22 @@
 """Native AIPES local/incoherent angle-integrated PES workflow."""
 import numpy as np
-from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError
-from ..task_definition import TaskDefinition
-from ..tasks._spec_files import SPEC_FILES
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_energy, spec_task
 
-from ._sections import CONTROL
-from ._energy import energy_relative_default
+
+task = spec_task("AIPES")
+
+
+def definition():
+    sections = spec_sections(task.name, energy=spec_energy(emaxev=0.0))
+    return SpecInputParametersDefinition(
+        task.name.lower(), sections,
+        validators=_validate_aipes,
+        info="Native angle-integrated valence photoemission with surface contribution",
+        description="AIPES is a native local/incoherent photoemission approximation plus surface contribution, "
+                    "not numerical integration of an ARPES angular mesh. Fixed electron geometry is audited here; "
+                    "converge layers, angular-momentum cutoff and optical potentials.",
+    )
 
 
 def _validate_aipes(p, why):
@@ -15,8 +25,6 @@ def _validate_aipes(p, why):
     errors = []
     def error(message):
         errors.append(DataValidityError(message))
-    if p.TASK.TASK() != "AIPES":
-        error("This dedicated definition requires TASK AIPES.")
     for name in ("THETA", "PHI"):
         values = p.SPEC_EL[name]()
         if not np.all(np.isfinite(values)) or values[0] != values[-1]:
@@ -34,31 +42,3 @@ def _validate_aipes(p, why):
     if p.ENERGY.SPLITSS() or len(p.ENERGY.NE()) != 1:
         error("Use a single AIPES energy mesh without SPLITSS.")
     return errors or None
-
-
-task = TaskDefinition("AIPES", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="SPEC",
-    **SPEC_FILES,
-)
-
-
-def definition():
-    from ..input_parameters import InputParameters
-    schema = InputParameters.input_parameters_registry["ARPES"].copy(
-        new_schema=True,
-        name=task.name.lower(),
-        validators=_validate_aipes,
-        info="Native angle-integrated valence photoemission with surface contribution",
-        description="AIPES is a native local/incoherent photoemission approximation plus surface contribution, "
-                    "not numerical integration of an ARPES angular mesh. Fixed electron geometry is audited here; "
-                    "converge layers, angular-momentum cutoff and optical potentials.",
-        add=[CONTROL("AIPES")],
-        modify={
-            "TASK": {"defaults": {"TASK": "AIPES"}},
-            "ENERGY": {"defaults": {"EMAXEV": energy_relative_default('EMAX', 0.0)},
-                       "modify": {"EWORK_EV": {"info": "Work function in eV."}}},
-            "SPEC_EL": {"modify": {"NT": {"type": Integer(min=1)}, "NP": {"type": Integer(min=1)}}},
-        },
-    )
-    schema.task_selectors = (task.name,)
-    return schema
-

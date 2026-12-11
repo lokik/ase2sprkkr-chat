@@ -13,34 +13,6 @@ from ..input_parameters import InputParameters
 from ..task_definition import InputParametersRegistry, TaskDefinition, TaskRegistry, TaskFile
 
 
-def test_spec_tasks_have_specialized_schemas_and_requested_task_is_default():
-    input_registry = InputParameters.input_parameters_registry
-    schema = input_registry["ARPES"]
-    spleed = InputParameters.create("SPLEED")
-
-    spleed.TASK.TASK.set("ARPES")
-    assert spleed.TASK.TASK.is_set()
-    assert spleed.requested_task_name == "SPLEED"
-    assert spleed.task_name == "ARPES"
-    assert spleed.task_definition is InputParameters.task_registry["ARPES"]
-    assert InputParameters.task_registry.task_for_parameters(spleed) is spleed.task_definition
-    arpes = InputParameters.create("ARPES")
-    assert arpes.task_name == arpes.requested_task_name == "ARPES"
-    for task, theta, phi, spol in (("ARPES", 0., 0., 2), ("SPLEED", 45., 270., 1)):
-        arpes.TASK.TASK = task
-        assert tuple(arpes.SPEC_EL.THETA()) == (theta, theta)
-        assert tuple(arpes.SPEC_EL.PHI()) == (phi, phi)
-        assert arpes.SPEC_EL.NT() == arpes.SPEC_EL.NP() == 1
-        assert arpes.SPEC_EL.SPOL() == spol
-    assert InputParameters.task_registry.task_for_parameters(arpes) is arpes.task_definition is InputParameters.task_registry["SPLEED"]
-    assert arpes.task_name == "SPLEED" and arpes.requested_task_name == "ARPES"
-    with pytest.raises(RuntimeError, match="change_task"):
-        spleed.task_definition_required()
-    spleed.change_task("ARPES")
-    assert spleed._definition is schema
-    assert spleed.task_definition_required().name == "ARPES"
-
-
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     schema = InputParameters.input_parameters_registry["BSF"]
     assert schema._task_definition is None

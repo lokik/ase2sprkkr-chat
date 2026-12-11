@@ -64,14 +64,3 @@ def annotate_spec_outputs(result, paths, declarations):
     yield from match_result_declarations(
         Path(result.directory), declarations, tuple(path for path in paths if path.suffix.lower() != ".spc"),
     )
-
-
-# One declaration shared by the KKRSPEC task family, not a second file plan.
-SPEC_FILES = dict(
-    input_files=(input_inp, struc_inp),
-    output_files=("{DATASET_ADSI}_SPEC.out",
-                  TaskFile("{DATASET_ADSI}.dos", collect=False,
-                           info="Auxiliary DOS header written by KKRSPEC before SPECMAIN")),
-    infer_output_files=infer_spec_outputs,
-    annotate_result_files=annotate_spec_outputs,
-)

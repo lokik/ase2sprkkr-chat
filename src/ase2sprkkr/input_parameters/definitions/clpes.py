@@ -1,24 +1,43 @@
 """Core-level photoemission through native KKRSPEC (serial scope)."""
 import numpy as np
-
-from ..task_definition import TaskDefinition
-from ..tasks._spec_files import SPEC_FILES
-from ._sections import CONTROL
+from ._spec import SpecInputParametersDefinition, spec_sections, spec_task
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import InputSectionDefinition as Section, InputValueDefinition as V
 
 
+task = spec_task(
+    "CLPES", output_reader="ARPES",
+    extra_output_files=("{DATASET_ADSI}_corewf",),
+)
+
+
+def definition():
+    sections = spec_sections(task.name)
+    energy = sections["ENERGY"]
+    photon = sections["SPEC_PH"]
+    photon.copy_member("EPHOT", default_value=1000.0)
+    for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
+        energy.copy_member(name, info="Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV.")
+    sections["SPEC_CL"] = Section("SPEC_CL", [
+        V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),
+        V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
+        V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
+    ])
+    return SpecInputParametersDefinition(
+        task.name.lower(), sections,
+        validators=_validate_clpes,
+        info="Core-level photoemission and photoelectron diffraction",
+        description="Ordered potential only: native CLPES stops for CPA. Energy window is generated from core levels +/-3 eV; NE=1 selects IE_ICST. Photon energy must exceed the emission threshold.",
+    )
+
+
 def _validate_clpes(p, why):
-    if why == "set":
+    if why == "set" or p.TASK.INPVER() == 0:
         return None
     errors = []
     def error(message):
         errors.append(DataValidityError(message))
-    if p.TASK.TASK() != "CLPES":
-        error("This definition requires TASK CLPES.")
-    if p.TASK.INPVER() == 0:
-        return errors
     if p.SPEC_PH.NPOL() is not None and p.SPEC_PH.NPOL() not in ("1", "2"):
         error("CLPES does not implement NPOL=0 or 3.")
     if p.ENERGY.SPLITSS() or len(p.ENERGY.NE()) != 1:
@@ -39,36 +58,3 @@ def _validate_clpes(p, why):
     if not np.isfinite(p.SPEC_PH.EPHOT()) or p.SPEC_PH.EPHOT() <= 0:
         error("EPHOT must be finite and positive; also choose it above the core emission threshold.")
     return errors or None
-
-
-task = TaskDefinition("CLPES", supports={"3d", "2d"}, experimental=True, executable="kkrspec", mpi=False, output_reader="ARPES",
-    **(SPEC_FILES | {"output_files": (*SPEC_FILES["output_files"], "{DATASET_ADSI}_corewf")}),
-)
-
-
-def definition():
-    from ..input_parameters import InputParameters
-    cl = Section("SPEC_CL", [
-        V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),
-        V("CL", Keyword(*[f"{n}{l}" for n in range(1, 8) for i, l in enumerate("SPDF") if i < n]), "2P", is_always_added=True),
-        V("IE_ICST", Integer(min=1), 1, info="Core state index, used only for NE=1."),
-    ])
-    schema = InputParameters.input_parameters_registry["ARPES"].copy(
-        new_schema=True,
-        name=task.name.lower(),
-        validators=_validate_clpes,
-        info="Core-level photoemission and photoelectron diffraction",
-        description="Ordered potential only: native CLPES stops for CPA. Energy window is generated from core levels +/-3 eV; NE=1 selects IE_ICST. Photon energy must exceed the emission threshold.",
-        add=[CONTROL("CLPES"), cl],
-        modify={
-            "SPEC_PH": {"defaults": {"EPHOT": 1000.0}},
-            "TASK": {"modify": {"TASK": {"type": Keyword("CLPES"), "default_value": "CLPES"}}},
-            "ENERGY": {"modify": {
-                name: {"info": "Initialization bound; CLPES replaces the spectral window using core energies +/-3 eV."}
-                for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV")
-            }},
-        },
-    )
-    schema.task_selectors = (task.name,)
-    return schema
-
