@@ -87,10 +87,10 @@ class OutputReaderRegistry(ModuleRegistry):
     def _validate_input_parameters(task, input_parameters):
         if input_parameters is None:
             return
-        parameter_task = input_parameters.task_definition
-        if parameter_task is not None and parameter_task != task:
+        name = input_parameters.task_name
+        if name is not None and name != task.name:
             raise ValueError(
-                f"Input parameters represent task {parameter_task.name!r}, "
+                f"Input parameters represent task {name!r}, "
                 f"not requested task {task.name!r}"
             )
 

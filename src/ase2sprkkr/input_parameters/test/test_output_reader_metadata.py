@@ -114,3 +114,25 @@ def test_task_output_reader_accepts_matching_detached_or_missing_parameters(
     assert type(reader) is reader_registry["SCF"]
     assert reader.input_parameters is parameters
     assert reader.task_name == "SCF"
+
+
+def test_output_reader_checks_task_identity_not_file_metadata():
+    from dataclasses import replace
+    parameters = InputParameters.create("SCF")
+    task = parameters.task_definition
+    modified = replace(task, output_files=())
+    assert modified != task
+    assert modified.output_reader(parameters).input_parameters is parameters
+    alternative = parameters._definition.copy(name="alternate_scf").create_object()
+    assert alternative.task_name == task.name
+    assert alternative.definition_name != parameters.definition_name
+    assert task.output_reader(alternative).input_parameters is alternative
+    assert replace(task, input_parameters_definition_name="DOS").output_reader(parameters).input_parameters is parameters
+
+
+def test_output_reader_distinguishes_tasks_sharing_an_input_schema():
+    parameters = InputParameters.create("BSFEK")
+    task = InputParameters.task_registry["BSFKK"]
+    assert parameters.task_definition.input_parameters_definition_name == task.input_parameters_definition_name
+    with pytest.raises(ValueError, match="represent task 'BSFEK'.*'BSFKK'"):
+        task.output_reader(parameters)
