@@ -368,6 +368,20 @@ def _parse_numpy_array(grammar_type, text):
         return grammar_type.grammar().parse_string(text, parse_all=True)[0]
 
 
+@pytest.mark.parametrize("dtype, expected", [(float, float), (int, int), (None, [])])
+@pytest.mark.filterwarnings("error")
+def test_numpy_array_empty_input(dtype, expected):
+    value_type = gt.NumpyArray(dtype, lines=0, shape=(0, 2))
+    values = _parse_numpy_array(value_type, "")
+    assert values.shape == (0, 2)
+    assert values.dtype == np.dtype(expected)
+
+
+def test_numpy_array_blank_fixed_width_fields():
+    values = _parse_numpy_array(gt.NumpyArray(float, delimiter=2, lines=1), "    ")
+    np.testing.assert_array_equal(values, [np.nan, np.nan])
+
+
 def test_numpy_array_trivial_parsing_preserves_values_and_shape():
     text = "1.0 2.0 3.0\n4.0 5.0 6.0\n"
     expected = _parse_numpy_array(gt.NumpyArray(float), text)

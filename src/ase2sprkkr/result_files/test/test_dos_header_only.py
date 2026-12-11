@@ -6,6 +6,7 @@ import pytest
 from .native_header import native_header
 
 
+@pytest.mark.filterwarnings("error:genfromtxt. Empty input file:UserWarning")
 def test_header_only_dos_parses_without_loading_associated_potential(tmp_path, monkeypatch):
     from ase2sprkkr.outputs.task_result import TaskResult
 

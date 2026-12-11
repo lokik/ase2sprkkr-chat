@@ -14,6 +14,7 @@ assert "ase2sprkkr.outputs.task_result" not in sys.modules
 assert "ase._4.plugins" not in sys.modules
 assert "SPRKKR" in dir(ase2sprkkr)
 assert "TaskResult" in dir(ase2sprkkr)
+assert "OutputFile" not in dir(ase2sprkkr)
 import pytest
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.outputs import (

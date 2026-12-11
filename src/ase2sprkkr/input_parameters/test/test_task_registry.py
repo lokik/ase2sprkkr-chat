@@ -276,7 +276,8 @@ def test_task_enumeration_ignores_invalid_entries_but_rejects_collisions(tmp_pat
         with pytest.warns(RegistryLoadWarning) as record:
             assert set(registry.names()) == {"GOOD", "EXTRA"}
         assert len(record) == 2
-        assert {task.name for task in registry.values()} == {"GOOD", "EXTRA"}
+        with pytest.warns(RegistryLoadWarning, match="Skipping invalid registry entry MARPES"):
+            assert {task.name for task in registry.values()} == {"GOOD", "EXTRA"}
         assert {registry[name].name for name in ("GOOD", "EXTRA")} == {"GOOD", "EXTRA"}
         with pytest.raises(RegistryDefinitionError, match="required export"):
             registry.input_parameters_registry["MARPES"]

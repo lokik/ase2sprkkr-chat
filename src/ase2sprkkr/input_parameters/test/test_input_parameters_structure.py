@@ -760,11 +760,13 @@ def test_switch_native_names_and_shared_members():
     section = schema.read_from_string("ENERGY MODE=NATIVE_ALIAS A=hello").ENERGY
     assert section.MODE() == "ALIAS_MODE" and section.A_text() == "hello"
     section.set({"MODE": "INT", "A_int": 42})
-    assert "A=42" in section.to_string()
+    with pytest.warns(DataValidityWarning, match=r"ENERGY\.A_text is inactive"):
+        assert "A=42" in section.to_string()
     section.MODE = "DECLARED"
     assert section.ALIAS() == "hello"
     section.MODE = "EMPTY"
-    assert "A=" not in section.to_string()
+    with pytest.warns(DataValidityWarning, match=r"ENERGY\.A_(text|int) is inactive"):
+        assert "A=" not in section.to_string()
     assert schema.copy().read_from_string("ENERGY MODE=INT A=7").ENERGY.A_int() == 7
 
 
@@ -927,7 +929,8 @@ def test_switch_gathered_selector():
     parsed = schema.read_from_string(native).ENERGY
     assert compact(parsed.to_string()) == native
     parsed.MODE = 2
-    assert compact(parsed.to_string()) == "ENERGY HEAD MODE=9.5 2"
+    with pytest.warns(DataValidityWarning, match=r"ENERGY\.[XY] is inactive"):
+        assert compact(parsed.to_string()) == "ENERGY HEAD MODE=9.5 2"
     plain = section.copy(remove=["MODE_SWITCH", "HEAD_GROUP", "XY_GROUP"])
     assert cd.InputParametersDefinition([plain]).read_from_string("ENERGY HEAD=9 MODE=2 X=7 Y=8").ENERGY.X() == 7
 

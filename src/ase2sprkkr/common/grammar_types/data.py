@@ -551,11 +551,15 @@ class NumpyArray(RawData):
                     last_error = None
                     for dt in self.dtypes:
                         try:
-                            v = np.genfromtxt(
-                                  io.StringIO(v),
-                                  delimiter=self.delimiter,
-                                  dtype=dt,
-                            )
+                            if not v or (self.delimiter is None and not v.strip()):
+                                # With an explicit delimiter, whitespace may represent missing values.
+                                v = np.empty(0, dtype=[] if dt is None else dt)
+                            else:
+                                v = np.genfromtxt(
+                                      io.StringIO(v),
+                                      delimiter=self.delimiter,
+                                      dtype=dt,
+                                )
                             break
                         except Exception as exc:
                             last_error = exc

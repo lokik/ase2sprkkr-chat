@@ -374,7 +374,7 @@ class TestDefinitions:
     def test_bsf_equivalence_preserves_related_length(self):
         ip = InputParameters.create("BSFKK")
         ke = [[1., 1., 1.], [0., 0., 1.]]
-        with ConfigurationTransaction(ip):
+        with pytest.warns(DataValidityWarning, match="ENERGY.NE selects BSFEK"), ConfigurationTransaction(ip):
             ip.TASK.KA = [0.5, 0., 0.]
             ip.ENERGY.NE = 5
             ip.TASK.KE[1] = ke[1]
