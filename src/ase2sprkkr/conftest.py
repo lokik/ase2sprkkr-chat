@@ -13,6 +13,19 @@ def pytest_collection_modifyitems(items):
     )
 
 def pytest_configure(config):
+    # Matplotlib < 3.10 uses deprecated pyparsing spellings.
+    from importlib.metadata import PackageNotFoundError, version
+    from packaging.version import Version
+    import pyparsing as pp
+    try:
+        if Version(version("matplotlib")) < Version("3.10") and hasattr(pp, "PyparsingDeprecationWarning"):
+            config.addinivalue_line("filterwarnings",
+                r"ignore::pyparsing.PyparsingDeprecationWarning:matplotlib[.]_(mathtext|fontconfig_pattern)$")
+            config.addinivalue_line("filterwarnings",
+                r"ignore:^'parseAll' argument is deprecated, use 'parse_all'$:pyparsing.PyparsingDeprecationWarning:pyparsing[.]util$")
+    except PackageNotFoundError:
+        pass
+
     config.addinivalue_line(
         "markers",
         "slow: marks tests as slow",

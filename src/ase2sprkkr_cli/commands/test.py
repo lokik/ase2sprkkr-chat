@@ -88,6 +88,9 @@ def run(args, global_args):
         "-m",
         "pytest",
         "--doctest-modules",
+        # The package is already importable. Prepending its parent again
+        # duplicates entry-point discovery in Python 3.9's importlib.metadata.
+        "--import-mode=append",
         "--rootdir",
         root_path,
         *( Path(i.__file__).parent for i in packages )

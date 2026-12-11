@@ -61,7 +61,11 @@ def test_dataset_plot_types(kind, values):
     np.testing.assert_allclose(dataset.data[0], list(map(float, values.split())))
     fig, ax = plt.subplots()
     try:
-        assert dataset.plot(ax) is not None
+        artists = dataset.plot(ax)
+        assert artists is not None
+        if kind == "bardydy":
+            np.testing.assert_allclose(artists.errorbar.lines[2][0].get_segments(),
+                                       [[[0., .8], [0., 1.3]]])
     finally:
         plt.close(fig)
 
