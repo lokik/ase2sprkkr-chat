@@ -1,4 +1,9 @@
+import os
+
 import pytest
+
+# Exercise the new spglib exception API in both local tests and CI.
+os.environ["SPGLIB_OLD_ERROR_HANDLING"] = "0"
 
 # pytest sorting stuff to run the fast tests first
 
