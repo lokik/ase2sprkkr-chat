@@ -35,6 +35,12 @@ def test_keyword_trim_before_alias_lookup():
         keyword.validate(keyword.convert("  UNKNOWN  "))
 
 
+def test_keyword_alias_to_none():
+    keyword = gt.Keyword("SREL", aliases={"FREL": None})
+    assert keyword.convert("FREL") is None
+    assert keyword.parse("FREL") is None
+
+
 def _assert_equal(actual, expected, message=None):
     np.testing.assert_equal(actual, expected, err_msg=message or "")
 

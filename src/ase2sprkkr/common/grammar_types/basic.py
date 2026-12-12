@@ -490,7 +490,7 @@ class Keyword(GrammarType):
             )
 
     def _parse_keyword_token(self, _s, _loc, tokens):
-        return self._convert(tokens[0])
+        return [self._convert(tokens[0])]
 
     def _transform_value(self, value):
         if self.trim and isinstance(value, str):
@@ -515,7 +515,8 @@ class Keyword(GrammarType):
                 yield i, None
 
     def _validate(self, value, why="set"):
-        return value in self.keywords or "Required one of [" + "|".join(self.keywords) + "]"
+        return (value in self.keywords or (value is None and None in self.aliases.values())
+                or "Required one of [" + "|".join(self.keywords) + "]")
 
     def _string(self, val):
         if self.quote and isinstance(val, str):
