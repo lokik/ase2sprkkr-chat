@@ -1,4 +1,5 @@
 """Standard split-contour FREL Compton momentum densities."""
+from ...common.grammar_types import flag
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .shared.file_manifests import TAU_DIR, momentum_density_files
@@ -17,7 +18,7 @@ def definition():
     energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01, splitss=True, fixed_splitss=True)
     tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
-        V("SPLITSS", True, fixed_value=True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
+        V("SPLITSS", flag, fixed_value=True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
         *momentum_options(),
     ]
     return InputParametersDefinition(

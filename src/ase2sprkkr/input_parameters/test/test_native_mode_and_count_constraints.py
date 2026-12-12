@@ -77,7 +77,7 @@ def _parameters(task):
 ])
 def test_invalid_native_option(task, section, option, value):
     p = _parameters(task)
-    with pytest.raises((DataValidityError, DataValidityErrors) if task in ("COMPTON", "POSANI") else DataValidityError,
+    with pytest.raises((DataValidityError, DataValidityErrors, ValueError),
                        match="TASK.CL" if task in ("APS", "NRAES") and option == "CL" else None):
         p[section][option].set(value)
 

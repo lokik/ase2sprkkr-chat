@@ -1,5 +1,6 @@
 """Single-contour positron annihilation momentum densities."""
 from functools import partial
+from ...common.grammar_types import flag
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .shared.file_manifests import TAU_DIR, momentum_density_files
@@ -18,10 +19,10 @@ def definition():
     energy = ENERGY(allowed_grids=5, single_contour=True, fixed_splitss=False, ne=30, ime=0.01)
     tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
-        V("SPLITSS", False, fixed_value=False, info="Excluded from this single-contour workflow."),
+        V("SPLITSS", flag, fixed_value=False, info="Excluded from this single-contour workflow."),
         *momentum_options(),
     ]
-    control = CONTROL("POSANI", add=[V("RDTAU", True, fixed_value=True, is_always_added=True, info="Use existing electron TAU data.")])
+    control = CONTROL("POSANI", add=[V("RDTAU", flag, fixed_value=True, is_always_added=True, info="Use existing electron TAU data.")])
     return InputParametersDefinition(
         "posani",
         [
