@@ -1,6 +1,7 @@
 """Public definition API contracts."""
 
 import numpy as np
+import pytest
 
 from ...common.configuration_expressions import Value, Equal, Greater, First, If
 from ...common.dangerous_values import DangerousValue
@@ -49,6 +50,19 @@ def test_first_falls_back_for_missing_empty_and_dangerous_values():
     assert Value("TASK.NK")(p) is None
     assert Value("TASK.NK", allow_dangerous=True)(p) == [4, 5]
     assert First(Value("TASK.NK", allow_dangerous=True))(p) == 4
+
+
+def test_get_default_for_missing_member():
+    p = InputParametersDefinition("example", [
+        Section("TASK", [V("INPVER", 0), V("OPTIONAL", int, is_optional=True)])
+    ]).create_object()
+    assert p.get("TASK.INPVER", default=None) == 0
+    assert p.get("TASK.OPTIONAL", default=1) is None
+    for path in ("TASK.MISSING", "MISSING.INPVER"):
+        assert p.get(path, default=None) is None
+        assert p.get(path, default=1) == 1
+        with pytest.raises(KeyError):
+            p.get(path)
 
 
 def test_definition_default_assignment_converts_without_changing_presence():

@@ -417,7 +417,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
                     if accept is None or accept(found_member):
                         yield found_member
 
-    def get(self, name=None, unknown="find", is_option=True):
+    def get(self, name=None, unknown="find", is_option=True, *, default=...):
         """
         Get the value, either of self or of a child of a given name.
 
@@ -433,13 +433,22 @@ class ConfigurationContainer(BaseConfigurationContainer):
           in the descendant conainers.
           unknown == 'find_exact' do the same, case sensitive.
 
+        default : object, optional
+          Value returned if the requested member does not exist. Otherwise
+          raise KeyError. Existing members with no value still return None.
+
         Return
         ------
         value: mixed
         """
         if name is None:
             return self.as_dict(only_changed=False, generated=True)
-        item = self.get_member(name, unknown=unknown, is_option=is_option)
+        try:
+            item = self.get_member(name, unknown=unknown, is_option=is_option)
+        except KeyError:
+            if default is ...:
+                raise
+            return default
         return item.as_dict(only_changed=False, generated=True)
 
     def set(
