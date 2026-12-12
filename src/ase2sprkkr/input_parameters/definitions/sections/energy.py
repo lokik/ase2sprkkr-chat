@@ -10,11 +10,6 @@ from ....common.warnings import DataValidityError, DataValidityWarning, only_com
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 
 
-def relative_energy_supported(section):
-    """Whether this energy definition can represent both relative bounds."""
-    return all(name in section for name in ('EMIN', 'EMAX', 'EMINEV', 'EMAXEV'))
-
-
 @only_complete
 def _validate_energy_reference(section):
     """Reject energy references silently ignored by INIT_MOD_ENERGY."""
