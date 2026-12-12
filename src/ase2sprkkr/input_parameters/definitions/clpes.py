@@ -4,7 +4,7 @@ from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from .shared.spec import SPEC_ENERGY, SPEC_PH, spec_sections, spec_task_definition
+from .shared.spec import SPEC_ENERGY, SPEC_PH, SPEC_EL, spec_sections, spec_task_definition
 
 
 task = spec_task_definition(
@@ -27,8 +27,6 @@ def _validate_clpes(p):
         v = p.SPEC_EL[name]()
         if v[0] != v[-1]:
             yield DataValidityError("Use fixed electron angles for CLPES.")
-    if any(p.SPEC_EL[n]() is not None for n in ("KA", "K1", "K2", "NK1", "NK2")):
-        yield DataValidityError("Momentum scans are outside this CLPES definition.")
 
 
 def definition():
@@ -37,6 +35,7 @@ def definition():
         "CLPES",
         energy=SPEC_ENERGY(emin_info=info, emax_info=info, eminev_info=info, emaxev_info=info),
         photon=SPEC_PH(ephot=1000.0),
+        electron=SPEC_EL(momentum=False),
     )
     sections["SPEC_CL"] = Section("SPEC_CL", [
         V("IT", Integer(min=1), 1, info="Potential type; native selector also includes sites of the same atomic number."),

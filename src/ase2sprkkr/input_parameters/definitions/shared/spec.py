@@ -1,6 +1,8 @@
 """Common native KKRSPEC SPEC_INPUT sections and runtime behavior."""
 
-from ....common.configuration_expressions import Equal
+from functools import partial
+
+from ....common.configuration_expressions import Equal, Not
 from ....common.warnings import DataValidityError, only_complete
 from ....common.grammar_types import Integer, SetOf, DefKeyword, Keyword, Range, flag
 from ....sprkkr.sprkkr_grammar_types import Site
@@ -48,13 +50,14 @@ def _validate_spec_photon_energy(photon):
         yield DataValidityError("SPEC_PH.EPHOT must be positive in eV.")
 
 
-@only_complete
-def _validate_spec_momentum_options(electron):
+def _validate_spec_momentum_options(electron, why, *, momentum):
     """The old input.inp route does not use modern SPEC_INPUT momentum fields."""
-    if electron._root.TASK.INPVER() == 0:
+    if why == "set" or electron._root.TASK.INPVER() == 0:
         return
     if any(electron[name]() is not None for name in ("K3", "K4", "NK3", "NK4")):
         yield DataValidityError("SPR-KKR 9.7 SPEC_INPUT does not read K3/K4/NK3/NK4; use K1/K2.")
+    if not momentum and any(electron[name]() is not None for name in ("KA", "K1", "K2", "NK1", "NK2")):
+        yield DataValidityError("Momentum scans are outside this task definition.")
 
 
 def validate_spec_momentum_mesh(electron):
@@ -186,7 +189,7 @@ def SPEC_PH(*, ephot=25.0, validate_energy=True):
     )
 
 
-def SPEC_EL(*, theta=0., phi=0., spol=2, k1=None, nk1=None):
+def SPEC_EL(*, theta=0., phi=0., spol=2, momentum=True, k1=None, nk1=None, k1_required=False):
     return Section(
         "SPEC_EL",
         [
@@ -226,7 +229,7 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, k1=None, nk1=None):
                 "K1",
                 Range(float), k1,
                 info="First momentum-space scan vector.",
-                is_required=False,
+                is_required=Not(Equal("TASK.INPVER", 0)) if k1_required else False,
             ),
             V("NK1", Integer(min=1), nk1, info="Number of momentum steps for the integration", is_required=False),
             V(
@@ -286,7 +289,7 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, k1=None, nk1=None):
                 info="Amplitude 4 of the photoelectron used in spin polarized calculations",
             ),
         ],
-        validators=_validate_spec_momentum_options,
+        validators=partial(_validate_spec_momentum_options, momentum=momentum),
     )
 
 

@@ -16,8 +16,6 @@ def _validate_spleed(p):
     lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
     if lo is None or hi is None or lo <= 0 or hi < lo:
         yield DataValidityError("Set positive incident EMINEV<=EMAXEV in eV.")
-    if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "NK1", "NK2")):
-        yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")
     for name in ("THETA", "PHI"):
         bounds = p.SPEC_EL[name]()
         if bounds[0] != bounds[-1]:
@@ -42,7 +40,7 @@ def definition():
         "SPLEED",
         energy=energy,
         photon=False,
-        electron=SPEC_EL(theta=45., phi=270., spol=1),
+        electron=SPEC_EL(theta=45., phi=270., spol=1, momentum=False),
         structure=SPEC_STR(n_layer=1, nlat_g_vec=30),
     )
     return InputParametersDefinition(

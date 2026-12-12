@@ -50,7 +50,7 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     ime_min : float, optional
         Minimum imaginary energy, in Ry.
     ne_min, ne_max : int, optional
-        Task-specific limits on the number of energy points.
+        Task-specific limits on the number of points in each contour.
     allowed_grids : int or iterable of int, optional
         An integer fixes GRID to a single value; omit grid in this case.
         An iterable restricts the available grid types without fixing GRID.
@@ -136,8 +136,8 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         yield V("GRID", SetOf(egrid, min_length=1, max_length=max_length), grid,
                 fixed_value=fixed_grid, is_required=True, info="Type of the grid for the energy-mesh")
 
-        NE = V("NE", SetOf(Integer(min=ne_min, max=ne_max), min_length=1, max_length=max_length), ne,
-                      fixed_value=fixed_ne, is_required=True, info="Number of points in energy-mesh")
+        NE = V("NE", SetOf(Integer(min=ne_min, max=ne_max), min_length=1, max_length=max_length),
+               ne, fixed_value=fixed_ne, is_required=True, info="Number of points in energy-mesh")
         if 11 in grids:
             yield from switch(Equal(First("ENERGY.GRID"), "11"), {
                 False: NE,

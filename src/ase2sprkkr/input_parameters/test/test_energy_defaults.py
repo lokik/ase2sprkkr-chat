@@ -187,9 +187,6 @@ def test_split_energy_grid_combination(grid, ne, valid):
 @pytest.mark.parametrize("task,control,invalid", [
     ("DOS", {}, True),
     ("DOS", {"RDTAU": True}, True),
-    ("APS", {}, False),
-    ("APS", {"RDTAU": True}, True),
-    ("APS", {"RUNELOOP": True}, True),
     ("MECHECK", {"RDTAU": True}, False),
     ("MECHECK", {"TEST": 2}, True),
 ])
@@ -220,7 +217,7 @@ def test_split_disabled_for_single_site_diagnostics(task):
 
 @pytest.mark.parametrize("task", ["JXC", "CHI", "CHILANDAU", "NUCSSCPL", "POSANI",
                                   "POSANITAU", "GILBERT", "STONER", "OPTABS",
-                                  "BSDOSIJ", "CHIXAS", "POSANIPREP", "T1"])
+                                  "BSDOSIJ", "CHIXAS", "POSANIPREP", "T1", "AES", "APS", "NRAES"])
 def test_single_contour_tasks_reject_implicit_split(task):
     p = InputParameters.create(task)
     p.CONTROL.FSOHFF = True
@@ -369,9 +366,10 @@ def test_single_energy_contour(name, value, message):
         p.ENERGY.validate("setup")
 
 
+@pytest.mark.parametrize("task", ["PHAGEN", "AES", "APS", "NRAES"])
 @pytest.mark.parametrize("name,value", [("GRID", [5, 5]), ("NE", [20, 20])])
-def test_single_contour_requires_one_value(name, value):
-    e = InputParameters.create("PHAGEN").ENERGY
+def test_single_contour_requires_one_value(task, name, value):
+    e = InputParameters.create(task).ENERGY
     with pytest.raises(DataValidityError):
         e[name].set(value)
 

@@ -1,7 +1,6 @@
 """Fully relativistic AES, audited against SPR-KKR 9.7."""
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell
-from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -25,18 +24,9 @@ task = TaskDefinition(
 )
 
 
-@only_complete
-def _validate_aes(parameters):
-    shell = parameters.TASK.CL()
-    if shell[1] == "F":
-        yield DataValidityError("AES f shells need 14 core states, but STRME has only 12 entries.")
-    if max(parameters.ENERGY.NE()) < 3:
-        yield DataValidityError("AES needs capacity for at least three TAU energies for interpolation.")
-
-
 def definition():
     energy = ENERGY(emax=None, emax_info="Native AES forces the upper bound to EF.",
-                    grid=3, ne=300, ime=.01)
+                    grid=3, ne=300, ne_min=3, single_contour=True, ime=.01)
     return InputParametersDefinition(
         "aes",
         [
@@ -48,15 +38,15 @@ def definition():
             STRCONST(),
             TASK("AES", add=[
                 V("IT", Integer(min=1), 1, is_always_added=False),
-                V("CL", CoreShell(max_n=5), "2P", is_always_added=False),
+                V("CL", CoreShell(max_n=5, max_l=2), "2P", is_always_added=False),
                 V("NEME", Integer(min=3), 10, is_always_added=False, info="Coarse matrix-element mesh; actual count is min(NEME, NE from TAU)."),
                 V("PRINTME", False, info="Write matrix-element diagnostics."),
                 V("PRINTAME", False, info="Print angular-matrix-element diagnostics."),
             ]),
         ],
-        validators=_validate_aes,
         info="Fully relativistic Auger electron spectroscopy (ASA, NQ=1).",
         description="Requires an initial-state TAU directory on a uniform increasing mesh with at least three energies. "
-                    "The source stops for NQ>1. ENERGY.NE must allocate enough capacity for the TAU file. "
+                    "Only s, p and d core shells are supported (the native STRME array has 12 entries). "
+                    "The source stops for NQ>1. ENERGY.NE must match the number of energies in the TAU file. "
                     "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
     )

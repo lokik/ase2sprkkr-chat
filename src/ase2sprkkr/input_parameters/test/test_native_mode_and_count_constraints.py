@@ -24,6 +24,9 @@ def _parameters(task):
     ("AES","TASK","CL","6S"),
     *((task,"ENERGY","NE",0) for task in ("JALF","JORB","FMAG")),
     ("AES","TASK","NEME",2),
+    ("AES","TASK","CL","4F"),
+    ("AES","ENERGY","NE",2),
+    *((task,"ENERGY","NE",1) for task in ("APS","NRAES")),
     *(("EKREL","TASK",key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
     *(("PLOT2DPR","TASK",key,0) for key in ("NA","NB")),
     *((task,"TASK",key,value) for task in ("MEPLOT","WFPLOT") for key,value in (("ITSEL",0),("L",-1))),
@@ -144,7 +147,7 @@ def test_invalid_native_option(task, section, option, value):
         (("AIPES","CLPES","SPLEED"), "ENERGY.EWORK_EV", -1.),
         (("AIPES","BAND"), "ENERGY.SPLITSS", True),
         (("AIPES","BAND"), "ENERGY.NE", [0]),
-        (("AIPES","SPLEED"), "SPEC_EL.K1", [1.,0.]),
+        (("AIPES","CLPES","SPLEED"), "SPEC_EL.K1", [1.,0.]),
         (("AIPES",), "SPEC_EL.NP", 0),
         (("AIPES",), "SPEC_EL.THETA", [0.,45.]),
         (("AIPES",), "ENERGY.IMV_FIN_EV", float("nan")),
@@ -220,8 +223,6 @@ def test_native_input_domain(task, option, value, message):
                    marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for task,key,value in [("POSANITAU","EMAXEV",1.)]),
 
-    ("AES", "ENERGY", "NE", 2, "three TAU energies"),
-    ("AES", "TASK", "CL", "4F", "STRME"),
     ("T1", "CONTROL", "PRINT", 0, "NN/MM"),
     ("T1", "CONTROL", "RUNELOOP", False, "initialize TAUT"),
     ("T1", "SITES", "NL", 6, "10 kappa labels"),
@@ -235,7 +236,6 @@ def test_native_input_domain(task, option, value, message):
       (("FSCAT", 1, "CALC_CHPLM"), ("SOCPAR", 1, "SOCPAR"), ("SOCPAR", 52, "SOCPAR"))),
     *((task, "SITES", "NL", [2], message) for task, message in
       (("STONER", "d channel"), ("JALF", "three channels"))),
-    *((task, "ENERGY", "NE", 1, "two DOS energies") for task in ("APS", "NRAES")),
     ("JXC", "ENERGY", "SPLITSS", True, "requires a single energy contour"),
     ("JXC","TASK","JXC",False,"At least one of TASK.JXC or TASK.DMI"),
     *(("VBPES","TASK",key,[0.,0.,0.],"nonzero") for key in ("QVEC","QVECPH","NSPIN")),
