@@ -1,25 +1,44 @@
-"""Shared input validation for native XRAYSPEC tasks."""
+"""Shared input options and validation for native XRAYSPEC tasks."""
 
-import numpy as np
+from ....common.grammar_types import Integer, Keyword, Real, SetOf
+from ....sprkkr.sprkkr_grammar_types import CoreShell
+from ...input_parameters_definitions import InputValueDefinition as V
+from ..sections import TASK
+from .geometry import frame_angles
 from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
+
+
+def XRAY_TASK(task, add=(), *, core_always_added=False, frame_default=None, frame_expert=False):
+    """Common XRAYSPEC options with task-specific additions and defaults."""
+    return TASK(task, add=[
+        V("IT", Integer(min=1), 1, is_always_added=core_always_added, info="Atom type index, not site index."),
+        V("CL", CoreShell(max_n=5), "2P", is_always_added=core_always_added, info="Initial core shell."),
+        V("ME", Keyword("ADA", "NAB", "GRV"), "ADA", is_always_added=False),
+        V("POLOBS", Keyword("S", "C"), "S", is_always_added=False,
+          info="Spherical (+,-,z) or Cartesian (x,y,z) polarization."),
+        V("DIPOL", Integer(min=0, max=1), 0, is_always_added=False,
+          info="0 includes non-dipole terms; NAB forces 1."),
+        *frame_angles(frame_default, expert=frame_expert),
+        *add,
+        V("GFCONVRH", False), V("WRREGIRR", False),
+        V("NONDIPE2", False), V("NONDIPM1", False),
+    ])
+
+
+def TAUCORE(*, info):
+    return V("TAUCORE", SetOf(Real(min=0), min_length=1, max_length=2),
+             is_optional=True,
+             info="Nonnegative core widths in eV; zero uses the native width table, last entry repeats. " + info)
 
 
 @only_complete
 def validate_xray(parameters):
     task = parameters.TASK
-    name = parameters.definition_name
     energy = parameters.ENERGY
-    if parameters.MODE.MODE() is not None:
-        yield DataValidityError(f"{name} requires fully relativistic IREL=3.")
-    shell = task.CL()
-    if "SPDF".index(shell[1]) >= int(shell[0]):
-        yield DataValidityError("CL requires l < n.")
     if "EMAX3" in task:
         upper = energy.EMAX()
         if upper is not None and task.EMAX3() <= upper:
             yield DataValidityError("EMAX3 must be above ENERGY.EMAX.")
-    if "TAUCORE" in task and task.TAUCORE() is not None and np.any(task.TAUCORE() < 0):
-        yield DataValidityError("TAUCORE must be nonnegative; zero delegates to the native width table.")
     if task.NONDIPE2() and task.NONDIPM1():
         yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
     if task.ME() == "NAB" and task.DIPOL() == 0:

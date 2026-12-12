@@ -3,10 +3,10 @@ from ...common.configuration_expressions import Or, Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import (
-    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
+    InputParametersDefinition, InputValueDefinition as V,
 )
 from ..task_definition import TaskDefinition
-from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
+from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST, SCF_FULLPOT
 
 TUTORIAL_TASKS = {
     "YLM": "Plot a real spherical harmonic, with positive and negative parts separated",
@@ -24,6 +24,9 @@ TUTORIAL_TASKS = {
     "DOS-BULK": "DOS using an explicitly configured periodic BZ integration",
     "GEN": "General DOS/observable calculation with the supplied potential and TAU settings",
 }
+
+
+task = TaskDefinition("TUTORIAL", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
 def _subtask(option):
@@ -114,8 +117,6 @@ def _validate_tutorial(p):
 
 from ..input_parameters_definitions import InputParametersDefinition
 
-task = TaskDefinition("TUTORIAL", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
-
 
 def definition():
     task_section = TASK("TUTORIAL", add=[
@@ -132,9 +133,8 @@ def definition():
         V("NORMALISATION", Keyword("1", "MST"), "1",
           info="RWF: 1 normalizes the plotted real radial part; MST retains multiple-scattering normalization."),
     ])
-    scf = Section("SCF", [V("FULLPOT", False,
-        info="Native potential format takes precedence; POT-DECOMP/POT-XC/CORE-ALL and audited RWF require ASA.")],
-        is_optional=True, is_expert=True)
+    scf = SCF_FULLPOT(
+        info="Native potential format takes precedence; POT-DECOMP/POT-XC/CORE-ALL and audited RWF require ASA.")
     mode = MODE(_tutorial_mode, mode_type=Keyword("NREL", "SREL", "SP-SREL", "FREL"),
                 is_expert=False, is_optional=False)
     tau = TAU(bzint=_tutorial_bzint)
@@ -145,7 +145,17 @@ def definition():
         grid=_tutorial_grid, ne=_tutorial_ne, ime=_tutorial_ime)
     return InputParametersDefinition(
         "tutorial",
-        [CONTROL("TUTORIAL"), tau, energy, SITES(), task_section, scf, mode, CPA(), STRCONST()],
+        [
+            CONTROL("TUTORIAL"),
+            mode,
+            tau,
+            energy,
+            SITES(),
+            STRCONST(),
+            CPA(),
+            scf,
+            task_section,
+        ],
         validators=_validate_tutorial,
         info="Educational and diagnostic KKR calculations selected by TASK.TUT-TASK: real spherical harmonics "
              "(YLM), spherical Bessel/Neumann functions and asymptotes (JLX, JLX-ASYMPT), stored potential and "

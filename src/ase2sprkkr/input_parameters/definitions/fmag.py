@@ -6,6 +6,9 @@ from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
+task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=(TaskFile("{DATASET_ADSI}_fmag_*.agr", kind="pattern"), TaskFile("{DATASET_ADSI}_dens_*.agr", kind="pattern")))
+
+
 @only_complete
 def _validate_fmag(parameters):
     if parameters.ENERGY.GRID()[0] != "5":
@@ -14,13 +17,18 @@ def _validate_fmag(parameters):
         yield DataValidityWarning("Non-spin-polarized FMAG can divide by zero while normalizing spin/orbital form factors.")
 
 
-task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=True, result_files=(TaskFile("{DATASET_ADSI}_fmag_*.agr", kind="pattern"), TaskFile("{DATASET_ADSI}_dens_*.agr", kind="pattern")))
-
-
 def definition():
     return InputParametersDefinition(
         "fmag",
-        [CONTROL("FMAG"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30, single_contour=True), TASK("FMAG"), SITES()],
+        [
+            CONTROL("FMAG"),
+            MODE(),
+            TAU(),
+            ENERGY(emax=None, ne=30, single_contour=True),
+            SITES(),
+            STRCONST(),
+            TASK("FMAG"),
+        ],
         validators=_validate_fmag,
         info="Magnetic form factor from charge, spin and orbital densities (ASA).",
         description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "

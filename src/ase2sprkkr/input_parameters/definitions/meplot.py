@@ -7,6 +7,7 @@ fixes m_j=1/2 and polarization q=0; neither is an input parameter.
 
 from ...common.configuration_expressions import Value
 from ...common.grammar_types import Integer, Keyword
+from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -38,46 +39,6 @@ def _matrix_element_files(parameters):
 
 task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False,
     result_files=(TaskFile(_matrix_element_files, kind="pattern"),))
-
-
-def definition():
-    # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
-    energy = ENERGY(allow_single_point=True, emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
-                    grid=3, ne=300, ime=0.01)
-    return InputParametersDefinition(
-        "meplot",
-        [CONTROL("MEPLOT"), TAU(), MODE(), STRCONST(), energy,
-         TASK("MEPLOT", add=[
-             V("ITSEL", Integer(min=1), 1, is_always_added=False,
-               info="One-based atomic-type index. SPR-KKR defaults to 1."),
-             V("IPRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
-               info="Override CONTROL.PRINT inside ME_PLOT. The input key is IPRINT, not PRINT."),
-             V("INITIALSTATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False,
-               info="BAND: ENERGY specifies initial states; CORE: ENERGY specifies final states."),
-             V("L", Integer(min=0), is_optional=True,
-               info="Select initial BAND orbital l. If omitted, all initial band orbitals are included."),
-             V("CL", Keyword(*(f"{n}{shell}" for n in range(1, 7) for shell in "SPDF")),
-               "2P", is_always_added=False, info="Initial CORE shell. Default: 2P."),
-             V("NONMAG", False,
-               info="Suppress the selected type's magnetic field and apply nonmagnetic dipole selection rules. "
-                    "This TASK flag is distinct from CONTROL.NONMAG."),
-             V("SEFIN", Integer(min=0, max=3), 0, is_always_added=False,
-               info="Final-state self energy: 0 none; 1 Hedin-Lundqvist; 2 Dirac-Hara; "
-                    "3 Dirac-Hara real and Hedin-Lundqvist imaginary part. Disabled in photon scans."),
-             V("EPHOT", float, 100.0, is_always_added=False,
-               info="Fixed photon energy in eV, for INITIALSTATE=BAND. Default: 100 eV."),
-             # Writing even NEPHOT=1 selects the range branch in ME_PLOT.
-             V("NEPHOT", Integer(min=1), 1, is_always_added=False,
-               info="Number of photon energies. For >1 supply both bounds and ENERGY.NE=1."),
-             V("EPHOTMIN", float, is_optional=True, info="Minimum photon energy in eV (NEPHOT>1)."),
-             V("EPHOTMAX", float, is_optional=True, info="Maximum photon energy in eV (NEPHOT>1)."),
-         ]), SITES()],
-        validators=_validate_meplot,
-        info="Plot dipole matrix elements for core/band initial states (serial).",
-        description="ME_PLOT fixes initial m_j=1/2 and polarization q=0. "
-                    "Full-potential branches exist but have not been tested here. "
-                    "Photon scans must use a single initial electron energy."
-    )
 
 
 @only_complete
@@ -128,3 +89,50 @@ def _validate_meplot(parameters):
     if nl is not None and len(set(nl)) == 1 and angular_momentum is not None:
         if angular_momentum >= int(nl[0]):
             yield DataValidityError("The selected initial orbital requires SITES.NL > l.")
+
+
+def definition():
+    # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
+    energy = ENERGY(allow_single_point=True, emax=None, emax_info="Upper electron energy in Ry; omitted means the Fermi energy",
+                    grid=3, ne=300, ime=0.01)
+    return InputParametersDefinition(
+        "meplot",
+        [
+            CONTROL("MEPLOT"),
+            MODE(),
+            TAU(),
+            energy,
+            SITES(),
+            STRCONST(),
+            TASK("MEPLOT", add=[
+                V("ITSEL", Integer(min=1), 1, is_always_added=False,
+                  info="One-based atomic-type index. SPR-KKR defaults to 1."),
+                V("IPRINT", int, Value("CONTROL.PRINT"), is_required=False, is_always_added=False,
+                  info="Override CONTROL.PRINT inside ME_PLOT. The input key is IPRINT, not PRINT."),
+                V("INITIALSTATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False,
+                  info="BAND: ENERGY specifies initial states; CORE: ENERGY specifies final states."),
+                V("L", Integer(min=0), is_optional=True,
+                  info="Select initial BAND orbital l. If omitted, all initial band orbitals are included."),
+                V("CL", CoreShell(max_n=6, physical=False),
+                  "2P", is_always_added=False, info="Initial CORE shell. Default: 2P."),
+                V("NONMAG", False,
+                  info="Suppress the selected type's magnetic field and apply nonmagnetic dipole selection rules. "
+                       "This TASK flag is distinct from CONTROL.NONMAG."),
+                V("SEFIN", Integer(min=0, max=3), 0, is_always_added=False,
+                  info="Final-state self energy: 0 none; 1 Hedin-Lundqvist; 2 Dirac-Hara; "
+                       "3 Dirac-Hara real and Hedin-Lundqvist imaginary part. Disabled in photon scans."),
+                V("EPHOT", float, 100.0, is_always_added=False,
+                  info="Fixed photon energy in eV, for INITIALSTATE=BAND. Default: 100 eV."),
+                # Writing even NEPHOT=1 selects the range branch in ME_PLOT.
+                V("NEPHOT", Integer(min=1), 1, is_always_added=False,
+                  info="Number of photon energies. For >1 supply both bounds and ENERGY.NE=1."),
+                V("EPHOTMIN", float, is_optional=True, info="Minimum photon energy in eV (NEPHOT>1)."),
+                V("EPHOTMAX", float, is_optional=True, info="Maximum photon energy in eV (NEPHOT>1)."),
+            ]),
+        ],
+        validators=_validate_meplot,
+        info="Plot dipole matrix elements for core/band initial states (serial).",
+        description="ME_PLOT fixes initial m_j=1/2 and polarization q=0. "
+                    "Full-potential branches exist but have not been tested here. "
+                    "Photon scans must use a single initial electron energy."
+    )

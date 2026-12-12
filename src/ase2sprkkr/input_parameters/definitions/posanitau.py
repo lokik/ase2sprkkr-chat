@@ -1,41 +1,39 @@
 """Integrate positron density and calculate the annihilation lifetime."""
-from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
-from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
-from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA
-
-
-@only_complete
-def _validate_posanitau(p):
-    if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        yield DataValidityError("POSANITAU requires FREL.")
-    if p.SCF.FULLPOT():
-        yield DataValidityError("This POSANITAU definition audits the ASA workflow only.")
-    if p.ENERGY.GRID()[0] != "5":
-        yield DataValidityError("POSANITAU requires one GRID=5 integration contour without SPLITSS.")
-    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
-        yield DataValidityError("Set a finite absolute EMIN for the positron integration, without EMINEV.")
-    if p.ENERGY.EMAXEV() is not None:
-        yield DataValidityError("Use a finite absolute EMAX, without EMAXEV, for this workflow.")
-    if p.TAU.BZINT() != "POINTS":
-        yield DataValidityError("This periodic POSANITAU definition requires BZINT=POINTS.")
-    yield DataValidityWarning("Choose integration bounds for the positron band; omitted EMAX uses the electronic EF, which need not be appropriate. "
-                                     "Native POSANITAU requires 3D; POSVC does not change the fixed lifetime enhancement factor.")
+from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE, CPA, SCF_FULLPOT
+from .shared.positron import POSVC
 
 
 task = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executable="kkrgen", mpi=False, cache_files=("{DATASET_ADSI}_positron.rho",))
 
 
+@only_complete
+def _validate_posanitau(p):
+    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
+        yield DataValidityError("Set a finite absolute EMIN for the positron integration, without EMINEV.")
+    if p.ENERGY.EMAXEV() is not None:
+        yield DataValidityError("Use a finite absolute EMAX, without EMAXEV, for this workflow.")
+    yield DataValidityWarning("Choose integration bounds for the positron band; omitted EMAX uses the electronic EF, which need not be appropriate. "
+                                     "Native POSANITAU requires 3D; POSVC does not change the fixed lifetime enhancement factor.")
+
+
 def definition():
-    tau = TAU(bzint="POINTS")
+    tau = TAU(bzint="POINTS", allowed_bzint=("POINTS",))
     return InputParametersDefinition(
         "posanitau",
-        [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(single_contour=True, emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
-                       TASK("POSANITAU", add=[
-                           V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
-                             info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
-                       ]), SITES()],
+        [
+            CONTROL("POSANITAU"),
+            MODE(allowed_modes=("FREL",)),
+            tau,
+            ENERGY(allowed_grids=(5,), single_contour=True, emax=None, ne=30, ime=0.01),
+            SITES(),
+            STRCONST(),
+            CPA(),
+            SCF_FULLPOT(allowed=False),
+            TASK("POSANITAU", add=[POSVC()]),
+        ],
         validators=_validate_posanitau,
         info="Positron annihilation rate and lifetime",
         description="Periodic 3D ASA FREL lifetime from integrated positron density. "

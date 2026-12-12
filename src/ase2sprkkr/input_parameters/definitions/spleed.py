@@ -1,10 +1,31 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 from ...common.warnings import DataValidityError, only_complete
-from .shared.spec import spec_sections, SPEC_ENERGY, spec_task
+from .shared.spec import spec_sections, SPEC_ENERGY, SPEC_EL, SPEC_STR, spec_task_definition
 from ..input_parameters_definitions import InputParametersDefinition
 
 
-task = spec_task("SPLEED", output_reader="SPLEED")
+task = spec_task_definition("SPLEED", output_reader="SPLEED")
+
+
+@only_complete
+def _validate_spleed(p):
+    if p.TASK.INPVER() == 0:
+        return None
+    if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
+        yield DataValidityError("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
+    lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
+    if lo is None or hi is None or lo <= 0 or hi < lo:
+        yield DataValidityError("Set positive incident EMINEV<=EMAXEV in eV.")
+    if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "NK1", "NK2")):
+        yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")
+    for name in ("THETA", "PHI"):
+        bounds = p.SPEC_EL[name]()
+        if bounds[0] != bounds[-1]:
+            yield DataValidityError("This SPLEED definition uses fixed incidence angles.")
+    if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
+        yield DataValidityError("Fixed-angle SPLEED requires NT=NP=1.")
+    if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
+        yield DataValidityError("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")
 
 
 def definition():
@@ -17,9 +38,13 @@ def definition():
         eminev_info="Incident energy lower bound in eV; NOT relative to EF in SPLEED.",
         emaxev_info="Incident energy upper bound in eV; NOT relative to EF in SPLEED.",
     )
-    sections = spec_sections("SPLEED", energy=energy, photon=False, theta=45., phi=270., spol=1)
-    sections["SPEC_STR"]["N_LAYER"].default_value = 1
-    sections["SPEC_STR"]["NLAT_G_VEC"].default_value = 30
+    sections = spec_sections(
+        "SPLEED",
+        energy=energy,
+        photon=False,
+        electron=SPEC_EL(theta=45., phi=270., spol=1),
+        structure=SPEC_STR(n_layer=1, nlat_g_vec=30),
+    )
     return InputParametersDefinition(
         "spleed", sections,
         validators=_validate_spleed,
@@ -27,28 +52,3 @@ def definition():
         description="Dedicated fixed-angle SPLEED. Incident energies are read as eV. Native SPOL default 1 is retained. "
                     "Modern input requires NE>=2 here; momentum and alternative polarization workflows are not audited.",
     )
-
-
-@only_complete
-def _validate_spleed(p):
-    if p.TASK.INPVER() == 0:
-        return None
-    if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
-        yield DataValidityError("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
-    lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
-    if lo is None or hi is None or lo <= 0 or hi < lo:
-        yield DataValidityError("Set positive incident EMINEV<=EMAXEV in eV.")
-    if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
-        yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")
-    for name in ("THETA", "PHI"):
-        bounds = p.SPEC_EL[name]()
-        if bounds[0] != bounds[-1]:
-            yield DataValidityError("This SPLEED definition uses fixed incidence angles.")
-    if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
-        yield DataValidityError("Fixed-angle SPLEED requires NT=NP=1.")
-    for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
-        value = p.ENERGY[name]()
-        if value < 0:
-            yield DataValidityError(f"{name} must be nonnegative.")
-    if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
-        yield DataValidityError("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")

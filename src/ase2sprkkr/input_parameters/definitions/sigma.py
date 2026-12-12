@@ -1,23 +1,20 @@
 """Periodic ASA FREL DC conductivity, surface or sea plus surface."""
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
-from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from .sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
+from .sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES, SCF_FULLPOT
+from .shared.geometry import frame_angles
+
+
+task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(TaskFile("sigma?????.dat", kind="pattern"),))
 
 
 @only_complete
 def _validate_sigma(p):
-    if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        yield DataValidityError("This SIGMA definition covers FREL only.")
-    if p.SCF.FULLPOT():
-        yield DataValidityError("This SIGMA definition audits the ASA workflow only.")
-    if p.TAU.BZINT() != "POINTS":
-        yield DataValidityError("This periodic SIGMA definition requires BZINT=POINTS.")
-    ne = p.ENERGY.NE().tolist()
-    grid = p.ENERGY.GRID().tolist()
-    if len(ne) != 1 or p.ENERGY.SPLITSS() or not ((ne == [1] and grid == ["0"]) or (len(ne) == 1 and ne[0] > 1 and grid == ["5"])):
+    expected_grid = "0" if p.ENERGY.NE()[0] == 1 else "5"
+    if p.ENERGY.GRID()[0] != expected_grid:
         yield DataValidityError("Use GRID=0, NE=1 for Fermi surface only, or one GRID=5 contour with NE>1 for sea plus surface; no SPLITSS.")
     if p.ENERGY.ImE() <= 0:
         yield DataValidityError("SIGMA requires positive ImE in this workflow.")
@@ -28,29 +25,29 @@ def _validate_sigma(p):
             yield DataValidityError("The first SIGSPROJ must be 1 or 9, as required by native SIG.")
         if len(values) != len(set(values)):
             yield DataValidityError("SIGSPROJ must not contain duplicates.")
-    if p.MODE.OP() not in (None, "NONE", "BROOKS"):
-        yield DataValidityError("Many-body SIGMA workflows are outside this definition.")
-
-
-task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executable="kkrchi", mpi=False, result_files=(TaskFile("sigma?????.dat", kind="pattern"),))
 
 
 def definition():
-    energy = ENERGY(grid=0, ne=1, ime=0.01)
     return InputParametersDefinition(
         "sigma",
-        [CONTROL("SIGMA"), TAU(), MODE(), CPA(), STRCONST(), energy,
-            Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+        [
+            CONTROL("SIGMA"),
+            MODE(allowed_modes=("FREL",), allowed_op=("NONE", "BROOKS")),
+            TAU(allowed_bzint=("POINTS",)),
+            ENERGY(allowed_grids=(0, 5), single_contour=True, grid=0, ne=1, ime=0.01),
+            SITES(),
+            STRCONST(),
+            CPA(),
+            SCF_FULLPOT(allowed=False),
             TASK("SIGMA", add=[
                 V("SIGSPROJ", SetOf(Integer(min=1, max=16), min_length=1, max_length=16), is_optional=True,
                   info="Response operator indices; first must be 1 or 9. Omitted native FREL selection is 1..16."),
                 V("SP_NO_ALPHA", False, info="Disable alpha part of the spin-polarization operator."),
                 V("SP_NO_NABLA", False, info="Disable nabla part of the spin-polarization operator."),
                 V("NOSYMSIG", False, info="Disable response and global native symmetry."),
-                V("FRAMETET", float, is_optional=True, info="Response-frame Euler polar angle in degrees."),
-                V("FRAMEPHI", float, is_optional=True, info="Response-frame Euler azimuth in degrees."),
-                V("FRAMEGAM", float, is_optional=True, info="Response-frame third Euler angle in degrees."),
-            ]), SITES()],
+                *frame_angles(),
+            ]),
+        ],
         validators=_validate_sigma,
         info="DC conductivity and selected response tensors",
         description="Standard periodic ASA FREL Kubo-Streda SIGMA. Default NE=1 omits the Fermi-sea integral; "

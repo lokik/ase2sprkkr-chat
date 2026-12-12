@@ -4,36 +4,42 @@ from ...input_parameters_definitions import InputValueDefinition as V, InputSect
 
 
 def MODE(default=None, *, warning_condition=None, mode_type=None,
+         allowed_modes=("FREL", "NREL", "SREL", "SP-SREL"), allowed_op=None,
          add=(), is_expert=True, is_optional=True):
-    """Create MODE with an optional default, warning and extra options."""
+    """Create MODE with an optional default, warning and extra options.
+
+    allowed_modes restricts the available relativistic modes; FREL is always
+    accepted and represented by an unset MODE value. allowed_op restricts
+    the beyond-DFT methods; its first entry is the default (normally NONE).
+    """
+    if mode_type is None:
+        choices = {
+            "NREL": "work in the nonrelativistic mode",
+            "SREL": "work in the scalar-relativistic mode",
+            "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
+            "FREL": "work in the fully relativistic mode",
+        }
+        mode_type = Keyword({name: choices[name] for name in allowed_modes}, aliases={"FREL": None})
+    op_choices = {
+        "NONE": "Use just DFT approach.",
+        "DMFT": "Dynamical mean-field theory",
+        "LDA+U": "Hubbard correction",
+        "BROOKS": "Brooks orbital polarization correction",
+        "SIGMA": "Self-energy–based many-body approach",
+    }
+    if allowed_op is not None:
+        op_choices = {name: op_choices[name] for name in allowed_op}
     return Section(
         "MODE",
         [
             V(
                 "MODE",
-                mode_type if mode_type is not None else Keyword(
-                    {
-                        "NREL": "work in the nonrelativistic mode",
-                        "SREL": "work in the scalar-relativistic mode",
-                        "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
-                    },
-                    aliases={"FREL": None},
-                ),
+                mode_type,
                 default,
                 is_required=False,
                 warning_condition=warning_condition,
                 name_in_grammar=False,
-                info="Using this option you can switch on the spin polarization and relativistic mode. If it"
-                "s not set (or set to "
-                "FREL"
-                "), the "
-                "full"
-                " relativity mode is used.",
-            ),
-            V(
-                "LLOYD",
-                False,
-                info="Use LLoyd formula for scattering operator. It can improve the accuracy of the Fermi energy.",
+                info="Relativistic and spin-polarization mode. An omitted value (or FREL) selects full relativity.",
             ),
             V(
                 "MDIR",
@@ -80,14 +86,13 @@ def MODE(default=None, *, warning_condition=None, mode_type=None,
                 is_always_added=False,
             ),
             V(
+                "LLOYD",
+                False,
+                info="Use Lloyd formula for scattering operator. It can improve the accuracy of the Fermi energy.",
+            ),
+            V(
                 "OP",
-                DefKeyword({
-                  "NONE": "Use just DFT approach.",
-                  "DMFT": "Density mean field theory",
-                  "LDA+U": "Hubbard correction",
-                  "BROOKS": "Brooks orbital polarization correction",
-                  "SIGMA": "Self-energy–based many-body approach",
-                }),
+                DefKeyword(op_choices),
                 info = "Beyond-DFT methods",
                 is_required = False,
                 is_always_added = False
@@ -121,7 +126,7 @@ def MODE(default=None, *, warning_condition=None, mode_type=None,
             V(
                 "UMODE",
                 DefKeyword({
-                  "ROTI": 'Fully rotational invariant(Lichtenstein et al.)',
+                  "ROTI": 'Fully rotational invariant(Liechtenstein et al.)',
                   "DUDA": 'Spherically averaged (Dudarev et al.) (U_eff = U - J)',
                 }),
                 info="Choice of DFT+U formulation",

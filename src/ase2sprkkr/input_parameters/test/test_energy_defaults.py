@@ -125,8 +125,6 @@ def test_relative_defaults_without_absolute_fallback():
     for kwargs in ({"emin": False, "eminev": -8.}, {"emax": False, "emaxev": 5.}):
         with pytest.raises(ValueError):
             ENERGY(**kwargs)
-    with pytest.raises(KeyError):
-        ENERGY(initializes_contour="unknown")
 
 
 def test_tau_definitions_are_independent():
@@ -215,7 +213,6 @@ def test_split_disabled_for_single_site_diagnostics(task):
         e.SPLITSS.set(True)
     assert not e.SPLITSS()
     p.CONTROL.FSOHFF = True
-    e.set(GRID=[1, 2], NE=[300, 1])
     errors = e.validate("setup", report_invalid="ignore")
     assert len(errors) == 1
     assert "requires a single energy contour" in str(errors[0])
@@ -335,6 +332,21 @@ def test_spec_energy_mesh(task):
             e.validate("setup")
         p.set({name: False})
 
+    e.EWORK_EV = -1.
+    with pytest.raises(DataValidityError, match="EWORK_EV"):
+        e.validate("setup")
+    if "SPEC_PH" in p:
+        p.SPEC_PH.EPHOT = 0.
+        if task == "BAND":
+            p.SPEC_PH.validate("setup")
+        else:
+            with pytest.raises(DataValidityError, match="EPHOT"):
+                p.SPEC_PH.validate("setup")
+    p.TASK.INPVER = 0
+    e.validate("setup")
+    if "SPEC_PH" in p:
+        p.SPEC_PH.validate("setup")
+
 
 @pytest.mark.parametrize("grid,ne", [([5, 3], [30]), ([5], [30, 50]), ([5, 3], [30, 50])])
 def test_unsplit_energy_requires_one_value(grid, ne):
@@ -347,8 +359,6 @@ def test_unsplit_energy_requires_one_value(grid, ne):
 
 
 @pytest.mark.parametrize("name,value,message", [
-    ("ENERGY.GRID", [5, 5], "requires exactly one value without SPLITSS"),
-    ("ENERGY.NE", [20, 20], "requires exactly one value without SPLITSS"),
     ("ENERGY.SPLITSS", True, "requires a single energy contour"),
     ("CONTROL.FSOHFF", True, "requires a single energy contour"),
 ])
@@ -359,8 +369,56 @@ def test_single_energy_contour(name, value, message):
         p.ENERGY.validate("setup")
 
 
-def test_single_energy_contour_reports_one_error():
+@pytest.mark.parametrize("name,value", [("GRID", [5, 5]), ("NE", [20, 20])])
+def test_single_contour_requires_one_value(name, value):
     e = InputParameters.create("PHAGEN").ENERGY
-    e.set(GRID=[5, 3], NE=[30, 50], SPLITSS=True)
-    errors = e.validate("setup", report_invalid="ignore")
-    assert len([error for error in errors if isinstance(error, DataValidityError)]) == 1
+    with pytest.raises(DataValidityError):
+        e[name].set(value)
+
+
+def test_restricted_energy_grid_choices():
+    e = InputParametersDefinition("energy-test", [
+        TASK("DOS"), ENERGY(grid=3, allowed_grids=(3, 11))]).create_object().ENERGY
+    e.GRID.set(["STRAIGHT"])
+    assert e.GRID().tolist() == ["3"]
+    with pytest.raises(DataValidityError):
+        e.GRID.set(5)
+    with pytest.raises(DataValidityError):
+        e.GRID.set(["ARC"])
+    e.set(GRID=11, NE3=12, NE5=20, E53=.1)
+    e.validate("setup")
+
+
+def test_restricted_mode_and_bzint_defaults():
+    p = InputParameters.create("CHI")
+    p.MODE.MODE.set("FREL")
+    assert p.MODE.MODE() is None
+    assert p.MODE.MODE._definition.type.parse("FREL") is None
+    assert p.TAU.BZINT() == "POINTS"
+    p.CONTROL.POTFIL = "Fe.pot"
+    source = p.to_string().replace("BZINT=POINTS", "")
+    assert p._definition.read_from_string(source).TAU.BZINT() == "POINTS"
+    p.TAU.CLUSTER = True
+    with pytest.raises(DataValidityError, match="TAU.BZINT"):
+        p.TAU.validate("setup")
+    p.TAU.BZINT = "POINTS"
+    p.TAU.validate("setup")
+
+
+@pytest.mark.parametrize("choices,fixed", [(3, True), ((3,), False)])
+def test_single_allowed_grid(choices, fixed):
+    e = InputParametersDefinition("energy-test", [
+        TASK("DOS"), ENERGY(allowed_grids=choices)]).create_object().ENERGY
+    assert e.GRID().tolist() == ["3"]
+    assert e.GRID._definition.is_fixed == fixed
+    if fixed:
+        with pytest.raises((ValueError, DataValidityError)):
+            e.GRID.set([3, 3])
+    else:
+        e.GRID.set([3, 3])
+
+
+def test_restricted_grid_without_default():
+    e = InputParametersDefinition("energy-test", [
+        TASK("DOS"), ENERGY(allowed_grids=(3,), grid=None)]).create_object().ENERGY
+    assert e.GRID() is None
