@@ -19,9 +19,9 @@ task = TaskDefinition(
 
 @only_complete
 def _validate_stoner(parameters):
-    energy = parameters.ENERGY
+    ENERGY = parameters.ENERGY
     for name in ("EMIN", "EMAX"):
-        if energy[name]() is not None or energy[name + "EV"]() not in (None, 0):
+        if ENERGY[name]() is not None or ENERGY[name + "EV"]() not in (None, 0):
             yield DataValidityError("STONER energy bounds must delegate to EF or use a zero relative offset.")
     if parameters.SITES.NL() is not None and np.any(np.asarray(parameters.SITES.NL()) < 3):
         yield DataValidityError("STONER accesses the d channel unconditionally; every NL must be at least 3.")

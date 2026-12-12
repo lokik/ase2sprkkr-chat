@@ -14,17 +14,17 @@ task = spec_task_definition(
 
 
 @only_complete
-def _validate_clpes(p):
-    if p.TASK.INPVER() == 0:
+def _validate_clpes(parameters):
+    if parameters.TASK.INPVER() == 0:
         return None
-    if p.SPEC_PH.NPOL() is not None and p.SPEC_PH.NPOL() not in ("1", "2"):
+    if parameters.SPEC_PH.NPOL() is not None and parameters.SPEC_PH.NPOL() not in ("1", "2"):
         yield DataValidityError("CLPES does not implement NPOL=0 or 3.")
-    if p.ENERGY.NE()[0] == 1 and p.SPEC_CL.IE_ICST() > 4 * "SPDF".index(p.SPEC_CL.CL()[1]) + 2:
+    if parameters.ENERGY.NE()[0] == 1 and parameters.SPEC_CL.IE_ICST() > 4 * "SPDF".index(parameters.SPEC_CL.CL()[1]) + 2:
         yield DataValidityError("IE_ICST exceeds the selected core shell state count.")
-    if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
+    if parameters.SPEC_EL.NT() != 1 or parameters.SPEC_EL.NP() != 1:
         yield DataValidityError("This CLPES definition audits fixed electron angles only.")
     for name in ("THETA", "PHI"):
-        v = p.SPEC_EL[name]()
+        v = parameters.SPEC_EL[name]()
         if v[0] != v[-1]:
             yield DataValidityError("Use fixed electron angles for CLPES.")
 

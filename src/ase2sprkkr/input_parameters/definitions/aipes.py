@@ -8,14 +8,14 @@ task = spec_task_definition("AIPES")
 
 
 @only_complete
-def _validate_aipes(p):
-    if p.TASK.INPVER() == 0:
+def _validate_aipes(parameters):
+    if parameters.TASK.INPVER() == 0:
         return None
     for name in ("THETA", "PHI"):
-        values = p.SPEC_EL[name]()
+        values = parameters.SPEC_EL[name]()
         if values[0] != values[-1]:
             yield DataValidityError("This AIPES definition uses fixed electron geometry, not an angular quadrature.")
-    if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
+    if parameters.SPEC_EL.NT() != 1 or parameters.SPEC_EL.NP() != 1:
         yield DataValidityError("This AIPES definition requires NT=NP=1; these counts do not define an angular integral.")
 
 

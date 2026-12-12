@@ -37,32 +37,32 @@ task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 @only_complete
 def _validate_wfplot(parameters):
-    task = parameters.TASK
-    state = task.STATE()
+    TASK = parameters.TASK
+    state = TASK.STATE()
     if parameters.MODE.MODE() is not None:
         yield DataValidityWarning("WFPLOT forces fully relativistic IREL=3; MODE.MODE is ignored.")
 
     nl = parameters.SITES.NL()
     uniform_nl = int(nl[0]) if nl is not None and len(set(nl)) == 1 else None
     if state == "CORE":
-        core = task.CL()
+        core = TASK.CL()
         angular_momentum = "SPDF".index(core[1])
         if angular_momentum >= int(core[0]):
             yield DataValidityError("TASK.CL must describe a shell with l < n.")
-        if task.L.is_set():
+        if TASK.L.is_set():
             yield DataValidityWarning("TASK.L is ignored for STATE=CORE; TASK.CL selects the shell.")
     else:
-        angular_momentum = task.L()
+        angular_momentum = TASK.L()
         if angular_momentum is None and uniform_nl is not None:
             angular_momentum = uniform_nl - 1
-        if task.CL.is_set():
+        if TASK.CL.is_set():
             yield DataValidityWarning("TASK.CL is ignored for STATE=BAND.")
         if uniform_nl is not None and angular_momentum is not None and angular_momentum >= uniform_nl:
             yield DataValidityError("TASK.L must be smaller than SITES.NL.")
         if parameters.ENERGY.NE()[0] > 1:
             yield DataValidityWarning("WFPLOT uses only the first energy point ETAB(1,1).")
 
-    mj = int(task.MJ().split("/")[0]) / 2.0
+    mj = int(TASK.MJ().split("/")[0]) / 2.0
     if angular_momentum is not None and abs(mj) > angular_momentum + 0.5:
         yield DataValidityWarning("SPR-KKR reduces TASK.MJ to sign(MJ)*(l+1/2).")
 

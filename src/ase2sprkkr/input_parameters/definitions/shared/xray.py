@@ -33,13 +33,13 @@ def TAUCORE(*, info):
 
 @only_complete
 def validate_xray(parameters):
-    task = parameters.TASK
-    energy = parameters.ENERGY
-    if "EMAX3" in task:
-        upper = energy.EMAX()
-        if upper is not None and task.EMAX3() <= upper:
+    TASK = parameters.TASK
+    ENERGY = parameters.ENERGY
+    if "EMAX3" in TASK:
+        upper = ENERGY.EMAX()
+        if upper is not None and TASK.EMAX3() <= upper:
             yield DataValidityError("EMAX3 must be above ENERGY.EMAX.")
-    if task.NONDIPE2() and task.NONDIPM1():
+    if TASK.NONDIPE2() and TASK.NONDIPM1():
         yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")
-    if task.ME() == "NAB" and task.DIPOL() == 0:
+    if TASK.ME() == "NAB" and TASK.DIPOL() == 0:
         yield DataValidityWarning("ME=NAB forces DIPOL=1 in XRAYSPEC.")

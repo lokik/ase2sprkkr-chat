@@ -43,29 +43,29 @@ task = TaskDefinition("MEPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 @only_complete
 def _validate_meplot(parameters):
-    task = parameters.TASK
-    core = task.INITIALSTATE() == "CORE"
+    TASK = parameters.TASK
+    core = TASK.INITIALSTATE() == "CORE"
     if parameters.MODE.MODE() is not None:
         yield DataValidityWarning(
             "MEPLOT constructs relativistic kappa/j/m_j channels. "
             "Other MODE.MODE settings are not verified; use fully relativistic mode.")
 
     if core:
-        shell = task.CL()
+        shell = TASK.CL()
         angular_momentum = "SPDF".index(shell[1])
         if angular_momentum >= int(shell[0]):
             yield DataValidityError("TASK.CL must describe a shell with l < n.")
         ignored = [name for name in ("L", "EPHOT", "NEPHOT", "EPHOTMIN", "EPHOTMAX")
-                   if task[name].is_set()]
+                   if TASK[name].is_set()]
         if ignored:
             yield DataValidityWarning(
                 f"MEPLOT ignores TASK.{', TASK.'.join(ignored)} for INITIALSTATE=CORE.")
     else:
-        angular_momentum = task.L()
-        if task.CL.is_set():
+        angular_momentum = TASK.L()
+        if TASK.CL.is_set():
             yield DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND.")
-        nphot = task.NEPHOT()
-        low, high = task.EPHOTMIN(), task.EPHOTMAX()
+        nphot = TASK.NEPHOT()
+        low, high = TASK.EPHOTMIN(), TASK.EPHOTMAX()
         if nphot > 1:
             if low is None or high is None:
                 yield DataValidityError(
@@ -76,9 +76,9 @@ def _validate_meplot(parameters):
                 yield DataValidityError(
                     "Photon scans require ENERGY.NE=1: ME_PLOT otherwise overwrites "
                     "each photon curve at every initial electron energy.")
-            if task.EPHOT.is_set():
+            if TASK.EPHOT.is_set():
                 yield DataValidityWarning("TASK.EPHOT is ignored in a photon-energy scan.")
-            if task.SEFIN() != 0:
+            if TASK.SEFIN() != 0:
                 yield DataValidityWarning("SPR-KKR disables TASK.SEFIN when NEPHOT>1.")
         elif low is not None or high is not None:
             yield DataValidityError(

@@ -23,12 +23,12 @@ task = TaskDefinition("MECHECK", supports={"3d", "2d"}, experimental=True, execu
 
 @only_complete
 def _validate_mecheck(parameters):
-    task = parameters.TASK
-    if task.NMEFORM.is_set():
+    TASK = parameters.TASK
+    if TASK.NMEFORM.is_set():
         yield DataValidityWarning(
             "SPR-KKR 9.7 overwrites TASK.NMEFORM with 2: only NAB and ADA are compared.")
-    if task.INITIALSTATE() == "CORE":
-        shell = task.CL()
+    if TASK.INITIALSTATE() == "CORE":
+        shell = TASK.CL()
         angular_momentum = "SPDF".index(shell[1])
         if angular_momentum >= int(shell[0]):
             yield DataValidityError("TASK.CL must describe a shell with l < n.")
@@ -36,14 +36,14 @@ def _validate_mecheck(parameters):
         if nl is not None and len(set(nl)) == 1 and angular_momentum >= int(nl[0]):
             yield DataValidityError("The selected core orbital requires SITES.NL > l.")
         for name in ("ERYDI", "ERYDF"):
-            if task[name].is_set():
+            if TASK[name].is_set():
                 yield DataValidityWarning(
                     f"TASK.{name} is ignored for INITIALSTATE=CORE; use CL and ENERGY.")
     else:
-        if task.CL.is_set():
+        if TASK.CL.is_set():
             yield DataValidityWarning("TASK.CL is ignored for INITIALSTATE=BAND.")
         for name in ("ERYDI", "ERYDF"):
-            if abs(complex(*task[name]())) < 1e-6:
+            if abs(complex(*TASK[name]())) < 1e-6:
                 yield DataValidityWarning(
                     f"SPR-KKR replaces TASK.{name} with its BAND default when its magnitude is <1e-6.")
         if any(parameters.ENERGY[name].is_set() for name in

@@ -33,11 +33,11 @@ class BSFTaskSection(InputSection):
 
 
 @only_complete
-def _validate_kk_geometry(task):
-    if EK_MODE(task):
+def _validate_kk_geometry(TASK):
+    if EK_MODE(TASK):
         return
-    ka = task["KA"](unpack=False)
-    k1, k2 = (task[name](allow_dangerous=False) for name in ("K1", "K2"))
+    ka = TASK["KA"](unpack=False)
+    k1, k2 = (TASK[name](allow_dangerous=False) for name in ("K1", "K2"))
     if isinstance(ka, DangerousValue) or k1 is None or k2 is None:
         return
     origin = ka if ka is not None else 0

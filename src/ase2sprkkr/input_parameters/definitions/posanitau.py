@@ -10,10 +10,10 @@ task = TaskDefinition("POSANITAU", supports={"3d"}, experimental=True, executabl
 
 
 @only_complete
-def _validate_posanitau(p):
-    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
+def _validate_posanitau(parameters):
+    if parameters.ENERGY.EMIN() is None or parameters.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the positron integration, without EMINEV.")
-    if p.ENERGY.EMAXEV() is not None:
+    if parameters.ENERGY.EMAXEV() is not None:
         yield DataValidityError("Use a finite absolute EMAX, without EMAXEV, for this workflow.")
     yield DataValidityWarning("Choose integration bounds for the positron band; omitted EMAX uses the electronic EF, which need not be appropriate. "
                                      "Native POSANITAU requires 3D; POSVC does not change the fixed lifetime enhancement factor.")

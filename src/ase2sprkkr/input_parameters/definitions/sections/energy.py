@@ -186,9 +186,9 @@ def _energy_bound(name, absolute_default, relative_default, info, relative_info=
 
 
 @only_complete
-def validate_dos_energy(p):
+def validate_dos_energy(parameters):
     """Validate the shared DOS/TDOBS energy-grid requirements."""
-    if "3" in p.ENERGY.GRID() and p.ENERGY.ImE() == 0:
+    if "3" in parameters.ENERGY.GRID() and parameters.ENERGY.ImE() == 0:
         yield DataValidityWarning("DOS ImE=0 puts GRID=3 on the real axis; check poles and convergence.")
 
 

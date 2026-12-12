@@ -12,13 +12,13 @@ task = TaskDefinition("SIGMA", supports={"3d", "2d"}, experimental=True, executa
 
 
 @only_complete
-def _validate_sigma(p):
-    expected_grid = "0" if p.ENERGY.NE()[0] == 1 else "5"
-    if p.ENERGY.GRID()[0] != expected_grid:
+def _validate_sigma(parameters):
+    expected_grid = "0" if parameters.ENERGY.NE()[0] == 1 else "5"
+    if parameters.ENERGY.GRID()[0] != expected_grid:
         yield DataValidityError("Use GRID=0, NE=1 for Fermi surface only, or one GRID=5 contour with NE>1 for sea plus surface; no SPLITSS.")
-    if p.ENERGY.ImE() <= 0:
+    if parameters.ENERGY.ImE() <= 0:
         yield DataValidityError("SIGMA requires positive ImE in this workflow.")
-    projectors = p.TASK.SIGSPROJ()
+    projectors = parameters.TASK.SIGSPROJ()
     if projectors is not None:
         values = projectors.tolist()
         if values[0] not in (1, 9):

@@ -52,22 +52,22 @@ task = TaskDefinition(
 
 @only_complete
 def _validate_vbpes(parameters):
-    task = parameters.TASK
+    TASK = parameters.TASK
     for name in ("QVEC", "QVECPH", "NSPIN"):
-        value = task[name]()
+        value = TASK[name]()
         if value is not None and np.linalg.norm(value) == 0:
             yield DataValidityError(f"TASK.{name} must be nonzero.")
-    if task.GEOMETRY() in (3, 4):
-        if task.TETPH() is not None:
-            if task.PHIPH() is None:
+    if TASK.GEOMETRY() in (3, 4):
+        if TASK.TETPH() is not None:
+            if TASK.PHIPH() is None:
                 yield DataValidityError("TETPH requires PHIPH.")
-            if task.QVECPH() is not None:
+            if TASK.QVECPH() is not None:
                 yield DataValidityWarning("TETPH/PHIPH override QVECPH.")
-        elif task.QVECPH() is None:
+        elif TASK.QVECPH() is None:
             yield DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH.")
-    elif task.QVEC() is not None and np.linalg.norm(task.QVEC()) != 0:
+    elif TASK.QVEC() is not None and np.linalg.norm(TASK.QVEC()) != 0:
         yield DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing.")
-    if task.USETFIN() and task.USETAUNN():
+    if TASK.USETFIN() and TASK.USETAUNN():
         yield DataValidityWarning("USETFIN disables USETAUNN in VBPES.")
 
 

@@ -42,8 +42,8 @@ def plot_window_options(*, nb, write_defaults):
 
 
 @only_complete
-def _validate_plot2d(p):
-    a, b = p.TASK.AVEC(), p.TASK.BVEC()
+def _validate_plot2d(parameters):
+    a, b = parameters.TASK.AVEC(), parameters.TASK.BVEC()
     if np.linalg.norm(a) == 0 or np.linalg.norm(b) == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * np.linalg.norm(a) * np.linalg.norm(b):
         yield DataValidityError("Plot window needs nonzero, nonparallel AVEC/BVEC.")
 

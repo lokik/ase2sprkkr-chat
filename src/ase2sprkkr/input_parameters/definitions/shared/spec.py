@@ -34,36 +34,36 @@ def spec_task_definition(name, *, experimental=True, output_reader="SPEC", extra
 
 
 @only_complete
-def _validate_spec_energies(energy):
+def _validate_spec_energies(ENERGY):
     """Validate modern SPEC_INPUT energies; old input.inp supplies its own values."""
-    if energy._root.TASK.INPVER() == 0:
+    if ENERGY._root.TASK.INPVER() == 0:
         return
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
-        if energy[name]() < 0:
+        if ENERGY[name]() < 0:
             yield DataValidityError(f"ENERGY.{name} must be nonnegative.")
 
 
 @only_complete
-def _validate_spec_photon_energy(photon):
-    task = photon._root.TASK
-    if task.INPVER() != 0 and photon.EPHOT() <= 0:
+def _validate_spec_photon_energy(SPEC_PH):
+    TASK = SPEC_PH._root.TASK
+    if TASK.INPVER() != 0 and SPEC_PH.EPHOT() <= 0:
         yield DataValidityError("SPEC_PH.EPHOT must be positive in eV.")
 
 
-def _validate_spec_momentum_options(electron, why, *, momentum):
+def _validate_spec_momentum_options(SPEC_EL, why, *, momentum):
     """The old input.inp route does not use modern SPEC_INPUT momentum fields."""
-    if why == "set" or electron._root.TASK.INPVER() == 0:
+    if why == "set" or SPEC_EL._root.TASK.INPVER() == 0:
         return
-    if any(electron[name]() is not None for name in ("K3", "K4", "NK3", "NK4")):
+    if any(SPEC_EL[name]() is not None for name in ("K3", "K4", "NK3", "NK4")):
         yield DataValidityError("SPR-KKR 9.7 SPEC_INPUT does not read K3/K4/NK3/NK4; use K1/K2.")
-    if not momentum and any(electron[name]() is not None for name in ("KA", "K1", "K2", "NK1", "NK2")):
+    if not momentum and any(SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "NK1", "NK2")):
         yield DataValidityError("Momentum scans are outside this task definition.")
 
 
-def validate_spec_momentum_mesh(electron):
+def validate_spec_momentum_mesh(SPEC_EL):
     """Require a count for each specified momentum vector."""
     for vector, count in (("K1", "NK1"), ("K2", "NK2")):
-        if electron[vector]() is not None and electron[count]() is None:
+        if SPEC_EL[vector]() is not None and SPEC_EL[count]() is None:
             yield DataValidityError(f"SPEC_EL.{vector} requires {count}.")
 
 

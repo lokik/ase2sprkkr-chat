@@ -10,10 +10,10 @@ task = spec_task_definition("BAND")
 
 
 @only_complete
-def _validate_band(p):
-    if p.TASK.INPVER() == 0:
+def _validate_band(parameters):
+    if parameters.TASK.INPVER() == 0:
         return None
-    yield from validate_spec_momentum_mesh(p.SPEC_EL)
+    yield from validate_spec_momentum_mesh(parameters.SPEC_EL)
 
 
 def _positive(value):

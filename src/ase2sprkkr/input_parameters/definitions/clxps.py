@@ -26,16 +26,16 @@ task = TaskDefinition(
 
 @only_complete
 def _validate_clxps(parameters):
-    task = parameters.TASK
-    shell = task.CL()
+    TASK = parameters.TASK
+    shell = TASK.CL()
     l = "SPDF".index(shell[1])
     if max(parameters.ENERGY.NE()) < 4*l+2:
         yield DataValidityError("ENERGY.NE must allocate at least 4*l+2 core-state energies for CLXPS.")
-    if abs(task.ImE()) < 1e-8:
+    if abs(TASK.ImE()) < 1e-8:
         yield DataValidityWarning("CLXPS replaces near-zero TASK.ImE with 0.01 Ry.")
     present = []
     for i in range(11):
-        values = [task[f"{name}{i}"]() for name in ("ANGQ", "ANGE", "ANGK")]
+        values = [TASK[f"{name}{i}"]() for name in ("ANGQ", "ANGE", "ANGK")]
         if any(v is not None for v in values):
             present.append(i)
             if any(v is None for v in values):
@@ -45,9 +45,9 @@ def _validate_clxps(parameters):
             yield DataValidityWarning("Geometry 0 overrides numbered geometries 1..10.")
     elif present and present != list(range(1, max(present)+1)):
         yield DataValidityError("CLXPS geometries must be consecutive starting at 1.")
-    if task.ANGRES() and not present:
+    if TASK.ANGRES() and not present:
         yield DataValidityError("ANGRES requires at least one complete geometry.")
-    if not task.ANGRES() and len(present) > 1:
+    if not TASK.ANGRES() and len(present) > 1:
         yield DataValidityWarning("Angle-integrated CLXPS uses only one geometry.")
 
 

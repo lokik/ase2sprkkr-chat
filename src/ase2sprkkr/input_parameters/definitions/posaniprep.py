@@ -10,8 +10,8 @@ task = TaskDefinition("POSANIPREP", supports={"3d"}, experimental=True, executab
 
 
 @only_complete
-def _validate_posaniprep(p):
-    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
+def _validate_posaniprep(parameters):
+    if parameters.ENERGY.EMIN() is None or parameters.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the chosen positron state, without EMINEV.")
     yield DataValidityWarning("Choose EMIN for the bottom of the positron band; the default -0.2 Ry does not determine it. "
                                      "Native preparation also requires 3D, KMROT=0 and NQ=NT for its TAUQQ export.")

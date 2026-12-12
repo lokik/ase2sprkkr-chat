@@ -33,18 +33,18 @@ task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, execut
 
 
 @only_complete
-def _validate_chixas(p):
-    if p.ENERGY.ImE() <= 0:
+def _validate_chixas(parameters):
+    if parameters.ENERGY.ImE() <= 0:
         yield DataValidityError("ImE must be positive.")
-    t = p.TASK
-    spin, orbital, dos = t.CHISPN(), t.CHIVV(), t.NEF(all_values=True)
+    TASK = parameters.TASK
+    spin, orbital, dos = TASK.CHISPN(), TASK.CHIVV(), TASK.NEF(all_values=True)
     if spin is None or orbital is None or dos is None:
         yield DataValidityError("CHISPN, CHIVV and numbered NEF arrays are required; supply physical data for every type.")
     else:
         count = len(spin)
         if len(orbital) != count or len(dos) != count:
             yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
-        if t.ITXRAY() > count:
+        if TASK.ITXRAY() > count:
             yield DataValidityError("ITXRAY exceeds the supplied type count.")
 
 

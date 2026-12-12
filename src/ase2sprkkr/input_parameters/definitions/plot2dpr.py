@@ -14,8 +14,8 @@ task = TaskDefinition("PLOT2DPR", supports={"3d", "2d"}, experimental=True, exec
 
 @only_complete
 def _validate_plot2dpr(parameters):
-    task = parameters.TASK
-    a, b = task.AVEC(), task.BVEC()
+    TASK = parameters.TASK
+    a, b = TASK.AVEC(), TASK.BVEC()
     na, nb = np.linalg.norm(a), np.linalg.norm(b)
     if na == 0 or nb == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * na * nb:
         yield DataValidityError("PLOT2DPR requires nonzero, nonparallel AVEC and BVEC.")
@@ -23,9 +23,9 @@ def _validate_plot2dpr(parameters):
         if abs(np.dot(a, b)) > 1e-12:
             yield DataValidityWarning(
                 "SPR-KKR orthogonalizes BVEC against AVEC while preserving the length of BVEC.")
-        if task.NB() is None and int(np.floor(task.NA() * nb / na + 0.5)) < 1:
+        if TASK.NB() is None and int(np.floor(TASK.NA() * nb / na + 0.5)) < 1:
             yield DataValidityError("The native automatic NB rounds to zero; set NB>=1.")
-    if task.TASK() == "PLOT2DRHO":
+    if TASK.TASK() == "PLOT2DRHO":
         yield DataValidityWarning(
             "ASA PLOT2DRHO still writes potential, not density; FULLPOT uses the experimental PLY routine.")
     if parameters.ENERGY.NE()[0] > 1:

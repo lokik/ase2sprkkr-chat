@@ -13,15 +13,15 @@ task = TaskDefinition("OPTABS", supports={"3d", "2d"}, experimental=True, execut
 
 
 @only_complete
-def _validate_optabs(p):
-    t = p.TASK
-    if t.TEMPEL() <= 1:
+def _validate_optabs(parameters):
+    TASK = parameters.TASK
+    if TASK.TEMPEL() <= 1:
         yield DataValidityError("TEMPEL must be greater than 1 K; native KBT is uninitialized otherwise.")
-    if t.OMEGA2() <= 0:
+    if TASK.OMEGA2() <= 0:
         yield DataValidityError("OMEGA2 must be positive in eV.")
-    if t.NOMEGA() < t.NEB():
+    if TASK.NOMEGA() < TASK.NEB():
         yield DataValidityError("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
-    if p.ENERGY.ImE() <= 0:
+    if parameters.ENERGY.ImE() <= 0:
         yield DataValidityError("ImE must be positive.")
 
 

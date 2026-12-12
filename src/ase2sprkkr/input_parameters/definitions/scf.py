@@ -32,8 +32,8 @@ task = TaskDefinition(
 
 
 @only_complete
-def _validate_scf(p):
-    if p.SCF.FULLPOT() and p.SCF.ALG() == "TCHEBY":
+def _validate_scf(parameters):
+    if parameters.SCF.FULLPOT() and parameters.SCF.ALG() == "TCHEBY":
         yield DataValidityError("Native TCHEBY is not available with FULLPOT.")
 
 

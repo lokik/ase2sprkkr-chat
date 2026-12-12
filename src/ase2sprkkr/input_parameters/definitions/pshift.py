@@ -18,8 +18,8 @@ task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, execut
 
 @only_complete
 def _validate_pshift(parameters):
-    energy = parameters.ENERGY
-    if energy.GRID()[0] != "1":
+    ENERGY = parameters.ENERGY
+    if ENERGY.GRID()[0] != "1":
         yield DataValidityWarning(
             "PSHIFT unwraps phases along the ordered real parts of ETAB. "
             "GRID=1 gives a direct ascending real-energy scan; other grids may repeat or reverse energies.")

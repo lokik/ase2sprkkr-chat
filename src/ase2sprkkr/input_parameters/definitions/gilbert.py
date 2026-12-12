@@ -22,27 +22,27 @@ task = TaskDefinition("GILBERT", supports={"3d", "2d"}, executable="kkrchi", cac
 
 
 @only_complete
-def _validate_gilbert(p):
-    if p.CONTROL.NONMAG():
+def _validate_gilbert(parameters):
+    if parameters.CONTROL.NONMAG():
         yield DataValidityError("This GILBERT definition requires magnetic FREL.")
-    task = p.TASK
-    mode = task.SETFLUCT()
+    TASK = parameters.TASK
+    mode = TASK.SETFLUCT()
     if mode == "M_T":
-        if not task.FLUCTFIL():
+        if not TASK.FLUCTFIL():
             yield DataValidityError("SETFLUCT=M_T requires FLUCTFIL.")
-        if any(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
+        if any(TASK[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
             yield DataValidityError("M_T reads its temperature mesh from FLUCTFIL; omit TMPMIN/TMPMAX/NTMP.")
     elif mode == "MLIN":
-        if task.TMPMIN() is None:
+        if TASK.TMPMIN() is None:
             yield DataValidityError("SETFLUCT=MLIN requires an explicit TMPMIN.")
-        if task.NFPHI() is not None and task.NFPHI() > 1 and task.DMAGDT() is None:
+        if TASK.NFPHI() is not None and TASK.NFPHI() > 1 and TASK.DMAGDT() is None:
             yield DataValidityError("MLIN with NFPHI>1 requires DMAGDT.")
-        if task.NTMP() is not None and task.TMPMAX() is None:
+        if TASK.NTMP() is not None and TASK.TMPMAX() is None:
             yield DataValidityError("MLIN NTMP without TMPMAX would be ignored.")
-    elif any(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
-        if not all(task[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
+    elif any(TASK[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
+        if not all(TASK[name]() is not None for name in ("TMPMIN", "TMPMAX", "NTMP")):
             yield DataValidityError("Lattice-only temperatures require TMPMIN, TMPMAX and NTMP together.")
-    if task.TMPMIN() is not None and task.TMPMAX() is not None and task.TMPMIN() > task.TMPMAX():
+    if TASK.TMPMIN() is not None and TASK.TMPMAX() is not None and TASK.TMPMIN() > TASK.TMPMAX():
         yield DataValidityError("TMPMAX must not be below TMPMIN.")
 
 

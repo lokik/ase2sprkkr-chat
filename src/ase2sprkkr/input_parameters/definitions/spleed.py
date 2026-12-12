@@ -8,21 +8,21 @@ task = spec_task_definition("SPLEED", output_reader="SPLEED")
 
 
 @only_complete
-def _validate_spleed(p):
-    if p.TASK.INPVER() == 0:
+def _validate_spleed(parameters):
+    if parameters.TASK.INPVER() == 0:
         return None
-    if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
+    if parameters.ENERGY.EMIN.is_set() or parameters.ENERGY.EMAX.is_set():
         yield DataValidityError("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
-    lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
+    lo, hi = parameters.ENERGY.EMINEV(), parameters.ENERGY.EMAXEV()
     if lo is None or hi is None or lo <= 0 or hi < lo:
         yield DataValidityError("Set positive incident EMINEV<=EMAXEV in eV.")
     for name in ("THETA", "PHI"):
-        bounds = p.SPEC_EL[name]()
+        bounds = parameters.SPEC_EL[name]()
         if bounds[0] != bounds[-1]:
             yield DataValidityError("This SPLEED definition uses fixed incidence angles.")
-    if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
+    if parameters.SPEC_EL.NT() != 1 or parameters.SPEC_EL.NP() != 1:
         yield DataValidityError("Fixed-angle SPLEED requires NT=NP=1.")
-    if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
+    if parameters.SPEC_EL.POL0.is_set() or parameters.SPEC_EL.POL0L.is_set():
         yield DataValidityError("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")
 
 
