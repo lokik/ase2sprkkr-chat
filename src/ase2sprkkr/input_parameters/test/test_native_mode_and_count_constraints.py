@@ -48,6 +48,10 @@ def _parameters(task):
     *((task, "MODE", "OP", "DMFT") for task in ("PHAGEN", "CHI", "OPTABS", "SIGMA")),
     *((task, "ENERGY", "NE", [30, 30]) for task in ("BONDING", "POSANITAU", "JXC")),
     ("JXC", "ENERGY", "GRID", [5, 5]),
+    ("FMAG", "ENERGY", "GRID", 3),
+    *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1") for mode in ("NREL", "SREL")),
+    *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
+    ("T1", "CONTROL", "RUNELOOP", False),
     *((task, section, "SPLITSS", task == "POSANI")
       for task in ("COMPTON", "POSANI") for section in ("ENERGY", "TASK")),
     ("POSANI", "CONTROL", "RDTAU", False),
@@ -130,7 +134,7 @@ def test_invalid_native_option(task, section, option, value):
         ("TASK.ITXRAY", 2, "type count"),
         ("TASK.CHIVV", [1., 2.], "same contiguous"),
         ("TASK.NEF", [[1.], [2.]], "same contiguous"),
-        ("TASK.NEF", [[-1.]], "nonnegative"),
+        ("TASK.NEF", [[-1.]], "greater"),
         ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
         ("ENERGY.NE", [1], None),
         ("ENERGY.GRID", [5], None),
@@ -198,7 +202,6 @@ def test_native_input_domain(task, option, value, message):
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
-    *(("T1", "MODE", "MODE", mode, "not available") for mode in ("NREL", "SREL")),
 
     *(("BONDING", s, n, v, None) for s, n, v in [
         ("TAU", "BZINT", "POINTS"), ("TAU", "MOL", False),
@@ -213,7 +216,7 @@ def test_native_input_domain(task, option, value, message):
         ("ENERGY", "SPLITSS", True),
     ]),
     *(("STONER", "ENERGY", n, v, None) for n, v in [
-        ("ImE", .01), ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.),
+        ("SPLITSS", True), ("EMIN", -.2), ("EMAXEV", 1.),
     ]),
     *((task, "ENERGY", "SPLITSS", True, None)
       for task in ("JALF", "JORB", "FMAG", "TORQUE", "XAS", "XES", "XRS")),
@@ -228,7 +231,6 @@ def test_native_input_domain(task, option, value, message):
       for task,key,value in [("POSANITAU","EMAXEV",1.)]),
 
     ("T1", "CONTROL", "PRINT", 0, "NN/MM"),
-    ("T1", "CONTROL", "RUNELOOP", False, "initialize TAUT"),
     ("T1", "SITES", "NL", 6, "10 kappa labels"),
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
     ("EKREL", "TASK", "NKDIR", 1, "requires both"),
@@ -264,8 +266,6 @@ def test_native_save_diagnostic(task, section, option, value, message):
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
-    ("FMAG", "ENERGY", "GRID", 3, "GRID=5"),
-    *(("FMAG","MODE","MODE",mode,"divide by zero") for mode in ("NREL","SREL")),
     *((task,"MODE","MODE","SP-SREL","forces IREL") for task in ("APS","NRAES")),
     ("APS","TASK","GAMMA",0.,"disables"),
     ("CLXPS","TASK","ImE",0.,"replaces near-zero"),

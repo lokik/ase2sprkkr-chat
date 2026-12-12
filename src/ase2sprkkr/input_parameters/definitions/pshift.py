@@ -19,8 +19,6 @@ task = TaskDefinition("PSHIFT", supports={"3d", "2d"}, experimental=True, execut
 @only_complete
 def _validate_pshift(parameters):
     energy = parameters.ENERGY
-    if energy.ImE() != 0:
-        yield DataValidityWarning("PSHIFT resets ENERGY.ImE to zero and uses real energies.")
     if energy.GRID()[0] != "1":
         yield DataValidityWarning(
             "PSHIFT unwraps phases along the ordered real parts of ETAB. "
@@ -40,7 +38,7 @@ def _validate_pshift(parameters):
 
 
 def definition():
-    energy = ENERGY(single_contour=True, fixed_splitss=False, allow_single_point=True, emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
+    energy = ENERGY(single_contour=True, fixed_splitss=False, fixed_ime=0.0, allow_single_point=True, emax=1.0, emax_info="Upper absolute energy in Ry; 1 Ry includes the resonance search window",
                     grid=1, ne=300)
     return InputParametersDefinition(
         "pshift",

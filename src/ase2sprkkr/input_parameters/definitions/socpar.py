@@ -17,8 +17,6 @@ def _validate_socpar(parameters):
             "non-fully-relativistic MODE settings are unverified.")
     if parameters.MODE.SOC.is_set():
         yield DataValidityWarning("SOCPAR overwrites MODE.SOC scaling with SOCTL=1e-3.")
-    if parameters.ENERGY.ImE() != 0:
-        yield DataValidityWarning("SOCPAR resets ENERGY.ImE to zero and uses real energies.")
     if parameters.ENERGY.GRID()[0] != "1":
         yield DataValidityWarning(
             "SOCPAR uses the real part of ETAB; GRID=1 supplies a direct real-energy scan. "
@@ -32,7 +30,7 @@ def _validate_socpar(parameters):
 
 
 def definition():
-    energy = ENERGY(single_contour=True, fixed_splitss=False, allow_single_point=True, emax=None, grid=1, ne=300)
+    energy = ENERGY(single_contour=True, fixed_splitss=False, fixed_ime=0.0, allow_single_point=True, emax=None, grid=1, ne=300)
     return InputParametersDefinition(
         "socpar",
         [

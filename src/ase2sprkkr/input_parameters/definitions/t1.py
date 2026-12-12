@@ -1,4 +1,5 @@
 """Nuclear spin relaxation, with initialization safeguards for SPR-KKR 9.7."""
+from ...common.grammar_types import flag
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -11,21 +12,17 @@ task = TaskDefinition("T1", supports=(), experimental=True, executable="kkrgen",
 @only_complete
 def _validate_t1(parameters):
     mode = parameters.MODE.MODE()
-    if mode in ("NREL", "SREL"):
-        yield DataValidityError("T1 NREL/SREL calls NONRELT1, which stops as not available.")
-    elif mode == "SP-SREL":
+    if mode == "SP-SREL":
         yield DataValidityWarning("T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified.")
     if parameters.CONTROL.PRINT() < 1:
         yield DataValidityError("T1 requires PRINT>=1 to initialize NN/MM in SPR-KKR 9.7 RELT1.")
-    if not parameters.CONTROL.RUNELOOP():
-        yield DataValidityError("T1 requires CONTROL.RUNELOOP to initialize TAUT before RELT1.")
     nl = parameters.SITES.NL()
     if nl is not None and max(nl) > 5:
         yield DataValidityError("RELT1 has only 10 kappa labels; explicit SITES.NL must be <=5.")
 
 
 def definition():
-    control = CONTROL("T1", add=[V("RUNELOOP", True, is_required=True,
+    control = CONTROL("T1", add=[V("RUNELOOP", flag, fixed_value=True, is_required=True,
                                     info="Override T1's native disabled energy loop to initialize TAUT.")])
     control["PRINT"].default_value = 1
     control["PRINT"].set_info("T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
@@ -34,7 +31,7 @@ def definition():
         "t1",
         [
             control,
-            MODE(allowed_op=("NONE", "BROOKS", "SIGMA")),
+            MODE(allowed_modes=("FREL", "SP-SREL"), allowed_op=("NONE", "BROOKS", "SIGMA")),
             TAU(),
             energy,
             SITES(),

@@ -1,6 +1,5 @@
 """Field-induced XAS dichroism with externally supplied susceptibilities."""
-import numpy as np
-from ...common.grammar_types import Integer, SetOf, real
+from ...common.grammar_types import Integer, Real, SetOf, real
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -47,8 +46,6 @@ def _validate_chixas(p):
             yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
         if t.ITXRAY() > count:
             yield DataValidityError("ITXRAY exceeds the supplied type count.")
-        if any(np.any(row < 0) for row in dos):
-            yield DataValidityError("NEF must be nonnegative.")
 
 
 def definition():
@@ -68,7 +65,7 @@ def definition():
             TASK("CHIXAS", add=[
                 V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
                 V("CL", str, "2P", info="Initial core shell."),
-                V("NEF", SetOf(real, min_length=1), is_repeated="NUMBERED", is_optional=True,
+                V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True,
                   info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
                 V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
                 V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),

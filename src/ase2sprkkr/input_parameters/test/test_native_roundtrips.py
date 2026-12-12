@@ -122,15 +122,11 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
-            parsed.ENERGY.set({"GRID": 5, "NE": 20, "ImE": .01})
-            with pytest.warns(DataValidityWarning) as records:
-                parsed.validate("save")
-            messages = " ".join(str(w.message) for w in records)
-            assert "resets ENERGY.ImE" in messages
-            if task == "PSHIFT":
-                assert "unwraps phases" in messages
-            elif task == "SOCPAR":
-                assert "projected onto the real axis" in messages
+            assert parsed.ENERGY.ImE() == 0.
+            if task in ("PSHIFT", "SOCPAR"):
+                parsed.ENERGY.set(GRID=5, NE=20)
+                with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
+                    parsed.validate("save")
     if momentum:
         parsed.TASK.PNVEC.clear()
         parsed.TASK.PPVEC2 = [0., 1., 0.]

@@ -14,7 +14,7 @@ RUNELOOP_OR_RDTAU = Or(RUNELOOP, Value("CONTROL.RDTAU", default=False))
 
 def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
            grid=..., ne=32, ime=0.0, splitss=False,
-           fixed_ne=None, fixed_splitss=None,
+           fixed_ne=None, fixed_splitss=None, fixed_ime=None,
            allowed_grids=range(11), ne_min=1, ne_max=None, ime_min=None,
            allow_single_point=False, single_contour=False,
            paired_relative_bounds=True, initializes_contour=True,
@@ -47,6 +47,8 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         Fixed number of energy points, overriding ne.
     fixed_splitss : bool, optional
         Fixed SPLITSS value, overriding splitss.
+    fixed_ime : float, optional
+        Fixed imaginary energy in Ry, overriding ime.
     ime_min : float, optional
         Minimum imaginary energy, in Ry.
     ne_min, ne_max : int, optional
@@ -153,7 +155,7 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         else:
             yield NE
 
-        yield V("ImE", Energy(min=ime_min), ime)
+        yield V("ImE", Energy(min=ime_min), ime, fixed_value=fixed_ime)
         yield from add
 
     validators = []

@@ -19,8 +19,6 @@ def _validate_optabs(p):
         yield DataValidityError("TEMPEL must be greater than 1 K; native KBT is uninitialized otherwise.")
     if t.OMEGA2() <= 0:
         yield DataValidityError("OMEGA2 must be positive in eV.")
-    if t.OMEGA1() != 0:
-        yield DataValidityError("Use OMEGA1=0 for the native commensurate frequency mesh.")
     if t.NOMEGA() < t.NEB():
         yield DataValidityError("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
     if p.ENERGY.ImE() <= 0:
@@ -34,13 +32,13 @@ def definition():
             CONTROL("OPTABS"),
             MODE(allowed_modes=("FREL",), allowed_op=("NONE", "BROOKS")),
             TAU(directory=True, allowed_bzint=("POINTS",)),
-            ENERGY(allowed_grids=(0,), ne_max=1, single_contour=True, emin=False, grid=0, ne=1, ime=0.01),
+            ENERGY(allowed_grids=0, fixed_ne=1, single_contour=True, emin=False, ime=0.01),
             SITES(),
             STRCONST(),
             CPA(),
             SCF_FULLPOT(allowed=False),
             TASK("OPTABS", add=[
-                V("OMEGA1", 0.0, is_always_added=True, info="Use zero: native replaces it by OMEGA2/NEB; arbitrary offsets miss energy-pair matching."),
+                V("OMEGA1", float, fixed_value=0.0, is_always_added=True, info="Use zero: native replaces it by OMEGA2/NEB; arbitrary offsets miss energy-pair matching."),
                 V("OMEGA2", 8.0, info="Maximum photon energy in eV."),
                 V("NEB", Integer(min=3), 30, info="Initial-state energy resolution; also actual frequency count before thermal extension."),
                 V("NOMEGA", Integer(min=3), 100, info="Allocated frequency capacity; native later resets the actual count to NEB."),

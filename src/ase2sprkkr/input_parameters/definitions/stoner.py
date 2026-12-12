@@ -20,8 +20,6 @@ task = TaskDefinition(
 @only_complete
 def _validate_stoner(parameters):
     energy = parameters.ENERGY
-    if energy.ImE() != 0:
-        yield DataValidityError("STONER requires a real energy at EF.")
     for name in ("EMIN", "EMAX"):
         if energy[name]() is not None or energy[name + "EV"]() not in (None, 0):
             yield DataValidityError("STONER energy bounds must delegate to EF or use a zero relative offset.")
@@ -30,9 +28,8 @@ def _validate_stoner(parameters):
 
 
 def definition():
-    energy = ENERGY(allowed_grids=(0,), ne_max=1, single_contour=True, emin=None, emin_info="Omitted bound delegates to EF",
-                    emax=None, emax_info="Omitted bound delegates to EF",
-                    grid=0, ne=1)
+    energy = ENERGY(allowed_grids=0, fixed_ne=1, fixed_ime=0.0, single_contour=True, emin=None, emin_info="Omitted bound delegates to EF",
+                    emax=None, emax_info="Omitted bound delegates to EF")
     schema = InputParametersDefinition(
         "stoner",
         [

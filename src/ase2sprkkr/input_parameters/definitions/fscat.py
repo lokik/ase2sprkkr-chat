@@ -14,9 +14,6 @@ def _validate_fscat(parameters):
     if parameters.MODE.MODE() is not None:
         yield DataValidityWarning(
             "FSCAT constructs relativistic kappa/spin channels; other MODE settings are unverified.")
-    energy = parameters.ENERGY
-    if energy.ImE() != 0:
-        yield DataValidityWarning("FSCAT resets ENERGY.ImE to zero.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if max(nl) < 2:
@@ -27,7 +24,7 @@ def _validate_fscat(parameters):
 
 
 def definition():
-    energy = ENERGY(single_contour=True, fixed_splitss=False, allow_single_point=True, emax=None, grid=1, ne=300)
+    energy = ENERGY(single_contour=True, fixed_splitss=False, fixed_ime=0.0, allow_single_point=True, emax=None, grid=1, ne=300)
     return InputParametersDefinition(
         "fscat",
         [
