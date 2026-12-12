@@ -122,12 +122,11 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
-            parsed.ENERGY.set({"GRID": [5, 3], "NE": [20, 30], "SPLITSS": True, "ImE": .01})
+            parsed.ENERGY.set({"GRID": 5, "NE": 20, "ImE": .01})
             with pytest.warns(DataValidityWarning) as records:
                 parsed.validate("save")
             messages = " ".join(str(w.message) for w in records)
-            for expected in ("resets ENERGY.ImE", "disables ENERGY.SPLITSS", "only the first ENERGY path"):
-                assert expected in messages
+            assert "resets ENERGY.ImE" in messages
             if task == "PSHIFT":
                 assert "unwraps phases" in messages
             elif task == "SOCPAR":
@@ -163,7 +162,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.ENERGY.NE = 1
             for grid in (2, 3):
                 parsed.ENERGY.GRID = [grid]
-                with pytest.raises((DataValidityError, DataValidityErrors), match="two energy"):
+                with pytest.raises((DataValidityError, DataValidityErrors), match=f"GRID={grid} requires NE>="):
                     parsed.validate("save")
             parsed.ENERGY.GRID = [0]
             parsed.validate("save")

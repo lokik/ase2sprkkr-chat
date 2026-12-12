@@ -11,8 +11,6 @@ def _validate(parameters):
         yield DataValidityError("BONDING requires the molecular cluster workflow: BZINT=CLUSTER and MOL.")
     if parameters.MODE.MODE() is not None:
         yield DataValidityError("BONDING hardcodes REL>CLM transformations; use FREL.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        yield DataValidityError("BONDING returns without results for more than one energy path.")
 
 
 task = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("fort.22",))
@@ -24,7 +22,7 @@ def definition():
     tau["MOL"].is_always_added = True
     tau["NSHLCLU"].default_value = 0
     tau["NSHLCLU"].is_always_added = True
-    energy = ENERGY(ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
+    energy = ENERGY(single_contour=True, ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
     return InputParametersDefinition(
         "bonding",
         [CONTROL("BONDING"), tau, MODE(), STRCONST(), energy, TASK("BONDING"), SITES()],

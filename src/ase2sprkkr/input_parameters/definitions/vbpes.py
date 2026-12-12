@@ -51,7 +51,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(emax=None, grid=3, ne=300, ime=0.01,
+    energy = ENERGY(allow_single_point=True, emax=None, grid=3, ne=300, ime=0.01,
                     add=[V("ERANGE", float, is_optional=True, info="Occupied energy window below EF, in eV; overrides EMIN.")])
     return InputParametersDefinition(
         "vbpes",
@@ -103,5 +103,3 @@ def _validate_vbpes(parameters):
         yield DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing.")
     if task.USETFIN() and task.USETAUNN():
         yield DataValidityWarning("USETFIN disables USETAUNN in VBPES.")
-    if max(parameters.ENERGY.NE()) < 1:
-        yield DataValidityError("VBPES requires a nonempty energy mesh.")

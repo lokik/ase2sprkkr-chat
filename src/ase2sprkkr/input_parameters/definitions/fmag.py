@@ -1,5 +1,5 @@
 """Magnetic form factor from integrated densities, SPR-KKR 9.7."""
-from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
+from ...common.warnings import DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -10,8 +10,6 @@ from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 def _validate_fmag(parameters):
     if parameters.ENERGY.GRID()[0] != "5":
         yield DataValidityWarning("FMAG expects an occupied-state integration contour; native FMAG check requests GRID=5.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) > 1 or len(parameters.ENERGY.NE()) > 1:
-        yield DataValidityError("FMAG forces NEPATH=1 and DENSITY uses the first energy path; no split contour is supported.")
     if parameters.MODE.MODE() in ("NREL", "SREL"):
         yield DataValidityWarning("Non-spin-polarized FMAG can divide by zero while normalizing spin/orbital form factors.")
 
@@ -22,7 +20,7 @@ task = TaskDefinition("FMAG", supports={"3d", "2d"}, experimental=True, executab
 def definition():
     return InputParametersDefinition(
         "fmag",
-        [CONTROL("FMAG"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30), TASK("FMAG"), SITES()],
+        [CONTROL("FMAG"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, ne=30, single_contour=True), TASK("FMAG"), SITES()],
         validators=_validate_fmag,
         info="Magnetic form factor from charge, spin and orbital densities (ASA).",
         description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "

@@ -18,10 +18,6 @@ def _validate_socpar(parameters):
         yield DataValidityWarning("SOCPAR overwrites MODE.SOC scaling with SOCTL=1e-3.")
     if parameters.ENERGY.ImE() != 0:
         yield DataValidityWarning("SOCPAR resets ENERGY.ImE to zero and uses real energies.")
-    if parameters.ENERGY.SPLITSS():
-        yield DataValidityWarning("SOCPAR disables ENERGY.SPLITSS and uses only the first path.")
-    if len(parameters.ENERGY.NE()) > 1 or len(parameters.ENERGY.GRID()) > 1:
-        yield DataValidityWarning("SOCPAR uses only the first ENERGY path.")
     if parameters.ENERGY.GRID()[0] != "1":
         yield DataValidityWarning(
             "SOCPAR uses the real part of ETAB; GRID=1 supplies a direct real-energy scan. "
@@ -38,9 +34,11 @@ task = TaskDefinition("SOCPAR", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
+    energy = ENERGY(single_contour=True, allow_single_point=True, emax=None, grid=1, ne=300)
+    energy.copy_member("SPLITSS", fixed_value=False)
     return InputParametersDefinition(
         "socpar",
-        [CONTROL("SOCPAR"), TAU(), MODE(), STRCONST(), ENERGY(emax=None, grid=1, ne=300), TASK("SOCPAR"), SITES()],
+        [CONTROL("SOCPAR"), TAU(), MODE(), STRCONST(), energy, TASK("SOCPAR"), SITES()],
         validators=_validate_socpar,
         info="Calculate single-site spin-orbit and exchange parameters (ASA, serial).",
         description="All atomic types and l=1..NL-1 are evaluated; no task-specific options are read. "

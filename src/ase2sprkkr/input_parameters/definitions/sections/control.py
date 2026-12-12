@@ -124,11 +124,6 @@ def CONTROL(ADSI, add=()):
                 False,
                 info="Calculate the relativistic decomposition of the hyperfine field into Fermi-contact, spin-dipolar, and orbital contributions. Sets SPLITSS automatically."
             ),
-            V(
-                "SPLITSS",
-                False,
-                info="Evaluate single-site contributions on a separate energy contour. GRID and NE must each contain two values.", description="Forced to true, if TASK=COMPTON or FSOHFF"
-            ),
             *add,
         ],
     )

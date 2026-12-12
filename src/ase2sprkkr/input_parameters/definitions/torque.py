@@ -32,8 +32,6 @@ def _validate_torque(parameters):
     for name in ("THETAQ", "PHIQ"):
         if not np.isfinite(parameters.TASK[name]()).all():
             return DataValidityError("TORQUE axis angles must be finite.")
-    if parameters.ENERGY.SPLITSS() or len(parameters.ENERGY.GRID()) != 1 or len(parameters.ENERGY.NE()) != 1:
-        return DataValidityError("TORQUE uses only the first energy path; split contours are not supported.")
     return None
 
 
@@ -54,7 +52,7 @@ def definition():
             TAU(),
             MODE(warning_condition=_torque_mode_warning_condition),
             STRCONST(),
-            ENERGY(grid=8, ne=36),
+            ENERGY(grid=8, ne=36, allow_grid11=True, single_contour=True),
             TASK("TORQUE", add=[
                 V("THETAQ", SetOf(float, min_length=1), [90.0], info="Polar angles of the torque axis per site, in degrees."),
                 V("PHIQ", SetOf(float, min_length=1), [90.0], info="Azimuthal angles of the torque axis per site, in degrees."),

@@ -13,7 +13,7 @@ def _validate_posanitau(p):
         yield DataValidityError("POSANITAU requires FREL.")
     if p.SCF.FULLPOT():
         yield DataValidityError("This POSANITAU definition audits the ASA workflow only.")
-    if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "5":
         yield DataValidityError("POSANITAU requires one GRID=5 integration contour without SPLITSS.")
     if p.ENERGY.EMIN() is None or not np.isfinite(p.ENERGY.EMIN()) or p.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the positron integration, without EMINEV.")
@@ -32,7 +32,7 @@ def definition():
     tau = TAU(bzint="POINTS")
     return InputParametersDefinition(
         "posanitau",
-        [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
+        [CONTROL("POSANITAU"), tau, MODE(), STRCONST(), CPA(), ENERGY(single_contour=True, emax=None, ne=30, ime=0.01), Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
                        TASK("POSANITAU", add=[
                            V("POSVC", Keyword({"BM": "Native BM correlation potential", "DR": "Native DR correlation potential", "IPM": "Independent-particle model"}), "BM",
                              info="ASA electron-positron correlation potential: BM, DR, or independent-particle IPM."),
