@@ -6,16 +6,40 @@ from ....common.warnings import DataValidityError, only_complete
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 
 
-_XC_INFO = {
-    "VWN": ("LDA", "LDA_C_VWN"),
-    "MJW": ("LDA", "-"),
-    "VBH": ("LDA", "LDA_C_VBH"),
-    "PBE": ("GGA", "GGA_X_PBE"),
-    "PW92": ("GGA", "GGA_X_PW91"),
-    "EV-GGA": ("GGA", "GGA_X_EV93"),
-    "BJ": ("metaGGA", "MGGA_X_BJ06"),
-    "MBJ": ("metaGGA", "MGGA_X_BJ06"),
+# Native keyword: (description, Jacob's ladder, LibXC name).
+_XC_FUNCTIONALS = {
+    "VWN":    ("Vosko, Wilk, Nusair",       "LDA",     "LDA_C_VWN"),
+    "MJW":    ("Moruzzi, Janak, Williams",  "LDA",     "-"),
+    "VBH":    ("von Barth, Hedin",          "LDA",     "LDA_C_VBH"),
+    "PBE":    ("Perdew, Burke, Ernzerhof GGA", "GGA",  "GGA_X_PBE"),
+    "PW92":   ("Perdew, Wang",             "GGA",     "GGA_X_PW91"),
+    "EV-GGA": ("Engel and Vosko GGA",      "GGA",     "GGA_X_EV93"),
+    "BJ":     ("Becke-Johnson",            "metaGGA", "MGGA_X_BJ06"),
+    "MBJ":    ("modified Becke-Johnson",   "metaGGA", "MGGA_X_BJ06"),
 }
+_XC_INFO = {name: (ladder, libxc) for name, (_, ladder, libxc) in _XC_FUNCTIONALS.items()}
+
+
+def _xc_field(option, index):
+    return _XC_INFO.get(option(), (None, None))[index]
+
+
+class XCValueDefinition(V):
+    def enrich(self, option):
+        super().enrich(option)
+        option.jacobs_ladder = partial(_xc_field, option, 0)
+        option.libxc_name = partial(_xc_field, option, 1)
+        option.xc_info = _XC_INFO
+
+
+def VXC():
+    choices = {
+        name: f"{description} (type: {ladder}, libxc equivalent: {libxc or '-'})"
+        for name, (description, ladder, libxc) in _XC_FUNCTIONALS.items()
+    }
+    return XCValueDefinition(
+        "VXC", DefKeyword(choices), info="Parametrisation of the exchange-correlation potential."
+    )
 
 
 def SCF(*, phagen=False):
@@ -31,22 +55,7 @@ def SCF(*, phagen=False):
     return Section(
         "SCF",
         [
-            xc(
-                "VXC",
-                DefKeyword(
-                    {
-                        "VWN": "Vosko, Wilk, Nusair",
-                        "MJW": "Moruzzi, Janak, Williams",
-                        "VBH": "von Barth, Hedin",
-                        "PBE": "Perdew, Burke, Ernzerhof GGA",
-                        "PW92": "Perdew, Wang",
-                        "EV-GGA": "Engel and Vosko GGA",
-                        "BJ": "Becke-Johnson",
-                        "MBJ": "modified Becke-Johnson",
-                    }
-                ),
-                info="parametrisation of the exchange-correlation potential",
-            ),
+            VXC(),
             V("FULLPOT", False, info="Non-spherical calculation (full potential) instead of ASA"),
             V("ALG", DefKeyword(algorithms) if phagen else Keyword(algorithms), "BROYDEN2",
               info="Mixing algorithm"),
@@ -94,32 +103,6 @@ def SCF_FULLPOT(fullpot=False, *, allowed=None, info=None):
     validators = () if allowed is None else (_require_fullpot if allowed else _require_asa,)
     return Section("SCF", [V("FULLPOT", fullpot, is_always_added=fullpot, info=info)],
                    validators=validators, is_optional=not fullpot, is_expert=not fullpot)
-
-
-def _xc_libxc_name(option):
-    """Return libxc name of the potential."""
-    return _XC_INFO.get(option(), (None, None))[1]
-
-
-def _xc_jacobs_ladder(option):
-    """Return NOMAD xc classification."""
-    return _XC_INFO.get(option(), (None, None))[0]
-
-
-class XCValueDefinition(V):
-    def enrich(self, option):
-        super().enrich(option)
-        option.libxc_name = partial(_xc_libxc_name, option)
-        option.jacobs_ladder = partial(_xc_jacobs_ladder, option)
-        option.xc_info = _XC_INFO
-
-
-def xc(*args, **kwargs):
-    xc = XCValueDefinition(*args, **kwargs)
-    for k, v in xc.type.choices.items():
-        info = _XC_INFO[k]
-        xc.type.choices[k] = v + f" (type: {info[0]}, libxc equivalent: {info[1] or '-'})"
-    return xc
 
 
 def _positive(value):
