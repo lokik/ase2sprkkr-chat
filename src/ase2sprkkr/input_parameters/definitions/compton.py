@@ -1,5 +1,4 @@
 """Standard split-contour FREL Compton momentum densities."""
-from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .shared.file_manifests import TAU_DIR, momentum_density_files
@@ -14,18 +13,11 @@ task = TaskDefinition(
 )
 
 
-@only_complete
-def _validate_compton(p):
-    if not p.ENERGY.SPLITSS() or not p.TASK.SPLITSS():
-        yield DataValidityError("This COMPTON workflow requires two GRID=5 contours and SPLITSS in ENERGY and TASK.")
-    yield from validate_momentum(p.TASK)
-
-
 def definition():
-    energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01, splitss=True)
+    energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01, splitss=True, fixed_splitss=True)
     tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
-        V("SPLITSS", True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
+        V("SPLITSS", True, fixed_value=True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
         *momentum_options(),
     ]
     return InputParametersDefinition(
@@ -38,9 +30,8 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            TASK("COMPTON", add=members),
+            TASK("COMPTON", add=members, validators=validate_momentum),
         ],
-        validators=_validate_compton,
         info="Compton momentum density and profiles",
         description="Periodic FREL split-contour workflow using an existing compatible TAU directory. "
                            "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "

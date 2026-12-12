@@ -71,7 +71,7 @@ def SPEC():
     )
 
 
-def TASK(task, add=()):
+def TASK(task, add=(), *, validators=()):
     """Create the definition of the TASK section of the task input file.
 
     Parameters
@@ -99,4 +99,4 @@ def TASK(task, add=()):
             "This option takes precedence over CONTROL.NOHFF."
         ),
       ),
-    ] + list(add))
+    ] + list(add), validators=validators)

@@ -29,8 +29,10 @@ def momentum_options():
     ]
 
 
-def validate_momentum(task, *, sqq_2d=True):
+def validate_momentum(task, why, *, sqq_2d=True):
     """Validate momentum geometry and native output-mode combinations."""
+    if why == "set":
+        return
     vectors = {name: task[name]() for name in ("PNVEC", "PPVEC1", "PPVEC2")}
     for name, value in vectors.items():
         if value is not None and np.linalg.norm(value) == 0:

@@ -48,6 +48,9 @@ def _parameters(task):
     *((task, "MODE", "OP", "DMFT") for task in ("PHAGEN", "CHI", "OPTABS", "SIGMA")),
     *((task, "ENERGY", "NE", [30, 30]) for task in ("BONDING", "POSANITAU", "JXC")),
     ("JXC", "ENERGY", "GRID", [5, 5]),
+    *((task, section, "SPLITSS", task == "POSANI")
+      for task in ("COMPTON", "POSANI") for section in ("ENERGY", "TASK")),
+    ("POSANI", "CONTROL", "RDTAU", False),
     *((task, "ENERGY", "GRID", 3) for task in ("JORB", "JALF")),
     *((task, "MODE", "OP", "DMFT")
       for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
@@ -243,9 +246,6 @@ def test_native_input_domain(task, option, value, message):
     ("CLXPS","TASK","ANGQ1",[0.,0.],"requires ANGQ1"),
     ("GILBERT","CONTROL","NONMAG",True,"FREL"),
     ("ARPES","SPEC_EL","K3",[1.,0.],"does not read"),
-    *((task,section,"SPLITSS",task=="POSANI","SPLITSS")
-      for task in ("COMPTON","POSANI") for section in ("ENERGY","TASK")),
-    ("POSANI","CONTROL","RDTAU",False,"RDTAU"),
     *(pytest.param("JXC",section,key,value,"magnetic|magnetic calculation",
                     marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for section,key,value in (("MODE","MODE","NREL"),("MODE","MODE","SREL"),("CONTROL","NONMAG",True))),
