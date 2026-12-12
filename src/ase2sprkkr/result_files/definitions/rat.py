@@ -13,7 +13,7 @@ import pyparsing as pp
 
 from ...common.grammar import generate_grammar
 from ..result_files import CommonResultFile
-from ...common.grammar_types import Array, Keyword, Char, Table, Sequence, Complex, Real
+from ...common.grammar_types import Array, Keyword, Char, Table, Sequence, Complex, Real, real_with_inf, complex_with_inf
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
 from ...common.configuration_definitions import KeywordSeparator, SeparatorDefinition, BaseDefinition
 from .._plot_support import Multiplot, set_up_common_plot, single_plot
@@ -768,10 +768,10 @@ def create_definition():
                                 "KAP": int,
                                 "MUE": Array(int, delimiter="/"),
                                 "IKM": int,
-                                "NORM": float,
-                                "E(Ry)": float,
-                                "E(eV)": float,
-                                "<SIGMA_z>": float,
+                                "NORM": real_with_inf,
+                                "E(Ry)": real_with_inf,
+                                "E(eV)": real_with_inf,
+                                "<SIGMA_z>": real_with_inf,
                                 "I0": int,
                             },
                             repeat_sparse=["IKM", "NORM"],
@@ -796,7 +796,12 @@ def create_definition():
                             V(
                                 "DATA",
                                 Table(
-                                    {"ABSRTA": complex, "ABSRTB": complex, "ABSRATE": complex, "ADD": str},
+                                    {
+                                        "ABSRTA": complex_with_inf,
+                                        "ABSRTB": complex_with_inf,
+                                        "ABSRATE": complex_with_inf,
+                                        "ADD": str,
+                                    },
                                     grouping=True,
                                     numbering=True,
                                     header=False,

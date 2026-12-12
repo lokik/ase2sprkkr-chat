@@ -4,7 +4,7 @@ import numpy as np
 import pyparsing as pp
 import pytest
 
-from ase2sprkkr.common.grammar_types import Table
+from ase2sprkkr.common.grammar_types import Complex, Table
 from ase2sprkkr.common.grammar import generate_grammar
 
 
@@ -92,3 +92,17 @@ def test_fast_table_rejects_constrained_special_indices():
         with generate_grammar():
             with pytest.raises(ValueError, match="plain integer group/row numbers"):
                 Table({"VALUE": float}, fast_numeric=True, **options).grammar()
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_table_infinite_complex_components(fast):
+    with generate_grammar():
+        table = Table({"VALUE": Complex(allow_inf=True)}, header=False, named_result=True, fast_numeric=fast)
+        data = table.parse("1-Infinity")
+        assert data["VALUE"][0].real == 1 and data["VALUE"][0].imag == -np.inf
+        assert table.validate(data)
+        strict = Table({"VALUE": complex}, header=False, named_result=True, fast_numeric=fast)
+        with pytest.raises((pp.ParseBaseException, ValueError)):
+            strict.parse("1 -1e999")
+        with pytest.raises(ValueError, match="Infinity is not allowed"):
+            strict.validate(data)

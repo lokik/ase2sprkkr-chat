@@ -1,5 +1,4 @@
 """Complete native SPR-KKR 9.7 TUTORIAL dispatch and input parameters."""
-import numpy as np
 from ...common.configuration_expressions import Or, Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
@@ -75,8 +74,8 @@ def _validate_tutorial(p):
     if task == "YLM" and abs(t.M()) > t.L():
         yield DataValidityError("YLM requires abs(M)<=L; native silently clamps M.")
     if task in ("JLX", "JLX-ASYMPT"):
-        if not np.isfinite(t.XMIN()) or not np.isfinite(t.XMAX()) or t.XMIN() < .001 or t.XMAX() <= t.XMIN():
-            yield DataValidityError("JLX requires finite XMAX>XMIN>=0.001.")
+        if t.XMIN() < .001 or t.XMAX() <= t.XMIN():
+            yield DataValidityError("JLX requires XMAX>XMIN>=0.001.")
         if task == "JLX-ASYMPT" and t["X-RANGE"]() == "SMALL" and t.XMIN() != .001:
             yield DataValidityError("JLX-ASYMPT SMALL forces XMIN=0.001.")
     if task in ("POT-DECOMP", "POT-XC", "CORE-ALL", "RWF-L", "RWF-E") and p.SCF.FULLPOT():
@@ -90,20 +89,16 @@ def _validate_tutorial(p):
             yield DataValidityError("RWF requires one mesh without SPLITSS (native EPATH(3)).")
         if e.EMINEV.is_set() or e.EMAXEV.is_set():
             yield DataValidityError("RWF rereads absolute EMIN/EMAX in Ry and ignores EMINEV/EMAXEV.")
-        if e.EMIN() is None or e.EMAX() is None or not np.isfinite(e.EMIN()) or not np.isfinite(e.EMAX()) or e.EMAX() <= e.EMIN():
-            yield DataValidityError("RWF requires finite absolute EMAX>EMIN.")
+        if e.EMIN() is None or e.EMAX() is None or e.EMAX() <= e.EMIN():
+            yield DataValidityError("RWF requires absolute EMAX>EMIN.")
         nl = p.SITES.NL()
         if task == "RWF-E" and nl is not None and t.L() >= max(nl):
             yield DataValidityError("RWF-E requires L<NL; native clamps L to NL-1.")
     if task.startswith("DOS-") or task == "GEN":
         if len(e.NE()) != 1 or len(e.GRID()) != 1 or p.splitss_requested():
             yield DataValidityError("Use a single TUTORIAL DOS mesh without SPLITSS.")
-        if not np.isfinite(e.ImE()) or e.ImE() < 0:
-            yield DataValidityError("DOS ImE must be finite and nonnegative.")
-        for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
-            value = e[name]()
-            if value is not None and not np.isfinite(value):
-                yield DataValidityError(f"ENERGY.{name} must be finite.")
+        if e.ImE() < 0:
+            yield DataValidityError("DOS ImE must be nonnegative.")
     cluster = p.TAU.CLUSTER() or p.TAU.MOL() or p.TAU.BZINT() == "CLUSTER"
     if task in ("DOS-FEG", "DOS-SS"):
         if cluster or p.TAU.KKRMODE() != "STANDARD":

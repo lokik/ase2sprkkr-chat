@@ -1,5 +1,4 @@
 """APS postprocessing of existing DOS (SPR-KKR 9.7 NRAPS)."""
-import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -24,11 +23,8 @@ def _validate_aps(parameters):
     if parameters.MODE.MODE() in (None, "SP-SREL"):
         yield DataValidityWarning("APS forces IREL=min(1,IREL); use explicit SREL or NREL for clarity.")
     gamma = parameters.TASK.GAMMA()
-    if gamma is not None:
-        if not np.isfinite(gamma):
-            yield DataValidityError("TASK.GAMMA must be finite.")
-        elif gamma <= 0:
-            yield DataValidityWarning("GAMMA<=0 disables DOS broadening.")
+    if gamma is not None and gamma <= 0:
+        yield DataValidityWarning("GAMMA<=0 disables DOS broadening.")
     if max(parameters.ENERGY.NE()) < 2:
         yield DataValidityError("APS needs capacity for at least two DOS energies.")
 

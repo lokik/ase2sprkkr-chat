@@ -5,7 +5,7 @@ Scf info section contains configuration options used in computation
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition
 from ...potential_sections import PotentialSection
 
-from ....common.grammar_types import DefKeyword, Array, line_string
+from ....common.grammar_types import DefKeyword, Array, real_with_inf, line_string
 
 
 class ScfInfoSection(PotentialSection):
@@ -64,13 +64,13 @@ def scf_info_members(*, cluster=False):
         V("SCF-ITER", 0, is_optional=not cluster),
         V("SCF-MIX", 0.2, is_optional=not cluster),
         V("SCF-TOL", 1e-5, is_optional=not cluster),
-        V("RMSAVV", 999999.0, is_optional=not cluster),
-        V("RMSAVB", 999999.0, is_optional=not cluster),
-        V("EF", 0.0 if cluster else 999999.0, is_optional=not cluster),
-        V("VMTZ", 0.7, is_optional=not cluster),
+        V("RMSAVV", real_with_inf, 999999.0, is_optional=not cluster),
+        V("RMSAVB", real_with_inf, 999999.0, is_optional=not cluster),
+        V("EF", real_with_inf, 0.0 if cluster else 999999.0, is_optional=not cluster),
+        V("VMTZ", real_with_inf, 0.7, is_optional=not cluster),
     ])
     if not cluster:
-        fields.append(V("EWORK", float, is_optional=True))
+        fields.append(V("EWORK", real_with_inf, is_optional=True))
     return fields
 
 

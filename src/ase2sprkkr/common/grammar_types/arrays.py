@@ -10,7 +10,7 @@ from typing import List, Optional, Union
 from ..grammar import generate_grammar, delimitedList, line_end, White, Forward
 from .grammar_type import GrammarType, compare_numpy_values, type_from_type, type_from_default_value, TypedGrammarType
 from ..decorators import add_to_signature, cached_property
-from .basic import Integer, Real, Unsigned, QString, real
+from .basic import Integer, Real, Unsigned, QString, real, real_with_inf
 
 
 _named_sequence_types = {}
@@ -346,8 +346,9 @@ class Complex(TypedGrammarType):
     numpy_type = complex
 
     @add_to_signature(TypedGrammarType.__init__)
-    def __init__(self, delimiter="", **kwargs):
-        self.data = Array(Real.I, length=2, delimiter=delimiter, **kwargs)
+    def __init__(self, delimiter="", *, allow_inf=False, nan=None, **kwargs):
+        component = (real_with_inf if allow_inf else real) if nan is None else Real(allow_inf=allow_inf, nan=nan)
+        self.data = Array(component, length=2, delimiter=delimiter, **kwargs)
         self._build_grammar()
         super().__init__()
 
@@ -372,7 +373,10 @@ class Complex(TypedGrammarType):
     _dtype_preserving_convert = _convert
 
     def _validate(self, value, why="set"):
-        return isinstance(value, (complex, np.complexfloating)) or "A complex value required, {value} given."
+        if not isinstance(value, (complex, np.complexfloating)):
+            return f"A complex value required, {value} given."
+        self.data.type.validate(value.real, why=why)
+        return self.data.type.validate(value.imag, why=why)
 
     def _grammar_name(self):
         return "{complex (as 2 reals)}"
@@ -852,6 +856,13 @@ class Table(GrammarType):
             if dim == 2 and value.shape[1] != len(self.sequence.types):
                 return f"The array is required to have {len(self.sequence.types)} columns, it has {value.shape[1]}"
             if self.fast_numeric:
+                # The bulk parser bypasses scalar validation. Delegate only
+                # nonfinite floating-point values to the column's validator.
+                for i, column in enumerate(self.sequence.types):
+                    data = value[dtype.names[i]] if dtype.names is not None else value[:, i]
+                    if data.dtype.kind in "fc":
+                        for item in data[~np.isfinite(data)]:
+                            column.validate(item, why=why)
                 for name, codes in self.value_codes.items():
                     if not np.isin(value[name], tuple(codes)).all():
                         return f"Invalid coded values in column {name}"
@@ -1008,3 +1019,5 @@ set_of_reals = SetOf(Real.I)
 
 complex_number = Complex.I = Complex()  # NOQA E741
 """ A standard grammar type instance for complex numbers """
+complex_with_inf = Complex(allow_inf=True)
+""" A complex grammar type for numerical results that may contain infinity."""

@@ -1,5 +1,4 @@
 """KKRSPEC band calculation, distinct from BSF and EKREL."""
-import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
@@ -36,18 +35,18 @@ def definition():
 def _validate_band(p):
     if p.TASK.INPVER() == 0:
         return None
-    if not np.isfinite(p.SPEC_BAND.EIG_IME()) or p.SPEC_BAND.EIG_IME() <= 0:
-        yield DataValidityError("EIG_IME must be finite and positive; native uses a strict inequality.")
+    if p.SPEC_BAND.EIG_IME() <= 0:
+        yield DataValidityError("EIG_IME must be positive; native uses a strict inequality.")
     if p.ENERGY.SPLITSS() or len(p.ENERGY.NE()) != 1:
         yield DataValidityError("Use one BAND energy mesh without SPLITSS.")
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
-        if not np.isfinite(p.ENERGY[name]()) or p.ENERGY[name]() < 0:
-            yield DataValidityError(f"{name} must be finite and nonnegative.")
+        if p.ENERGY[name]() < 0:
+            yield DataValidityError(f"{name} must be nonnegative.")
     if any(p.SPEC_EL[name]() is not None for name in ("K3", "K4", "NK3", "NK4")):
         yield DataValidityError("Native SPEC_INPUT does not read K3/K4/NK3/NK4.")
     if p.SPEC_EL.K1() is None:
         yield DataValidityError("This BAND definition requires an explicit K1 momentum mesh.")
     for vector, count in (("K1", "NK1"), ("K2", "NK2")):
         values = p.SPEC_EL[vector]()
-        if values is not None and (not np.all(np.isfinite(values)) or p.SPEC_EL[count]() is None):
-            yield DataValidityError(f"{vector} must be finite and requires {count}.")
+        if values is not None and p.SPEC_EL[count]() is None:
+            yield DataValidityError(f"{vector} requires {count}.")

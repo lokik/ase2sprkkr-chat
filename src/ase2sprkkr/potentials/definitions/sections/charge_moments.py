@@ -1,7 +1,7 @@
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition
 from ...potential_sections import ASEArraySection
 
-from ....common.grammar_types import Table
+from ....common.grammar_types import real_with_inf, Table
 
 
 class ChargeMomentsSectionDefinition(PotSectionDefinition):
@@ -16,7 +16,7 @@ class ChargeMomentsSectionDefinition(PotSectionDefinition):
                     numbering="IQ",
                     grouping=True,
                     group_size="NLMTOP-CHR",
-                    CMNTQ=float,
+                    CMNTQ=real_with_inf,
                     numbering_format="{:>10}",
                     grouping_format="{:>3}",
                     flatten=True,

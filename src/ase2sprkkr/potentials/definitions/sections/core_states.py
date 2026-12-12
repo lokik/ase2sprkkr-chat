@@ -5,7 +5,7 @@ import numpy as np
 from ...potential_definitions import PotSectionDefinition, PotValueDefinition as V
 from ...potential_sections import RepeatedPotentialSection
 from ....common.configuration_definitions import BaseDefinition, SeparatorDefinition
-from ....common.grammar_types import Integer, Table
+from ....common.grammar_types import Integer, Real, Table
 
 
 class CoreStatesSection(RepeatedPotentialSection):
@@ -65,8 +65,8 @@ class CoreStatesSectionDefinition(PotSectionDefinition):
             [
                 V("TYPE", Integer(min=1)),
                 V("NCORE", Integer(min=0)),
-                V("DATA", Table({"L": Integer(min=0), "ECORE": float},
-                                format=(">5", ">22.14E"), named_result=True),
+                V("DATA", Table({"L": Integer(min=0), "ECORE": Real(allow_inf=True, format=">22.14E")},
+                                named_result=True),
                   is_optional=True, name_in_grammar=False),
                 SeparatorDefinition("=", length=79),
             ],

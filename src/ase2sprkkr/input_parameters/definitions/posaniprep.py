@@ -1,5 +1,4 @@
 """Prepare the s-like positron state used by POSANI."""
-import numpy as np
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
@@ -15,7 +14,7 @@ def _validate_posaniprep(p):
         yield DataValidityError("This POSANIPREP definition audits the ASA workflow only.")
     if p.ENERGY.GRID()[0] != "0" or p.ENERGY.NE()[0] != 1:
         yield DataValidityError("POSANIPREP requires one energy: GRID=0, NE=1, no SPLITSS.")
-    if p.ENERGY.EMIN() is None or not np.isfinite(p.ENERGY.EMIN()) or p.ENERGY.EMINEV() is not None:
+    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the chosen positron state, without EMINEV.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This periodic POSANIPREP definition requires BZINT=POINTS.")

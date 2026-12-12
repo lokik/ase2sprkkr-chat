@@ -1,5 +1,4 @@
 """Core-level photoemission through native KKRSPEC (serial scope)."""
-import numpy as np
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
@@ -46,12 +45,12 @@ def _validate_clpes(p):
         yield DataValidityError("This CLPES definition audits fixed electron angles only.")
     for name in ("THETA", "PHI"):
         v = p.SPEC_EL[name]()
-        if not np.all(np.isfinite(v)) or v[0] != v[-1]:
-            yield DataValidityError("Use fixed finite electron angles for CLPES.")
+        if v[0] != v[-1]:
+            yield DataValidityError("Use fixed electron angles for CLPES.")
     if any(p.SPEC_EL[n]() is not None for n in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
         yield DataValidityError("Momentum scans are outside this CLPES definition.")
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
-        if not np.isfinite(p.ENERGY[name]()) or p.ENERGY[name]() < 0:
-            yield DataValidityError(f"{name} must be finite and nonnegative.")
-    if not np.isfinite(p.SPEC_PH.EPHOT()) or p.SPEC_PH.EPHOT() <= 0:
-        yield DataValidityError("EPHOT must be finite and positive; also choose it above the core emission threshold.")
+        if p.ENERGY[name]() < 0:
+            yield DataValidityError(f"{name} must be nonnegative.")
+    if p.SPEC_PH.EPHOT() <= 0:
+        yield DataValidityError("EPHOT must be positive; also choose it above the core emission threshold.")

@@ -1,5 +1,4 @@
 """Core-level XPS input, audited against CLXPS in SPR-KKR 9.7."""
-import numpy as np
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -75,8 +74,6 @@ def _validate_clxps(parameters):
             present.append(i)
             if any(v is None for v in values):
                 yield DataValidityError(f"Geometry {i} requires ANGQ{i}, ANGE{i} and ANGK{i}.")
-            elif not all(np.all(np.isfinite(v)) for v in values):
-                yield DataValidityError("CLXPS geometry angles must be finite.")
     if 0 in present:
         if len(present) > 1:
             yield DataValidityWarning("Geometry 0 overrides numbered geometries 1..10.")

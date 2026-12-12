@@ -1,8 +1,6 @@
 """Torque input-parameter definition."""
 
-import numpy as np
 from ...common.grammar_types import SetOf
-from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
@@ -25,15 +23,6 @@ def _torque_nonmag_warning_condition(option, why):
         if option()
         else None
     )
-
-
-@only_complete
-def _validate_torque(parameters):
-    for name in ("THETAQ", "PHIQ"):
-        if not np.isfinite(parameters.TASK[name]()).all():
-            return DataValidityError("TORQUE axis angles must be finite.")
-    return None
-
 
 
 task = TaskDefinition(
@@ -60,7 +49,6 @@ def definition():
             SITES(),
         ],
         info="TORQUE",
-        validators=_validate_torque,
         description="Requires a potential with rotated moments (KMROT=1 or 2), with torque axes perpendicular to them. Native repeats the final angle for remaining sites.",
     )
     schema["CONTROL"]["NONMAG"].warning_condition = _torque_nonmag_warning_condition

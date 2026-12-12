@@ -1,6 +1,5 @@
 """Gilbert task input parameters definition"""
 
-import numpy as np
 from ...common.configuration_expressions import And, Equal, Value
 from ...common.grammar_types import real, Keyword, Integer
 from ...common.warnings import DataValidityError, only_complete
@@ -91,8 +90,8 @@ def _validate_gilbert(p):
     mode = task.SETFLUCT()
     for name in ("TMPMIN", "TMPMAX", "DMAGDT", "TDEBYE"):
         value = task[name]()
-        if value is not None and (not np.isfinite(value) or value < 0):
-            yield DataValidityError(f"{name} must be finite and nonnegative in this workflow.")
+        if value is not None and value < 0:
+            yield DataValidityError(f"{name} must be nonnegative in this workflow.")
     if mode == "M_T":
         if not task.FLUCTFIL():
             yield DataValidityError("SETFLUCT=M_T requires FLUCTFIL.")

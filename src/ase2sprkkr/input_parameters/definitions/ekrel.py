@@ -12,8 +12,8 @@ from .bsf import kpaths
 def _validate_ekrel(parameters):
     task = parameters.TASK
     low, high = task.EMIN(), task.EMAX()
-    if not np.isfinite(low) or not np.isfinite(high) or high <= low:
-        yield DataValidityError("EKREL requires finite TASK.EMIN < TASK.EMAX.")
+    if high <= low:
+        yield DataValidityError("EKREL requires TASK.EMIN < TASK.EMAX.")
     if task['F-SURF']():
         eslice = task.ESLICE()
         if eslice is not None and not low <= eslice <= high:
@@ -31,8 +31,8 @@ def _validate_ekrel(parameters):
             a, b = ka.get(index), ke.get(index)
             if a is None or b is None:
                 yield DataValidityError(f"NKDIR={count} requires both KA{index} and KE{index}.")
-            elif not np.all(np.isfinite(a)) or not np.all(np.isfinite(b)) or np.array_equal(a, b):
-                yield DataValidityError(f"KA{index}/KE{index} must be finite and define a nonzero segment.")
+            elif np.array_equal(a, b):
+                yield DataValidityError(f"KA{index}/KE{index} must define a nonzero segment.")
         if task.KPATH.is_set():
             yield DataValidityWarning("Explicit NKDIR overrides TASK.KPATH.")
     if any(i < 1 or i > count for i in set(ka) | set(ke)):

@@ -1,6 +1,7 @@
 """Formating routines"""
 
 import re
+from math import isfinite
 
 
 def format_for_string(format):
@@ -59,7 +60,10 @@ def fortran_format(value, format=":.12e"):
     output: str
       A string containing the number in scientific notation with a leading zero.
     """
-    la = ("{" + format + "}").format(float(value))
+    value = float(value)
+    la = ("{" + format + "}").format(value)
+    if not isfinite(value):
+        return la
     a = la.lstrip()
     leading = la[: len(la) - len(a)]
     la = a

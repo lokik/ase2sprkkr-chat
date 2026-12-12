@@ -85,12 +85,10 @@ def _validate_vbpes(parameters):
     task = parameters.TASK
     if parameters.MODE.MODE() is not None:
         yield DataValidityError("VBPES requires fully relativistic IREL=3.")
-    if not np.isfinite(task.EPHOT()):
-        yield DataValidityError("TASK.EPHOT must be finite.")
     for name in ("QVEC", "QVECPH", "NSPIN"):
         value = task[name]()
-        if value is not None and (not np.all(np.isfinite(value)) or np.linalg.norm(value) == 0):
-            yield DataValidityError(f"TASK.{name} must be finite and nonzero.")
+        if value is not None and np.linalg.norm(value) == 0:
+            yield DataValidityError(f"TASK.{name} must be nonzero.")
     if task.GEOMETRY() in (3, 4):
         if task.TETPH() is not None:
             if task.PHIPH() is None:
@@ -99,7 +97,7 @@ def _validate_vbpes(parameters):
                 yield DataValidityWarning("TETPH/PHIPH override QVECPH.")
         elif task.QVECPH() is None:
             yield DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH.")
-    elif task.QVEC() is not None and np.all(np.isfinite(task.QVEC())) and np.linalg.norm(task.QVEC()) != 0:
+    elif task.QVEC() is not None and np.linalg.norm(task.QVEC()) != 0:
         yield DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing.")
     if task.USETFIN() and task.USETAUNN():
         yield DataValidityWarning("USETFIN disables USETAUNN in VBPES.")

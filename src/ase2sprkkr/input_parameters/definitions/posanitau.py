@@ -1,5 +1,4 @@
 """Integrate positron density and calculate the annihilation lifetime."""
-import numpy as np
 from ...common.grammar_types import Keyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
@@ -15,9 +14,9 @@ def _validate_posanitau(p):
         yield DataValidityError("This POSANITAU definition audits the ASA workflow only.")
     if p.ENERGY.GRID()[0] != "5":
         yield DataValidityError("POSANITAU requires one GRID=5 integration contour without SPLITSS.")
-    if p.ENERGY.EMIN() is None or not np.isfinite(p.ENERGY.EMIN()) or p.ENERGY.EMINEV() is not None:
+    if p.ENERGY.EMIN() is None or p.ENERGY.EMINEV() is not None:
         yield DataValidityError("Set a finite absolute EMIN for the positron integration, without EMINEV.")
-    if p.ENERGY.EMAXEV() is not None or (p.ENERGY.EMAX() is not None and not np.isfinite(p.ENERGY.EMAX())):
+    if p.ENERGY.EMAXEV() is not None:
         yield DataValidityError("Use a finite absolute EMAX, without EMAXEV, for this workflow.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("This periodic POSANITAU definition requires BZINT=POINTS.")

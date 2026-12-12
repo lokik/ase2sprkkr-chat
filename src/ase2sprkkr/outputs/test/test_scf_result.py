@@ -31,16 +31,15 @@ def embedded_scf_result(tmp_path):
     return ScfResult(parameters, None, tmp_path)
 
 
-@pytest.mark.parametrize("overflow", (False, True))
-def test_native_magnetic_dipole_table_is_preserved(overflow):
+@pytest.mark.parametrize("energy", ("0.7354", "*******", "-Inf"))
+def test_native_magnetic_dipole_table_is_preserved(energy):
     text = CLUSTER_OUTPUT.read_text()
     start = text.index("  33 E=")
     end = text.index("\n -------------------------------------------------------------------------------", start)
     text = text[start:end]
-    if overflow:
-        text = text.replace("E= 0.7354", "E= *******", 1)
+    text = text.replace("E= 0.7354", f"E= {energy}", 1)
     atom = scf_reader.atomic_types_definition.parse(text)
-    assert isnan(atom["E"]) if overflow else atom["E"] == pytest.approx(0.7354)
+    assert isnan(atom["E"]) if energy == "*******" else atom["E"] == float(energy)
     assert atom["IT"] == 1
     data = atom["magnetic_dipole"]
     assert list(data["l"]) == ["s", "p", "d", "sum"]
