@@ -1,7 +1,7 @@
 """Common GrammarTypes as numbers, strings etc."""
 
 import datetime
-from math import isnan
+from math import isinf, isnan
 from copy import deepcopy
 import numbers
 import pyparsing as pp
@@ -186,10 +186,13 @@ class IntBool(BaseBool):
         return "1" if val != self.reversed else "0"
 
 
-class Real(Number):
-    """A real value"""
+_INFINITY = r"[+-]?(?i:inf(?:inity)?)"
 
-    _grammar = replace_whitechars(pp.Regex(
+
+class Real(Number):
+    """A real value, finite by default."""
+
+    _real_grammar = replace_whitechars(pp.Regex(
         r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
     )).set_parse_action(lambda _s, _loc, x: float(x[0].upper().replace("D", "E")))
 
@@ -201,14 +204,32 @@ class Real(Number):
     nan = None
 
     @add_to_signature(Number.__init__)
-    def __init__(self, nan=None, *args, **kwargs):
+    def __init__(self, nan=None, *args, allow_inf=False, **kwargs):
+        """
+        Parameters
+        ----------
+        nan : str, optional
+            Regular expression for an explicitly allowed NaN token.
+        allow_inf : bool, optional
+            Allow signed infinities, including Fortran Inf/Infinity tokens.
+        """
         self.nan = nan
-        if nan is not None:
-            self._grammar = self._grammar | pp.Regex(nan).set_parse_action(lambda _s, _loc, x: float("NaN"))
+        self.allow_inf = allow_inf
         super().__init__(*args, **kwargs)
+
+    def _grammar(self, param_name):
+        grammar = Forward(deepcopy(self._real_grammar))
+        with generate_grammar():
+            if self.allow_inf:
+                grammar |= pp.Regex(_INFINITY).set_parse_action(lambda _s, _loc, x: float(x[0]))
+            if self.nan is not None:
+                grammar |= pp.Regex(self.nan).set_parse_action(lambda _s, _loc, x: float("NaN"))
+        return grammar
 
     @add_to_parent_validation
     def _validate(self, value, why="set"):
+        if not self.allow_inf and isinf(value):
+            return "Infinity is not allowed"
         return self.nan is not None or not isnan(value) or "NaN is not allowed"
 
     def _convert(self, value):
@@ -255,7 +276,7 @@ class BaseRealWithUnits(Real):
         return {str(v): k for k, v in self.units.items()}
 
     def _grammar_units(self, units):
-        key = (id(units), self.default_unit)
+        key = (id(units), self.default_unit, self.nan, self.allow_inf)
         if key not in self.grammar_cache:
             with generate_grammar():
                 def unit_defs():
@@ -268,7 +289,7 @@ class BaseRealWithUnits(Real):
                     g.set_parse_action(lambda _s, _loc, _tokens, unit=unit: unit)
                     for g, unit in unit_defs()
                 )
-                out = Real.I.grammar() + pp.Or(choices)
+                out = super()._grammar(False) + pp.Or(choices)
                 out.set_parse_action(lambda _s, _loc, x: x[0] * units[x[1]])
                 self.grammar_cache[key] = out
         return self.grammar_cache[key]
@@ -303,7 +324,9 @@ class BaseRealWithUnits(Real):
             )
         if str(value.units) not in self.unit_strings:
             return f"Invalid unit {value.units}, allowed are {','.join(self.unit_strings.keys())}"
-        return self.nan is not None or not isnan(value.value) or "NaN is not allowed"
+        if self.default_unit:
+            value = value.to(self.units[self.default_unit])
+        return super()._validate(float(value.value), why)
 
     def _string(self, value):
         if self.default_unit:
@@ -653,6 +676,8 @@ flag = Flag.I = Flag()  # NOQA: E741
 """ A standard grammar type instance for booleans in input files """
 real = Real.I = Real()  # NOQA: E741
 """ A standard grammar type instance for reals"""
+real_with_inf = Real(allow_inf=True)
+""" A real grammar type for numerical results that may contain infinity."""
 date = Date.I = Date()  # NOQA: E741
 """ A standard instance for the grammar type for dates """
 string = String.I = String()  # NOQA: E741

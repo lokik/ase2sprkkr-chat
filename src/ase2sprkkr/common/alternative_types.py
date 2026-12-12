@@ -11,10 +11,10 @@ numpy_types = {int: np.int32, float: np.float64, complex: np.complex128}
 types_alternatives = {
     int: (np.int64, np.int32),
     np.int32: (int, np.int64),
-    float: (np.float64,),
-    np.float64: (float,),
-    complex: (np.complex128,),
-    np.complex128: (complex,),
+    float: (np.float64, np.float32),
+    np.float64: (float, np.float32),
+    complex: (np.complex128, np.complex64),
+    np.complex128: (complex, np.complex64),
     bool: (np.bool_,),
     datetime.datetime: (np.datetime64,),
 }

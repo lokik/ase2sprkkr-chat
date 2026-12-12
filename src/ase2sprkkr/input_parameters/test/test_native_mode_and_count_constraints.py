@@ -40,6 +40,8 @@ def _parameters(task):
     *(("WFPLOT","TASK","MJ",value) for value in (0.5,"0.5","2/2","63/2","1/3")),
     *((task,"TASK","CL","6S") for task in ("APS","NRAES")),
     ("DOS","ENERGY","NE",[0]),
+    ("DOS","ENERGY","EMAX",float("inf")),
+    ("TORQUE","TASK","PHIQ",[float("inf")]),
     *(("GILBERT","TASK",key,0) for key in ("NTMP","NVIBRA","NFTET","NFPHI")),
     *((task,"TASK",key,value) for task in ("COMPTON","POSANI")
       for key,value in [("NPMAX",1),("NPMAX",10001),("MEMODE",3),("NPN",0),("USE_PEQUIV",3)]),
@@ -218,10 +220,8 @@ def test_native_input_domain(task, option, value, message):
     *((task, "ENERGY", key, value, None) for task, grid, ne in [
         ("XAS",[6,3],[180,30]), ("XES",[3,5],[300,30]), ("XRS",[6,3],[180,30]),
     ] for key,value in [("GRID",grid),("NE",ne)]),
-    ("XAS","TASK","FRAMEGAM",float("inf"),None),
     *((task,"TASK","TAUCORE",[-.1],None) for task in ("XES","XRS")),
-    *(("XRS","TASK","EMAX3",value,None) for value in (4.,float("inf"))),
-    ("TORQUE","TASK","PHIQ",[float("inf")],None),
+    ("XRS","TASK","EMAX3",4.,None),
     *(pytest.param(task,section,key,value,None,
                    marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for task in ("POSANIPREP","POSANITAU") for section,key,value in [
@@ -245,9 +245,8 @@ def test_native_input_domain(task, option, value, message):
     ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
     ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
     *((task, "TASK", "SHFT", True, "odd") for task in ("COMPTON", "POSANI")),
-    *((task, "TASK", option, value, "finite and nonnegative")
-      for task in ("COMPTON", "POSANI") for option in ("PNMAX", "PPMAX")
-      for value in (-1., float("inf"))),
+    *((task, "TASK", option, -1., "nonnegative")
+      for task in ("COMPTON", "POSANI") for option in ("PNMAX", "PPMAX")),
     *((task, "ENERGY", "GRID", grid, "GRID=5")
       for task, grid in (("COMPTON", [3,5]), ("POSANI", [3]))),
     *((task, "TAU", "BZINT", "CLUSTER", "POINTS") for task in ("COMPTON", "POSANI")),

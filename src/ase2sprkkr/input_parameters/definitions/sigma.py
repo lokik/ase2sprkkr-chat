@@ -1,5 +1,4 @@
 """Periodic ASA FREL DC conductivity, surface or sea plus surface."""
-import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
@@ -20,7 +19,7 @@ def _validate_sigma(p):
     grid = p.ENERGY.GRID().tolist()
     if len(ne) != 1 or p.ENERGY.SPLITSS() or not ((ne == [1] and grid == ["0"]) or (len(ne) == 1 and ne[0] > 1 and grid == ["5"])):
         yield DataValidityError("Use GRID=0, NE=1 for Fermi surface only, or one GRID=5 contour with NE>1 for sea plus surface; no SPLITSS.")
-    if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
+    if p.ENERGY.ImE() <= 0:
         yield DataValidityError("SIGMA requires positive ImE in this workflow.")
     projectors = p.TASK.SIGSPROJ()
     if projectors is not None:

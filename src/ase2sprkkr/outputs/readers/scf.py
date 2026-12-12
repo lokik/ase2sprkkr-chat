@@ -12,7 +12,7 @@ from ..output_definitions import (
     OutputValueEqualDefinition as VE,
     OutputNonameValueDefinition as VN,
 )
-from ...common.grammar_types import Table, integer, string, Real, RealWithUnits, String, Sequence, Array
+from ...common.grammar_types import Table, integer, string, Real, RealWithUnits, String, Sequence, Array, real_with_inf
 from ..task_result import TaskResult
 from ..result_options import DataOutputOption, create_output_section, generated_output
 from ...common.process_output_reader import LineProgressParser, ObservedLineStream, readline, readline_until
@@ -255,8 +255,8 @@ atomic_types_definition = Section(
     "atoms",
     [
         VN("IECURR", integer),
-        VE("E", Real(nan=r"\*+")),
-        VN("L", float),
+        VE("E", Real(allow_inf=True, nan=r"\*+")),
+        VN("L", real_with_inf),
         VE("IT", integer),
         VN("symbol", string),
         VN(
@@ -264,15 +264,15 @@ atomic_types_definition = Section(
             Table(
                 {
                     "l": string,
-                    "DOS": float,
-                    "NOS": float,
-                    "P_spin": float,
-                    "m_spin": float,
-                    "P_orb": float,
-                    "m_orb": float,
-                    "B_val": float,
+                    "DOS": real_with_inf,
+                    "NOS": real_with_inf,
+                    "P_spin": real_with_inf,
+                    "m_spin": real_with_inf,
+                    "P_orb": real_with_inf,
+                    "m_orb": real_with_inf,
+                    "B_val": real_with_inf,
                     "B_val_desc": String(default_value=""),
-                    "B_core": Real(default_value=float("NaN"), nan=r"\*+"),
+                    "B_core": Real(default_value=float("NaN"), allow_inf=True, nan=r"\*+"),
                 },
                 free_header=True,
                 default_values=True,
@@ -280,11 +280,11 @@ atomic_types_definition = Section(
         ),
         V(
             "magnetic_dipole",
-            Table({"l": string, "P": float, "T_z": float}, free_header=True),
+            Table({"l": string, "P": real_with_inf, "T_z": real_with_inf}, free_header=True),
             written_name="P(T_z)", is_required=False,
         ),
-        V("E_band", RealWithUnits(units={"[Ry]": unyt.Ry}), is_required=False),
-        V("dipole moment", Sequence(int, Array(float, length=3)), is_required=False),
+        V("E_band", RealWithUnits(allow_inf=True, units={"[Ry]": unyt.Ry}), is_required=False),
+        V("dipole moment", Sequence(int, Array(real_with_inf, length=3)), is_required=False),
     ],
 )
 
@@ -310,24 +310,24 @@ scf_section = Section(
     [
         V("system_name", str),
         V("iteration", int, info="Number of the iteration."),
-        PV("error", float),
-        V("b_error", float, is_required=False, info="RMS error of the exchange-correlation B-field at this iteration."),
-        V("duration", float, is_required=False, info="Execution time of this iteration in seconds."),
+        PV("error", real_with_inf),
+        V("b_error", real_with_inf, is_required=False, info="RMS error of the exchange-correlation B-field at this iteration."),
+        V("duration", real_with_inf, is_required=False, info="Execution time of this iteration in seconds."),
         V("converged", bool, info="True, if the SCF cycle converged this iteration."),
-        Section("moment", [PV("spin", float), PV("orbital", float)]),
+        Section("moment", [PV("spin", real_with_inf), PV("orbital", real_with_inf)]),
         Section(
             "energy",
             [
-                PV(("EF", "fermi"), float, info="Fermi energy"),
-                PV(("ETOT", "total"), float, info="Total energy"),
+                PV(("EF", "fermi"), real_with_inf, info="Fermi energy"),
+                PV(("ETOT", "total"), real_with_inf, info="Total energy"),
                 PV(
                     ("EMIN", "band_states_min"),
-                    float,
+                    real_with_inf,
                     info="Bottom of energy contour for band states",
                     is_required=False,
                 ),
-                PV(("ESCBOT", "semi_core_min"), float, info="Lower limit for semi-core states", is_required=False),
-                PV(("ECTOP", "core_max"), float, info="Upper limit for core states", is_required=False),
+                PV(("ESCBOT", "semi_core_min"), real_with_inf, info="Lower limit for semi-core states", is_required=False),
+                PV(("ECTOP", "core_max"), real_with_inf, info="Upper limit for core states", is_required=False),
             ],
         ),
         Section("atomic_types", atomic_types_definition.members(), is_repeated=True),

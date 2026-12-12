@@ -16,7 +16,7 @@ import pyparsing as pp
 
 
 _REAL = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[EeDd][+-]?[0-9]+)?"
-_SIGN_BOUNDARY = re.compile(r"(?<=[0-9])(?=[+-](?:[0-9]|\.[0-9]))")
+_SIGN_BOUNDARY = re.compile(r"(?<=[0-9fFyY])(?=[+-](?:[0-9]|\.[0-9]|[Ii][Nn][Ff]))")
 _D_EXPONENT = re.compile(r"[dD](?=[+-]?[0-9])")
 
 
@@ -27,7 +27,7 @@ class RegexNumericTable(pp.Token):
         super().__init__()
 
         from .arrays import Complex
-        from .basic import Integer, Real, String, Unsigned
+        from .basic import Integer, Real, String, Unsigned, _INFINITY
 
         if (
             table.header or table.free_header or table.repeat_sparse
@@ -58,14 +58,16 @@ class RegexNumericTable(pp.Token):
                 item.min is not None or item.max is not None
             ):
                 raise ValueError(f"fast_numeric does not support numeric constraints: {name}")
-            if isinstance(item, Real) and item.nan is not None:
+            component = item.data.type if isinstance(item, Complex) else item
+            if isinstance(component, Real) and component.nan is not None:
                 raise ValueError(f"fast_numeric does not support alternate NaN tokens: {name}")
+            number = rf"(?:{_REAL}|{_INFINITY})" if isinstance(component, Real) and component.allow_inf else _REAL
             if isinstance(item, Complex):
-                kind, pattern = "complex", _REAL + r"[ \t]*" + _REAL
+                kind, pattern = "complex", number + r"[ \t]*" + number
             elif isinstance(item, Integer):
                 kind, pattern = "int", r"[+-]?[0-9]+"
             elif isinstance(item, Real):
-                kind, pattern = "float", _REAL
+                kind, pattern = "float", number
             elif isinstance(item, String) and name in table.value_codes:
                 mapping = table.value_codes[name]
                 if not mapping or len(set(mapping.values())) != len(mapping):
@@ -170,7 +172,9 @@ class RegexNumericTable(pp.Token):
         inverse = {code: label for label, code in self._codes.items()}
         for column, (name, kind) in enumerate(self.fields):
             if kind == "complex":
-                value = raw[:, offset] + 1j * raw[:, offset + 1]
+                value = np.empty(nrows, dtype=complex)
+                value.real = raw[:, offset]
+                value.imag = raw[:, offset + 1]
                 offset += 2
             elif kind == "label":
                 codes = raw[:, offset].astype(np.int64)

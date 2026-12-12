@@ -1,5 +1,4 @@
 """Absorptive optical conductivity, periodic ASA FREL workflow."""
-import numpy as np
 from ...common.grammar_types import Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
@@ -20,16 +19,16 @@ def _validate_optabs(p):
     if p.ENERGY.GRID()[0] != "0" or p.ENERGY.NE()[0] != 1:
         yield DataValidityError("Use GRID=0, NE=1 without SPLITSS for OPTABS initialization; TASK.NEB controls the actual grid.")
     t = p.TASK
-    if not np.isfinite(t.TEMPEL()) or t.TEMPEL() <= 1:
-        yield DataValidityError("TEMPEL must be finite and greater than 1 K; native KBT is uninitialized otherwise.")
-    if not np.isfinite(t.OMEGA2()) or t.OMEGA2() <= 0:
-        yield DataValidityError("OMEGA2 must be finite and positive in eV.")
+    if t.TEMPEL() <= 1:
+        yield DataValidityError("TEMPEL must be greater than 1 K; native KBT is uninitialized otherwise.")
+    if t.OMEGA2() <= 0:
+        yield DataValidityError("OMEGA2 must be positive in eV.")
     if t.OMEGA1() != 0:
         yield DataValidityError("Use OMEGA1=0 for the native commensurate frequency mesh.")
     if t.NOMEGA() < t.NEB():
         yield DataValidityError("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
-    if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
-        yield DataValidityError("ImE must be finite and positive.")
+    if p.ENERGY.ImE() <= 0:
+        yield DataValidityError("ImE must be positive.")
     if p.MODE.OP() not in (None, "NONE", "BROOKS"):
         yield DataValidityError("Many-body optical workflows are outside this OPTABS definition.")
 

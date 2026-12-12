@@ -28,9 +28,9 @@ def _validate_plot2d(p, why):
     if why == "set":
         return None
     errors = []
-    a, b, d = p.TASK.AVEC(), p.TASK.BVEC(), p.TASK.DVEC()
-    if not all(np.all(np.isfinite(v)) for v in (a, b, d)) or np.linalg.norm(a) == 0 or np.linalg.norm(b) == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * np.linalg.norm(a) * np.linalg.norm(b):
-        errors.append(DataValidityError("Plot window needs finite, nonzero, nonparallel AVEC/BVEC and finite DVEC."))
+    a, b = p.TASK.AVEC(), p.TASK.BVEC()
+    if np.linalg.norm(a) == 0 or np.linalg.norm(b) == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * np.linalg.norm(a) * np.linalg.norm(b):
+        errors.append(DataValidityError("Plot window needs nonzero, nonparallel AVEC/BVEC."))
     if p.TASK.TASK() == "PLOT2DRHO" and not p.SCF.FULLPOT():
         errors.append(DataValidityError("PLOT2DRHO needs FULLPOT; native ASA routine plots only potential."))
     return errors or None

@@ -1,5 +1,4 @@
 """Dedicated SPLEED input, with incident energies in eV."""
-import numpy as np
 from ...common.warnings import DataValidityError, only_complete
 from .shared.spec import spec_sections, SPEC_ENERGY, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
@@ -37,19 +36,19 @@ def _validate_spleed(p):
     if p.ENERGY.EMIN.is_set() or p.ENERGY.EMAX.is_set():
         yield DataValidityError("Use EMINEV/EMAXEV for incident energies; the SPLEED reader rereads these as eV, not relative to EF.")
     lo, hi = p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()
-    if lo is None or hi is None or not np.isfinite(lo) or not np.isfinite(hi) or lo <= 0 or hi < lo:
-        yield DataValidityError("Set finite positive incident EMINEV<=EMAXEV in eV.")
+    if lo is None or hi is None or lo <= 0 or hi < lo:
+        yield DataValidityError("Set positive incident EMINEV<=EMAXEV in eV.")
     if any(p.SPEC_EL[name]() is not None for name in ("KA", "K1", "K2", "K3", "K4", "NK1", "NK2", "NK3", "NK4")):
         yield DataValidityError("This SPLEED definition audits angular incidence only, not momentum scans.")
     for name in ("THETA", "PHI"):
         bounds = p.SPEC_EL[name]()
-        if not np.all(np.isfinite(bounds)) or bounds[0] != bounds[-1]:
-            yield DataValidityError("This SPLEED definition uses fixed finite incidence angles.")
+        if bounds[0] != bounds[-1]:
+            yield DataValidityError("This SPLEED definition uses fixed incidence angles.")
     if p.SPEC_EL.NT() != 1 or p.SPEC_EL.NP() != 1:
         yield DataValidityError("Fixed-angle SPLEED requires NT=NP=1.")
     for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"):
         value = p.ENERGY[name]()
-        if not np.isfinite(value) or value < 0:
-            yield DataValidityError(f"{name} must be finite and nonnegative.")
+        if value < 0:
+            yield DataValidityError(f"{name} must be nonnegative.")
     if p.SPEC_EL.POL0.is_set() or p.SPEC_EL.POL0L.is_set():
         yield DataValidityError("This SPLEED definition uses POL_E; POL0/POL0L alternatives are not audited.")

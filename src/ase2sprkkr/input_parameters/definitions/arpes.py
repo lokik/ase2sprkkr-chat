@@ -1,6 +1,5 @@
 """ARPES task input parameters definition"""
 
-import numpy as np
 from ...common.warnings import DataValidityError, only_complete
 from .shared.spec import spec_sections, spec_task
 from ..input_parameters_definitions import InputParametersDefinition
@@ -35,15 +34,11 @@ def _validate_angular_scan(parameters):
     for section, names in ((parameters.ENERGY, ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV")), (parameters.SPEC_PH, ("EPHOT",))):
         for name in names:
             value = section[name]()
-            if not np.isfinite(value) or value < 0 or (name == "EPHOT" and value == 0):
-                yield DataValidityError(f"{section.name}.{name} must be finite and nonnegative (EPHOT strictly positive).")
+            if value < 0 or (name == "EPHOT" and value == 0):
+                yield DataValidityError(f"{section.name}.{name} must be nonnegative (EPHOT strictly positive).")
     if any(electron[name]() is not None for name in ("K3", "K4", "NK3", "NK4")):
         yield DataValidityError("SPR-KKR 9.7 SPEC_INPUT does not read K3/K4/NK3/NK4; use K1/K2.")
     if electron.K1() is not None:
         for vector, count in (("K1", "NK1"), ("K2", "NK2")):
             if electron[vector]() is not None and electron[count]() is None:
                 yield DataValidityError(f"SPEC_EL.{vector} requires {count}.")
-    for name in ("THETA", "PHI", "KA", "K1", "K2"):
-        value = electron[name]()
-        if value is not None and not np.all(np.isfinite(value)):
-            yield DataValidityError(f"SPEC_EL.{name} must be finite.")

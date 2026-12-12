@@ -1,5 +1,4 @@
 """Serial periodic ASA Landau susceptibility (SPR-KKR SUSC_LANDAU)."""
-import numpy as np
 from ...common.grammar_types import Integer, SetOf
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
@@ -17,8 +16,8 @@ def _validate_chilandau(p):
         yield DataValidityError("CHILANDAU requires BZINT=POINTS.")
     if p.ENERGY.GRID()[0] != "5":
         yield DataValidityError("CHILANDAU requires one GRID=5 contour without SPLITSS; native code otherwise returns silently.")
-    if not np.isfinite(p.TASK.CLURAD()) or p.TASK.CLURAD() < 0:
-        yield DataValidityError("CLURAD must be finite and nonnegative.")
+    if p.TASK.CLURAD() < 0:
+        yield DataValidityError("CLURAD must be nonnegative.")
     if p.TASK.SELECT() is not None and p.TASK.EXCLUDE() is not None:
         yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")
 

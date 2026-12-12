@@ -8,12 +8,12 @@ def validate_momentum(task, *, sqq_2d=True):
     """Validate momentum geometry and native output-mode combinations."""
     for name in ("PNMAX", "PPMAX"):
         value = task[name]()
-        if not np.isfinite(value) or value < 0:
-            yield DataValidityError(f"{name} must be finite and nonnegative.")
+        if value < 0:
+            yield DataValidityError(f"{name} must be nonnegative.")
     vectors = {name: task[name]() for name in ("PNVEC", "PPVEC1", "PPVEC2")}
     for name, value in vectors.items():
-        if value is not None and (not np.all(np.isfinite(value)) or np.linalg.norm(value) == 0):
-            yield DataValidityError(f"{name} must be a finite nonzero vector.")
+        if value is not None and np.linalg.norm(value) == 0:
+            yield DataValidityError(f"{name} must be a nonzero vector.")
     normal, first, second = vectors.values()
     if normal is not None:
         if second is not None:

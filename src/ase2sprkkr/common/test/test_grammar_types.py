@@ -574,6 +574,51 @@ def test_nan_rejected_by_default(value_type):
         value_type.validate(value_type.convert(value))
 
 
+@pytest.mark.parametrize("value_type, value, text", [
+    (gt.Real(nan="NaN"), np.inf, "1e999"),
+    (gt.Energy(), -np.inf, "-1e999 Ry"),
+    (gt.SetOf(float, length=2), [1., np.inf], "{1,1e999}"),
+    (gt.Complex(), complex(1., -np.inf), "1 -1e999"),
+])
+def test_infinity_rejected(value_type, value, text):
+    with pytest.raises(ValueError, match="Infinity is not allowed"):
+        value_type.validate(value_type.convert(value))
+    with pytest.raises(pyparsing.ParseBaseException):
+        value_type.parse(text)
+
+
+@pytest.mark.parametrize("value_type, text, expected", [
+    (gt.Real(allow_inf=True), "+Inf", np.inf),
+    (gt.Energy(allow_inf=True), "-Infinity Ry", -np.inf),
+    (gt.Complex(allow_inf=True), "1 -INF", complex(1., -np.inf)),
+])
+def test_infinity_allowed(value_type, text, expected):
+    value_type = pickle.loads(pickle.dumps(value_type))
+    value = value_type.parse(text)
+    assert value == value_type.convert(expected)
+    assert value_type.validate(value)
+    with pytest.raises(ValueError, match="NaN is not allowed"):
+        value_type.validate(value_type.convert(np.nan))
+
+
+@pytest.mark.parametrize("value, canonical", [(np.float32(1.25), float), (np.complex64(1.25+2j), complex)])
+def test_single_precision_numeric_conversion(value, canonical):
+    value_type = gt.type_from_type(type(value))
+    assert value_type is gt.type_from_type(canonical)
+    assert value_type.validate(value)
+    converted = value_type.convert(value)
+    assert type(converted) is canonical and converted == value
+
+
+def test_energy_bounds_use_default_units():
+    value_type = gt.Energy(min=1, max=2)
+    assert value_type.validate(1.5 * unyt.Ry)
+    assert value_type.validate((1.5 * unyt.Ry).to("eV"))
+    for value in (2., 30.):
+        with pytest.raises(ValueError):
+            value_type.validate(value * unyt.eV)
+
+
 def test_explicit_nan_syntax():
     value_type = gt.Real(nan="NaN")
     assert np.isnan(value_type.parse("NaN"))

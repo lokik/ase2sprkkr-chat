@@ -68,8 +68,8 @@ def _validate_chixas(p):
         yield DataValidityError("This CHIXAS definition requires BZINT=POINTS.")
     if p.ENERGY.GRID()[0] != "3":
         yield DataValidityError("Use one GRID=3 spectral mesh without SPLITSS.")
-    if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() <= 0:
-        yield DataValidityError("ImE must be finite and positive.")
+    if p.ENERGY.ImE() <= 0:
+        yield DataValidityError("ImE must be positive.")
     t = p.TASK
     spin, orbital, dos = t.CHISPN(), t.CHIVV(), t.NEF(all_values=True)
     if spin is None or orbital is None or dos is None:
@@ -80,8 +80,6 @@ def _validate_chixas(p):
             yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
         if t.ITXRAY() > count:
             yield DataValidityError("ITXRAY exceeds the supplied type count.")
-        if not np.all(np.isfinite(spin)) or not np.all(np.isfinite(orbital)) or not all(np.all(np.isfinite(row)) for row in dos):
-            yield DataValidityError("Susceptibilities and NEF must be finite")
         if any(np.any(row < 0) for row in dos):
             yield DataValidityError("NEF must be nonnegative.")
 

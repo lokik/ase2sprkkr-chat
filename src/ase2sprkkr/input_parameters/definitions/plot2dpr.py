@@ -14,10 +14,7 @@ def _validate_plot2dpr(parameters):
     if parameters.MODE.OP() in ("DMFT", "LDA+U"):
         issues.append(DataValidityError("PLOT2DPR does not support DMFT or LDA+U (GEN)."))
     task = parameters.TASK
-    a, b, d = task.AVEC(), task.BVEC(), task.DVEC()
-    if not all(np.all(np.isfinite(v)) for v in (a, b, d)):
-        issues.append(DataValidityError("PLOT2DPR window vectors must be finite."))
-        return issues
+    a, b = task.AVEC(), task.BVEC()
     na, nb = np.linalg.norm(a), np.linalg.norm(b)
     if na == 0 or nb == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * na * nb:
         issues.append(DataValidityError("PLOT2DPR requires nonzero, nonparallel AVEC and BVEC."))

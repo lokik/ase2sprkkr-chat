@@ -16,18 +16,9 @@ def validate_xray(parameters):
         yield DataValidityError("CL requires l < n.")
     if "EMAX3" in task:
         upper = energy.EMAX()
-        if not np.isfinite(task.EMAX3()) or (upper is not None and task.EMAX3() <= upper):
-            yield DataValidityError("EMAX3 must be finite and above ENERGY.EMAX.")
-    fields = ("FRAMETET", "FRAMEPHI", "FRAMEGAM")
-    has_widths = "TAUCORE" in task
-    if has_widths:
-        fields = ("TAUCORE", *fields)
-    for field in fields:
-        value = task[field]()
-        if value is not None and not np.isfinite(value).all():
-            description = "widths and frame angles" if has_widths else "frame angles"
-            yield DataValidityError(f"{name} {description} must be finite.")
-    if has_widths and task.TAUCORE() is not None and np.any(task.TAUCORE() < 0):
+        if upper is not None and task.EMAX3() <= upper:
+            yield DataValidityError("EMAX3 must be above ENERGY.EMAX.")
+    if "TAUCORE" in task and task.TAUCORE() is not None and np.any(task.TAUCORE() < 0):
         yield DataValidityError("TAUCORE must be nonnegative; zero delegates to the native width table.")
     if task.NONDIPE2() and task.NONDIPM1():
         yield DataValidityWarning("NONDIPE2 takes precedence over NONDIPM1.")

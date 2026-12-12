@@ -1,7 +1,6 @@
 """ENERGY section, energy bounds and mesh validation."""
 from functools import partial
 
-import numpy as np
 
 from ....common.configuration_definitions import switch
 from ....common.configuration_expressions import Equal, First, If, In, IsSet, Or, Value
@@ -108,14 +107,10 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False,
 @only_complete
 def validate_dos_energy(p):
     """Validate the shared DOS/TDOBS energy-grid requirements."""
-    if not np.isfinite(p.ENERGY.ImE()) or p.ENERGY.ImE() < 0:
-        yield DataValidityError("DOS ImE must be finite and nonnegative.")
+    if p.ENERGY.ImE() < 0:
+        yield DataValidityError("DOS ImE must be nonnegative.")
     if "3" in p.ENERGY.GRID() and p.ENERGY.ImE() == 0:
         yield DataValidityWarning("DOS ImE=0 puts GRID=3 on the real axis; check poles and convergence.")
-    for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
-        value = p.ENERGY[name]()
-        if value is not None and not np.isfinite(value):
-            yield DataValidityError(f"DOS {name} must be finite.")
 
 
 def energy_bound(name, absolute_default, relative_default, info, relative_info=None):

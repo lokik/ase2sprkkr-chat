@@ -1,6 +1,5 @@
 """SCF input-parameter definition."""
 
-import numpy as np
 from ...common.configuration_expressions import And, Value
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
@@ -42,10 +41,10 @@ def definition():
 
 @only_complete
 def _validate_scf(p):
-    for name in ("MIX", "MIXOP", "TOL", "EFGUESS"):
+    for name in ("MIX", "MIXOP", "TOL"):
         value = p.SCF[name]()
-        if value is not None and (not np.isfinite(value) or (name != "EFGUESS" and value <= 0)):
-            yield DataValidityError(f"SCF.{name} must be finite" + (" and positive." if name != "EFGUESS" else "."))
+        if value is not None and value <= 0:
+            yield DataValidityError(f"SCF.{name} must be positive.")
     if p.SCF.FULLPOT() and p.SCF.ALG() == "TCHEBY":
         yield DataValidityError("Native TCHEBY is not available with FULLPOT.")
 

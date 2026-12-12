@@ -15,7 +15,8 @@ EXAMPLE = Path(__file__).parent.parent / "examples" / "scf.out"
 
 
 @pytest.mark.smoke
-def test_full_parser_emits_typed_info_and_retains_native_tolerance(capsys):
+@pytest.mark.parametrize("nonfinite", [False, True])
+def test_full_parser_emits_typed_info_and_retains_native_tolerance(capsys, tmp_path, nonfinite):
     events = []
     result = ScfResult(None, None, EXAMPLE.parent)
     parser = ScfOutputParser(print_info=True, on_info=lambda **event: events.append(event))
@@ -23,6 +24,11 @@ def test_full_parser_emits_typed_info_and_retains_native_tolerance(capsys):
     assert looks_like_scf_output(output)
     assert looks_like_scf_output(output, output.parent / "Al.pot_new_new")
     assert not looks_like_scf_output(output, output.parent / "unrelated.pot_new")
+    if nonfinite:
+        sample = output.read_text().replace("ERR 0.106E-05", "ERR Infinity", 1)
+        sample = sample.replace("0.6011   0.5610", "Inf   0.5610", 1)
+        output = tmp_path / output.name
+        output.write_text(sample)
     parser.read_from_file(output, read_args=[result])
     tolerance = [e["data"].tolerance for e in events if e["kind"] == "scf_tolerance"]
     iterations = [e["data"] for e in events if e["kind"] == "scf_iteration"]
@@ -31,6 +37,10 @@ def test_full_parser_emits_typed_info_and_retains_native_tolerance(capsys):
     assert result.scf_tolerance == 1e-5
     assert len(iterations) == 1
     assert iterations[0].converged
+    if nonfinite:
+        assert iterations[0].error == result.iterations[0].error() == float("inf")
+        assert result.iterations[0].atomic_types[0].orbitals()["DOS"][0] == float("inf")
+        assert "inf" in parser.format_info("scf_iteration", iterations[0]).lower()
     assert events[-1] == {"kind": "scf_finished", "data": True}
     assert len(result.iterations) == 1 and result.iterations[0].energy.EMIN() is None
     assert "OK: The computation converged." in capsys.readouterr().out
