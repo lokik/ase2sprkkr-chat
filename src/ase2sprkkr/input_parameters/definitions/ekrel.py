@@ -45,7 +45,7 @@ task = TaskDefinition("EKREL", supports={"3d", "2d"}, experimental=True, executa
 
 
 def definition():
-    energy = ENERGY(emax=None, emax_info="Initialization-only upper energy; native fallback EF",
+    energy = ENERGY(allow_single_point=True, emax=None, emax_info="Initialization-only upper energy; native fallback EF",
                     grid=1, ne=1)
     return InputParametersDefinition(
         "ekrel",

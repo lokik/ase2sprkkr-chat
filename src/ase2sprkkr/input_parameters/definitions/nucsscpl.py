@@ -13,7 +13,7 @@ def _validate(parameters):
         yield DataValidityError("NUCSSCPL requires NONMAG and fully relativistic IREL=3.")
     if parameters.CONTROL.FINNUC():
         yield DataValidityError("NUCSSCPL does not support FINNUC.")
-    if parameters.ENERGY.GRID().tolist() != ["5"] or len(parameters.ENERGY.NE()) != 1 or parameters.ENERGY.SPLITSS():
+    if parameters.ENERGY.GRID()[0] != "5":
         yield DataValidityError("NUCSSCPL requires one GRID=5 energy path.")
     if parameters.TAU.BZINT() != "POINTS":
         yield DataValidityError("NUCSSCPL off-diagonal TAU requires BZINT=POINTS.")
@@ -35,7 +35,7 @@ def definition():
     control["NONMAG"].default_value = True
     control["NONMAG"].is_always_added = True
     tau = TAU(bzint="POINTS")
-    energy = ENERGY(emax=None, emax_info="GRID=5 uses the Fermi energy", ne=30, ime=0.01)
+    energy = ENERGY(single_contour=True, emax=None, emax_info="GRID=5 uses the Fermi energy", ne=30, ime=0.01)
     task_section = TASK("NUCSSCPL", add=[
         V("CLURAD", 2.2, info="Cluster radius in ALAT units; explicit convenience default."),
         V("NSHLCLU", Integer(min=0), is_optional=True, info="Shell count; overrides CLURAD."),

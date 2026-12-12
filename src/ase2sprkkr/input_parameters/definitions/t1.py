@@ -18,8 +18,6 @@ def _validate_t1(parameters):
         yield DataValidityError("T1 requires PRINT>=1 to initialize NN/MM in SPR-KKR 9.7 RELT1.")
     if not parameters.CONTROL.RUNELOOP():
         yield DataValidityError("T1 requires CONTROL.RUNELOOP to initialize TAUT before RELT1.")
-    if parameters.ENERGY.NE().tolist() != [1] or parameters.ENERGY.GRID().tolist() != ["3"]:
-        yield DataValidityWarning("T1 forces one GRID=3 energy point at EF; GRID/NE selections are overwritten.")
     nl = parameters.SITES.NL()
     if nl is not None and max(nl) > 5:
         yield DataValidityError("RELT1 has only 10 kappa labels; explicit SITES.NL must be <=5.")
@@ -33,9 +31,12 @@ def definition():
                                     info="Override T1's native disabled energy loop to initialize TAUT.")])
     control["PRINT"].default_value = 1
     control["PRINT"].set_info("T1 needs >=1 to initialize matrix-print dimensions in SPR-KKR 9.7; RELT1 later resets it to 0.")
+    energy = ENERGY(single_contour=True, allow_single_point=True, emin=False, grid=3, ne=1)
+    energy.copy_member("GRID", fixed_value=["3"])
+    energy.copy_member("NE", fixed_value=[1])
     return InputParametersDefinition(
         "t1",
-        [control, TAU(), MODE(), STRCONST(), ENERGY(emin=False, grid=3, ne=1), TASK("T1"), SITES()],
+        [control, TAU(), MODE(), STRCONST(), energy, TASK("T1"), SITES()],
         validators=_validate_t1,
         info="Nuclear spin relaxation at EF (ASA, serial; SPR-KKR numerical caveats).",
         description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "

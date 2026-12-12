@@ -35,7 +35,12 @@ task = TaskDefinition("WFPLOT", supports={"3d", "2d"}, experimental=True, execut
 
 
 def definition():
-    energy = ENERGY(emax="emin", grid=3, ne=1, ime=0.01)
+    energy = ENERGY(allow_single_point=True, grid=3, ne=1, ime=0.01,
+                    emax=Value("ENERGY.EMIN", allow_dangerous=True),
+                    emaxev=Value("ENERGY.EMINEV", allow_dangerous=True),
+                    emax_info="The same value as EMIN",
+                    emaxev_info="The same value as EMINEV")
+    energy["EMAX"].is_hidden = energy["EMAXEV"].is_hidden = True
     return InputParametersDefinition(
         "wfplot",
         [

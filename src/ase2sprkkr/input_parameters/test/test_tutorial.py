@@ -47,10 +47,12 @@ def test_roundtrip(task):
         ("JLX-ASYMPT", "XMIN", .1),
     ]),
     ("RWF-E", "ENERGY.NE", [1]), ("RWF-L", "ENERGY.EMINEV", 1.),
+    ("RWF-E", "ENERGY.GRID", [5]), ("RWF-L", "ENERGY.GRID", [1]),
     ("RWF-E", "MODE.MODE", "FREL"), ("RWF-L", "SCF.FULLPOT", True),
     ("RWF-E", "TASK.ITSEL", 0), ("DOS-BULK", "TAU.CLUSTER", True),
     ("DOS-SS", "TAU.KKRMODE", "TB"), ("DOS-FEG", "TAU.CLUSTER", True),
     ("DOS-BULK", "ENERGY.NE", [1]),
+    ("DOS-BULK", "CONTROL.FSOHFF", True), ("RWF-E", "CONTROL.FSOHFF", True),
 ])
 def test_remaining_branch_validation(task, option, value):
     p = parameters(task)

@@ -15,7 +15,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(ne_min=2, emax=None, emax_info="XES forces the upper bound to EF", grid=3, ne=300, ime=0.01)
+    energy = ENERGY(single_contour=True, ne_min=2, emax=None, emax_info="XES forces the upper bound to EF", grid=3, ne=300, ime=0.01)
     task_section = TASK("XES", add=[
         V("IT", Integer(min=1), 1, is_always_added=False, info="Atom type, not site index."),
         V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),

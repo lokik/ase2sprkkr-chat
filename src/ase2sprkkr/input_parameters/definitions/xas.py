@@ -15,7 +15,7 @@ task = TaskDefinition(
 
 
 def definition():
-    energy = ENERGY(ne_min=2, emax=4.0, emax_info="Upper bound in Ry; native XAS default",
+    energy = ENERGY(single_contour=True, ne_min=2, emax=4.0, emax_info="Upper bound in Ry; native XAS default",
                     grid=6, ne=180, ime=0.01)
     return InputParametersDefinition(
         "xas",

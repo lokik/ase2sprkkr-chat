@@ -32,7 +32,7 @@ def definition():
     return InputParametersDefinition(
         "nraes",
         [CONTROL("NRAES"), TAU(), mode, STRCONST(),
-        ENERGY(emin=False, grid=1, ne=300),
+        ENERGY(initializes_contour="runeloop_or_rdtau", emin=False, grid=1, ne=300),
         TASK("NRAES", add=[
             V("IT", Integer(min=1), 1, is_always_added=False),
             V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", is_always_added=False),

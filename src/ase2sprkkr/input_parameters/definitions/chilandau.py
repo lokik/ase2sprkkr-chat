@@ -15,7 +15,7 @@ def _validate_chilandau(p):
         yield DataValidityError("Native CHILANDAU does not support FULLPOT.")
     if p.TAU.BZINT() != "POINTS":
         yield DataValidityError("CHILANDAU requires BZINT=POINTS.")
-    if p.ENERGY.GRID().tolist() != ["5"] or len(p.ENERGY.NE()) != 1 or p.ENERGY.SPLITSS():
+    if p.ENERGY.GRID()[0] != "5":
         yield DataValidityError("CHILANDAU requires one GRID=5 contour without SPLITSS; native code otherwise returns silently.")
     if not np.isfinite(p.TASK.CLURAD()) or p.TASK.CLURAD() < 0:
         yield DataValidityError("CLURAD must be finite and nonnegative.")
@@ -29,7 +29,7 @@ task = TaskDefinition("CHILANDAU", supports={"3d"}, experimental=True, executabl
 def definition():
     return InputParametersDefinition(
         "chilandau",
-        [CONTROL("CHILANDAU"), TAU(), MODE(), CPA(), STRCONST(), ENERGY(ne=30, ime=0.01),
+        [CONTROL("CHILANDAU"), TAU(), MODE(), CPA(), STRCONST(), ENERGY(single_contour=True, ne=30, ime=0.01),
             Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
             TASK("CHILANDAU", add=[
                 V("CLURAD", 2.2, info="Neighbour radius in ALAT units; explicit convergence choice, not a native default."),

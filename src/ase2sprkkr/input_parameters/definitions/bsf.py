@@ -36,6 +36,7 @@ def _BSF_ENERGY():
     # the requested task. The other defaults follow the actual NE.
     requested_ek = RequestedTask(BSFEK)
     energy = ENERGY(
+        allow_single_point=True,
         emin=If(ek_mode, -0.2, 0.7),
         emax=If(ek_mode, -1.0, Value("ENERGY.EMIN")),
         emaxev=If(ek_mode, None, Value("ENERGY.EMINEV")),
