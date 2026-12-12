@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from ...common.configuration_expressions import Value, Equal, Greater, First, If
+from ...common.configuration_expressions import Value, Equal, Greater, First, If, In, IsSet
 from ...common.dangerous_values import DangerousValue
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ..input_parameters_definitions import (
@@ -50,6 +50,11 @@ def test_first_falls_back_for_missing_empty_and_dangerous_values():
     assert Value("TASK.NK")(p) is None
     assert Value("TASK.NK", allow_dangerous=True)(p) == [4, 5]
     assert First(Value("TASK.NK", allow_dangerous=True))(p) == 4
+    assert Value("TASK.NK", default=False)(p) is None
+    for path in ("CONTROL.RDTAU", "TASK.MISSING"):
+        assert Value(path, default=False)(p) is False
+        with pytest.raises(KeyError):
+            Value(path)(p)
 
 
 def test_get_default_for_missing_member():
@@ -63,6 +68,48 @@ def test_get_default_for_missing_member():
         assert p.get(path, default=1) == 1
         with pytest.raises(KeyError):
             p.get(path)
+
+
+def test_in_predicate():
+    p = InputParametersDefinition("example", [
+        Section("CONTROL", [V("TEST", int, is_optional=True)])
+    ]).create_object()
+    predicate = In("CONTROL.TEST", (2, 3))
+    assert not In("CONTROL.MISSING", (None, 2))(p)
+    assert not In("MISSING.TEST", (2, 3))(p)
+    assert not In("CONTROL.TEST", (None, 2))(p)
+    for value, expected in ((None, False), (1, False), (2, True), (3, True),
+                            (DangerousValue(2, validate=False), False)):
+        p.CONTROL.TEST.set(value)
+        assert predicate(p) is expected
+    assert In(Value("CONTROL.TEST", allow_dangerous=True), {2, 3})(p)
+    assert In(lambda _: 3, lambda _: (2, 3))(p)
+
+
+def test_is_set_predicate():
+    p = InputParametersDefinition("example", [
+        Section("TASK", [V("N", int, 0), V("OPTIONAL", int, is_optional=True)])
+    ]).create_object()
+    for explicit in (False, True):
+        for path in ("TASK.OPTIONAL", "TASK.MISSING", "MISSING.N"):
+            assert not IsSet(path, explicit=explicit)(p)
+        predicate = IsSet("TASK.N", explicit=explicit)
+        assert predicate(p) is not explicit
+        p.TASK.N.set(0)
+        assert predicate(p)
+        p.TASK.N.set(DangerousValue(2, validate=False))
+        assert not predicate(p)
+        assert IsSet("TASK.N", explicit=explicit, allow_dangerous=True)(p)
+        p.TASK.N.clear()
+        assert predicate(p) is not explicit
+
+
+def test_expression_descriptions():
+    predicate = IsSet("ENERGY.EMIN", explicit=True)
+    assert predicate.__doc__ == "ENERGY.EMIN is explicitly set"
+    assert Value("ENERGY.EMIN").__doc__ == "ENERGY.EMIN"
+    assert If(predicate, None, -0.2).__doc__ == "-0.2 (unless ENERGY.EMIN is explicitly set)"
+    assert If(predicate, None, None).__doc__ is None
 
 
 def test_definition_default_assignment_converts_without_changing_presence():
