@@ -12,21 +12,22 @@ task = spec_task_definition("ARPES", experimental=False, output_reader="ARPES")
 def _validate_angular_scan(parameters):
     if parameters.TASK.INPVER() == 0:
         return
-    electron = parameters.SPEC_EL
-    if electron.K1() is None:
-        for angle, count in (('THETA', 'NT'), ('PHI', 'NP')):
-            bounds = electron[angle]()
-            span = 0. if bounds is None else abs(bounds[-1] - bounds[0])
-            points = electron[count]()
-            points = 1 if points is None else points
-            if (span > 1e-5) != (points > 1):
-                if angle == 'PHI' and span <= 1e-5 and 'BETA1' in electron and electron.BETA1() is not None:
-                    continue
-                yield DataValidityError(
-                    f'SPEC_EL.{angle} and SPEC_EL.{count} must specify a consistent angular scan: '
-                    'a nonzero range requires more than one point, and vice versa.', path=('SPEC_EL', angle))
-    if electron.K1() is not None:
-        yield from validate_spec_momentum_mesh(electron)
+    SPEC_EL = parameters.SPEC_EL
+    if SPEC_EL.K1() is not None:
+        yield from validate_spec_momentum_mesh(SPEC_EL)
+        return
+
+    for angle, count in (("THETA", "NT"), ("PHI", "NP")):
+        bounds = SPEC_EL[angle]()
+        span = 0. if bounds is None else abs(bounds[-1] - bounds[0])
+        points = SPEC_EL[count]() or 1
+        if (span > 1e-5) == (points > 1):
+            continue
+        if angle == "PHI" and span <= 1e-5 and SPEC_EL.BETA1() is not None:
+            continue
+        yield DataValidityError(
+            f"SPEC_EL.{angle} and SPEC_EL.{count} must specify a consistent angular scan: "
+            "a nonzero range requires more than one point, and vice versa.", path=("SPEC_EL", angle))
 
 
 def definition():

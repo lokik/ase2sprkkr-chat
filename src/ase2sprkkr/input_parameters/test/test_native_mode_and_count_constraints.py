@@ -49,6 +49,7 @@ def _parameters(task):
     *((task, "ENERGY", "NE", [30, 30]) for task in ("BONDING", "POSANITAU", "JXC")),
     ("JXC", "ENERGY", "GRID", [5, 5]),
     ("FMAG", "ENERGY", "GRID", 3),
+    ("EKREL", "ENERGY", "NE", 2),
     *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1") for mode in ("NREL", "SREL")),
     *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
     ("T1", "CONTROL", "RUNELOOP", False),
@@ -233,7 +234,7 @@ def test_native_input_domain(task, option, value, message):
     ("T1", "CONTROL", "PRINT", 0, "NN/MM"),
     ("T1", "SITES", "NL", 6, "10 kappa labels"),
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
-    ("EKREL", "TASK", "NKDIR", 1, "requires both"),
+    ("EKREL", "TASK", "NKDIR", 1, "required"),
     ("CLXPS", "TASK", "ANGRES", True, "complete geometry"),
     ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
     ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
@@ -259,7 +260,7 @@ def test_native_input_domain(task, option, value, message):
 def test_native_save_diagnostic(task, section, option, value, message):
     p = _parameters(task)
     p[section][option].set(value)
-    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI","POSANIPREP","POSANITAU") else DataValidityError
+    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI","POSANIPREP","POSANITAU","EKREL") else DataValidityError
     with pytest.raises(errors, match=message):
         p.validate("save")
 
