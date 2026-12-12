@@ -36,3 +36,12 @@ def test_mlin_spin():
     q = p._definition.read_from_string(p.to_string())
     assert q.TASK.DMAGDT() == 0.001
     assert q.TASK.TDEBYE() == 400.
+
+
+def test_fluctuation_options_follow_mode():
+    p = parameters()
+    task = p.TASK
+    for mode, active, inactive in (("M_T", "FLUCTFIL", "DMAGDT"), ("MLIN", "DMAGDT", "FLUCTFIL")):
+        task.SETFLUCT.set(mode)
+        assert task.get_member(active).is_allowed()
+        assert not task.get_member(inactive).is_allowed()

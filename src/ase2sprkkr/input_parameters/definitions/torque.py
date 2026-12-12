@@ -6,6 +6,14 @@ from ..task_definition import TaskDefinition
 from .sections import TASK, CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
 
 
+task = TaskDefinition(
+    "TORQUE",
+    supports={"3d", "2d"},
+    executable="kkrgen",
+    mpi=True,
+)
+
+
 def _torque_mode_warning_condition(option, why):
     return (
         "Torque task does not support SREL (scalar relativity without spin) or "
@@ -25,28 +33,20 @@ def _torque_nonmag_warning_condition(option, why):
     )
 
 
-task = TaskDefinition(
-    "TORQUE",
-    supports={"3d", "2d"},
-    executable="kkrgen",
-    mpi=True,
-)
-
-
 def definition():
     schema = InputParametersDefinition(
         "torque",
         [
             CONTROL("TORQUE"),
-            TAU(),
             MODE(warning_condition=_torque_mode_warning_condition),
+            TAU(),
+            ENERGY(grid=8, ne=36, allowed_grids=range(12), single_contour=True),
+            SITES(),
             STRCONST(),
-            ENERGY(grid=8, ne=36, allow_grid11=True, single_contour=True),
             TASK("TORQUE", add=[
                 V("THETAQ", SetOf(float, min_length=1), [90.0], info="Polar angles of the torque axis per site, in degrees."),
                 V("PHIQ", SetOf(float, min_length=1), [90.0], info="Azimuthal angles of the torque axis per site, in degrees."),
             ]),
-            SITES(),
         ],
         info="TORQUE",
         description="Requires a potential with rotated moments (KMROT=1 or 2), with torque axes perpendicular to them. Native repeats the final angle for remaining sites.",

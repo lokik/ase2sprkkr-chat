@@ -1,10 +1,11 @@
 """Native PLOT2DPR input selectors and their geometry."""
 import numpy as np
 from ....common.grammar_types import Integer, SetOf
-from ....common.warnings import DataValidityError
-from ...input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ....common.warnings import DataValidityError, only_complete
+from ...input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ...task_file import TaskFile
-from ..sections import CONTROL, TASK, TAU, ENERGY, SITES
+from ..sections import CONTROL, TASK, TAU, ENERGY, SITES, SCF_FULLPOT
+from ..sections.energy import RUNELOOP
 
 
 _PLY_OUTPUTS = (
@@ -24,30 +25,40 @@ _PLY_OUTPUTS = (
 )
 
 
-def _validate_plot2d(p, why):
-    if why == "set":
-        return None
-    errors = []
-    a, b = p.TASK.AVEC(), p.TASK.BVEC()
+def plot_window_options(*, nb, write_defaults):
+    """Cartesian plane window; nb=None delegates to the native aspect ratio."""
+    return [
+        V("AVEC", SetOf(float, length=3), [2., 0., 0.], is_always_added=write_defaults,
+          info="First plot-window edge in Cartesian coordinates, units ALAT."),
+        V("BVEC", SetOf(float, length=3), [0., 2., 0.], is_always_added=write_defaults,
+          info="Second edge in units ALAT; orthogonalized against AVEC with its length preserved."),
+        V("DVEC", SetOf(float, length=3), [0., 0., 0.], is_always_added=write_defaults,
+          info="Plot-window displacement from the common origin in units ALAT."),
+        V("NA", Integer(min=1), 50, is_always_added=write_defaults,
+          info="Intervals along AVEC; the regular grid has NA+1 points."),
+        V("NB", Integer(min=1), nb, is_optional=True,
+          info="Intervals along BVEC; omitted means NINT(NA*|BVEC|/|AVEC|)."),
+    ]
+
+
+@only_complete
+def _validate_plot2d(parameters):
+    a, b = parameters.TASK.AVEC(), parameters.TASK.BVEC()
     if np.linalg.norm(a) == 0 or np.linalg.norm(b) == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * np.linalg.norm(a) * np.linalg.norm(b):
-        errors.append(DataValidityError("Plot window needs nonzero, nonparallel AVEC/BVEC."))
-    if p.TASK.TASK() == "PLOT2DRHO" and not p.SCF.FULLPOT():
-        errors.append(DataValidityError("PLOT2DRHO needs FULLPOT; native ASA routine plots only potential."))
-    return errors or None
+        yield DataValidityError("Plot window needs nonzero, nonparallel AVEC/BVEC.")
 
 
 def plot2d_parameters(task):
-    t = TASK(task, add=[
-        V("AVEC", SetOf(float, length=3), [2., 0., 0.], info="Cartesian plot window vector in units of ALAT."),
-        V("BVEC", SetOf(float, length=3), [0., 2., 0.], info="Cartesian window vector in units of ALAT; native orthogonalizes it against AVEC, preserving length."),
-        V("DVEC", SetOf(float, length=3), [0., 0., 0.], info="Cartesian plot window displacement in units of ALAT."),
-        V("NA", Integer(min=1), 50, info="Subdivisions along AVEC."),
-        V("NB", Integer(min=1), 50, info="Subdivisions along BVEC; explicitly written rather than native aspect-ratio fallback."),
-    ])
-    scf = Section("SCF", [V("FULLPOT", task == "PLOT2DRHO", is_always_added=task == "PLOT2DRHO")],
-        is_optional=task != "PLOT2DRHO", is_expert=task != "PLOT2DRHO")
-    return InputParametersDefinition(task.lower(), [CONTROL(task), TAU(),
-        ENERGY(initializes_contour="runeloop", emin=False, grid=0, ne=1), t, SITES(), scf],
+    t = TASK(task, add=plot_window_options(nb=50, write_defaults=True))
+    scf = SCF_FULLPOT(task == "PLOT2DRHO", allowed=True if task == "PLOT2DRHO" else None)
+    return InputParametersDefinition(task.lower(), [
+        CONTROL(task),
+        TAU(),
+        ENERGY(initializes_contour=RUNELOOP, emin=False, grid=0, ne=1),
+        SITES(),
+        scf,
+        t,
+    ],
         validators=_validate_plot2d,
         info=f"{task}: native plane-window graphics from an existing potential. ASA supports potential only. "
              "FULLPOT invokes the native test PLY writer, produces both potential/density data regardless of the "

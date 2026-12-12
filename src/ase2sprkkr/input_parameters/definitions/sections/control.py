@@ -5,14 +5,6 @@ from ..shared.filenames import map_filename
 from ..shared.identifiers import _DatasetString, _AdsiString, _FilenameString
 
 
-def _sfnfil_default(option):
-    return option._parent.DATASET() + ".sfn"
-
-
-def _adsi_write_condition(option):
-    return bool(option())
-
-
 def CONTROL(ADSI, add=()):
     """Create the definition of the CONTROL section of the task input file.
 
@@ -127,3 +119,11 @@ def CONTROL(ADSI, add=()):
             *add,
         ],
     )
+
+
+def _sfnfil_default(option):
+    return option._parent.DATASET() + ".sfn"
+
+
+def _adsi_write_condition(option):
+    return bool(option())

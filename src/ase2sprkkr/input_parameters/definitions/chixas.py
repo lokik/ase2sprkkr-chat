@@ -1,13 +1,12 @@
 """Field-induced XAS dichroism with externally supplied susceptibilities."""
-import numpy as np
-from ...common.grammar_types import Integer, SetOf, real
+from ...common.grammar_types import Integer, Real, SetOf, real
 from ...common.warnings import DataValidityError, only_complete
-from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section
+from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
 from .shared.file_manifests import xray_shell_label
 from .shared.filenames import dataset_adsi
-from .sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES
+from .sections import CONTROL, TAU, MODE, CPA, STRCONST, ENERGY, TASK, SITES, SCF_FULLPOT
 
 
 def _spectra(parameters):
@@ -33,53 +32,50 @@ task = TaskDefinition("CHIXAS", supports={"3d", "2d"}, experimental=True, execut
                   TaskFile("{DATASET_ADSI}_*_GG.dat", kind="pattern", condition=_prints_green_function)))
 
 
-def definition():
-    energy = ENERGY(single_contour=True, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
-                    grid=3, ne=180, ime=0.01)
-    return InputParametersDefinition(
-        "chixas",
-        [CONTROL("CHIXAS"), TAU(), MODE(), CPA(), STRCONST(), energy,
-            Section("SCF", [V("FULLPOT", False)], is_optional=True, is_expert=True),
-            TASK("CHIXAS", add=[
-                V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
-                V("CL", str, "2P", info="Initial core shell."),
-                V("NEF", SetOf(real, min_length=1), is_repeated="NUMBERED", is_optional=True,
-                  info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
-                V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
-                V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
-                V("ABSUNIT", False, info="Use absolute absorption units."),
-                V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
-            ]), SITES()],
-        validators=_validate_chixas,
-        info="Field-induced magnetic circular dichroism in XAS",
-        description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
-                    "Input-only validation cannot establish agreement with the potential or DOS normalization. "
-                    "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
-    )
-
-
 @only_complete
-def _validate_chixas(p):
-    if p.MODE.MODE() in ("NREL", "SREL", "SP-SREL"):
-        yield DataValidityError("This CHIXAS definition covers FREL only.")
-    if p.SCF.FULLPOT():
-        yield DataValidityError("Native RSP does not support CHIXAS with FULLPOT.")
-    if p.TAU.BZINT() != "POINTS":
-        yield DataValidityError("This CHIXAS definition requires BZINT=POINTS.")
-    if p.ENERGY.GRID()[0] != "3":
-        yield DataValidityError("Use one GRID=3 spectral mesh without SPLITSS.")
-    if p.ENERGY.ImE() <= 0:
+def _validate_chixas(parameters):
+    if parameters.ENERGY.ImE() <= 0:
         yield DataValidityError("ImE must be positive.")
-    t = p.TASK
-    spin, orbital, dos = t.CHISPN(), t.CHIVV(), t.NEF(all_values=True)
+    TASK = parameters.TASK
+    spin, orbital, dos = TASK.CHISPN(), TASK.CHIVV(), TASK.NEF(all_values=True)
     if spin is None or orbital is None or dos is None:
         yield DataValidityError("CHISPN, CHIVV and numbered NEF arrays are required; supply physical data for every type.")
     else:
         count = len(spin)
         if len(orbital) != count or len(dos) != count:
             yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
-        if t.ITXRAY() > count:
+        if TASK.ITXRAY() > count:
             yield DataValidityError("ITXRAY exceeds the supplied type count.")
-        if any(np.any(row < 0) for row in dos):
-            yield DataValidityError("NEF must be nonnegative.")
 
+
+def definition():
+    energy = ENERGY(allowed_grids=(3,), single_contour=True, emax=4.0, emax_info="Upper spectral energy in Ry; explicit ASE choice.",
+                    grid=3, ne=180, ime=0.01)
+    return InputParametersDefinition(
+        "chixas",
+        [
+            CONTROL("CHIXAS"),
+            MODE(allowed_modes=("FREL",)),
+            TAU(allowed_bzint=("POINTS",)),
+            energy,
+            SITES(),
+            STRCONST(),
+            CPA(),
+            SCF_FULLPOT(allowed=False),
+            TASK("CHIXAS", add=[
+                V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
+                V("CL", str, "2P", info="Initial core shell."),
+                V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True,
+                  info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
+                V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
+                V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
+                V("ABSUNIT", False, info="Use absolute absorption units."),
+                V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
+            ]),
+        ],
+        validators=_validate_chixas,
+        info="Field-induced magnetic circular dichroism in XAS",
+        description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
+                    "Input-only validation cannot establish agreement with the potential or DOS normalization. "
+                    "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
+    )

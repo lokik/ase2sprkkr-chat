@@ -3,10 +3,10 @@ from ...common.configuration_expressions import Or, Value
 from ...common.grammar_types import Integer, Keyword
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import (
-    InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
+    InputParametersDefinition, InputValueDefinition as V,
 )
 from ..task_definition import TaskDefinition
-from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST
+from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST, SCF_FULLPOT
 
 TUTORIAL_TASKS = {
     "YLM": "Plot a real spherical harmonic, with positive and negative parts separated",
@@ -24,6 +24,9 @@ TUTORIAL_TASKS = {
     "DOS-BULK": "DOS using an explicitly configured periodic BZ integration",
     "GEN": "General DOS/observable calculation with the supplied potential and TAU settings",
 }
+
+
+task = TaskDefinition("TUTORIAL", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
 def _subtask(option):
@@ -68,53 +71,51 @@ def _tutorial_kkrmode(option):
 
 
 @only_complete
-def _validate_tutorial(p):
-    t, e = p.TASK, p.ENERGY
-    task = t["TUT-TASK"]()
-    if task == "YLM" and abs(t.M()) > t.L():
+def _validate_tutorial(parameters):
+    TASK, ENERGY = parameters.TASK, parameters.ENERGY
+    task_name = TASK["TUT-TASK"]()
+    if task_name == "YLM" and abs(TASK.M()) > TASK.L():
         yield DataValidityError("YLM requires abs(M)<=L; native silently clamps M.")
-    if task in ("JLX", "JLX-ASYMPT"):
-        if t.XMIN() < .001 or t.XMAX() <= t.XMIN():
+    if task_name in ("JLX", "JLX-ASYMPT"):
+        if TASK.XMIN() < .001 or TASK.XMAX() <= TASK.XMIN():
             yield DataValidityError("JLX requires XMAX>XMIN>=0.001.")
-        if task == "JLX-ASYMPT" and t["X-RANGE"]() == "SMALL" and t.XMIN() != .001:
+        if task_name == "JLX-ASYMPT" and TASK["X-RANGE"]() == "SMALL" and TASK.XMIN() != .001:
             yield DataValidityError("JLX-ASYMPT SMALL forces XMIN=0.001.")
-    if task in ("POT-DECOMP", "POT-XC", "CORE-ALL", "RWF-L", "RWF-E") and p.SCF.FULLPOT():
-        yield DataValidityError(f"{task} requires ASA in this definition; native FULLPOT is unsupported or inconsistent.")
-    if task.startswith("RWF-"):
-        if e.GRID().tolist() != ["3"]:
+    if task_name in ("POT-DECOMP", "POT-XC", "CORE-ALL", "RWF-L", "RWF-E") and parameters.SCF.FULLPOT():
+        yield DataValidityError(f"{task_name} requires ASA in this definition; native FULLPOT is unsupported or inconsistent.")
+    if task_name.startswith("RWF-"):
+        if ENERGY.GRID().tolist() != ["3"]:
             yield DataValidityError("RWF uses the fixed GRID=3 energy path (native EPATH(3)).")
-        if p.MODE.MODE() not in ("NREL", "SREL", "SP-SREL"):
+        if parameters.MODE.MODE() not in ("NREL", "SREL", "SP-SREL"):
             yield DataValidityError("RWF uses WAVFUN_READ_SRA; choose NREL, SREL or SP-SREL.")
-        if len(e.NE()) != 1 or p.splitss_requested():
+        if len(ENERGY.NE()) != 1 or parameters.splitss_requested():
             yield DataValidityError("RWF requires one mesh without SPLITSS (native EPATH(3)).")
-        if e.EMINEV.is_set() or e.EMAXEV.is_set():
+        if ENERGY.EMINEV.is_set() or ENERGY.EMAXEV.is_set():
             yield DataValidityError("RWF rereads absolute EMIN/EMAX in Ry and ignores EMINEV/EMAXEV.")
-        if e.EMIN() is None or e.EMAX() is None or e.EMAX() <= e.EMIN():
+        if ENERGY.EMIN() is None or ENERGY.EMAX() is None or ENERGY.EMAX() <= ENERGY.EMIN():
             yield DataValidityError("RWF requires absolute EMAX>EMIN.")
-        nl = p.SITES.NL()
-        if task == "RWF-E" and nl is not None and t.L() >= max(nl):
+        nl = parameters.SITES.NL()
+        if task_name == "RWF-E" and nl is not None and TASK.L() >= max(nl):
             yield DataValidityError("RWF-E requires L<NL; native clamps L to NL-1.")
-    if task.startswith("DOS-") or task == "GEN":
-        if len(e.NE()) != 1 or len(e.GRID()) != 1 or p.splitss_requested():
+    if task_name.startswith("DOS-") or task_name == "GEN":
+        if len(ENERGY.NE()) != 1 or len(ENERGY.GRID()) != 1 or parameters.splitss_requested():
             yield DataValidityError("Use a single TUTORIAL DOS mesh without SPLITSS.")
-        if e.ImE() < 0:
+        if ENERGY.ImE() < 0:
             yield DataValidityError("DOS ImE must be nonnegative.")
-    cluster = p.TAU.CLUSTER() or p.TAU.MOL() or p.TAU.BZINT() == "CLUSTER"
-    if task in ("DOS-FEG", "DOS-SS"):
-        if cluster or p.TAU.KKRMODE() != "STANDARD":
+    cluster = parameters.TAU.CLUSTER() or parameters.TAU.MOL() or parameters.TAU.BZINT() == "CLUSTER"
+    if task_name in ("DOS-FEG", "DOS-SS"):
+        if cluster or parameters.TAU.KKRMODE() != "STANDARD":
             yield DataValidityError("DOS-FEG/DOS-SS require STANDARD KKR without a cluster to use native tau=t.")
-    if task == "DOS-CLU":
+    if task_name == "DOS-CLU":
         if not cluster:
             yield DataValidityError("DOS-CLU needs TAU.CLUSTER, MOL or BZINT=CLUSTER; its name alone does not configure a cluster.")
-        if p.TAU.CLURAD() is None and p.TAU.NSHLCLU() is None:
+        if parameters.TAU.CLURAD() is None and parameters.TAU.NSHLCLU() is None:
             yield DataValidityError("DOS-CLU requires TAU.CLURAD or NSHLCLU.")
-    if task == "DOS-BULK" and (cluster or p.TAU.BZINT() not in ("POINTS", "WEYL")):
+    if task_name == "DOS-BULK" and (cluster or parameters.TAU.BZINT() not in ("POINTS", "WEYL")):
         yield DataValidityError("DOS-BULK requires periodic POINTS or WEYL integration.")
 
 
 from ..input_parameters_definitions import InputParametersDefinition
-
-task = TaskDefinition("TUTORIAL", supports={"3d", "2d"}, experimental=True, executable="kkrgen", mpi=False)
 
 
 def definition():
@@ -132,9 +133,8 @@ def definition():
         V("NORMALISATION", Keyword("1", "MST"), "1",
           info="RWF: 1 normalizes the plotted real radial part; MST retains multiple-scattering normalization."),
     ])
-    scf = Section("SCF", [V("FULLPOT", False,
-        info="Native potential format takes precedence; POT-DECOMP/POT-XC/CORE-ALL and audited RWF require ASA.")],
-        is_optional=True, is_expert=True)
+    scf = SCF_FULLPOT(
+        info="Native potential format takes precedence; POT-DECOMP/POT-XC/CORE-ALL and audited RWF require ASA.")
     mode = MODE(_tutorial_mode, mode_type=Keyword("NREL", "SREL", "SP-SREL", "FREL"),
                 is_expert=False, is_optional=False)
     tau = TAU(bzint=_tutorial_bzint)
@@ -145,7 +145,17 @@ def definition():
         grid=_tutorial_grid, ne=_tutorial_ne, ime=_tutorial_ime)
     return InputParametersDefinition(
         "tutorial",
-        [CONTROL("TUTORIAL"), tau, energy, SITES(), task_section, scf, mode, CPA(), STRCONST()],
+        [
+            CONTROL("TUTORIAL"),
+            mode,
+            tau,
+            energy,
+            SITES(),
+            STRCONST(),
+            CPA(),
+            scf,
+            task_section,
+        ],
         validators=_validate_tutorial,
         info="Educational and diagnostic KKR calculations selected by TASK.TUT-TASK: real spherical harmonics "
              "(YLM), spherical Bessel/Neumann functions and asymptotes (JLX, JLX-ASYMPT), stored potential and "

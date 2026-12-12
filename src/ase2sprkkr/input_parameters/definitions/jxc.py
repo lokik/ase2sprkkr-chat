@@ -1,14 +1,16 @@
 """JXC task definition."""
 
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
-from ...common.grammar_types import flag, Integer, SetOf
+from ...common.grammar_types import flag
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
 from ..task_file import TaskFile
+from ..expressions import RequestedTask
 from .shared.filenames import dataset_adsi
 from .sections import CONTROL, TAU, ENERGY, SITES, STRCONST, MODE
+from .shared.geometry import cluster_options, validate_cluster_selection
 
 
 _COUPLING_FILES = {
@@ -65,67 +67,12 @@ class JxcInputParametersDefinition(InputParametersDefinition):
         parameters.ENERGY.EMIN.set_default(result.last_iteration.energy.EMIN())
 
 
-def definition():
-    schema = JxcInputParametersDefinition(
-        "jxc",
-        [
-            CONTROL("JXC"),
-            TAU(bzint="POINTS"),
-            MODE(warning_condition=_jxc_mode_warning_condition),
-            STRCONST(),
-            ENERGY(single_contour=True, ne=30, ime=0.01),
-            Section(
-                "TASK",
-                [
-                    V("JXC", flag, default_value=_jxc_default, is_required=False,
-                      info="Calculate exchange couplings and exchange tensor."),
-                    V("DMI", flag, default_value=_dmi_default, is_required=False,
-                      info="Calculate Dzyaloshinskii-Moriya interaction vectors."),
-                    GeneratedValueDefinition("TASK", _selected_task_name),
-                    V("HFF", False, info="Enable the hyperfine-field calculation."),
-                    V("NSHLCLU", Integer(min=0), is_optional=True,
-                      info="Shell count; overrides CLURAD."),
-                    V("SELECT", SetOf(str, min_length=1, max_length=100),
-                      is_optional=True, info="Included element symbols."),
-                    V("EXCLUDE", SetOf(str, min_length=1, max_length=100),
-                      is_optional=True, info="Excluded element symbols."),
-                    V("QREPONLY", False, info="Treat only representative central sites."),
-                    V(
-                        "CLURAD",
-                        2.2,
-                        info="""The radius of a sphere restricting the cluster
-        of atoms for which the exchange coupling
-        constants will be calculated""",
-                    ),
-                ],
-            ),
-            SITES(),
-        ],
-        task_name=_task_name,
-        info="JXC / DMI",
-        validators=_validate_jxc,
-        description="Magnetic E-INTEGRAL JXC/DMI: periodic FREL tensor and DMIVECTOR "
-                    "or SP-SREL scalar Jij; embedded CLUGEN supports the FREL "
-                    "CLUXCPLTENSOR branch with separate output filenames.",
-    )
-    schema["CONTROL"]["NONMAG"].warning_condition = _jxc_nonmag_warning_condition
-    return schema
-
-
-def _requested_task_name(option):
-    return option._root.requested_task_name
-
-
 def _jxc_default(option):
     """Use the requested task for new inputs; infer native DMI-only on read."""
-    requested = _requested_task_name(option)
+    requested = option._root.requested_task_name
     if requested is not None:
         return requested == "JXC"
     return not option._parent.DMI()
-
-
-def _dmi_default(option):
-    return _requested_task_name(option) == "DMI"
 
 
 def _task_name(parameters):
@@ -144,7 +91,7 @@ def _selected_task_name(section):
 def _jxc_mode_warning_condition(option, why):
     return (
         "JXC task does not support SREL (scalar relativity without spin) or "
-        "NREL (no relativity at all) MODE. Please change SCF.MODE, or "
+        "NREL (no relativity at all) MODE. Please change MODE.MODE, or "
         "the computation will fail."
         if option() in ("SREL", "NREL")
         else None
@@ -184,9 +131,37 @@ def _validate_jxc(parameters):
         )
     elif jxc and mode in ("NREL", "SREL"):
         yield DataValidityError("JXC requires magnetic FREL or SP-SREL.")
-    if parameters.ENERGY.GRID()[0] != "5":
-        yield DataValidityError("JXC/DMI requires one GRID=5 integration contour.")
-    if parameters.TAU.BZINT() != "POINTS":
-        yield DataValidityError("JXC/DMI requires BZINT=POINTS for host TAUIJ construction.")
-    if parameters.TASK.SELECT() is not None and parameters.TASK.EXCLUDE() is not None:
-        yield DataValidityError("SELECT and EXCLUDE are mutually exclusive.")
+
+
+def definition():
+    schema = JxcInputParametersDefinition(
+        "jxc",
+        [
+            CONTROL("JXC"),
+            MODE(warning_condition=_jxc_mode_warning_condition),
+            TAU(bzint="POINTS", allowed_bzint=("POINTS",)),
+            ENERGY(allowed_grids=(5,), single_contour=True, ne=30, ime=0.01),
+            SITES(),
+            STRCONST(),
+            Section(
+                "TASK",
+                [
+                    V("JXC", flag, default_value=_jxc_default, is_required=False,
+                      info="Calculate exchange couplings and exchange tensor."),
+                    V("DMI", flag, default_value=RequestedTask("DMI"), is_required=False,
+                      info="Calculate Dzyaloshinskii-Moriya interaction vectors."),
+                    GeneratedValueDefinition("TASK", _selected_task_name),
+                    V("HFF", False, info="Enable the hyperfine-field calculation."),
+                    *cluster_options(),
+                ],
+            ),
+        ],
+        task_name=_task_name,
+        info="JXC / DMI",
+        validators=(_validate_jxc, validate_cluster_selection),
+        description="Magnetic E-INTEGRAL JXC/DMI: periodic FREL tensor and DMIVECTOR "
+                    "or SP-SREL scalar Jij; embedded CLUGEN supports the FREL "
+                    "CLUXCPLTENSOR branch with separate output filenames.",
+    )
+    schema["CONTROL"]["NONMAG"].warning_condition = _jxc_nonmag_warning_condition
+    return schema

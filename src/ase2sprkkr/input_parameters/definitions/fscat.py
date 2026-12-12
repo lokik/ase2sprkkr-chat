@@ -6,16 +6,14 @@ from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
+task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(TaskFile("{DATASET_ADSI}_GEO?_*.agr", kind="pattern"),))
+
+
 @only_complete
 def _validate_fscat(parameters):
-    if parameters.MODE.OP() in ("DMFT", "LDA+U"):
-        yield DataValidityError("FSCAT does not support DMFT or LDA+U (GEN).")
     if parameters.MODE.MODE() is not None:
         yield DataValidityWarning(
             "FSCAT constructs relativistic kappa/spin channels; other MODE settings are unverified.")
-    energy = parameters.ENERGY
-    if energy.ImE() != 0:
-        yield DataValidityWarning("FSCAT resets ENERGY.ImE to zero.")
     nl = parameters.SITES.NL()
     if nl is not None:
         if max(nl) < 2:
@@ -25,15 +23,19 @@ def _validate_fscat(parameters):
             yield DataValidityWarning("FSCAT overwrites local cutoffs with the global maximum NL.")
 
 
-task = TaskDefinition("FSCAT", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=(TaskFile("{DATASET_ADSI}_GEO?_*.agr", kind="pattern"),))
-
-
 def definition():
-    energy = ENERGY(single_contour=True, allow_single_point=True, emax=None, grid=1, ne=300)
-    energy.copy_member("SPLITSS", fixed_value=False)
+    energy = ENERGY(single_contour=True, fixed_splitss=False, fixed_ime=0.0, allow_single_point=True, emax=None, grid=1, ne=300)
     return InputParametersDefinition(
         "fscat",
-        [CONTROL("FSCAT"), TAU(), MODE(), STRCONST(), energy, TASK("FSCAT"), SITES()],
+        [
+            CONTROL("FSCAT"),
+            MODE(allowed_op=("NONE", "BROOKS", "SIGMA")),
+            TAU(),
+            energy,
+            SITES(),
+            STRCONST(),
+            TASK("FSCAT"),
+        ],
         validators=_validate_fscat,
         info="Scattering amplitude matrices for three fixed backscattering geometries (ASA, serial).",
         description="All atomic types are evaluated. Initial directions are [001], [100], "

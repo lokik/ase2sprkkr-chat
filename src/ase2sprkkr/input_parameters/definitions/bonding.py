@@ -5,15 +5,13 @@ from ..task_definition import TaskDefinition
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 
 
+task = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("fort.22",))
+
+
 @only_complete
 def _validate(parameters):
     if parameters.TAU.BZINT() != "CLUSTER" or not parameters.TAU.MOL():
         yield DataValidityError("BONDING requires the molecular cluster workflow: BZINT=CLUSTER and MOL.")
-    if parameters.MODE.MODE() is not None:
-        yield DataValidityError("BONDING hardcodes REL>CLM transformations; use FREL.")
-
-
-task = TaskDefinition("BONDING", supports=(), experimental=True, executable="kkrgen", mpi=False, output_files=("fort.22",))
 
 
 def definition():
@@ -25,7 +23,15 @@ def definition():
     energy = ENERGY(single_contour=True, ne_min=2, emax=1.0, emax_info="Explicit upper scan bound in Ry", grid=3, ne=300, ime=0.01)
     return InputParametersDefinition(
         "bonding",
-        [CONTROL("BONDING"), tau, MODE(), STRCONST(), energy, TASK("BONDING"), SITES()],
+        [
+            CONTROL("BONDING"),
+            MODE(allowed_modes=("FREL",)),
+            tau,
+            energy,
+            SITES(),
+            STRCONST(),
+            TASK("BONDING"),
+        ],
         validators=_validate,
         info="Experimental bonding analysis of molecular site 1.",
         description="Native 9.7 TAU_DRIVE supplies KTAUIJ=0, while CLUBONDING reads scratch units "

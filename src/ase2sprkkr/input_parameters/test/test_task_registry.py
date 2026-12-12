@@ -99,7 +99,7 @@ def test_input_parameters_registry_snapshots_result_defaults(name):
     assert parameters.ENERGY.EMIN.default_value == -0.35
     assert not parameters.ENERGY.EMIN.is_set()
 
-    parameters.ENERGY.GRID.set_default([1, 2])
+    parameters.ENERGY.GRID.set_default([5])
     shallow, deep = parameters.copy(copy_values=False), parameters.copy(copy_values=True)
     assert shallow.ENERGY.GRID.default_value is parameters.ENERGY.GRID.default_value
     assert deep.ENERGY.GRID.default_value is not parameters.ENERGY.GRID.default_value

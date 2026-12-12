@@ -1,10 +1,10 @@
 """X-ray absorption input, audited against SPR-KKR 9.7 XRAYSPEC."""
-from ...common.grammar_types import Integer, Keyword
+from ...common.grammar_types import Keyword
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .shared.file_manifests import TAU_DIR, XRAY_RATE
-from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE
-from .shared.xray import validate_xray
+from .sections import CONTROL, TAU, ENERGY, SITES, MODE
+from .shared.xray import XRAY_TASK, validate_xray
 
 
 task = TaskDefinition(
@@ -19,19 +19,9 @@ def definition():
                     grid=6, ne=180, ime=0.01)
     return InputParametersDefinition(
         "xas",
-        [CONTROL("XAS"), TAU(directory=True), MODE(), energy,
-        TASK("XAS", add=[
-            V("IT", Integer(min=1), 1, info="Atom type index, not site index."),
-            V("CL", Keyword(*(f"{n}{s}" for n in range(1, 6) for s in "SPDF")), "2P", info="Initial core shell."),
+        [CONTROL("XAS"), TAU(directory=True), MODE(allowed_modes=("FREL",)), energy,
+        XRAY_TASK("XAS", core_always_added=True, frame_default=0.0, frame_expert=True, add=[
             V("OUTPUT", Keyword("MBARN", "BARN", "SIGMA"), is_optional=True, info="Default cross section in Mb; SIGMA uses 10^15/s."),
-            V("ME", Keyword("ADA", "NAB", "GRV"), "ADA", is_always_added=False),
-            V("POLOBS", Keyword("S", "C"), "S", is_always_added=False),
-            V("DIPOL", Integer(min=0, max=1), 0, is_always_added=False),
-            V("GFCONVRH", False), V("WRREGIRR", False),
-            V("NONDIPE2", False), V("NONDIPM1", False),
-            V("FRAMETET", float, 0.0, is_expert=True, is_optional=True, info="Frame Euler polar angle in degrees."),
-            V("FRAMEPHI", float, 0.0, is_expert=True, is_optional=True, info="Frame Euler azimuth in degrees."),
-            V("FRAMEGAM", float, 0.0, is_expert=True, is_optional=True, info="Third frame Euler angle in degrees."),
         ]), SITES()],
         validators=validate_xray,
         info="Calculates X-ray absorption spectra",
