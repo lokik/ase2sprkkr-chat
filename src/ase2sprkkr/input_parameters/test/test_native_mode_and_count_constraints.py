@@ -48,6 +48,7 @@ def _parameters(task):
     *((task, "MODE", "OP", "DMFT") for task in ("PHAGEN", "CHI", "OPTABS", "SIGMA")),
     *((task, "ENERGY", "NE", [30, 30]) for task in ("BONDING", "POSANITAU", "JXC")),
     ("JXC", "ENERGY", "GRID", [5, 5]),
+    *((task, "ENERGY", "GRID", 3) for task in ("JORB", "JALF")),
     *((task, "MODE", "OP", "DMFT")
       for task in ("AES", "CLXPS", "PLOT2DPR", "PLOTPRS", "T1", "MECHECK", "WFPLOT",
                    "APS", "NRAES", "FSCAT", "PSHIFT", "SOCPAR")),
@@ -263,7 +264,7 @@ def test_native_save_diagnostic(task, section, option, value, message):
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
-    *((task,"ENERGY","GRID",3,"GRID=5") for task in ("JALF","JORB","FMAG")),
+    ("FMAG", "ENERGY", "GRID", 3, "GRID=5"),
     *(("FMAG","MODE","MODE",mode,"divide by zero") for mode in ("NREL","SREL")),
     *((task,"MODE","MODE","SP-SREL","forces IREL") for task in ("APS","NRAES")),
     ("APS","TASK","GAMMA",0.,"disables"),

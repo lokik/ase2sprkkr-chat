@@ -1,7 +1,7 @@
 """Gilbert task input parameters definition"""
 
 from ...common.configuration_expressions import And, Equal, Value
-from ...common.grammar_types import real, Keyword, Integer
+from ...common.grammar_types import Real, Keyword, Integer
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -27,10 +27,6 @@ def _validate_gilbert(p):
         yield DataValidityError("This GILBERT definition requires magnetic FREL.")
     task = p.TASK
     mode = task.SETFLUCT()
-    for name in ("TMPMIN", "TMPMAX", "DMAGDT", "TDEBYE"):
-        value = task[name]()
-        if value is not None and value < 0:
-            yield DataValidityError(f"{name} must be nonnegative in this workflow.")
     if mode == "M_T":
         if not task.FLUCTFIL():
             yield DataValidityError("SETFLUCT=M_T requires FLUCTFIL.")
@@ -48,13 +44,6 @@ def _validate_gilbert(p):
             yield DataValidityError("Lattice-only temperatures require TMPMIN, TMPMAX and NTMP together.")
     if task.TMPMIN() is not None and task.TMPMAX() is not None and task.TMPMIN() > task.TMPMAX():
         yield DataValidityError("TMPMAX must not be below TMPMIN.")
-    if mode != "M_T" and task.FLUCTFIL() is not None:
-        yield DataValidityError("FLUCTFIL is only used by M_T in this definition.")
-    if mode != "MLIN" and task.DMAGDT() is not None:
-        yield DataValidityError("DMAGDT is only used by MLIN.")
-
-
-""" The Gilbert damping input parameters definition"""
 
 
 def definition():
@@ -82,11 +71,12 @@ def definition():
                     info="Finite temperature calculation mode",
                 ),
                 V("NTMP", Integer(min=1), is_required=False, info="Number of temperature points used for α(T)"),
-                V("TMPMIN", real, is_required=False, info="Lower limit of the temperature region (SETFLUCT=MLIN)."),
-                V("TMPMAX", real, is_required=False, info="Upper limit of the temperature region (SETFLUCT=MLIN)"),
+                V("TMPMIN", Real(min=0), is_required=False, info="Lower limit of the temperature region (SETFLUCT=MLIN)."),
+                V("TMPMAX", Real(min=0), is_required=False, info="Upper limit of the temperature region (SETFLUCT=MLIN)"),
                 V(
                     "FLUCTFIL",
                     str,
+                    condition=Equal("TASK.SETFLUCT", "M_T"),
                     is_required=False,
                     value_mapping=map_filename,
                     info="Data ﬁle which contains the information about "
@@ -95,14 +85,15 @@ def definition():
                 ),
                 V("NFTET", Integer(min=1), is_required=False, info="Number of grid points specifying θ angle (SETFLUCT=M_T)"),
                 V("NFPHI", Integer(min=1), is_required=False, info="Azimuthal spin grid for M_T or MLIN."),
-                V("DMAGDT", real, is_optional=True, info="Slope of normalized M(T) in MLIN; required when NFPHI>1."),
+                V("DMAGDT", Real(min=0), condition=Equal("TASK.SETFLUCT", "MLIN"),
+                  is_optional=True, info="Slope of normalized M(T); required when NFPHI>1."),
                 V(
                     "NVIBRA",
                     Integer(min=1),
                     is_required=False,
                     info="Number of directions for atomic displacements representing thermal lattice vibrations",
                 ),
-                V("TDEBYE", real, is_optional=True, info="Debye temperature in K for lattice displacements."),
+                V("TDEBYE", Real(min=0), is_optional=True, info="Debye temperature in K for lattice displacements."),
                 V("INITSVEC", Integer(min=0, max=1), is_optional=True, info="0 uses native canonical displacement directions; 1 constructs directions."),
             ]),
         ],
