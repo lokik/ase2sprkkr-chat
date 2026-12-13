@@ -248,7 +248,7 @@ def test_repeated_member_paths(repeated, keys):
                 root.get_member(invalid)
         with pytest.raises(DataValidityError) as error:
             row.VAL.set("invalid")
-        assert error.value.path == (path, "VAL")
+        assert error.value.paths == ((path, "VAL"),)
 
 
 @pytest.mark.parametrize("repeated, keys", [
