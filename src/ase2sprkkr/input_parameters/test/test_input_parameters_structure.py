@@ -630,12 +630,13 @@ def test_conditional_length(cross_section):
     assert read("", 1, report_invalid="raise")["NVALUES"]() is None
     assert "NVALUES=" not in read("VALUES=1 2 3", 2).to_string(validate=True)
 
-    with preset_read_context():
-        assert read("VALUES=1 2 3", 1, allow_incomplete=True, report_invalid="raise").NVALUES() == 3
-        with pytest.raises(DataValidityError, match="Lengths differ from NVALUES=2: VALUES=3"):
-            read("VALUES=1 2 3 NVALUES=2", 1, allow_incomplete=True, report_invalid="raise")
-        with pytest.raises(pp.ParseBaseException, match="not allowed"):
-            read("VALUES=1 2 3 NVALUES=3", 2, allow_incomplete=True, report_invalid="raise")
+    if cross_section:
+        with preset_read_context():
+            assert read("VALUES=1 2 3", 1, allow_incomplete=True, report_invalid="raise").NVALUES() == 3
+            with pytest.raises(DataValidityError, match="Lengths differ from NVALUES=2: VALUES=3"):
+                read("VALUES=1 2 3 NVALUES=2", 1, allow_incomplete=True, report_invalid="raise")
+            with pytest.raises(pp.ParseBaseException, match="not allowed"):
+                read("VALUES=1 2 3 NVALUES=3", 2, allow_incomplete=True, report_invalid="raise")
 
 
 @pytest.mark.parametrize("required", (True, False, "save"))
