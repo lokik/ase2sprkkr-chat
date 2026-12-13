@@ -21,11 +21,9 @@ def test_defaults_and_discovery(task, grid, ne, posvc, tmp_path):
     assert ("EMAX=0.2" in text) == (task == "POSANITAU")
     assert "SPLITSS" not in text
 
-    p.TASK.POSVC = posvc
-    p.CONTROL.NONMAG = True
-    text = p.to_string(validate=True)
+    p.set({"TASK.POSVC": posvc, "CONTROL.NONMAG": True})
     filename = tmp_path / "prep.in"
-    filename.write_text(text)
+    filename.write_text(p.to_string(validate=True))
     q = InputParameters.from_file(filename)
     assert q.task_name == task
     assert not q.task_definition.mpi

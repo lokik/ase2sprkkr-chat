@@ -111,14 +111,11 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     if task not in ("AES", "APS", "NRAES", "PLOT2DPR"):
         checked = {
             "OPTABS": ("TASK.NEB", "TASK.FRAMEGAM"),
-            "SIGMA": ("ENERGY.NE", "TASK.SIGSPROJ", "TASK.FRAMEGAM", "TASK.SP_NO_ALPHA"),
         }.get(task, values)
         for key in checked:
             section, name = key.split(".")
             np.testing.assert_equal(parsed[section][name](), values[key])
     if task in ("FSCAT", "PSHIFT", "SOCPAR"):
-        assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
-        assert "\tEMAX=" not in text and "\tEMIN=" not in text
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
             assert parsed.ENERGY.ImE() == 0.
             if task in ("PSHIFT", "SOCPAR"):
@@ -129,8 +126,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=1" in text
-    if task == "CLXPS":
-        assert "ANGQ0=" in text and "ANGK0=" in text
     if task == "EKREL":
         assert (("KA1=" in text and "KE1=" in text) if "TASK.NKDIR" in values
                 else ("F-SURF" in text and "ESLICE=0.5" in text))

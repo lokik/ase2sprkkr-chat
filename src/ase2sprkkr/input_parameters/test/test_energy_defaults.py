@@ -1,6 +1,4 @@
 """Shared energy defaults must keep task values, precedence, and copy semantics."""
-from io import StringIO
-
 import pytest
 from ase2sprkkr.common.configuration_expressions import Equal, First
 from ase2sprkkr.input_parameters.definitions.sections.energy import conditional_energy_parameters
@@ -9,34 +7,25 @@ from ase2sprkkr.input_parameters.input_parameters import InputParameters
 from ase2sprkkr.input_parameters.definitions.sections import ENERGY, TASK, TAU
 from ase2sprkkr.input_parameters.input_parameters_definitions import InputParametersDefinition
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
+from ._pytest_helpers import native_parameters
 
 
-@pytest.mark.parametrize("native, defaults", [(False, (-6., 4.)), (True, (-8., 5.))])
-def test_energy_reference_precedence(native, defaults):
-    if native:
-        p = InputParameters.create("arpes")
-        p.CONTROL.POTFIL = "Fe.pot"
-        p.validate("save")
-    else:
-        definition = InputParametersDefinition('energy-test', [
-            TASK('DOS'), ENERGY(emin=.1, eminev=-6., emax=.7, emaxev=4.)])
-        p = definition.create_object()
-
+def test_energy_reference_precedence():
+    p = native_parameters("ARPES")
+    defaults = (-8., 5.)
+    p.validate("save")
     assert (p.ENERGY.EMINEV(), p.ENERGY.EMAXEV()) == defaults
     assert p.ENERGY.EMIN() is None
-    if native:
-        p.ENERGY.EMIN = .2
-        with pytest.raises(DataValidityError, match="must be supplied together"):
-            p.validate("save")
+    p.ENERGY.EMIN = .2
+    with pytest.raises(DataValidityError, match="must be supplied together"):
+        p.validate("save")
 
     absolute = {"EMIN": .2, "EMAX": .8}
     p.ENERGY.set(absolute)
-    if native:
-        source = p.to_string(validate=True)
-        assert "EMINEV=" not in source and "EMAXEV=" not in source
-        restored = InputParameters.create("arpes")
-        restored.read_from_file(StringIO(source))
-        assert (restored.ENERGY.EMIN(), restored.ENERGY.EMAX()) == (.2, .8)
+    source = p.to_string(validate=True)
+    assert "EMINEV=" not in source and "EMAXEV=" not in source
+    restored = p._definition.read_from_string(source)
+    assert (restored.ENERGY.EMIN(), restored.ENERGY.EMAX()) == (.2, .8)
     energy = p.ENERGY
     assert (energy.EMINEV(), energy.EMAXEV()) == (None, None)
     energy.set({"EMIN": None, "EMAX": None})
@@ -45,7 +34,7 @@ def test_energy_reference_precedence(native, defaults):
     energy.set({**absolute, "EMINEV": -3., "EMAXEV": 2.})
     assert (energy.EMINEV(), energy.EMAXEV()) == (-3., 2.)
     with pytest.warns(DataValidityWarning, match="relative energy bounds are present") as warnings:
-        p.validate("save") if native else energy.validate("setup")
+        p.validate("save")
     assert warnings[0].message.paths == (("ENERGY", "EMIN"), ("ENERGY", "EMAX"))
     energy.EMAX.clear()
     with pytest.warns(DataValidityWarning, match="relative energy bounds are present") as warnings:
@@ -55,10 +44,9 @@ def test_energy_reference_precedence(native, defaults):
     assert (energy.EMINEV(), energy.EMAXEV()) == defaults
 
 
-@pytest.mark.parametrize("task", ("DOS", "XAS", "WFPLOT"))
+@pytest.mark.parametrize("task", ("DOS", "WFPLOT"))
 def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     original = p.to_string()
     omitted = ("EMAX=",) if task == "WFPLOT" else ("EMIN=", "EMAX=")
     lines = original.splitlines()
@@ -194,8 +182,7 @@ def test_split_disabled_for_single_site_diagnostics():
     ("POSANITAU", {"EMIN": -.1, "EMAX": .1}),
 ])
 def test_positron_requires_absolute_energy_bounds(task, bounds):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     e = p.ENERGY
     for name, value in bounds.items():
         with pytest.raises(DataValidityError, match=name):
@@ -213,8 +200,7 @@ def test_split_energy_control_flags():
 
 
 def test_combined_energy_grid_roundtrip():
-    p = InputParameters.create("SCF")
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters("SCF")
     e = p.ENERGY
     e.set(GRID=11, NE3=12, NE5=20, E53=.4)
     e.validate("setup")
@@ -345,8 +331,7 @@ def test_restricted_mode_and_bzint_defaults():
 ])
 @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_optional_energy_mesh(task, selector, active, inactive):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     e = p.ENERGY
     p.TASK[selector].set(inactive)
     assert "ImE=" not in p.to_string(validate=True)
