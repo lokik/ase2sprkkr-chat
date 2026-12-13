@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ....common.configuration_definitions import case, switch
+from ....common.configuration_definitions import case
 from ....common.configuration_expressions import Equal, If, IsSet, Not, Or
 from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ....common.grammar_types import Integer, Real, SetOf, DefKeyword, Keyword, Range, flag
@@ -213,7 +213,23 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
     angle = Range(float, condition=None if angular_scan else _single_angle)
     fixed_count = None if angular_scan else 1
     amplitudes = Or(*(IsSet(f"SPEC_EL.Q{i}", explicit=True) for i in range(1, 5)))
-    angles = [
+    validators = [_validate_angular_scan] if angular_scan else []
+    geometry = []
+    cases = {Not(MODERN_INPUT): []}
+    if momentum:
+        geometry.append(
+            V("K1", Range(float), condition=MODERN_INPUT, is_required=False,
+              info="First momentum-space scan vector; selects momentum rather than angular coordinates.")
+        )
+        cases[_MOMENTUM_SCAN] = [
+            V("NK1", Integer(min=1), is_required=True,
+              info="Number of momentum points along K1."),
+            V("KA", Range(float), is_required=False, info="Origin of the momentum-space scan."),
+            V("K2", Range(float), is_required=False, info="Second momentum-space scan vector."),
+            V("NK2", Integer(min=1), condition=_SECOND_MOMENTUM_VECTOR, is_required=True,
+              info="Number of momentum points along K2."),
+        ]
+    cases[None] = [
         V("THETA", angle, [theta, theta], info="Electron polar-angle range", is_required=False),
         V("NT", Integer(min=1), 1, fixed_value=fixed_count,
           info="Number of angular values for a rotation in polar coordinate.", is_required=False),
@@ -221,26 +237,7 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
         V("NP", Integer(min=1), 1, fixed_value=fixed_count,
           info="Number of angular values for a rotation in azimuth coordinate.", is_required=False),
     ]
-    validators = [_validate_angular_scan] if angular_scan else []
-    if momentum:
-        geometry = [
-            V("K1", Range(float), condition=MODERN_INPUT, is_required=False,
-              info="First momentum-space scan vector; selects momentum rather than angular coordinates."),
-            *case({
-                Not(MODERN_INPUT): [],
-                _MOMENTUM_SCAN: [
-                    V("NK1", Integer(min=1), is_required=True,
-                      info="Number of momentum points along K1."),
-                    V("KA", Range(float), is_required=False, info="Origin of the momentum-space scan."),
-                    V("K2", Range(float), is_required=False, info="Second momentum-space scan vector."),
-                    V("NK2", Integer(min=1), condition=_SECOND_MOMENTUM_VECTOR, is_required=True,
-                      info="Number of momentum points along K2."),
-                ],
-                None: angles,
-            }, strict=False),
-        ]
-    else:
-        geometry = switch(MODERN_INPUT, values={True: angles, False: []}, strict=False)
+    geometry.extend(case(cases, strict=False))
 
     return Section(
         "SPEC_EL",
