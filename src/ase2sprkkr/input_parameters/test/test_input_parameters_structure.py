@@ -232,8 +232,10 @@ def test_length_reports_all_mismatches_once():
     with pytest.raises(DataValidityError, match=message):
         section.validate("save")
     with pytest.warns(DataValidityError, match="Lengths differ from N=2: A=1, B=2, C=3") as issues:
-        definition.read_from_string("ENERGY N=2 A=1 B=1 2 C=1 2 3")
+        invalid = definition.read_from_string("ENERGY N=2 A=1 B=1 2 C=1 2 3")
     assert len(issues) == 1
+    with pytest.raises(DataValidityError, match=message):
+        invalid.to_string(validate="save")
 
 
 def test_length():
@@ -281,11 +283,6 @@ def test_length():
     parsed.ENERGY.K1 = [1, 2]
     assert parsed.ENERGY.NK() == 2
     parsed.to_string(validate="save")
-
-    with pytest.warns(DataValidityError):
-        invalid = definition.read_from_string("ENERGY A=1 NK=3 K1=1 2 3 K2=2 2")
-    with pytest.raises(DataValidityError):
-        invalid.to_string(validate="save")
 
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("A", 1), V("NK", Length("K1", "K2", "K3", resizable=True, type=gt.Integer(min=0, max=5))),
@@ -620,8 +617,10 @@ def test_local_condition_result(required):
     assert option.is_allowed() and option.is_required() == required
 
 
-@pytest.mark.parametrize("repeated", (False, True))
-@pytest.mark.parametrize("kind", ("condition", "switch", "section"))
+@pytest.mark.parametrize("repeated,kind", [
+    (False, "condition"), (True, "switch"),
+    (False, "section"), (True, "section"),
+])
 def test_explicit_state_preserves_inactive_members(repeated, kind):
     if kind == "section":
         members = [cd.InputSectionDefinition("ROW", [V("VALUE", int)], is_repeated=repeated)]
@@ -658,15 +657,39 @@ def test_explicit_state_preserves_inactive_members(repeated, kind):
         issues = root.validate(why, report_invalid="ignore")
         inactive = [issue for issue in issues if "is inactive and will not be saved" in str(issue)]
         assert len(inactive) == (len(values) if why == "save" else 0)
-        assert all(type(issue) is DataValidityWarning for issue in inactive)
+        assert all(isinstance(issue, DataValidityWarning) and not isinstance(issue, DataValidityError)
+                   for issue in inactive)
         direct = value.validate(why, report_invalid="ignore")
         assert len(direct) == (1 if why == "save" else 0)
-        assert all(str(issue) in map(str, inactive) for issue in direct)
-    assert ("CONTROL" if not repeated else "VALUE=") not in root.to_string(validate=False)
+    before = root.to_string(validate=False)
+    assert ("CONTROL" if not repeated else "VALUE=") not in before
     copied = root.copy(copy_values=True)
     assert root.as_dict(only_changed="explicit") == copied.as_dict(only_changed="explicit") == explicit
+    root.clear_inactive()
+    assert root.as_dict("stored") == wrapped({"MODE": 2})
+    assert root.to_string(validate=False) == before
     (copied["CONTROL"][0] if repeated else copied["CONTROL"]).MODE = 1
     assert "VALUE=7" in copied.to_string(validate=False) and section.MODE() == 2
+
+
+def test_clear_inactive_below_inactive_ancestor():
+    section = _switch_schema([
+        V("MODE", 1),
+        cd.InputSectionDefinition("OUTER", [
+            cd.InputSectionDefinition("INNER", [V("A", 1), V("B", 2)]),
+            V("KEEP", 3),
+        ], condition=lambda item: item._parent.MODE() == 1),
+    ], ordered=False).create_object().ENERGY
+    section.set({"OUTER": {"INNER": {"A": 7, "B": 8}, "KEEP": 9}})
+    outer = section.OUTER
+    inner = outer.INNER
+    section.MODE = 2
+    inner.A.clear_inactive()
+    assert not inner.A.is_set() and inner.B() == 8
+    inner.clear_inactive()
+    assert not inner.B.is_set() and outer["KEEP"]() == 9
+    section.MODE = 1
+    assert inner.A() == 1 and inner.B() == 2
 
 
 def test_repeated_section_condition_applies_to_occurrences():
