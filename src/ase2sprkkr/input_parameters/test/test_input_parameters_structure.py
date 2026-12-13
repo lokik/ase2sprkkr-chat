@@ -219,6 +219,52 @@ def test_customized_spectroscopy_definitions_are_independent(task):
     assert not np.array_equal(first["ENERGY"]["NE"].default_value, second["ENERGY"]["NE"].default_value)
 
 
+def test_spec_angular_scan():
+    from ..input_parameters import InputParameters
+
+    p = InputParameters.create("ARPES")
+    el = p.SPEC_EL
+    el.THETA = [0., 10.]
+    with pytest.raises(DataValidityError, match="nonzero THETA range requires NT >= 2"):
+        el.validate()
+    el.NT = 2
+    el.validate()
+    el.NP = 2
+    with pytest.raises(DataValidityError, match="NP > 1 requires a nonzero PHI range"):
+        el.validate()
+    el.set(BETA2=30., ROTAXIS=[0., 1., 0.])
+    with pytest.raises(DataValidityError, match="NP > 1 requires a nonzero PHI range"):
+        el.validate()
+    el.set(BETA1=-30., BETA2=None, ROTAXIS=None)
+    with pytest.warns(DataValidityWarning, match="BETA1 alone does not activate"):
+        el.validate()
+    el.BETA2 = 30.
+    with pytest.raises(DataValidityError, match="ROTAXIS"):
+        el.validate()
+    el.ROTAXIS = [0., 1., 0.]
+    el.validate()
+
+
+def test_spec_momentum_scan():
+    from ..input_parameters import InputParameters
+
+    p = InputParameters.create("ARPES")
+    definition = p._definition
+    p.CONTROL.POTFIL = "Fe.pot"
+    el = p.SPEC_EL
+    el.set(K1=[1., 0.], NK1=2, K2=[0., 1.], NK2=2)
+    assert not el["THETA"].is_allowed()
+    text = p.to_string(validate=True)
+    parsed = definition.read_from_string(text)
+    np.testing.assert_equal(parsed.to_dict(), p.to_dict())
+    for name in ("NK1", "NK2"):
+        missing = re.sub(rf"(?m)^\s*{name}=.*\n", "\n", text)
+        with pytest.raises(pp.ParseBaseException, match=rf"Missing non-optional input item SPEC_EL\.{name}"):
+            definition.read_from_string(missing)
+    el.K1 = None
+    assert el.THETA.is_allowed() and not el["NK1"].is_allowed()
+
+
 def test_length_reports_all_mismatches_once():
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("N", Length("A", "B", "C")),
