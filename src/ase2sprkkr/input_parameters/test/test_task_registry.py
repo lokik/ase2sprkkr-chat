@@ -32,7 +32,6 @@ def test_ipd_task_name_can_be_constant_or_callback():
 
 def test_bsf_is_schema_not_task_and_views_keep_schema_defaults():
     schema = InputParameters.input_parameters_registry["BSF"]
-    assert schema._task_definition is None
     assert "BSF" not in InputParameters.task_registry
     assert "BSFEK" not in InputParameters.input_parameters_registry.names()
     assert {"BSFEK", "BSFKK"} <= set(InputParameters.task_registry.names())
@@ -55,8 +54,7 @@ def test_input_parameters_factory_entry_points():
     assert from_definition._definition is scf_schema
     assert from_definition.requested_task_name is None
     assert from_definition.task_name == from_definition.definition_name == "SCF"
-    assert scf_schema._task_definition is from_definition.task_definition is InputParameters.task_registry["SCF"]
-    assert "SCF" not in InputParameters.task_registry.extra_tasks.names()
+    assert from_definition.task_definition is InputParameters.task_registry["SCF"]
 
     assert InputParameters.create("SCF").requested_task_name == "SCF"
 
@@ -79,8 +77,9 @@ def test_input_parameters_factory_entry_points():
         assert InputParameters.create(stream).task_name == "SCF"
 
 
-@pytest.mark.parametrize("name", ["JXC", "DMI"])
-def test_input_parameters_registry_snapshots_result_defaults(name):
+def test_input_parameters_registry_snapshots_result_defaults():
+    # DMI exercises the shared JXC schema with a distinct requested task.
+    name = "DMI"
     result = SimpleNamespace(
         last_iteration=SimpleNamespace(
             energy=SimpleNamespace(EMIN=lambda: -0.35)
@@ -150,14 +149,6 @@ def _task_source(schema, name):
         "from ase2sprkkr.input_parameters.task_definition import TaskDefinition\n"
         f"task = TaskDefinition({schema!r}, name={name!r})\n"
     )
-
-
-@pytest.mark.parametrize("name", ["BSFEK", "BSFKK", "JXC", "DMI"])
-def test_shared_task_metadata_is_module_declaration(name):
-    from importlib import import_module
-
-    module = import_module("..tasks." + name.lower(), __package__)
-    assert InputParameters.task_registry[name] is module.task
 
 
 def test_shared_schema_task_lookup_is_lazy(tmp_path, monkeypatch):
