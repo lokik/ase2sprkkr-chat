@@ -220,20 +220,15 @@ def test_combined_energy_grid_roundtrip():
         with pytest.raises(DataValidityError, match=name):
             e.validate("setup")
         e[name].set(value)
+    for name, value in (("NE3", 1), ("NE5", 0)):
+        with pytest.raises(DataValidityError):
+            e[name].set(value)
     e.GRID.set(5)
     e.NE.set(44)
     e.GRID.set(11)
     assert e.NE3() == 12 and e.NE5() == 20
     e.GRID.set(5)
     assert e.NE().tolist() == [44]
-
-
-@pytest.mark.parametrize("name,value", [("NE3", 1), ("NE5", 0)])
-def test_combined_energy_grid_minimum(name, value):
-    e = InputParameters.create("SCF").ENERGY
-    e.GRID.set(11)
-    with pytest.raises(DataValidityError):
-        e[name].set(value)
 
 
 @pytest.mark.parametrize("grid,split", [(11, "ENERGY.SPLITSS"), (11, "CONTROL.FSOHFF"),
@@ -257,12 +252,14 @@ def test_combined_energy_grid_requires_task_opt_in():
         e.GRID.set(11)
 
 
-@pytest.mark.parametrize("e53", [-.3, .7])
-def test_combined_energy_grid_absolute_bounds(e53):
+def test_combined_energy_grid_absolute_bounds():
     e = InputParameters.create("JALF").ENERGY
-    e.set(GRID=11, NE3=12, NE5=20, EMIN=-.2, EMAX=.6, E53=e53)
-    with pytest.raises(DataValidityError, match="EMIN < E53 < EMAX"):
-        e.validate("setup")
+    e.set(GRID=11, NE3=12, NE5=20, EMIN=-.2, EMAX=.6, E53=.4)
+    e.validate("setup")
+    for e53 in (-.3, .7):
+        e.E53 = e53
+        with pytest.raises(DataValidityError, match="EMIN < E53 < EMAX"):
+            e.validate("setup")
 
 
 def test_combined_energy_grid_relative_bounds_are_not_absolute():
@@ -273,12 +270,13 @@ def test_combined_energy_grid_relative_bounds_are_not_absolute():
         e.validate("setup")
 
 
-@pytest.mark.parametrize("grid,ne", [([5, 3], [30]), ([5], [30, 50])])
-def test_unsplit_energy_requires_one_value(grid, ne):
+def test_unsplit_energy_requires_one_value():
     e = InputParameters.create("SCF").ENERGY
-    e.set(GRID=grid, NE=ne)
-    with pytest.raises(DataValidityError, match="requires exactly one value without SPLITSS"):
-        e.validate("setup")
+    for name, value in (("GRID", [5, 3]), ("NE", [30, 50])):
+        e.set(GRID=5, NE=30)
+        e[name].set(value)
+        with pytest.raises(DataValidityError, match="requires exactly one value without SPLITSS"):
+            e.validate("setup")
     e.set(GRID=5, NE=30)
     e.validate("setup")
 

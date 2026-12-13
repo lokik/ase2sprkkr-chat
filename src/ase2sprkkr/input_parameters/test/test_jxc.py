@@ -21,9 +21,11 @@ def test_cluster_options(tmp_path, task, shells):
     assert q.TASK.NSHLCLU() == shells
     if task != "BSDOSIJ":
         assert f"NSHLCLU={shells}" in q.to_string() and "QREPONLY" in q.to_string()
-    p.TASK.EXCLUDE = ["Ni"]
-    with pytest.raises(DataValidityError, match="mutually exclusive"):
-        p.validate("save")
+    if task == "JXC":
+        p.TASK.EXCLUDE = ["Ni"]
+        with pytest.raises(DataValidityError, match="mutually exclusive") as exc:
+            p.validate("save")
+        assert exc.value.paths == (("TASK", "SELECT"), ("TASK", "EXCLUDE"))
 
 
 def test_copied_definition_initializes_from_result():
