@@ -1,5 +1,6 @@
 """Native input discovery for positron preparation and lifetime."""
 import pytest
+from ...common.warnings import DataValidityError
 
 from ..input_parameters import InputParameters
 from ._pytest_helpers import native_parameters
@@ -11,8 +12,12 @@ from ._pytest_helpers import native_parameters
 ])
 def test_defaults_and_discovery(task, grid, ne, posvc, tmp_path):
     p = native_parameters(task)
+    with pytest.raises(DataValidityError, match="EMIN"):
+        p.validate("save")
     p.ENERGY.EMIN = -.1
     if task == "POSANITAU":
+        with pytest.raises(DataValidityError, match="EMAX"):
+            p.validate("save")
         p.ENERGY.EMAX = .2
     assert p.TASK.POSVC() == "BM"
     text = p.to_string(validate=True)
