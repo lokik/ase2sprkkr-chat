@@ -1,6 +1,5 @@
 """Stoner parameter and magnetic susceptibility."""
 from ...common.configuration_expressions import And, Equal, IsSet, Not, Value, WarnIf
-from ...common.grammar_types import Integer, SetOf
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -37,6 +36,8 @@ def definition():
     energy["EMIN"].warning_condition = WarnIf(IsSet("ENERGY.EMIN"), warning)
     energy["EMINEV"].warning_condition = WarnIf(
         And(IsSet("ENERGY.EMINEV"), Not(Equal("ENERGY.EMINEV", 0))), warning)
+    sites = SITES()
+    sites["NL"].type.type.min = 3
     return InputParametersDefinition(
         "stoner",
         [
@@ -44,7 +45,7 @@ def definition():
             MODE(allowed_modes=("FREL",)),
             TAU(directory=True),
             energy,
-            SITES(nl_type=SetOf(Integer(min=3), min_length=1)),
+            sites,
             STRCONST(),
             TASK("STONER"),
         ],

@@ -39,12 +39,12 @@ def test_clpes_state_count():
 def test_clpes_legacy_npol():
     p = native_parameters("CLPES")
     p.TASK.INPVER = 0
-    p.SPEC_PH.NPOL = "0"
+    assert not p.SPEC_PH["NPOL"].is_allowed()
     p.validate("save")
     p.TASK.INPVER = 1
-    with pytest.raises(DataValidityError, match="NPOL") as exc:
-        p.validate("save")
-    assert exc.value.paths == (("SPEC_PH", "NPOL"),)
+    assert p.SPEC_PH.NPOL.is_allowed()
+    p.SPEC_PH.NPOL = "2"
+    p.validate("save")
 
 
 def test_spleed_energy_and_polarization():

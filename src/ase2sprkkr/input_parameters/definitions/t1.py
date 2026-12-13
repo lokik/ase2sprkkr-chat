@@ -1,6 +1,6 @@
 """Nuclear spin relaxation."""
 from ...common.configuration_expressions import Equal, WarnIf
-from ...common.grammar_types import Integer, SetOf, flag
+from ...common.grammar_types import flag
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -24,6 +24,9 @@ def definition():
     energy = ENERGY(single_contour=True, allow_single_point=True, emin=False)
     energy["GRID"].fixed_value = 3
     energy["NE"].fixed_value = 1
+    sites = SITES()
+    # NL<=5 fits the ten relativistic angular-momentum channels.
+    sites["NL"].type.type.max = 5
     return InputParametersDefinition(
         "t1",
         [
@@ -32,7 +35,7 @@ def definition():
                 "T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified."), allowed_op=("NONE", "BROOKS", "SIGMA")),
             TAU(),
             energy,
-            SITES(nl_type=SetOf(Integer(min=1, max=5), min_length=1)),  # NL<=5 fits the ten relativistic angular-momentum channels.
+            sites,
             STRCONST(),
             TASK("T1"),
         ],
