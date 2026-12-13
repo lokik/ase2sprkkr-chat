@@ -70,7 +70,17 @@ def catch_warnings_of(
 
 
 class ValidationResult(UserWarning):
-    """Base class for issues returned by semantic validators."""
+    """A diagnostic with zero or more affected configuration paths."""
+
+    paths = ()
+
+    def __init__(self, *args, path=None, paths=None):
+        super().__init__(*args)
+        if path is not None and paths is not None:
+            raise TypeError("Specify either path or paths.")
+        self.paths = tuple(map(tuple, paths)) if paths is not None else (
+            (tuple(path),) if path is not None else ()
+        )
 
     @staticmethod
     def emit(result: Any, *, path=None) -> None:
@@ -78,7 +88,7 @@ class ValidationResult(UserWarning):
 
         ``result`` may be ``None``, one :class:`ValidationResult`, or an
         iterable of them. If supplied, ``path`` lazily provides the default
-        option path for errors without an explicit location. Validators must
+        option path for diagnostics without an explicit location. Validators must
         return fresh diagnostic instances.
         """
         if result is None:
@@ -98,8 +108,8 @@ class ValidationResult(UserWarning):
         if not all(isinstance(issue, ValidationResult) for issue in results):
             raise invalid_result
         for issue in results:
-            if path is not None and isinstance(issue, DataValidityError) and issue.path is None:
-                issue.path = tuple(path().split("."))
+            if path is not None and not issue.paths:
+                issue.paths = (tuple(path().split(".")),)
             warnings.warn(issue, stacklevel=3)
 
     @staticmethod
@@ -166,13 +176,7 @@ class DataValidityWarning(ValidationResult):
 
 
 class DataValidityError(DataValidityWarning):
-    """Validation error, optionally identifying the affected configuration path."""
-
-    path = None
-
-    def __init__(self, *args, path=None):
-        super().__init__(*args)
-        self.path = path
+    """Validation error that prevents completing a configuration."""
 
 
 @contextmanager
@@ -183,8 +187,8 @@ def conversion_diagnostics(option):
         try:
             yield
         except DataValidityError as error:
-            if error.path is None:
-                error.path = tuple(option._get_path().split("."))
+            if not error.paths:
+                error.paths = (tuple(option._get_path().split(".")),)
             raise
         except (TypeError, ValueError, OverflowError) as error:
             raise DataValidityError(str(error), path=tuple(option._get_path().split("."))) from error
