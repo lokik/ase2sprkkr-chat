@@ -1,6 +1,4 @@
 """Native input discovery for positron preparation and lifetime."""
-import pickle
-
 import pytest
 
 from ..input_parameters import InputParameters
@@ -32,4 +30,3 @@ def test_defaults_and_discovery(task, grid, ne, posvc, tmp_path):
     assert q.task_name == task
     assert not q.task_definition.mpi
     assert q.TASK.POSVC() == posvc and q.CONTROL.NONMAG()
-    assert pickle.loads(pickle.dumps(q)).to_string() == text

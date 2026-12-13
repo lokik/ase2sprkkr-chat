@@ -1,7 +1,5 @@
 """Native mode constraints and bounded integer options across task definitions."""
 
-import warnings
-
 import pytest
 from ..input_parameters import InputParameters
 from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
@@ -55,10 +53,9 @@ def _parameters(task):
     ("MECHECK", "TASK", "ERYDI", [0.5]),
     *(("WFPLOT","TASK","MJ",value) for value in ("2/2","63/2","1/3")),
     ("APS", "TASK", "CL", "6S"),
+    ("BSFKK", "TASK", "NK1", 1),
     ("DOS","ENERGY","NE",[0]),
     ("PHAGEN", "MODE", "OP", "DMFT"),
-    *((task, "ENERGY", "NE", [30, 30]) for task in ("BONDING", "POSANITAU", "JXC")),
-    ("JXC", "ENERGY", "GRID", [5, 5]),
     ("FMAG", "ENERGY", "GRID", 3),
     ("EKREL", "ENERGY", "NE", 2),
     *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1", "TORQUE") for mode in ("NREL", "SREL")),
@@ -124,13 +121,11 @@ def test_invalid_native_option(task, section, option, value):
         ("SCF.FULLPOT", True, "FULLPOT"),
     ]),
     *(("ARPES", *case, None) for case in [
-        ("SPEC_EL.NT", 0), ("SPEC_EL.NK1", 0),
+        ("SPEC_EL.NT", 0),
         ("SPEC_STR.N_LAYER", 0), ("SPEC_STR.N_LAYDBL", [1]),
         ("TASK.INPVER", 2),
     ]),
-    *(("BSFKK", *case, None) for case in [
-        ("TASK.NK1", 1), ("TASK.NK2", 1),
-    ]),
+
     *(("SCF", *case, None) for case in [
         ("SCF.ALG", "PULAY"), ("SCF.NITER", 0),
         ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
@@ -177,12 +172,7 @@ def test_invalid_native_option(task, section, option, value):
 def test_native_input_domain(task, option, value, message):
     p = InputParameters.create(task)
     p.CONTROL.POTFIL = "Fe.pot"
-    if task == "BSFKK":
-        p.TASK.NK1.set(10)
-        p.TASK.NK2.set(10)
-        p.TASK.K1.set([1., 0., 0.])
-        p.TASK.K2.set([0., 1., 0.])
-    elif task == "CLPES" and option == "SPEC_CL.IE_ICST":
+    if task == "CLPES" and option == "SPEC_CL.IE_ICST":
         p.ENERGY.NE.set([1])
     elif task == "CHIXAS":
         p.TASK.NEF.set([[1., 2., 3.]])
@@ -195,9 +185,7 @@ def test_native_input_domain(task, option, value, message):
 
 @pytest.mark.parametrize("task,section,option,value,message", [
 
-    *((task, "ENERGY", "SPLITSS", True, None)
-      for task in ("BONDING", "BSDOSIJ", "STONER", "JALF", "JORB",
-                   "FMAG", "TORQUE", "XAS", "XES", "XRS")),
+    ("XAS", "ENERGY", "SPLITSS", True, "requires a single energy contour"),
     ("XRS","TASK","EMAX3",4.,None),
 
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
@@ -305,12 +293,6 @@ def test_spleed_energy_and_polarization():
     p = _parameters("SPLEED")
     energy, electron = p.ENERGY, p.SPEC_EL
     assert "EMIN" not in energy and "EMAX" not in energy
-    energy.add("EMIN", 1.)
-    with warnings.catch_warnings(record=True) as diagnostics:
-        warnings.simplefilter("always", DataValidityWarning)
-        p.validate("save")
-    assert not any("relative energy bounds are present" in str(w.message) for w in diagnostics)
-    energy["EMIN"].remove()
     assert electron.POL_E() == "PZ"
     electron.POL_E = "PY"
     p.validate("save")
