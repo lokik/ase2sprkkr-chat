@@ -171,6 +171,9 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.validate("save")
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
+    if task == "TDOBS":
+        assert parsed.task_name == "TDOBS"
+        assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
 
 
 def test_wfplot_state_switch():
