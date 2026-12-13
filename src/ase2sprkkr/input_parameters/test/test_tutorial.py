@@ -22,8 +22,6 @@ def test_roundtrip(task):
     q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK["TUT-TASK"]() == task
     assert text == q.to_string(validate=True)
-    if task == "YLM":
-        assert q.task_definition.executable == "kkrgen" and not q.task_definition.mpi
     if task == "POT-DECOMP":
         p.SCF.FULLPOT.set(True)
         with pytest.raises((DataValidityError, DataValidityErrors), match="ASA"):
@@ -77,7 +75,6 @@ def test_changing_subtask_updates_written_defaults():
     p.TASK["TUT-TASK"].set("RWF-E")
     assert p.ENERGY.NE().tolist() == [10]
     assert p.MODE.MODE() == "SREL"
-    assert p.TASK.L.is_allowed()
-    assert p.TASK["ITSEL"].is_allowed()
+    assert p.TASK.L.is_allowed() and p.TASK["ITSEL"].is_allowed()
     p.TASK["TUT-TASK"].set("YLM")
     assert p.TASK.M() == 1

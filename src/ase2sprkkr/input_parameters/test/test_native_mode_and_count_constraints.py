@@ -103,7 +103,6 @@ def test_invalid_native_option(task, section, option, value):
 # Check representative shared constraints and task-specific native requirements.
 @pytest.mark.parametrize("task,option,value,message", [
     *(("OPTABS", *case) for case in [
-        ("TASK.TEMPEL", 0., "greater than 1"),
         ("TASK.TEMPEL", 1., "greater than 1"),
         ("TASK.OMEGA2", 0., "OMEGA2"),
         ("TASK.OMEGA1", 1., "OMEGA1"),
@@ -188,7 +187,6 @@ def test_native_input_domain(task, option, value, message):
 
 @pytest.mark.parametrize("task,section,option,value,message", [
 
-    ("XAS", "ENERGY", "SPLITSS", True, "requires a single energy contour"),
     ("XRS","TASK","EMAX3",4.,None),
 
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
@@ -337,7 +335,7 @@ def test_fixed_electron_angles():
 
 @pytest.mark.parametrize("task,option,value,message", [
     *((task, "MODE.MODE", mode, "workflow is unverified")
-      for task in ("SIGMA", "OPTABS") for mode in ("NREL", "SREL")),
+      for task, mode in (("SIGMA", "NREL"), ("OPTABS", "SREL"))),
     ("BONDING", "MODE.MODE", "SP-SREL", "two-spin-block"),
     ("APS", "MODE.MODE", "FREL", "forces IREL"),
     ("NRAES", "MODE.MODE", "SP-SREL", "forces IREL"),

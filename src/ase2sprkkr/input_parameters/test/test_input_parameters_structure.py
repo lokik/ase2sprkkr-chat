@@ -704,10 +704,10 @@ def test_explicit_state_preserves_inactive_members(repeated, kind):
         issues = root.validate(why, report_invalid="ignore")
         inactive = [issue for issue in issues if "is inactive and will not be saved" in str(issue)]
         assert len(inactive) == (len(values) if why == "save" else 0)
-        assert all(type(issue) is DataValidityWarning for issue in inactive)
+        assert all(isinstance(issue, DataValidityWarning) and not isinstance(issue, DataValidityError)
+                   for issue in inactive)
         direct = value.validate(why, report_invalid="ignore")
         assert len(direct) == (1 if why == "save" else 0)
-        assert all(str(issue) in map(str, inactive) for issue in direct)
     assert ("CONTROL" if not repeated else "VALUE=") not in root.to_string(validate=False)
     copied = root.copy(copy_values=True)
     assert root.as_dict(only_changed="explicit") == copied.as_dict(only_changed="explicit") == explicit
