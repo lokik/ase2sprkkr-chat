@@ -97,5 +97,5 @@ def test_tcheby_requires_asa():
     p.SCF.ALG = "TCHEBY"
     p.validate("save")
     p.SCF.FULLPOT = True
-    with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
+    with pytest.raises(DataValidityError, match="TCHEBY"):
         p.validate("save")

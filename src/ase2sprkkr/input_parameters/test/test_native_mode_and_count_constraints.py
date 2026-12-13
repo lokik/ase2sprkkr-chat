@@ -151,9 +151,7 @@ def test_native_configuration_rejects_value(task, option, value, message):
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
-
-    ("XRS","TASK","EMAX3",4.,None),
-
+    ("XRS", "TASK", "EMAX3", 4., None),
     ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
     ("EKREL", "TASK", "NKDIR", 1, "required"),
     ("CLXPS", "TASK", "ANGRES", True, "complete geometry"),

@@ -3,6 +3,7 @@ import pytest
 from ._pytest_helpers import native_parameters
 from ...common.warnings import DataValidityError, DataValidityWarning
 
+
 def parameters(mode=None):
     p = native_parameters("GILBERT")
     p.TASK.SETFLUCT = mode

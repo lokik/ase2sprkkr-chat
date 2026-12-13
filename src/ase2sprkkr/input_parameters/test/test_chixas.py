@@ -8,7 +8,7 @@ from ...common.warnings import DataValidityError
 
 def test_defaults_and_data_roundtrip(tmp_path):
     p = native_parameters("CHIXAS")
-    with pytest.raises((DataValidityError, DataValidityErrors), match="required"):
+    with pytest.raises(DataValidityError, match="required"):
         p.validate("save")
     p.TASK.NEF.set([[1., 2., 3.]])
     p.TASK.CHISPN.set([1.])
