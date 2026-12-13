@@ -94,7 +94,7 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         V("SPLITSS", flag, False,
           info="Evaluate single-site contributions on a separate energy contour. GRID and NE each accept one value (used twice) or two values.",
           description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF"),
-        _grid_definition(grid, allowed_grids, max_length, single_contour, split_grid_condition),
+        _grid_definition(grid, allowed_grids, max_length, split_grid_condition),
         *_energy_points(ne, ne_min, ne_max, max_length, allowed_grids),
         *add,
     ], validators=validators)
@@ -137,14 +137,14 @@ def _energy_bound(name, absolute_default, relative_default, info):
     ]
 
 
-def _grid_definition(grid, allowed_grids, max_length, single_contour, split_grid_condition):
+def _grid_definition(grid, allowed_grids, max_length, split_grid_condition):
     grids = {key: _GRID_TYPES[key] for key in allowed_grids}
     aliases = {key: str(value) for key, value in _GRID_ALIASES.items() if value in grids}
     definition = V(
         "GRID", SetOf(Keyword(grids, aliases=aliases), min_length=1, max_length=max_length),
         grid, is_required=True, info="Type of the grid for the energy-mesh",
     )
-    if not single_contour:
+    if max_length > 1:
         definition.validators = (ErrorIf(
             And(split_grid_condition, _invalid_split_contour_geometry),
             "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second.",
@@ -215,18 +215,19 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False, single_cont
     grids = section.GRID(allow_dangerous=False)
     if grids is None or not len(grids):
         return
-    split = section._parent.has_separate_single_site_energy_contour()
+    split_paths = section._root.separate_single_site_energy_contour_paths()
+    split = bool(split_paths)
     if "11" in grids:
         if split or len(grids) != 1:
             yield DataValidityError("GRID=11 requires a single energy contour without SPLITSS.",
-                                    path=("ENERGY", "GRID"))
+                                    paths=[("ENERGY", "GRID"), *split_paths])
         else:
             yield from _validate_e53(section)
         return
 
     if split and single_contour:
         yield DataValidityError("This task requires a single energy contour without SPLITSS.",
-                                path=("ENERGY", "GRID"))
+                                paths=split_paths)
         return
 
     counts = section.NE(allow_dangerous=False)
@@ -245,14 +246,14 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False, single_cont
     indices = [(0, 0)]
     if split and (len(grids) > 1 or len(counts) > 1):
         indices.append((len(grids) - 1, len(counts) - 1))
-    for grid_index, index in indices:
+    for grid_index, ne_index in indices:
         grid = grids[grid_index]
         required = minimum.get(grid, 1)
-        if counts[index] < required:
+        if counts[ne_index] < required:
             yield DataValidityError(
                 f"GRID={grid} requires NE>={required} "
-                f"(ENERGY.GRID[{grid_index}], ENERGY.NE[{index}]).",
-                path=("ENERGY", "NE", index),
+                f"(ENERGY.GRID[{grid_index}], ENERGY.NE[{ne_index}]).",
+                path=("ENERGY", "NE", ne_index),
             )
 
 

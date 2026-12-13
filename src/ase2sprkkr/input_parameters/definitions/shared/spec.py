@@ -35,7 +35,7 @@ def spec_task_definition(name, *, experimental=True, output_reader="SPEC", extra
 
 
 # Old input.inp supplies its own optical potentials and photon energy.
-_MODERN_INPUT = Equal("TASK.INPVER", 1)
+MODERN_INPUT = Equal("TASK.INPVER", 1)
 
 
 _MOMENTUM_SCAN = IsSet("SPEC_EL.K1", allow_dangerous=True)
@@ -44,7 +44,7 @@ _SECOND_MOMENTUM_VECTOR = IsSet("SPEC_EL.K2", allow_dangerous=True)
 
 @only_complete
 def _validate_angular_scan(SPEC_EL):
-    if not _MODERN_INPUT(SPEC_EL) or _MOMENTUM_SCAN(SPEC_EL):
+    if not MODERN_INPUT(SPEC_EL) or _MOMENTUM_SCAN(SPEC_EL):
         return
 
     for angle, count in (("THETA", "NT"), ("PHI", "NP")):
@@ -73,7 +73,7 @@ def _validate_angular_scan(SPEC_EL):
 
 def _tilt_axis_required(option):
     section = option._parent
-    if not _MODERN_INPUT(section):
+    if not MODERN_INPUT(section):
         return False  # The number of azimuthal points comes from input.inp.
     if _MOMENTUM_SCAN(section):
         points = section["NK2"](allow_dangerous=False) if _SECOND_MOMENTUM_VECTOR(section) else 1
@@ -91,10 +91,10 @@ def SPEC_ENERGY(*, eminev=-8.0, emaxev=5.0, ne=300,
         single_contour=True,
         eminev=eminev, emaxev=emaxev, ne=ne,
         add=[
-            V("EWORK_EV", Real(min=0), 4.2, condition=_MODERN_INPUT, info="Work function in eV."),
-            V("IMV_INI_EV", Real(min=0), imv_ini_ev, condition=_MODERN_INPUT,
+            V("EWORK_EV", Real(min=0), 4.2, condition=MODERN_INPUT, info="Work function in eV."),
+            V("IMV_INI_EV", Real(min=0), imv_ini_ev, condition=MODERN_INPUT,
               info="Imaginary part of the potential in eV (initial state)"),
-            V("IMV_FIN_EV", Real(min=0), imv_fin_ev, condition=_MODERN_INPUT,
+            V("IMV_FIN_EV", Real(min=0), imv_fin_ev, condition=MODERN_INPUT,
               info="Imaginary part of the potential in eV (final state)"),
         ],
         **kwargs,
@@ -144,7 +144,7 @@ def SPEC_PH(*, ephot=25.0, validate_energy=True):
         "SPEC_PH",
         [
             V("EPHOT", Real(gt=0) if validate_energy else float, ephot,
-              condition=_MODERN_INPUT, info="Photon energy in eV"),
+              condition=MODERN_INPUT, info="Photon energy in eV"),
             V("THETA", 45.0, info="Direction of the photon (polar angle)"),
             V("PHI", 0.0, info="Direction of the photon (azimuthal angle)"),
             V("POL_P", DefKeyword("P", "S", "C+", "C-"), info="Polarization of the light"),
@@ -223,9 +223,9 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
     validators = [_validate_angular_scan] if angular_scan else []
     if momentum:
         geometry = [
-            V("K1", Range(float), condition=_MODERN_INPUT, is_required=False,
+            V("K1", Range(float), condition=MODERN_INPUT, is_required=False,
               info="First momentum-space scan vector; selects momentum rather than angular coordinates."),
-            *switch(If(_MODERN_INPUT, _MOMENTUM_SCAN, None), values={
+            *switch(If(MODERN_INPUT, _MOMENTUM_SCAN, None), values={
                 True: [
                     V("NK1", Integer(min=1), is_required=True,
                       info="Number of momentum points along K1."),
@@ -239,7 +239,7 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
             }, strict=False),
         ]
     else:
-        geometry = switch(_MODERN_INPUT, values={True: angles, False: []}, strict=False)
+        geometry = switch(MODERN_INPUT, values={True: angles, False: []}, strict=False)
 
     return Section(
         "SPEC_EL",
@@ -261,14 +261,14 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
             ),
             *geometry,
             V("POL_E", Keyword("PZ", "PX", "PY"), If(amplitudes, None, "PZ"),
-              condition=_MODERN_INPUT, info="Electron spin-polarization axis."),
+              condition=MODERN_INPUT, info="Electron spin-polarization axis."),
             V("SPOL", int, spol, is_required=False, info="Spin-polarization mode of the electron calculation."),
             V("PSPIN", SetOf(float, length=3), is_required=False, info="Electron spin-polarization vector."),
             V("BETA", float, is_required=False, info="Fixed sample tilt for one azimuthal point."),
             V("BETA1", float, is_required=False, info="Initial sample tilt for multiple azimuthal points. Native default -30 degrees; required explicitly for an angular scan at fixed PHI."),
             V("BETA2", float, is_required=False, info="Final sample tilt; activates the tilt scan."),
             V("ROTAXIS", SetOf(float, length=3), is_required=_tilt_axis_required, info="Axis of the sample rotation."),
-            V("POL_TILT", flag, False, condition=_MODERN_INPUT, info="Rotate the electron polarization vector during a sample-tilt scan."),
+            V("POL_TILT", flag, False, condition=MODERN_INPUT, info="Rotate the electron polarization vector during a sample-tilt scan."),
             V("ISTR", SetOf(int, length=2), expert=[0, 0], info="beam number (h,k)"),
             V(
                 "Q1",

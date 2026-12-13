@@ -1,15 +1,14 @@
 """Dedicated SPLEED input, with incident energies in eV."""
 import numpy as np
 
-from ...common.configuration_expressions import Equal, ErrorIf, Greater, If, IsSet, Or
+from ...common.configuration_expressions import ErrorIf, Greater, If, IsSet, Or
 from ...common.grammar_types import Real, SetOf
 from ...common.warnings import DataValidityError, only_complete
-from .shared.spec import spec_sections, SPEC_ENERGY, SPEC_EL, SPEC_STR, spec_task_definition
+from .shared.spec import MODERN_INPUT, spec_sections, SPEC_ENERGY, SPEC_EL, SPEC_STR, spec_task_definition
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 
 
 task = spec_task_definition("SPLEED", output_reader="SPLEED")
-_MODERN_INPUT = Equal("TASK.INPVER", 1)
 
 
 def _nonzero_polarization(value):
@@ -18,7 +17,7 @@ def _nonzero_polarization(value):
 
 @only_complete
 def _validate_polarization(SPEC_EL):
-    if _MODERN_INPUT(SPEC_EL) and sum(
+    if MODERN_INPUT(SPEC_EL) and sum(
         SPEC_EL[name]() is not None for name in ("POL_E", "POL0", "POL0L")
     ) != 1:
         return DataValidityError("Specify exactly one of POL_E, POL0 and POL0L.")
@@ -31,9 +30,9 @@ def definition():
         imv_ini_ev=0.2, imv_fin_ev=0.2,
     )
     energy["EMINEV"] = V("EMINEV", Real(gt=0), 11.0, is_required=True,
-                         condition=_MODERN_INPUT, info="Incident energy lower bound in eV.")
+                         condition=MODERN_INPUT, info="Incident energy lower bound in eV.")
     energy["EMAXEV"] = V("EMAXEV", Real(gt=0), 60.0, is_required=True,
-                         condition=_MODERN_INPUT,
+                         condition=MODERN_INPUT,
                          validators=ErrorIf(Greater("ENERGY.EMINEV", "ENERGY.EMAXEV"),
                                             "EMINEV must not exceed EMAXEV."),
                          info="Incident energy upper bound in eV.")
@@ -44,10 +43,10 @@ def definition():
         None, "PZ",
     )
     electron["POL0"] = V("POL0", SetOf(Real(), length=3, condition=_nonzero_polarization),
-                         is_required=False, condition=_MODERN_INPUT,
+                         is_required=False, condition=MODERN_INPUT,
                          info="Initial spin polarization in crystal coordinates.")
     electron["POL0L"] = V("POL0L", SetOf(Real(), length=3, condition=_nonzero_polarization),
-                          is_required=False, condition=_MODERN_INPUT,
+                          is_required=False, condition=MODERN_INPUT,
                           info="Initial spin polarization in laboratory coordinates.")
     electron.validators += (_validate_polarization,)
 

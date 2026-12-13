@@ -60,9 +60,7 @@ def definition():
             MODE(
                 warning_condition=WarnIf(
                     In("MODE.MODE", ("SREL", "NREL")),
-                    "JXC task does not support SREL (scalar relativity without spin) or "
-                    "NREL (no relativity at all) MODE. Please change MODE.MODE, or "
-                    "the computation will fail.",
+                    "JXC requires MODE.MODE=FREL or SP-SREL.",
                 ),
             ),
             TAU(bzint="POINTS", allowed_bzint=("POINTS",)),

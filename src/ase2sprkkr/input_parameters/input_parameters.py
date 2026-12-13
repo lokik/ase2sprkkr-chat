@@ -181,10 +181,14 @@ class InputParameters(ConfigurationFile):
         """Return the effective contour mode at energy initialization, including
         implicit activation, regardless of the number of GRID and NE values.
         """
-        return bool(
-            self.get("ENERGY.SPLITSS", unknown=None, default=False)
-            or self.get("CONTROL.FSOHFF", unknown=None, default=False)
-        )
+        return bool(self.separate_single_site_energy_contour_paths())
+
+    def separate_single_site_energy_contour_paths(self):
+        """Return the option paths enabling the separate single-site contour."""
+        return [
+            path for path in (("ENERGY", "SPLITSS"), ("CONTROL", "FSOHFF"))
+            if self.get(".".join(path), unknown=None, default=False)
+        ]
 
     def set_from_atoms(self, atoms, io_data=None):
         """Derive native input settings from periodic atoms or an embedding host."""

@@ -173,8 +173,9 @@ def test_split_disabled_for_single_site_diagnostics():
         e.SPLITSS.set(True)
     assert not e.SPLITSS()
     p.CONTROL.FSOHFF = True
-    with pytest.raises(DataValidityError, match="requires a single energy contour"):
+    with pytest.raises(DataValidityError, match="requires a single energy contour") as exc:
         e.validate("setup")
+    assert exc.value.paths == (("CONTROL", "FSOHFF"),)
 
 
 @pytest.mark.parametrize("task, bounds", [
@@ -254,7 +255,8 @@ def test_combined_energy_grid_cannot_be_split(grid, split):
     if e["NE3"].is_allowed():
         e.set(NE3=12, NE5=20, E53=.4)
     errors = e.validate("setup", report_invalid="ignore")
-    assert any("GRID=11 requires a single energy contour" in str(err) for err in errors)
+    error = next(err for err in errors if "GRID=11 requires a single energy contour" in str(err))
+    assert error.paths == (("ENERGY", "GRID"),) + ((tuple(split.split(".")),) if split else ())
 
 
 def test_combined_energy_grid_requires_task_opt_in():
@@ -289,12 +291,14 @@ def test_unsplit_energy_requires_one_value(grid, ne):
     e.validate("setup")
 
 
-@pytest.mark.parametrize("name", ["ENERGY.SPLITSS", "CONTROL.FSOHFF"])
-def test_single_energy_contour(name):
+@pytest.mark.parametrize("names", [("ENERGY.SPLITSS",), ("CONTROL.FSOHFF",),
+                                  ("ENERGY.SPLITSS", "CONTROL.FSOHFF")])
+def test_single_energy_contour(names):
     p = InputParameters.create("PHAGEN")
-    p.set({name: True})
-    with pytest.raises(DataValidityError, match="requires a single energy contour"):
+    p.set(dict.fromkeys(names, True))
+    with pytest.raises(DataValidityError, match="requires a single energy contour") as exc:
         p.ENERGY.validate("setup")
+    assert exc.value.paths == tuple(tuple(name.split(".")) for name in names)
 
 
 @pytest.mark.parametrize("name,value", [("GRID", [5, 5]), ("NE", [20, 20])])
