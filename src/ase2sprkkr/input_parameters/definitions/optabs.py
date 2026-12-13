@@ -1,6 +1,6 @@
 """Absorptive optical conductivity, periodic ASA FREL workflow."""
 from ...common.grammar_types import Integer, Real
-from ...common.warnings import DataValidityError, only_complete
+from ...common.configuration_expressions import ErrorIf, Greater
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -23,13 +23,6 @@ task = TaskDefinition(
 )
 
 
-@only_complete
-def _validate_optabs(parameters):
-    TASK = parameters.TASK
-    if TASK.NOMEGA() < TASK.NEB():
-        yield DataValidityError("NOMEGA must be at least NEB to prevent native OMEGATAB overflow.")
-
-
 def definition():
     energy = ENERGY(single_contour=True, emin=False, ime=0.01)
     energy["GRID"].fixed_value = 0
@@ -47,7 +40,11 @@ def definition():
             STRCONST(),
             CPA(),
             SCF_FULLPOT(fixed=False),
-            TASK("OPTABS", add=[
+            TASK("OPTABS", validators=ErrorIf(
+                Greater("TASK.NEB", "TASK.NOMEGA"),
+                "NOMEGA must be at least NEB to prevent native OMEGATAB overflow.",
+                paths=(("TASK", "NEB"), ("TASK", "NOMEGA")),
+            ), add=[
                 V("OMEGA1", float, fixed_value=0.0, is_always_added=True, info="Use zero: native replaces it by OMEGA2/NEB; arbitrary offsets miss energy-pair matching."),
                 V("OMEGA2", Real(gt=0), 8.0, info="Maximum photon energy in eV."),
                 V("NEB", Integer(min=3), 30, info="Initial-state energy resolution; also actual frequency count before thermal extension."),
@@ -57,7 +54,6 @@ def definition():
                 *frame_angles(),
             ]),
         ],
-        validators=_validate_optabs,
         info="Absorptive optical conductivity",
         description="Absorptive optical conductivity for periodic ASA FREL calculations. "
                     "TASK.NEB controls energy and photon grids; initialization ENERGY bounds are unused by OPT_ABS. "

@@ -50,11 +50,12 @@ def _validate_vbpes(parameters):
     if TASK.GEOMETRY() in (3, 4):
         if TASK.TETPH() is not None:
             if TASK.PHIPH() is None:
-                yield DataValidityError("TETPH requires PHIPH.")
+                yield DataValidityError("TETPH requires PHIPH.", paths=(("TASK", "TETPH"), ("TASK", "PHIPH")))
             if TASK.QVECPH() is not None:
                 yield DataValidityWarning("TETPH/PHIPH override QVECPH.")
         elif TASK.QVECPH() is None:
-            yield DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH.")
+            yield DataValidityError("Custom geometry requires TETPH/PHIPH or QVECPH.",
+                                    paths=[("TASK", name) for name in ("GEOMETRY", "TETPH", "PHIPH", "QVECPH")])
     elif TASK.QVEC() is not None:
         yield DataValidityWarning("Built-in geometry overwrites one QVEC component without renormalizing.")
 

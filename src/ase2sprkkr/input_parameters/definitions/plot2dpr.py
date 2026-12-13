@@ -23,16 +23,20 @@ task = TaskDefinition(
 @only_complete
 def _validate_plot2dpr(parameters):
     TASK = parameters.TASK
-    a, b = TASK.AVEC(), TASK.BVEC()
-    na, nb = np.linalg.norm(a), np.linalg.norm(b)
-    if na == 0 or nb == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * na * nb:
-        yield DataValidityError("PLOT2DPR requires nonzero, nonparallel AVEC and BVEC.")
-    else:
-        if abs(np.dot(a, b)) > 1e-12:
-            yield DataValidityWarning(
-                "SPR-KKR orthogonalizes BVEC against AVEC while preserving the length of BVEC.")
-        if TASK.NB() is None and int(np.floor(TASK.NA() * nb / na + 0.5)) < 1:
-            yield DataValidityError("The native automatic NB rounds to zero; set NB>=1.")
+    a, b = TASK.AVEC(allow_dangerous=False), TASK.BVEC(allow_dangerous=False)
+    if a is not None and b is not None:
+        na, nb = np.linalg.norm(a), np.linalg.norm(b)
+        paths = (("TASK", "AVEC"), ("TASK", "BVEC"))
+        if na == 0 or nb == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * na * nb:
+            yield DataValidityError("PLOT2DPR requires nonzero, nonparallel AVEC and BVEC.", paths=paths)
+        else:
+            if abs(np.dot(a, b)) > 1e-12:
+                yield DataValidityWarning(
+                    "SPR-KKR orthogonalizes BVEC against AVEC while preserving the length of BVEC.", paths=paths)
+            count = TASK.NA(allow_dangerous=False)
+            if TASK.NB() is None and count is not None and int(np.floor(count * nb / na + 0.5)) < 1:
+                yield DataValidityError("The native automatic NB rounds to zero; set NB>=1.",
+                                        paths=(*paths, ("TASK", "NA"), ("TASK", "NB")))
     if TASK.TASK() == "PLOT2DRHO":
         yield DataValidityWarning(
             "ASA PLOT2DRHO still writes potential, not density; FULLPOT uses the experimental PLY routine.")

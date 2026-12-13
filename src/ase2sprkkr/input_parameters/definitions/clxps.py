@@ -21,24 +21,28 @@ task = TaskDefinition(
 @only_complete
 def _validate_clxps(parameters):
     TASK = parameters.TASK
-    shell = TASK.CL()
-    l = "SPDF".index(shell[1])
-    if max(parameters.ENERGY.NE()) < 4*l+2:
-        yield DataValidityError("ENERGY.NE must allocate at least 4*l+2 core-state energies for CLXPS.")
+    shell = TASK.CL(allow_dangerous=False)
+    ne = parameters.ENERGY.NE(allow_dangerous=False)
+    if shell is not None and ne is not None and len(ne):
+        l = "SPDF".index(shell[1])
+        if max(ne) < 4*l+2:
+            yield DataValidityError("ENERGY.NE must allocate at least 4*l+2 core-state energies for CLXPS.",
+                                    paths=(("TASK", "CL"), ("ENERGY", "NE")))
     present = []
     for i in range(11):
         values = [TASK[f"{name}{i}"]() for name in ("ANGQ", "ANGE", "ANGK")]
         if any(v is not None for v in values):
             present.append(i)
             if any(v is None for v in values):
-                yield DataValidityError(f"Geometry {i} requires ANGQ{i}, ANGE{i} and ANGK{i}.")
+                yield DataValidityError(f"Geometry {i} requires ANGQ{i}, ANGE{i} and ANGK{i}.",
+                                        paths=[("TASK", f"{name}{i}") for name in ("ANGQ", "ANGE", "ANGK")])
     if 0 in present:
         if len(present) > 1:
             yield DataValidityWarning("Geometry 0 overrides numbered geometries 1..10.")
     elif present and present != list(range(1, max(present)+1)):
         yield DataValidityError("CLXPS geometries must be consecutive starting at 1.")
     if TASK.ANGRES() and not present:
-        yield DataValidityError("ANGRES requires at least one complete geometry.")
+        yield DataValidityError("ANGRES requires at least one complete geometry.", path=("TASK", "ANGRES"))
     if not TASK.ANGRES() and len(present) > 1:
         yield DataValidityWarning("Angle-integrated CLXPS uses only one geometry.")
 
