@@ -64,7 +64,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
     check(("_data.spc",))
     if task == "ARPES":
         p.SPEC_PH.POL_P = "S"
-        check(("_data.spc",))
+        assert tuple(map(str, p.result_files(directory))) == (str(tmp_path / (prefix + "_data.spc")),)
         for npol in (0, 3):
             p.SPEC_PH.NPOL = npol
             check(("_data_pol1.spc", "_data_pol2.spc"))

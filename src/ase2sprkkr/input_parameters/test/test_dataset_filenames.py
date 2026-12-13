@@ -47,8 +47,6 @@ _NATIVE_PREFIXES = [
     ("APS", "APS", "input", ".dos"),
     ("NRAES", "NRAES", "output", ".*.L23.aes"),
     ("POSANI", "POSANI", "input", "_pos_dat.pan"),
-    ("POSANIPREP", "POSANIPREP", "output", "_pos_dat.pan"),
-    ("POSANITAU", "POSANITAU", "cache", "_positron.rho"),
     ("BSDOSIJ", "BSDOSIJ", "output", "_XCPLTEN_Jij.dat"),
     ("JXC", "JXC", "output", "_XCPLTEN_Jij.dat"),
     ("DMI", "JXC", "output", "_DMIVEC_Dij.dat"),
