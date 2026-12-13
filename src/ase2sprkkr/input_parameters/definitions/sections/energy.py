@@ -288,7 +288,7 @@ AUXILIARY_MESH = Or(
     Value("MODE.LLOYD", default=False),
     Value("CONTROL.WRNOS", default=False),
     IsSet("CONTROL.POTFIX", explicit=True, allow_dangerous=True),
-    Equal("CONTROL.TEST", 5),
+    In("CONTROL.TEST", (5,)),
 )
 
 
