@@ -2,6 +2,7 @@
 
 import pytest
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
+from ._pytest_helpers import assert_native_file_kinds
 
 
 @pytest.mark.parametrize("task,adsi,expected", [
@@ -26,7 +27,9 @@ def test_native_output_names(tmp_path, task, adsi, expected):
     parameters.CONTROL.DATASET = "Fe"
     if adsi is not None:
         parameters.CONTROL.ADSI = adsi
-    outputs = set(map(str, parameters.output_files(tmp_path)))
+    declarations = parameters.output_files(tmp_path)
+    assert_native_file_kinds(declarations)
+    outputs = set(map(str, declarations))
     assert {str(tmp_path / name) for name in expected} <= outputs
     if task in ("JALF", "JORB"):
         assert str(tmp_path / f"Fe0_{task}.dat") not in outputs

@@ -1,8 +1,6 @@
 """Filename contracts for native DATSET0 versus DATSET in SPR-KKR 9.7."""
 
-from glob import has_magic
 from io import StringIO
-from pathlib import Path
 import pickle
 
 import pytest
@@ -11,6 +9,7 @@ from ...common.warnings import DataValidityError
 
 from ..input_parameters import InputParameters
 from ..task_file import TaskFile, resolve_file_templates
+from ._pytest_helpers import assert_native_file_kinds
 
 
 @pytest.mark.parametrize("adsi, effective", [("", "Fe"), ("CUSTOM", "Fe_CUSTOM")])
@@ -84,10 +83,7 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix):
     files = tuple(map(str, specs))
     assert str(tmp_path / (prefix + suffix)) in files
     if kind == "output":
-        for file in specs:
-            if file.kind != "directory":
-                expected_kind = "pattern" if has_magic(Path(file.pathname).name) else "file"
-                assert file.kind == expected_kind, file.pathname
+        assert_native_file_kinds(specs)
     if task in ("BSFEK", "BSFKK"):
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (".bsf", "_spol.bsf"))
     elif task == "DOS":
@@ -121,9 +117,7 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix):
         outputs = parameters.output_files(tmp_path) if kind != "output" else specs
         assert {str(tmp_path / name) for name in additional[task]} <= set(map(str, outputs))
         if task == "CHI":
-            for file in outputs:
-                if file.kind != "directory":
-                    assert file.kind == ("pattern" if has_magic(Path(file.pathname).name) else "file")
+            assert_native_file_kinds(outputs)
         if task == "GILBERT":
             assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
     if task == "JXC":

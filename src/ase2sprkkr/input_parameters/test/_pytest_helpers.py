@@ -1,3 +1,6 @@
+from glob import has_magic
+from pathlib import Path
+
 import numpy as np
 import pyparsing as pp
 import pytest
@@ -47,3 +50,10 @@ def assert_invalid_configuration(parameters, values, *, match=None):
     with pytest.raises((DataValidityError, ValueError), match=match):
         parameters.set(values)
         parameters.validate("save")
+
+
+def assert_native_file_kinds(files):
+    """Wildcard names in native output declarations must be collected as patterns."""
+    for file in files:
+        if file.kind != "directory":
+            assert file.kind == ("pattern" if has_magic(Path(file.pathname).name) else "file"), file.pathname

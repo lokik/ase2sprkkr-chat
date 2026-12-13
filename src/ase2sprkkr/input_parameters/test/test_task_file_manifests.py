@@ -2,6 +2,7 @@ import pytest
 
 from ase2sprkkr.input_parameters.task_file import TaskFile
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
+from ._pytest_helpers import assert_native_file_kinds
 
 
 def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
@@ -194,16 +195,8 @@ def test_requested_tau_files(task, tmp_path):
         p.CONTROL.WRTAU = False
         assert roles() == {"cache"}
 
-@pytest.mark.parametrize("task", (
-    # Tasks whose default pattern names are not covered by the native-prefix tests.
-    "MECHECK", "OPTABS",
-    "PLOT2DPOT", "PLOT2DPR", "PLOT2DRHO", "PLOTPOT", "PLOTPRS", "PLOTRHO",
-    "PLOTSFN", "SIGMA", "XES", "XRS",
-))
+@pytest.mark.parametrize("task", ("MECHECK", "SIGMA", "XES", "XRS"))
 def test_native_output_patterns_are_declared_as_patterns(tmp_path, task):
-    from glob import has_magic
-    from pathlib import Path
-
     parameters = InputParameters.create(task)
     parameters.CONTROL.DATASET = "Fe"
     if task == "MECHECK":
@@ -211,11 +204,8 @@ def test_native_output_patterns_are_declared_as_patterns(tmp_path, task):
         parameters.ENERGY.NE = 2
 
     outputs = parameters.output_files(str(tmp_path))
-    patterns = [file for file in outputs if has_magic(Path(file.pathname).name)]
-    assert patterns
-    assert all(declaration.kind == "pattern" for declaration in patterns)
-    assert all(file.kind == "file" for file in outputs
-               if not has_magic(Path(file.pathname).name) and file.kind != "directory")
+    assert_native_file_kinds(outputs)
+    assert any(file.kind == "pattern" for file in outputs)
 
 
 @pytest.mark.parametrize("task,pattern", [
@@ -225,9 +215,6 @@ def test_native_output_patterns_are_declared_as_patterns(tmp_path, task):
     ("NRAES", "Fe_CUSTOM.*.{shell}.aes"),
 ])
 def test_core_shell_filename_patterns(tmp_path, task, pattern):
-    from glob import has_magic
-    from pathlib import Path
-
     p = InputParameters.create(task)
     p.CONTROL.set(DATASET="Fe", ADSI="CUSTOM")
     # Exercise the shared shell-label conversion on one representative task.
@@ -235,9 +222,7 @@ def test_core_shell_filename_patterns(tmp_path, task, pattern):
     for core, shell in shells:
         p.TASK.CL = core
         assert TaskFile(tmp_path / pattern.format(shell=shell), kind="pattern", scientific=True) in p.result_files(str(tmp_path))
-        for file in p.output_files(str(tmp_path)):
-            if file.kind != "directory":
-                assert file.kind == ("pattern" if has_magic(Path(file.pathname).name) else "file")
+        assert_native_file_kinds(p.output_files(str(tmp_path)))
 
 
 def test_vbpes_final_state_filenames(tmp_path):
