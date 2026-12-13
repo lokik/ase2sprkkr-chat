@@ -35,7 +35,9 @@ from ...common.warnings import DataValidityWarning
     *((task, {"PNVEC": [0., 0., 1.], "PPVEC1": [1., 0., 0.],
               "TAU.TAUDIR": "Fe.tau.dir", "TAU.TAUPATH": "cache",
               "MEMODE": 2, "CONTROL.NONMAG": True,
-              "SHFT": True, "NPN": 51, "NPP": 51}) for task in ("COMPTON", "POSANI")),
+              "SHFT": True, "NPN": 51, "NPP": 51,
+              **({"TASK.SPLITSS": splitss} if task == "COMPTON" else {})})
+      for task, splitss in (("COMPTON", False), ("COMPTON", True), ("POSANI", False))),
     ("PLOTPRS", {"MODE.MODE": "NREL", "CONTROL.SFNFIL": "custom.sfn"}),
     ("DOS", {"MODE.MODE": "SP-SREL", "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.}),
     *((task, {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80,
@@ -65,14 +67,15 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     momentum = task in ("COMPTON", "POSANI")
     if momentum:
         p.TASK.PNMAX = 3.
-        defaults = p.to_string()
-        split = task == "COMPTON"
-        assert defaults.count("\tSPLITSS\n") == (2 if split else 0)
-        assert ("GRID={5,5}" if split else "GRID={5}") in defaults
-        assert ("NE={30,50}" if split else "NE={30}") in defaults
-        if not split:
-            assert "\tRDTAU\n" in defaults
-        assert "EMAX=" not in defaults and "ImE=0.01" in defaults
+        if not values.get("TASK.SPLITSS"):
+            defaults = p.to_string()
+            split = task == "COMPTON"
+            assert defaults.count("\tSPLITSS\n") == (1 if split else 0)
+            assert ("GRID={5,5}" if split else "GRID={5}") in defaults
+            assert ("NE={30,50}" if split else "NE={30}") in defaults
+            if not split:
+                assert "\tRDTAU\n" in defaults
+            assert "EMAX=" not in defaults and "ImE=0.01" in defaults
     path = tmp_path / "options.in"
     if task == "PLOT2DPR":
         p.TASK.TASK = "PLOT2DPOT"
@@ -102,6 +105,9 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     if momentum or task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
                 "CLXPS", "EKREL", "VBPES", "MECHECK"):
         assert parsed.to_string() == text
+    if task == "COMPTON":
+        assert parsed.ENERGY.SPLITSS()
+        assert ("\tSPLITSS\n" in parsed.TASK.to_string()) == values["TASK.SPLITSS"]
     if task not in ("AES", "APS", "NRAES", "PLOT2DPR"):
         checked = {
             "OPTABS": ("TASK.NEB", "TASK.FRAMEGAM"),

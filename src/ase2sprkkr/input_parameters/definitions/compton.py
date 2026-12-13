@@ -1,4 +1,4 @@
-"""Standard split-contour FREL Compton momentum densities."""
+"""FREL Compton momentum densities."""
 from ...common.grammar_types import flag
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -16,10 +16,11 @@ task = TaskDefinition(
 
 def definition():
     energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01)
+    # INIT_MOD_ENERGY always initializes two contours for COMPTON.
     energy["SPLITSS"].fixed_value = True
     tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
-        V("SPLITSS", flag, fixed_value=True, is_always_added=True, info="Required here as well as in ENERGY: COMPTON rereads this flag."),
+        V("SPLITSS", flag, False, info="Integrate single-site contributions on a separate contour. COMPTON reads this flag independently of ENERGY.SPLITSS."),
         *momentum_options(),
     ]
     return InputParametersDefinition(
@@ -35,7 +36,7 @@ def definition():
             TASK("COMPTON", add=members, validators=validate_momentum),
         ],
         info="Compton momentum density and profiles",
-        description="Periodic FREL split-contour workflow using an existing compatible TAU directory. "
+        description="Periodic FREL workflow using an existing compatible TAU directory. "
                            "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
                            "Native code forces the ZJ wavefunction convention even for FULLPOT."
     )

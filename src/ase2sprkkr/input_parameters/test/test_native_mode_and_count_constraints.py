@@ -47,8 +47,8 @@ def _parameters(task):
     ("T1", "ENERGY", "GRID", 1), ("T1", "ENERGY", "NE", 20),
     ("EKREL", "ENERGY", "NE", 2),
     *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
-    *((task, section, "SPLITSS", task == "POSANI")
-      for task in ("COMPTON", "POSANI") for section in ("ENERGY", "TASK")),
+    ("COMPTON", "ENERGY", "SPLITSS", False),
+    *(("POSANI", section, "SPLITSS", True) for section in ("ENERGY", "TASK")),
     *((task, "ENERGY", "GRID", 3) for task in ("JORB", "JALF")),
     *((task,"ENERGY","ImE",-.01) for task in ("DOS","TDOBS")),
     ("DOS","ENERGY","EMAX",float("inf")),
