@@ -8,25 +8,6 @@ from ....common.warnings import DataValidityError, DataValidityWarning, only_com
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 
 
-# NE is an array; these tasks use its first contour.
-ENERGY_NE_GT_ONE = Greater(First("ENERGY.NE"), 1)
-GRID_11 = Equal(First("ENERGY.GRID"), "11")
-
-RUNELOOP = Or(Value("CONTROL.RUNELOOP", default=False), In("CONTROL.TEST", (2, 3)))
-
-# Keep energy parameters available when KKRGEN needs an auxiliary energy
-# mesh, even if the selected task does not use it directly.
-# Lloyd's free-electron poles also depend on EMAX; WRNOS, POTFIX and TEST=5
-# enable Lloyd in the native code.
-AUXILIARY_MESH = Or(
-    RUNELOOP,
-    Value("MODE.LLOYD", default=False),
-    Value("CONTROL.WRNOS", default=False),
-    IsSet("CONTROL.POTFIX", explicit=True, allow_dangerous=True),
-    In("CONTROL.TEST", (5,)),
-)
-
-
 def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
            grid=5, ne=32, ime=0.0, ne_min=1, ne_max=None,
            allowed_grids=range(11),
@@ -126,29 +107,6 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     ], validators=validators)
 
 
-def conditional_energy_parameters(energy, condition):
-    """Disable unused energy bounds and ImE for the selected task mode.
-
-    Keep them enabled if condition holds, GRID=11 is selected, or any of
-    them is explicitly set. Fixed options stay outside the switch. GRID and
-    energy-point options are unaffected.
-    Apply after customizing the section and before attaching it to the input
-    definition.
-    """
-    names = tuple(
-        name for name in ("EMIN", "EMINEV", "EMAX", "EMAXEV", "ImE")
-        if name in energy and not energy[name].is_fixed
-    )
-    if not names:
-        return
-    enabled = Or(
-        condition, GRID_11,
-        *(IsSet("ENERGY." + name, explicit=True, allow_dangerous=True) for name in names),
-    )
-    control = Switch(enabled, {True: names, False: ()})
-    energy[control.name] = control
-
-
 def _energy_parameters(emin, emax, eminev, emaxev, ime):
     if emin is ...:
         emin = -0.2 if eminev is None else None
@@ -186,6 +144,31 @@ def _energy_bound(name, absolute_default, relative_default, info):
     ]
 
 
+_GRID_TYPES = {
+    0: 'only real energies -- Gauss integration mesh',
+    1: 'only real energies -- equidistant path',
+    2: 'rectangular complex path',
+    3: 'straight complex path parallel to real axis',
+    4: 'rectangular complex grid, return to real axis on log scale',
+    5: 'arc in the complex plane',
+    6: 'standard X-ray mesh from E_Fermi to 3.5 Ry',
+    7: 'X-ray mesh',
+    8: 'arc in the complex plane (logarithmic)',
+    9: "arc in the complex plane (Akai's scheme)",
+    10: 'ellipse in the complex plane',
+    11: "semicircle (5) plus straight line (3)",
+}
+_GRID_ALIASES = {'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7}
+
+
+def _grid_definition(grid, allowed_grids, max_length):
+    grids = {key: _GRID_TYPES[key] for key in allowed_grids}
+    aliases = {key: str(value) for key, value in _GRID_ALIASES.items() if value in grids}
+    return V("GRID", SetOf(Keyword(grids, aliases=aliases),
+                           min_length=1, max_length=max_length),
+             grid, is_required=True, info="Type of the grid for the energy-mesh")
+
+
 @only_complete
 def _validate_energy_reference(section):
     """Validate energy-reference precedence in INIT_MOD_ENERGY."""
@@ -210,31 +193,6 @@ def _validate_energy_reference(section):
                 "EMINEV and EMAXEV take precedence over EMIN and EMAX.",
                 paths=absolute,
             )
-
-
-_GRID_TYPES = {
-    0: 'only real energies -- Gauss integration mesh',
-    1: 'only real energies -- equidistant path',
-    2: 'rectangular complex path',
-    3: 'straight complex path parallel to real axis',
-    4: 'rectangular complex grid, return to real axis on log scale',
-    5: 'arc in the complex plane',
-    6: 'standard X-ray mesh from E_Fermi to 3.5 Ry',
-    7: 'X-ray mesh',
-    8: 'arc in the complex plane (logarithmic)',
-    9: "arc in the complex plane (Akai's scheme)",
-    10: 'ellipse in the complex plane',
-    11: "semicircle (5) plus straight line (3)",
-}
-_GRID_ALIASES = {'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7}
-
-
-def _grid_definition(grid, allowed_grids, max_length):
-    grids = {key: _GRID_TYPES[key] for key in allowed_grids}
-    aliases = {key: str(value) for key, value in _GRID_ALIASES.items() if value in grids}
-    return V("GRID", SetOf(Keyword(grids, aliases=aliases),
-                           min_length=1, max_length=max_length),
-             grid, is_required=True, info="Type of the grid for the energy-mesh")
 
 
 def _invalid_split_grid(option):
@@ -311,6 +269,48 @@ def _validate_e53(section):
     if (emin is not None and not emin < e53) or (emax is not None and not e53 < emax):
         yield DataValidityError("GRID=11 requires EMIN < E53 < EMAX for known absolute bounds.",
                                 path=("ENERGY", "E53"))
+
+
+# NE is an array; these tasks use its first contour.
+ENERGY_NE_GT_ONE = Greater(First("ENERGY.NE"), 1)
+GRID_11 = Equal(First("ENERGY.GRID"), "11")
+
+RUNELOOP = Or(Value("CONTROL.RUNELOOP", default=False), In("CONTROL.TEST", (2, 3)))
+
+# Keep energy parameters available when KKRGEN needs an auxiliary energy
+# mesh, even if the selected task does not use it directly.
+# Lloyd's free-electron poles also depend on EMAX; WRNOS, POTFIX and TEST=5
+# enable Lloyd in the native code.
+AUXILIARY_MESH = Or(
+    RUNELOOP,
+    Value("MODE.LLOYD", default=False),
+    Value("CONTROL.WRNOS", default=False),
+    IsSet("CONTROL.POTFIX", explicit=True, allow_dangerous=True),
+    In("CONTROL.TEST", (5,)),
+)
+
+
+def conditional_energy_parameters(energy, condition):
+    """Disable unused energy bounds and ImE for the selected task mode.
+
+    Keep them enabled if condition holds, GRID=11 is selected, or any of
+    them is explicitly set. Fixed options stay outside the switch. GRID and
+    energy-point options are unaffected.
+    Apply after customizing the section and before attaching it to the input
+    definition.
+    """
+    names = tuple(
+        name for name in ("EMIN", "EMINEV", "EMAX", "EMAXEV", "ImE")
+        if name in energy and not energy[name].is_fixed
+    )
+    if not names:
+        return
+    enabled = Or(
+        condition, GRID_11,
+        *(IsSet("ENERGY." + name, explicit=True, allow_dangerous=True) for name in names),
+    )
+    control = Switch(enabled, {True: names, False: ()})
+    energy[control.name] = control
 
 
 warn_dos_ime = WarnIf(
