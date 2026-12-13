@@ -646,10 +646,6 @@ class ValueDefinition(RealItemDefinition):
         super().added_to_parent(parent)
         self.type.added_to_parent(parent)
 
-    @property
-    def _static_fixed(self):
-        return self.is_fixed is True and not callable(self._default_value)
-
     def validate(self, opt, value, why="set", updates=None):
         try:
             if value is None:
@@ -805,7 +801,8 @@ class ValueDefinition(RealItemDefinition):
         # Grammar hooks can use the value to construct the following syntax.
         body = type.grammar(self.name, defer_validation=named and not self.grammar_hooks)
 
-        if self._static_fixed:
+        if ((not named or self.grammar_hooks) and self.is_fixed is True
+                and not callable(self._default_value)):
 
             def check_fixed(s, loc, x, body=body):
                 if values_equal(x[0], self._default_value):

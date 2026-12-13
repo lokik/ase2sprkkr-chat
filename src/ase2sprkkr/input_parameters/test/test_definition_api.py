@@ -263,3 +263,21 @@ def test_bulk_fixed_assignment_warn_rejects_only_conflicting_values(reverse):
     assert p.TASK.C() == 3
     p.TASK.N = 5
     assert p.TASK.C() == 9
+
+
+def test_parse_named_fixed_values_semantically():
+    schema = InputParametersDefinition("example", [
+        Section("TASK", [V("N", int, 5), V("F", int, fixed_value=1),
+                         V("G", int, fixed_value=Value("TASK.N"))]),
+    ])
+    source = "TASK\n\tN=7 F=2 G=6\n"
+    with pytest.warns(DataValidityError, match="is fixed") as caught:
+        parameters = schema.read_from_string(source)
+    assert {issue.message.paths for issue in caught} == {
+        (("TASK", "F"),), (("TASK", "G"),)
+    }
+    assert parameters.TASK.N() == parameters.TASK.G() == 7
+    assert parameters.TASK.F() == 1
+    assert parameters.as_dict("explicit")["TASK"] == {"N": 7, "F": 2, "G": 6}
+    with pytest.raises(DataValidityError, match="is fixed|Validation failed"):
+        schema.read_from_string(source, report_invalid="raise")
