@@ -1,4 +1,5 @@
 """Experimental molecular bonding analysis (SPR-KKR 9.7)."""
+from ...common.configuration_expressions import Equal, WarnIf
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
@@ -22,7 +23,10 @@ def definition():
         "bonding",
         [
             CONTROL("BONDING"),
-            MODE(allowed_modes=("FREL",)),
+            # CLUBONDING has a two-spin-block path for IREL<=2, but requires scratch TAU data.
+            MODE(allowed_modes=("FREL", "SP-SREL"), warning_condition=WarnIf(
+                Equal("MODE.MODE", "SP-SREL"),
+                "BONDING SP-SREL has an unaudited two-spin-block scratch TAU workflow.")),
             tau,
             energy,
             SITES(),

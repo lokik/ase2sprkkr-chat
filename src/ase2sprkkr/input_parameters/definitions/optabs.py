@@ -1,4 +1,5 @@
 """Absorptive optical conductivity, periodic ASA FREL workflow."""
+from ...common.configuration_expressions import In, WarnIf
 from ...common.grammar_types import Integer, Real
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -39,7 +40,10 @@ def definition():
         "optabs",
         [
             CONTROL("OPTABS"),
-            MODE(allowed_modes=("FREL",), allowed_op=("NONE", "BROOKS")),
+            # OPT_ABS selects projector 9 for IREL<=1; CHI_STD/CHI_TAB_STD reject IREL=2.
+            MODE(allowed_modes=("FREL", "NREL", "SREL"), allowed_op=("NONE", "BROOKS"),
+                 warning_condition=WarnIf(In("MODE.MODE", ("NREL", "SREL")),
+                     "OPTABS NREL/SREL uses response projector 9; the complete workflow is unverified.")),
             TAU(directory=True, allowed_bzint=("POINTS",)),
             energy,
             SITES(),
@@ -58,7 +62,7 @@ def definition():
         ],
         validators=_validate_optabs,
         info="Absorptive optical conductivity",
-        description="Standard periodic ASA FREL OPTABS. Native task name becomes OPTICS-ABS. "
+        description="Standard periodic ASA OPTABS (FREL audited; NREL/SREL unverified). Native task name becomes OPTICS-ABS. "
                     "TASK.NEB controls energy and photon grids; initialization ENERGY bounds are unused by OPT_ABS. "
                     "Native low-temperature KBT and frequency allocation require safeguards. MPI not certified here."
     )

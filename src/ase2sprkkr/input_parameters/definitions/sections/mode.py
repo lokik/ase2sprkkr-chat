@@ -3,7 +3,7 @@ from ....common.grammar_types import DefKeyword, Keyword, SetOf
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 
 
-def MODE(default="FREL", *, warning_condition=None, mode_type=None,
+def MODE(default="FREL", *, warning_condition=None,
          allowed_modes=("FREL", "NREL", "SREL", "SP-SREL"), allowed_op=None,
          add=(), is_expert=True, is_optional=True):
     """Create MODE with an optional default, warning and extra options.
@@ -12,14 +12,12 @@ def MODE(default="FREL", *, warning_condition=None, mode_type=None,
     mode follows the task-specific default unless explicitly set. allowed_op restricts
     the beyond-DFT methods; its first entry is the default (normally NONE).
     """
-    if mode_type is None:
-        choices = {
-            "NREL": "work in the nonrelativistic mode",
-            "SREL": "work in the scalar-relativistic mode",
-            "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
-            "FREL": "work in the fully relativistic mode",
-        }
-        mode_type = Keyword({name: choices[name] for name in allowed_modes})
+    choices = {
+        "NREL": "work in the nonrelativistic mode",
+        "SREL": "work in the scalar-relativistic mode",
+        "SP-SREL": "work in the spin-polarized scalar-relativistic mode",
+        "FREL": "work in the fully relativistic mode",
+    }
     op_choices = {
         "NONE": "Use just DFT approach.",
         "DMFT": "Dynamical mean-field theory",
@@ -34,7 +32,7 @@ def MODE(default="FREL", *, warning_condition=None, mode_type=None,
         [
             V(
                 "MODE",
-                mode_type,
+                Keyword({name: choices[name] for name in allowed_modes}),
                 default,
                 is_required=False,
                 is_always_added=False,

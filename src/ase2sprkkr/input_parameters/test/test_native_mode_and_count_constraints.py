@@ -59,6 +59,8 @@ def _parameters(task):
     ("FMAG", "ENERGY", "GRID", 3),
     ("EKREL", "ENERGY", "NE", 2),
     *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1", "TORQUE") for mode in ("NREL", "SREL")),
+    ("FMAG", "MODE", "MODE", "SP-SREL"),
+    *((task, "MODE", "MODE", "SP-SREL") for task in ("SIGMA", "OPTABS")),
     *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
     ("T1", "CONTROL", "RUNELOOP", False),
     ("T1", "CONTROL", "PRINT", 0),
@@ -85,7 +87,7 @@ def _parameters(task):
     *((task, "ENERGY", "NE", 2) for task in ("POSANIPREP", "GILBERT", "OPTABS", "STONER")),
     *((task, "MODE", "MODE", "SREL")
       for task in ("AES", "CLXPS", "VBPES", "MECHECK", "STONER", "JALF", "JORB", "BONDING",
-                   "XAS", "XES", "XRS", "CHI", "CHILANDAU", "CHIXAS", "SIGMA", "OPTABS", "GILBERT", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "BSDOSIJ", "NUCSSCPL")),
+                   "XAS", "XES", "XRS", "CHI", "CHILANDAU", "CHIXAS", "GILBERT", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "BSDOSIJ", "NUCSSCPL")),
     *((task, "TAU", "BZINT", "WEYL")
       for task in ("CHI", "CHILANDAU", "CHIXAS", "SIGMA", "OPTABS", "GILBERT", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "BSDOSIJ", "NUCSSCPL", "JXC")),
 ])
@@ -333,6 +335,9 @@ def test_fixed_electron_angles():
 
 
 @pytest.mark.parametrize("task,option,value,message", [
+    *((task, "MODE.MODE", mode, "workflow is unverified")
+      for task in ("SIGMA", "OPTABS") for mode in ("NREL", "SREL")),
+    ("BONDING", "MODE.MODE", "SP-SREL", "two-spin-block"),
     *((task, "MODE.MODE", mode, "forces IREL")
       for task in ("APS", "NRAES") for mode in ("FREL", "SP-SREL")),
     ("APS", "TASK.GAMMA", 0., "disables"),

@@ -25,7 +25,8 @@ def definition():
         "fmag",
         [
             CONTROL("FMAG"),
-            MODE(allowed_modes=("FREL", "SP-SREL")),
+            # DENSITY reads relativistic wave functions; NRSSITE writes a different format.
+            MODE(allowed_modes=("FREL",)),
             TAU(),
             energy,
             SITES(),

@@ -1,5 +1,5 @@
 """Periodic ASA FREL DC conductivity, surface or sea plus surface."""
-from ...common.configuration_expressions import If
+from ...common.configuration_expressions import If, In, WarnIf
 from ...common.grammar_types import Integer, SetOf
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -32,7 +32,10 @@ def definition():
         "sigma",
         [
             CONTROL("SIGMA"),
-            MODE(allowed_modes=("FREL",), allowed_op=("NONE", "BROOKS")),
+            # CHECK_INPUT and CHI_STD reject IREL=2; SIG has an IREL<=1 branch.
+            MODE(allowed_modes=("FREL", "NREL", "SREL"), allowed_op=("NONE", "BROOKS"),
+                 warning_condition=WarnIf(In("MODE.MODE", ("NREL", "SREL")),
+                     "SIGMA NREL/SREL uses only response projector 9; the complete workflow is unverified.")),
             TAU(allowed_bzint=("POINTS",)),
             energy,
             SITES(),
@@ -42,7 +45,7 @@ def definition():
             TASK("SIGMA", add=[
                 V("SIGSPROJ", SetOf(Integer(min=1, max=16), min_length=1, max_length=16,
                                   condition=_validate_sigsproj), is_optional=True,
-                  info="Response operator indices; first must be 1 or 9. Omitted native FREL selection is 1..16."),
+                  info="Response operator indices; first must be 1 or 9. Omitted native FREL selection is 1..16; NREL/SREL always uses projector 9."),
                 V("SP_NO_ALPHA", False, info="Disable alpha part of the spin-polarization operator."),
                 V("SP_NO_NABLA", False, info="Disable nabla part of the spin-polarization operator."),
                 V("NOSYMSIG", False, info="Disable response and global native symmetry."),
@@ -50,7 +53,7 @@ def definition():
             ]),
         ],
         info="DC conductivity and selected response tensors",
-        description="Standard periodic ASA FREL Kubo-Streda SIGMA. Default NE=1 omits the Fermi-sea integral; "
+        description="Standard periodic ASA Kubo-Streda SIGMA (FREL audited; NREL/SREL unverified). Default NE=1 omits the Fermi-sea integral; "
                     "set NE>1 to include it (GRID is selected automatically). Native surface point is EF+i*ImE. "
                     "Layer, NLCPA, PROJECT, thermal and many-body workflows are not audited here; MPI not certified."
     )
