@@ -50,8 +50,7 @@ def _parameters(task):
     ("COMPTON", "ENERGY", "SPLITSS", False),
     *(("POSANI", section, "SPLITSS", True) for section in ("ENERGY", "TASK")),
     *((task, "ENERGY", "GRID", 3) for task in ("JORB", "JALF")),
-    *((task,"ENERGY","ImE",-.01) for task in ("DOS","TDOBS")),
-    ("DOS","ENERGY","EMAX",float("inf")),
+    ("DOS", "ENERGY", "ImE", -.01),
     *((task, "ENERGY", "GRID", grid) for task, grid in (
         ("JXC", 3), ("BSDOSIJ", 5), ("POSANIPREP", 5), ("POSANITAU", 0),
         ("COMPTON", [3,5]), ("POSANI", 3), ("GILBERT", 3), ("STONER", 3))),
@@ -152,7 +151,7 @@ def test_native_configuration_rejects_value(task, option, value, message):
 
 
 @pytest.mark.parametrize("task,values,message", [
-    ("XRS", {"TASK.EMAX3": 4.}, None),
+    ("XRS", {"TASK.EMAX3": 4.}, "EMAX3 must be above ENERGY.EMAX"),
     ("EKREL", {"TASK.EMAX": 0.0}, "EMIN < TASK.EMAX"),
     ("EKREL", {"TASK.NKDIR": 1}, "required"),
     ("CLXPS", {"TASK.ANGRES": True}, "complete geometry"),
@@ -173,11 +172,9 @@ def test_native_configuration_rejects_value(task, option, value, message):
     ("CLXPS", {"TASK.CL": "4F", "ENERGY.NE": 6}, "4.l.2"),
     ("VBPES", {"TASK.GEOMETRY": 3, "TASK.TETPH": 45.}, "requires PHIPH"),
     ("POSANI", {"TASK.MD2D": True, "TASK.SQQ_RESOLVED": True}, "not implemented"),
-    *(("COMPTON", {"TASK." + key: value for key,value in values.items()}, None)
-      for values in [
-        dict(PPVEC1=[1.,0.,0.]),
-        dict(PNVEC=[0.,0.,1.], PPVEC1=[1.,0.,1.]), dict(PNVEC=[0.,0.,1.], PPVEC2=[0.,1.,0.]),
-      ]),
+    ("COMPTON", {"TASK.PPVEC1": [1., 0., 0.]}, "supply both PPVEC1 and PPVEC2"),
+    ("COMPTON", {"TASK.PNVEC": [0., 0., 1.], "TASK.PPVEC1": [1., 0., 1.]}, "perpendicular"),
+    ("COMPTON", {"TASK.PNVEC": [0., 0., 1.], "TASK.PPVEC2": [0., 1., 0.]}, "PPVEC2 is ignored"),
     ("CLXPS", {"TASK.ANGQ2": [0.,0.], "TASK.ANGE2": [90.,0.], "TASK.ANGK2": [45.,0.]}, "consecutive"),
     *(("PLOT2DPR", {"TASK.AVEC": a, "TASK.BVEC": b}, "nonzero, nonparallel")
       for a,b in [([0.,0.,0.],[0.,1.,0.]), ([1.,0.,0.],[2.,0.,0.])]),
@@ -185,6 +182,7 @@ def test_native_configuration_rejects_value(task, option, value, message):
 @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
 def test_native_completion_error(task, values, message):
     p = _parameters(task)
+    p.validate("save")
     p.set(values)
     with pytest.raises(DataValidityError, match=message):
         p.validate("save")

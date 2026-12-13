@@ -92,6 +92,12 @@ _NATIVE_DEFAULTS = {
                ("\tGRID={1}", "\tNE={300}") + (("\tEMAX=1.0",) if name == "PSHIFT" else ()))
        for name in ("FSCAT", "PSHIFT", "SOCPAR")},
     "PHAGEN": (False, {"SCF.VXC": "VWN", "ENERGY.NE": [32]}, "", (), ("PHAGEN",)),
+    "COMPTON": (True, {"ENERGY.GRID": ["5", "5"], "ENERGY.NE": [30, 50],
+                       "ENERGY.SPLITSS": True, "TASK.SPLITSS": False},
+                "", ("EMAX=",), ("GRID={5,5}", "NE={30,50}", "\tSPLITSS\n", "ImE=0.01")),
+    "POSANI": (True, {"ENERGY.GRID": ["5"], "ENERGY.NE": [30],
+                      "ENERGY.SPLITSS": False, "TASK.SPLITSS": False},
+               "", ("EMAX=", "\tSPLITSS\n"), ("GRID={5}", "NE={30}", "\tRDTAU\n", "ImE=0.01")),
     "PLOT2DPR": (False, {"TASK.AVEC": [2.,0.,0.], "TASK.BVEC": [0,2,0],
                          "TASK.DVEC": [0.,0.,0.], "TASK.NA": 50, "TASK.NB": None,
                          "ENERGY.NE": [1]}, "AVEC BVEC DVEC NA NB", (), ()),

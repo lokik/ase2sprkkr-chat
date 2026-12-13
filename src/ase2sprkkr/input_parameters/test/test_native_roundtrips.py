@@ -67,15 +67,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     momentum = task in ("COMPTON", "POSANI")
     if momentum:
         p.TASK.PNMAX = 3.
-        if not values.get("TASK.SPLITSS"):
-            defaults = p.to_string()
-            split = task == "COMPTON"
-            assert defaults.count("\tSPLITSS\n") == (1 if split else 0)
-            assert ("GRID={5,5}" if split else "GRID={5}") in defaults
-            assert ("NE={30,50}" if split else "NE={30}") in defaults
-            if not split:
-                assert "\tRDTAU\n" in defaults
-            assert "EMAX=" not in defaults and "ImE=0.01" in defaults
     path = tmp_path / "options.in"
     if task == "PLOT2DPR":
         p.TASK.TASK = "PLOT2DPOT"
