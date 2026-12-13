@@ -65,7 +65,7 @@ def _validate_energy(energy):
         return
     grids, counts = energy.GRID(allow_dangerous=False), energy.NE(allow_dangerous=False)
     if (grids is not None and len(grids) != 1 or counts is not None and len(counts) != 1
-            or energy._root.splitss_requested()):
+            or energy._root.has_separate_single_site_energy_contour()):
         yield DataValidityError("RWF and TUTORIAL DOS require a single energy mesh without SPLITSS.")
     if rwf(energy):
         if grids is not None and grids.tolist() != ["3"]:

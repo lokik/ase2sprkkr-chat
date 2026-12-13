@@ -191,12 +191,21 @@ def test_positron_requires_absolute_energy_bounds(task, bounds):
     p.validate("save")
 
 
-def test_split_energy_control_flags():
+@pytest.mark.parametrize("flag", ["ENERGY.SPLITSS", "CONTROL.FSOHFF"])
+def test_split_energy_control_flags(flag):
     p = InputParameters.create("SCF")
-    assert "SPLITSS" not in p.CONTROL
-    p.CONTROL.FSOHFF = True
+    assert not p.has_separate_single_site_energy_contour()
+    p.set({flag: True})
+    assert p.has_separate_single_site_energy_contour()
     p.ENERGY.set(GRID=[5, 3], NE=30)
     p.ENERGY.validate("setup")
+
+
+def test_compton_energy_contours_are_independent_of_task_splitss():
+    p = InputParameters.create("COMPTON")
+    for value in (False, True):
+        p.TASK.SPLITSS = value
+        assert p.has_separate_single_site_energy_contour()
 
 
 def test_combined_energy_grid_roundtrip():

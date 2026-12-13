@@ -202,7 +202,7 @@ def _invalid_split_grid(option):
     return (
         grids[0] != "5"
         and grids[-1] != "3"
-        and option._root.splitss_requested()
+        and option._root.has_separate_single_site_energy_contour()
     )
 
 
@@ -213,7 +213,7 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False, single_cont
     grids = section.GRID(allow_dangerous=False)
     if grids is None or not len(grids):
         return
-    split = section._parent.splitss_requested()
+    split = section._parent.has_separate_single_site_energy_contour()
     if "11" in grids:
         if split or len(grids) != 1:
             yield DataValidityError("GRID=11 requires a single energy contour without SPLITSS.",
