@@ -2,14 +2,8 @@
 import io
 import numpy as np
 import pytest
-from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
-
-
-def parameters():
-    p = InputParameters.create("SCF")
-    p.CONTROL.POTFIL.set("Fe.pot")
-    return p
+from ._pytest_helpers import native_parameters, assert_invalid_configuration
+from ...common.warnings import DataValidityError
 
 
 def test_cluster_centre_object_references_are_written_as_native_numbers():
@@ -20,7 +14,7 @@ def test_cluster_centre_object_references_are_written_as_native_numbers():
         pbc=True, symmetry=False,
     )
     atoms.sites[0].occupation = {"Fe": 0.5, "Co": 0.5}
-    p = parameters()
+    p = native_parameters("SCF")
     for option, value, expected in (("IQCNTR", atoms.sites[1], 2),
                                     ("ITCNTR", atoms.sites[1].occupation.atomic_type("Ni"), 3)):
         p.TAU[option].set(value)
@@ -50,7 +44,7 @@ def test_cluster_site_reference_follows_2d_potfil_order_on_each_write():
         AtomsRegion("central", slice(2, 3), Cell.new([2, 2, 2]), pbc=(True, True, False)),
         AtomsRegion("right", slice(3, 4), Cell.new([2, 2, 2])),
     ])
-    p = parameters()
+    p = native_parameters("SCF")
     p.TAU.IQCNTR = atoms.sites[0]
     p.set_from_atoms(atoms)
     assert p.TAU.IQCNTR.result == 2
@@ -72,7 +66,7 @@ def test_cluster_site_reference_follows_2d_potfil_order_on_each_write():
 def test_xc_metadata_follow_selected_functional():
     import pickle
 
-    p = parameters()
+    p = native_parameters("SCF")
     vxc = p.SCF.VXC
     assert (vxc.jacobs_ladder(), vxc.libxc_name()) == ("LDA", "LDA_C_VWN")
     vxc.set("PBE")
@@ -84,8 +78,8 @@ def test_xc_metadata_follow_selected_functional():
 
 @pytest.mark.parametrize("option", ["MIX", "MIXOP", "TOL"])
 def test_positive_mixing_parameters(option):
-    p = parameters()
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
+    p = native_parameters("SCF")
+    with pytest.raises((DataValidityError, ValueError)):
         p.SCF[option].set(0.)
 
 
@@ -94,15 +88,12 @@ def test_positive_mixing_parameters(option):
     ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
 ])
 def test_scf_input_domain(option, value):
-    p = parameters()
-    p.validate("save")
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        p.set({option: value})
-        p.validate("save")
+    p = native_parameters("SCF")
+    assert_invalid_configuration(p, {option: value})
 
 
 def test_tcheby_requires_asa():
-    p = parameters()
+    p = native_parameters("SCF")
     p.SCF.ALG = "TCHEBY"
     p.validate("save")
     p.SCF.FULLPOT = True

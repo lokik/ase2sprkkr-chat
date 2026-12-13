@@ -1,14 +1,13 @@
 """Native constraints shared across task definitions."""
 
 import pytest
-from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ._pytest_helpers import native_parameters, assert_invalid_configuration
+from ...common.warnings import DataValidityError, DataValidityWarning
 
 
 def _parameters(task):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = {"BONDING": "molecule.pot", "PHAGEN": "Cu.pot",
-                        "TORQUE": "rotated.pot"}.get(task, "Fe.pot")
+    p = native_parameters(task, {"BONDING": "molecule.pot", "PHAGEN": "Cu.pot",
+                                 "TORQUE": "rotated.pot"}.get(task, "Fe.pot"))
     if task in ("COMPTON", "POSANI"):
         p.TASK.PNMAX.set(3.0)
     elif task in ("POSANIPREP", "POSANITAU"):
@@ -78,7 +77,7 @@ def _parameters(task):
 ])
 def test_native_section_rejects_value(task, section, option, value):
     p = _parameters(task)
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
+    with pytest.raises((DataValidityError, ValueError)):
         p[section][option].set(value)
 
 
@@ -110,7 +109,7 @@ def test_native_section_rejects_value(task, section, option, value):
 ])
 def test_native_task_rejects_value(task, option, value):
     p = _parameters(task)
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError),
+    with pytest.raises((DataValidityError, ValueError),
                        match="TASK.CL" if task == "APS" and option == "CL" else None):
         p.TASK[option].set(value)
 
@@ -147,12 +146,8 @@ def test_native_task_rejects_value(task, option, value):
     ("TDOBS", "ENERGY.NE", [1], None),
 ])
 def test_native_configuration_rejects_value(task, option, value, message):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.validate("save")
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=message):
-        p.set({option: value})
-        p.validate("save")
+    p = native_parameters(task)
+    assert_invalid_configuration(p, {option: value}, match=message)
 
 
 @pytest.mark.parametrize("task,section,option,value,message", [
@@ -179,8 +174,7 @@ def test_native_configuration_rejects_value(task, option, value, message):
 def test_native_completion_error(task, section, option, value, message):
     p = _parameters(task)
     p[section][option].set(value)
-    errors = (DataValidityError, DataValidityErrors) if task in ("ARPES","COMPTON","POSANI","EKREL") else DataValidityError
-    with pytest.raises(errors, match=message):
+    with pytest.raises(DataValidityError, match=message):
         p.validate("save")
 
 
@@ -249,8 +243,7 @@ def test_native_accepted_options(task, values):
 def test_native_combination_error(task, values, message):
     p = _parameters(task)
     p.set(values)
-    errors = (DataValidityError, DataValidityErrors) if task in ("SCF","COMPTON","POSANI") else DataValidityError
-    with pytest.raises(errors, match=message):
+    with pytest.raises(DataValidityError, match=message):
         p.validate("save")
 
 @pytest.mark.parametrize("name,value", [("GRID", 1), ("NE", 20)])
@@ -288,7 +281,7 @@ def test_sigma_grid_is_computed_and_checked_on_read():
     assert p.ENERGY.GRID()[0] == "5"
     text = p.to_string()
     assert "GRID={5}" in text
-    with pytest.raises((DataValidityError, DataValidityErrors), match="GRID"):
+    with pytest.raises(DataValidityError, match="GRID"):
         p._definition.read_from_string(text.replace("GRID={5}", "GRID={0}"), report_invalid="raise")
 
 

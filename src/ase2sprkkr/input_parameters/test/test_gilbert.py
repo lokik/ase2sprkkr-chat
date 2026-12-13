@@ -1,14 +1,10 @@
 """GILBERT input constraints, without numerical response calculation."""
 import pytest
-from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
-
-ERRORS = (DataValidityError, DataValidityErrors)
-
+from ._pytest_helpers import native_parameters
+from ...common.warnings import DataValidityError, DataValidityWarning
 
 def parameters(mode=None):
-    p = InputParameters.create("GILBERT")
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters("GILBERT")
     p.TASK.SETFLUCT = mode
     return p
 
@@ -18,11 +14,11 @@ def test_mlin_spin():
     task = p.TASK
     p.validate("save")
     task.NFTET.set(3)
-    with pytest.raises(ERRORS, match="NFTET"):
+    with pytest.raises(DataValidityError, match="NFTET"):
         p.validate("save")
     task.NFTET.clear()
     task.NFPHI.set(4)
-    with pytest.raises(ERRORS, match="DMAGDT"):
+    with pytest.raises(DataValidityError, match="DMAGDT"):
         p.validate("save")
     task.DMAGDT.set(0.001)
     task.NFTET.set(4)
@@ -50,11 +46,11 @@ def test_lattice_temperatures():
     p = parameters()
     task = p.TASK
     task.TMPMIN.set(100.)
-    with pytest.raises(ERRORS, match="together"):
+    with pytest.raises(DataValidityError, match="together"):
         p.validate("save")
     task.TMPMAX.set(300.)
     task.NTMP.set(4)
-    with pytest.raises(ERRORS, match="NVIBRA"):
+    with pytest.raises(DataValidityError, match="NVIBRA"):
         p.validate("save")
     task.NVIBRA.set(14)
     with pytest.warns(DataValidityWarning, match="repeat temperatures"):
@@ -80,7 +76,7 @@ def test_mlin_magnetization():
     task.DMAGDT.set(0.01)
     task.TMPMAX.set(300.)
     task.NTMP.set(4)
-    with pytest.raises(ERRORS, match=r"DMAGDT\*T"):
+    with pytest.raises(DataValidityError, match=r"DMAGDT\*T"):
         p.validate("save")
     task.TMPMAX.set(200.)
     p.validate("save")
@@ -96,7 +92,7 @@ def test_mlin_ignores_dmagdt_without_spin():
 def test_temperature_file_is_required():
     p = parameters("M_T")
     task = p.TASK
-    with pytest.raises(ERRORS, match="FLUCTFIL"):
+    with pytest.raises(DataValidityError, match="FLUCTFIL"):
         p.validate("save")
     task.FLUCTFIL = "mag.dat"
     p.validate("save")
@@ -106,5 +102,5 @@ def test_temperature_file_is_required():
                                          ("MLIN", "NFTET"), ("MLIN", "NFPHI")])
 def test_positive_counts(mode, option):
     p = parameters(mode)
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
+    with pytest.raises((DataValidityError, ValueError)):
         p.TASK[option].set(0)

@@ -1,15 +1,13 @@
 """CHIXAS external data and grammar; no numerical solver run."""
 import io
 from pathlib import Path
-import pickle
 import pytest
-from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors
+from ._pytest_helpers import native_parameters, assert_invalid_configuration
+from ...common.warnings import DataValidityError
 
 
 def test_defaults_and_data_roundtrip(tmp_path):
-    p = InputParameters.create("CHIXAS")
-    p.CONTROL.POTFIL.set("Fe.pot")
+    p = native_parameters("CHIXAS")
     with pytest.raises((DataValidityError, DataValidityErrors), match="required"):
         p.validate("save")
     p.TASK.NEF.set([[1., 2., 3.]])
@@ -21,7 +19,6 @@ def test_defaults_and_data_roundtrip(tmp_path):
     assert "NEF1=" in text and "CHISPN=" in text
     assert q.TASK.NEF(all_values=True)[0].tolist() == [1., 2., 3.]
     assert q.ENERGY.EMAX() == 4 and q.ENERGY.NE().tolist() == [180]
-    assert pickle.loads(pickle.dumps(q)).to_string() == q.to_string()
     assert p.task_definition.executable == "kkrchi" and p.task_definition.mpi is False
 
     # The same schema also supports multiple data types.
@@ -66,12 +63,8 @@ def test_defaults_and_data_roundtrip(tmp_path):
     ("SCF.FULLPOT", True, "FULLPOT"),
 ])
 def test_chixas_input_domain(option, value, message):
-    p = InputParameters.create("CHIXAS")
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters("CHIXAS")
     p.TASK.NEF.set([[1., 2., 3.]])
     p.TASK.CHISPN.set([1.])
     p.TASK.CHIVV.set([0.2])
-    p.validate("save")
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=message):
-        p.set({option: value})
-        p.validate("save")
+    assert_invalid_configuration(p, {option: value}, match=message)

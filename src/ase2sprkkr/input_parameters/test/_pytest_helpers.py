@@ -3,6 +3,8 @@ import pyparsing as pp
 import pytest
 
 from ...common.grammar import GrammarPool
+from ...common.warnings import DataValidityError
+from ..input_parameters import InputParameters
 
 
 def as_array(value):
@@ -31,3 +33,17 @@ def assert_parse(text, expected, grammar):
 def assert_not_valid(text, grammar):
     with pytest.raises(pp.ParseBaseException):
         parse(text, grammar)
+
+
+def native_parameters(task, potfil="Fe.pot"):
+    p = InputParameters.create(task)
+    p.CONTROL.POTFIL = potfil
+    return p
+
+
+def assert_invalid_configuration(parameters, values, *, match=None):
+    """Reject a change to an otherwise valid configuration, at set or save."""
+    parameters.validate("save")
+    with pytest.raises((DataValidityError, ValueError), match=match):
+        parameters.set(values)
+        parameters.validate("save")

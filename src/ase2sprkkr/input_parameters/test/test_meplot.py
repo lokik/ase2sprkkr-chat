@@ -4,17 +4,11 @@
 import pytest
 
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
-from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-
-def parameters():
-    p = InputParameters.create("MEPLOT")
-    p.CONTROL.POTFIL = "Fe.pot"
-    return p
+from ._pytest_helpers import native_parameters
 
 
 def test_complete_photon_scan_and_relative_initial_energy():
-    p = parameters()
+    p = native_parameters("MEPLOT")
     p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})
     assert p.ENERGY.NE()[0] == 1
     p.ENERGY.NE = 300
@@ -43,8 +37,7 @@ def test_complete_photon_scan_and_relative_initial_energy():
 
 @pytest.mark.parametrize("task", ("MEPLOT", "MECHECK"))
 def test_core_uses_final_energy_grid_and_shell(task):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     meplot = task == "MEPLOT"
     p.TASK.INITIALSTATE = "CORE"
     p.TASK.set({"CL": "1S", "ITSEL": 2})
@@ -62,7 +55,7 @@ def test_core_uses_final_energy_grid_and_shell(task):
 
 
 def test_photon_bounds():
-    p = parameters()
+    p = native_parameters("MEPLOT")
     p.TASK.NEPHOT = 5
     p.TASK.EPHOTMAX = 100.
     with pytest.raises(DataValidityError, match="EPHOTMIN"):
@@ -80,7 +73,7 @@ def test_photon_bounds():
 
 
 def test_global_angular_momentum_cutoff():
-    p = parameters()
+    p = native_parameters("MEPLOT")
     p.TASK.INITIALSTATE = "CORE"
     p.TASK.CL = "2P"
     p.SITES.NL = 1

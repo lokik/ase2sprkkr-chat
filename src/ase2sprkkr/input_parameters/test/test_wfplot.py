@@ -5,18 +5,12 @@ from contextlib import nullcontext
 import pytest
 
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
-from ase2sprkkr.input_parameters.input_parameters import InputParameters
-
-
-def parameters():
-    result = InputParameters.create("WFPLOT")
-    result.CONTROL.POTFIL = "Fe.pot"
-    return result
+from ._pytest_helpers import native_parameters
 
 
 @pytest.mark.parametrize("value", ["+3/2", "-5/2", "-61/2"])
 def test_mj_uses_fortran_fraction_syntax(value):
-    p = parameters()
+    p = native_parameters("WFPLOT")
     p.TASK.MJ = value
     # BAND limits MJ only when the angular momentum is known.
     if "61" in value:
@@ -28,7 +22,7 @@ def test_mj_uses_fortran_fraction_syntax(value):
 
 
 def test_core_selection_and_source_mj_clamping():
-    p = parameters()
+    p = native_parameters("WFPLOT")
     p.TASK.set({"STATE": "CORE", "CL": "1S", "MJ": "3/2", "ITSEL": 2})
     with pytest.warns(DataValidityWarning, match="reduces TASK.MJ"):
         text = p.to_string(validate=True)
@@ -41,13 +35,13 @@ def test_core_selection_and_source_mj_clamping():
 
 @pytest.mark.parametrize("value", ["2/2", "63/2", "1/3"])
 def test_reject_invalid_mj(value):
-    p = parameters()
+    p = native_parameters("WFPLOT")
     with pytest.raises((DataValidityError, ValueError)):
         p.TASK.MJ.set(value)
 
 
 def test_wfplot_state_switch():
-    p = parameters()
+    p = native_parameters("WFPLOT")
     p.SITES.NL = 4
     p.TASK.L = 3
     p.TASK.STATE = "CORE"
@@ -63,7 +57,7 @@ def test_wfplot_state_switch():
 
 
 def test_band_angular_momentum_cutoff():
-    p = parameters()
+    p = native_parameters("WFPLOT")
     p.SITES.NL = 4
     assert p.TASK.L() is None
     p.TASK.L = 4

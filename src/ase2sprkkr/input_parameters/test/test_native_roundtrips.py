@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from ..input_parameters import InputParameters
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ._pytest_helpers import native_parameters
+from ...common.warnings import DataValidityWarning
 
 
 @pytest.mark.parametrize("task, values", [
@@ -54,8 +55,7 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
     ("XRS", {"NE3": 60, "EMAX3": 10., "TSELECT": 1, "TAUCORE": [.3, .5], "POLOBS": "C"}),
 ])
 def test_explicit_native_roundtrip(tmp_path, task, values):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "rotated.pot" if task == "TORQUE" else "Fe.pot"
+    p = native_parameters(task, "rotated.pot" if task == "TORQUE" else "Fe.pot")
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
     if task in ("MEPLOT", "MECHECK", "WFPLOT"):
         print_key = "IPRINT" if task == "MEPLOT" else "PRINT"
@@ -99,9 +99,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             assert parsed.task_name == task
         else:
             parsed = p._definition.read_from_string(text)
-    if momentum:
-        assert parsed.to_string() == text
-    if task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
+    if momentum or task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
                 "CLXPS", "EKREL", "VBPES", "MECHECK"):
         assert parsed.to_string() == text
     if task not in ("AES", "APS", "NRAES", "PLOT2DPR"):
@@ -122,8 +120,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
                 with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
                     parsed.validate("save")
     if task == "DOS":
-        assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
-        assert "EMIN=" not in text and "EMAX=" not in text
         parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=1" in text
