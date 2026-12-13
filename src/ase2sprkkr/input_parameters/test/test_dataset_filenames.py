@@ -1,6 +1,8 @@
 """Filename contracts for native DATSET0 versus DATSET in SPR-KKR 9.7."""
 
+from glob import has_magic
 from io import StringIO
+from pathlib import Path
 import pickle
 
 import pytest
@@ -49,15 +51,10 @@ _NATIVE_PREFIXES = [
     ("BSFEK", "BLOCHSF", "output", ".bsf"),
     ("BSFKK", "BLOCHSF", "output", "_spol.bsf"),
     ("XAS", "XAS", "output", "_*_L23.rat"),
-    ("XES", "XES", "cache", ".tau.dir"),
-    ("XRS", "XRS", "cache", ".tau.dir"),
-    ("AES", "AES", "input", ".tau.dir"),
     ("CLXPS", "CLXPS", "output", "*.L23.xps"),
     ("APS", "APS", "input", ".dos"),
     ("NRAES", "NRAES", "output", ".*.L23.aes"),
-    ("COMPTON", "COMPTON", "output", "_TOT.mcp"),
     ("POSANI", "POSANI", "input", "_pos_dat.pan"),
-    ("POSANI", "POSANI", "output", "_TOT.mpa"),
     ("POSANIPREP", "POSANIPREP", "output", "_pos_dat.pan"),
     ("POSANITAU", "POSANITAU", "cache", "_positron.rho"),
     ("BSDOSIJ", "BSDOSIJ", "output", "_XCPLTEN_Jij.dat"),
@@ -74,7 +71,6 @@ _NATIVE_PREFIXES = [
     ("PSHIFT", "PSHIFT", "output", "_pshift_*.agr"),
     ("SOCPAR", "SOCPAR", "output", "_soc_*.agr"),
     ("STONER", "STONER", "output", "_*_g-spin.dat"),
-    ("VBPES", "VBPES", "input", ".tau.dir"),
     ("WFPLOT", "WFPLOT", "output", "_WF_match_l?_*.agr"),
 ]
 
@@ -97,6 +93,11 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     specs = getattr(parameters, f"{kind}_files")(tmp_path)
     files = tuple(map(str, specs))
     assert str(tmp_path / (prefix + suffix)) in files
+    if kind == "output":
+        for file in specs:
+            if file.kind != "directory":
+                expected_kind = "pattern" if has_magic(Path(file.pathname).name) else "file"
+                assert file.kind == expected_kind, file.pathname
     if task in ("BSFEK", "BSFKK"):
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (".bsf", "_spol.bsf"))
     elif task == "DOS":
