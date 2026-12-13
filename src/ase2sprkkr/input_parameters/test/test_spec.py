@@ -5,30 +5,6 @@ from ._pytest_helpers import native_parameters, assert_invalid_configuration
 from ...common.warnings import DataValidityError
 
 
-_INVALID_DOMAINS = {
-    "ARPES": [("SPEC_EL.NT", 0), ("SPEC_STR.N_LAYER", 0), ("SPEC_STR.N_LAYDBL", [1]),
-              ("TASK.INPVER", 2)],
-    "AIPES": [("SPEC_EL.NT", 2), ("SPEC_EL.NP", 2), ("SPEC_EL.THETA", [0., 45.])],
-    "BAND": [("SPEC_BAND.EIG_IME", 0.), ("SPEC_BAND.NEIGMAX", 0),
-             ("ENERGY.IMV_INI_EV", -1.)],
-    "CLPES": [("SPEC_PH.NPOL", 0), ("SPEC_PH.NPOL", 3)],
-    "SPLEED": [("ENERGY.EMINEV", -1.), ("ENERGY.NE", [1]), ("SPEC_EL.POL0", [0, 0, 0])],
-}
-
-
-@pytest.mark.parametrize("task", _INVALID_DOMAINS)
-def test_spec_input_domain(task):
-    p = native_parameters(task)
-    for path, value in _INVALID_DOMAINS[task]:
-        section, name = path.split(".")
-        with pytest.raises((DataValidityError, ValueError)):
-            p[section][name].set(value)
-    if task == "AIPES":
-        p.SPEC_EL.set(THETA=[30., 30.], PHI=[75., 75.])
-        assert p.SPEC_EL.NT() == p.SPEC_EL.NP() == 1
-        p.validate("save")
-
-
 def test_clpes_modern_and_legacy_input():
     p = native_parameters("CLPES")
     p.ENERGY.NE = 1

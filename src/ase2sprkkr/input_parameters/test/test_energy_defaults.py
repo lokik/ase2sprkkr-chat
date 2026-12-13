@@ -219,12 +219,6 @@ def test_combined_energy_grid_roundtrip():
     e.validate("setup")
 
 
-def test_combined_energy_grid_requires_task_opt_in():
-    e = InputParameters.create("DOS").ENERGY
-    with pytest.raises(DataValidityError):
-        e.GRID.set(11)
-
-
 def test_combined_energy_grid_bounds():
     p = native_parameters("JALF")
     e = p.ENERGY

@@ -20,6 +20,13 @@ def _parameters(task):
 # Directly rejected values are independent edits of the same task configuration.
 # Test task-specific restrictions; shared MODE/TAU constructors need only representative cases.
 _REJECTED_VALUES = {
+    "ARPES": [("SPEC_EL.NT", 0), ("SPEC_STR.N_LAYER", 0), ("SPEC_STR.N_LAYDBL", [1]),
+              ("TASK.INPVER", 2)],
+    "AIPES": [("SPEC_EL.NT", 2), ("SPEC_EL.NP", 2), ("SPEC_EL.THETA", [0., 45.])],
+    "BAND": [("SPEC_BAND.EIG_IME", 0.), ("SPEC_BAND.NEIGMAX", 0),
+             ("ENERGY.IMV_INI_EV", -1.)],
+    "CLPES": [("SPEC_PH.NPOL", 0), ("SPEC_PH.NPOL", 3)],
+    "SPLEED": [("ENERGY.EMINEV", -1.), ("ENERGY.NE", [1]), ("SPEC_EL.POL0", [0, 0, 0])],
     "AES": [("ENERGY.NE", 2), ("TASK.NEME", 2), ("TASK.CL", "4F")],
     "APS": [("ENERGY.NE", 1), ("TASK.CL", "6S")],
     "BONDING": [("TAU.BZINT", "POINTS"), ("TAU.MOL", False)],
@@ -31,7 +38,7 @@ _REJECTED_VALUES = {
     "COMPTON": [("TAU.BZINT", "WEYL"), ("ENERGY.SPLITSS", False), ("ENERGY.GRID", [3, 5]),
                 ("TASK.PNMAX", -1.), ("TASK.PPMAX", -1.), ("TASK.NPMAX", 1), ("TASK.NPMAX", 10001),
                 ("TASK.MEMODE", 3), ("TASK.NPN", 0), ("TASK.USE_PEQUIV", 3)],
-    "DOS": [("ENERGY.NE", [0]), ("ENERGY.ImE", -.01)],
+    "DOS": [("ENERGY.NE", [0]), ("ENERGY.ImE", -.01), ("ENERGY.GRID", 11)],
     "EKREL": [("ENERGY.NE", 2), ("TASK.NE", 1), ("TASK.NK", 1), ("TASK.KA", [[0., 0., 0.]] * 10)],
     "FMAG": [("MODE.MODE", "SREL"), ("MODE.MODE", "SP-SREL"), ("ENERGY.GRID", 3)],
     "FSCAT": [("ENERGY.ImE", .01), ("SITES.NL", 1)],
@@ -76,6 +83,10 @@ def test_native_rejects_values(task):
         with pytest.raises((DataValidityError, ValueError),
                            match=path if task == "APS" and path == "TASK.CL" else None):
             p[section][option].set(value)
+    if task == "AIPES":
+        p.SPEC_EL.set(THETA=[30., 30.], PHI=[75., 75.])
+        assert p.SPEC_EL.NT() == p.SPEC_EL.NP() == 1
+        p.validate("save")
     if task == "SOCPAR":
         assert not p.ENERGY.SPLITSS()
         for nl in (2, 51):
