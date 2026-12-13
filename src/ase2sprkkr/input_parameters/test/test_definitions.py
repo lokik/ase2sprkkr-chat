@@ -417,7 +417,6 @@ class TestDefinitions:
 
     # This test checks default input serialization, not whether incomplete
     # physical defaults are suitable for a production calculation.
-    @pytest.mark.filterwarnings("ignore:^CHISPN, CHIVV and numbered NEF arrays are required:ase2sprkkr.common.warnings.DataValidityError")
     @pytest.mark.filterwarnings("ignore:^PNMAX=0 collapses the longitudinal grid:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
     @pytest.mark.filterwarnings("ignore:^Choose EMIN for the bottom of the positron band:ase2sprkkr.common.warnings.DataValidityWarning")
@@ -459,9 +458,10 @@ class TestDefinitions:
                 ip.ENERGY.EMIN = -.1
                 if name == "POSANITAU":
                     ip.ENERGY.EMAX = .2
-            # CHIXAS needs external physical arrays; its completed input is
-            # covered separately.
-            out = ip.to_string(validate=name != "CHIXAS")
+            # CHIXAS requires external arrays; its round trip is covered separately.
+            if name == "CHIXAS":
+                continue
+            out = ip.to_string(validate=True)
 
             direct_only = {"CHI", "CHILANDAU", "OPTABS", "SIGMA", "ARPES", "AIPES", "BAND", "CLPES", "SPLEED", "SCF"}
             if name in _NATIVE_DEFAULTS and name not in direct_only:

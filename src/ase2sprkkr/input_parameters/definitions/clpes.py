@@ -1,10 +1,11 @@
 """Serial core-level photoemission (KKRSPEC)."""
+from ...common.configuration_expressions import And, ErrorIf, In
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
-from .shared.spec import SPEC_ENERGY, SPEC_PH, SPEC_EL, spec_sections, spec_task_definition
+from .shared.spec import MODERN_INPUT, SPEC_ENERGY, SPEC_PH, SPEC_EL, spec_sections, spec_task_definition
 
 
 task = spec_task_definition(
@@ -17,8 +18,6 @@ task = spec_task_definition(
 def _validate_clpes(parameters):
     if parameters.TASK.INPVER() == 0:
         return None
-    if parameters.SPEC_PH.NPOL() is not None and parameters.SPEC_PH.NPOL() not in ("1", "2"):
-        yield DataValidityError("CLPES does not implement NPOL=0 or 3.")
     if parameters.ENERGY.NE()[0] == 1 and parameters.SPEC_CL.IE_ICST() > 4 * "SPDF".index(parameters.SPEC_CL.CL()[1]) + 2:
         yield DataValidityError("IE_ICST exceeds the selected core shell state count.")
 
@@ -28,10 +27,15 @@ def definition():
     energy = SPEC_ENERGY()
     for name in ("EMIN", "EMAX", "EMINEV", "EMAXEV"):
         energy[name].set_info(info)
+    photon = SPEC_PH(ephot=1000.0)
+    photon["NPOL"].validators += (ErrorIf(
+        And(MODERN_INPUT, In("SPEC_PH.NPOL", ("0", "3"))),
+        "CLPES does not implement NPOL=0 or 3.",
+    ),)
     sections = spec_sections(
         "CLPES",
         energy=energy,
-        photon=SPEC_PH(ephot=1000.0),
+        photon=photon,
         electron=SPEC_EL(momentum=False),
     )
     sections["SPEC_CL"] = Section("SPEC_CL", [

@@ -8,9 +8,11 @@ from ...common.warnings import DataValidityError
 
 def test_defaults_and_data_roundtrip(tmp_path):
     p = native_parameters("CHIXAS")
-    with pytest.raises(DataValidityError, match="required"):
-        p.validate("save")
-    p.TASK.set(NEF=[[1., 2., 3.]], CHISPN=[1.], CHIVV=[0.2])
+    for name, value in (("NEF", [[1., 2., 3.]]), ("CHISPN", [1.]), ("CHIVV", [0.2])):
+        errors = p.validate("save", report_invalid="ignore")
+        assert ("TASK", name) in {path for error in errors for path in error.paths}
+        p.TASK[name].set(value)
+    p.validate("save")
     text = p.to_string()
     q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK.ITXRAY() == 1 and q.TASK.CL() == "2P"

@@ -37,15 +37,17 @@ task = TaskDefinition(
 @only_complete
 def _validate_chixas(parameters):
     TASK = parameters.TASK
-    spin, orbital, dos = TASK.CHISPN(), TASK.CHIVV(), TASK.NEF(all_values=True)
+    spin = TASK.CHISPN(allow_dangerous=False)
+    orbital = TASK.CHIVV(allow_dangerous=False)
+    dos = TASK.NEF(all_values=True, allow_dangerous=False)
     if spin is None or orbital is None or dos is None:
-        yield DataValidityError("CHISPN, CHIVV and numbered NEF arrays are required; supply physical data for every type.")
-    else:
-        count = len(spin)
-        if len(orbital) != count or len(dos) != count:
-            yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
-        if TASK.ITXRAY() > count:
-            yield DataValidityError("ITXRAY exceeds the supplied type count.")
+        return
+    count = len(spin)
+    if len(orbital) != count or len(dos) != count:
+        yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
+    it = TASK.ITXRAY(allow_dangerous=False)
+    if it is not None and it > count:
+        yield DataValidityError("ITXRAY exceeds the supplied type count.")
 
 
 def definition():
@@ -66,10 +68,10 @@ def definition():
             TASK("CHIXAS", add=[
                 V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
                 V("CL", str, "2P", info="Initial core shell."),
-                V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True,
+                V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True, is_required=True,
                   info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
-                V("CHISPN", SetOf(real, min_length=1), is_optional=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
-                V("CHIVV", SetOf(real, min_length=1), is_optional=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
+                V("CHISPN", SetOf(real, min_length=1), is_optional=True, is_required=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
+                V("CHIVV", SetOf(real, min_length=1), is_optional=True, is_required=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
                 V("ABSUNIT", False, info="Use absolute absorption units."),
                 V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
             ]),

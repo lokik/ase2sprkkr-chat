@@ -36,6 +36,17 @@ def test_clpes_state_count():
     assert_invalid_configuration(p, {"SPEC_CL.IE_ICST": 7}, match="state count")
 
 
+def test_clpes_legacy_npol():
+    p = native_parameters("CLPES")
+    p.TASK.INPVER = 0
+    p.SPEC_PH.NPOL = "0"
+    p.validate("save")
+    p.TASK.INPVER = 1
+    with pytest.raises(DataValidityError, match="NPOL") as exc:
+        p.validate("save")
+    assert exc.value.paths == (("SPEC_PH", "NPOL"),)
+
+
 def test_spleed_energy_and_polarization():
     p = native_parameters("SPLEED")
     energy, electron = p.ENERGY, p.SPEC_EL
