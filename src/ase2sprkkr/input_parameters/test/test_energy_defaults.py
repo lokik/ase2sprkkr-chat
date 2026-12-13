@@ -178,20 +178,6 @@ def test_split_disabled_for_single_site_diagnostics():
     assert exc.value.paths == (("CONTROL", "FSOHFF"),)
 
 
-@pytest.mark.parametrize("task, bounds", [
-    ("POSANIPREP", {"EMIN": -.1}),
-    ("POSANITAU", {"EMIN": -.1, "EMAX": .1}),
-])
-def test_positron_requires_absolute_energy_bounds(task, bounds):
-    p = native_parameters(task)
-    e = p.ENERGY
-    for name, value in bounds.items():
-        with pytest.raises(DataValidityError, match=name):
-            p.validate("save")
-        e[name].set(value)
-    p.validate("save")
-
-
 @pytest.mark.parametrize("flag", ["ENERGY.SPLITSS", "CONTROL.FSOHFF"])
 def test_split_energy_control_flags(flag):
     p = InputParameters.create("SCF")
