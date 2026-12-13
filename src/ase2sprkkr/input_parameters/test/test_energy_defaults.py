@@ -219,21 +219,18 @@ def test_combined_energy_grid_roundtrip():
     assert "NE=" not in source
     restored = p._definition.read_from_string(source)
     assert (restored.ENERGY.NE3(), restored.ENERGY.NE5(), restored.ENERGY.E53()) == (12, 20, pytest.approx(.4))
+    for name in ("NE3", "NE5", "E53"):
+        value = e[name]()
+        e[name].clear()
+        with pytest.raises(DataValidityError, match=name):
+            e.validate("setup")
+        e[name].set(value)
     e.GRID.set(5)
     e.NE.set(44)
     e.GRID.set(11)
     assert e.NE3() == 12 and e.NE5() == 20
     e.GRID.set(5)
     assert e.NE().tolist() == [44]
-
-
-@pytest.mark.parametrize("name", ["NE3", "NE5", "E53"])
-def test_combined_energy_grid_requires_all_parameters(name):
-    e = InputParameters.create("SCF").ENERGY
-    e.set(GRID=11, NE3=12, NE5=20, E53=.4)
-    e[name].clear()
-    with pytest.raises(DataValidityError, match=name):
-        e.validate("setup")
 
 
 @pytest.mark.parametrize("name,value", [("NE3", 1), ("NE5", 0)])
