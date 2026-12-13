@@ -104,11 +104,20 @@ def test_spec_energy_mesh():
         e.EWORK_EV = -1.
     with pytest.raises(DataValidityError):
         p.SPEC_PH.EPHOT = 0.
+    p.SPEC_EL.set(K1=[1., 0.], NK1=10)
+    assert p.SPEC_EL["NK1"].is_allowed()
+    assert not p.SPEC_EL["THETA"].is_allowed()
     p.TASK.INPVER = 0
+    assert not p.SPEC_EL["NK1"].is_allowed()
     assert all(not e[name].is_allowed() for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"))
     assert not p.SPEC_PH["EPHOT"].is_allowed()
     assert all(not p.SPEC_EL[name].is_allowed() for name in ("THETA", "PHI", "NT", "NP"))
     e.validate("setup")
+    p.TASK.INPVER = 1
+    assert p.SPEC_EL["NK1"].is_allowed()
+    p.SPEC_EL.K1.clear()
+    assert p.SPEC_EL["THETA"].is_allowed()
+    assert not p.SPEC_EL["NK1"].is_allowed()
 
 
 def test_band_allows_zero_photon_energy():

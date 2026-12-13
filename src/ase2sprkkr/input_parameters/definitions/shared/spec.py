@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from ....common.configuration_definitions import switch
-from ....common.configuration_expressions import Equal, If, IsSet, Or
+from ....common.configuration_definitions import case, switch
+from ....common.configuration_expressions import Equal, If, IsSet, Not, Or
 from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ....common.grammar_types import Integer, Real, SetOf, DefKeyword, Keyword, Range, flag
 from ....sprkkr.sprkkr_grammar_types import Site
@@ -139,11 +139,11 @@ def SPEC_TASK(task):
     )
 
 
-def SPEC_PH(*, ephot=25.0, validate_energy=True):
+def SPEC_PH(*, ephot=25.0, allow_nonpositive_energy=False):
     return Section(
         "SPEC_PH",
         [
-            V("EPHOT", Real(gt=0) if validate_energy else float, ephot,
+            V("EPHOT", float if allow_nonpositive_energy else Real(gt=0), ephot,
               condition=MODERN_INPUT, info="Photon energy in eV"),
             V("THETA", 45.0, info="Direction of the photon (polar angle)"),
             V("PHI", 0.0, info="Direction of the photon (azimuthal angle)"),
@@ -225,8 +225,9 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
         geometry = [
             V("K1", Range(float), condition=MODERN_INPUT, is_required=False,
               info="First momentum-space scan vector; selects momentum rather than angular coordinates."),
-            *switch(If(MODERN_INPUT, _MOMENTUM_SCAN, None), values={
-                True: [
+            *case({
+                Not(MODERN_INPUT): [],
+                _MOMENTUM_SCAN: [
                     V("NK1", Integer(min=1), is_required=True,
                       info="Number of momentum points along K1."),
                     V("KA", Range(float), is_required=False, info="Origin of the momentum-space scan."),
@@ -234,8 +235,7 @@ def SPEC_EL(*, theta=0., phi=0., spol=2, angular_scan=True, momentum=True):
                     V("NK2", Integer(min=1), condition=_SECOND_MOMENTUM_VECTOR, is_required=True,
                       info="Number of momentum points along K2."),
                 ],
-                False: angles,
-                None: [],
+                None: angles,
             }, strict=False),
         ]
     else:

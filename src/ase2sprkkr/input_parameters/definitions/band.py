@@ -12,7 +12,7 @@ def definition():
     sections = spec_sections(
         "BAND",
         energy=SPEC_ENERGY(imv_ini_ev=0.0, imv_fin_ev=0.0),
-        photon=SPEC_PH(validate_energy=False),
+        photon=SPEC_PH(allow_nonpositive_energy=True),
     )
     sections["SPEC_BAND"] = Section("SPEC_BAND", [
         V("NEIGMAX", Integer(min=1), 100000, info="Capacity for accepted band roots; native stops when exhausted."),

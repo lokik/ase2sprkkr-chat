@@ -15,6 +15,7 @@ from enum import Enum
 import inspect
 from typing import Callable, Dict, Iterable, Optional, Union, Any
 import itertools
+from functools import partial
 from threading import RLock
 from . import backward_compatibility  # NOQA
 import re
@@ -951,6 +952,29 @@ def switch(item, values, condition=_identity, name=None, strict=True, allow_inac
         branches[key] = tuple(name for name in branch if name not in owned)
     return (Switch(item, branches, condition, name, strict, allow_inactive_values,
                    equivalence), *definitions.values())
+
+
+def _case_selector(predicates, container):
+    for index, predicate in enumerate(predicates):
+        if predicate is None or predicate(container):
+            return index
+
+
+def case(values, *, name=None, strict=True, allow_inactive_values=True, equivalence=()):
+    """Declare variants selected by the first matching predicate, in insertion order.
+
+    Use None as the final, unconditional branch. Like callable switch selectors,
+    case is supported in unordered containers. The predicates receive the
+    runtime container and must be pickleable.
+    """
+    predicates = tuple(values)
+    if not predicates or predicates[-1] is not None or any(
+        not callable(predicate) for predicate in predicates[:-1]
+    ):
+        raise ValueError("case requires callable predicates followed by a None fallback")
+    return switch(partial(_case_selector, predicates), dict(enumerate(values.values())),
+                  name=name, strict=strict, allow_inactive_values=allow_inactive_values,
+                  equivalence=equivalence)
 
 
 def _if_defined_helper(value):
