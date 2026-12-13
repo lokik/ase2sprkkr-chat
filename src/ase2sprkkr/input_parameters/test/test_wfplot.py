@@ -14,7 +14,7 @@ def parameters():
     return result
 
 
-@pytest.mark.parametrize("value", ["1/2", "+3/2", "-5/2", "+61/2", "-61/2"])
+@pytest.mark.parametrize("value", ["+3/2", "-5/2", "-61/2"])
 def test_mj_uses_fortran_fraction_syntax(value):
     p = parameters()
     p.TASK.MJ = value

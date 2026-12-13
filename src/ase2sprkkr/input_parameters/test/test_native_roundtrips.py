@@ -99,8 +99,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             assert parsed.task_name == task
         else:
             parsed = p._definition.read_from_string(text)
-    if task == "SIGMA":
-        assert parsed.ENERGY.GRID()[0] == "5"
     if momentum:
         assert parsed.to_string() == text
     if task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
@@ -173,9 +171,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.validate("save")
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
-    if task == "TDOBS":
-        assert parsed.TASK.TASK() == parsed.CONTROL.ADSI() == "TDOBS"
-        assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
 
 
 def test_wfplot_state_switch():

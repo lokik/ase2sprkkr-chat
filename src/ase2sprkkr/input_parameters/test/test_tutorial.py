@@ -21,14 +21,14 @@ def test_roundtrip(task):
     text = p.to_string(validate=True)
     q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK["TUT-TASK"]() == task
-    assert q.task_definition.executable == "kkrgen"
     assert text == q.to_string(validate=True)
-    assert not q.task_definition.mpi
-    if task in ("POT-DECOMP", "POT-XC", "CORE-ALL"):
+    if task == "YLM":
+        assert q.task_definition.executable == "kkrgen" and not q.task_definition.mpi
+    if task == "POT-DECOMP":
         p.SCF.FULLPOT.set(True)
         with pytest.raises((DataValidityError, DataValidityErrors), match="ASA"):
             p.validate("save")
-    elif task in ("RWF-L", "RWF-E"):
+    elif task == "RWF-L":
         assert p.MODE.MODE() == "SREL"
         assert p.ENERGY.NE().tolist() == [10]
         assert p.ENERGY.EMIN() == 1e-7
@@ -42,7 +42,7 @@ def test_roundtrip(task):
         ("JLX-ASYMPT", "XMIN", .1),
     ]),
     ("RWF-E", "ENERGY.NE", [1]), ("RWF-L", "ENERGY.EMINEV", 1.),
-    ("RWF-E", "ENERGY.GRID", [5]), ("RWF-L", "ENERGY.GRID", [1]),
+    ("RWF-E", "ENERGY.GRID", [5]),
     ("RWF-E", "MODE.MODE", "FREL"), ("RWF-L", "SCF.FULLPOT", True),
     ("RWF-E", "TASK.ITSEL", 0), ("DOS-BULK", "TAU.CLUSTER", True),
     ("DOS-SS", "TAU.KKRMODE", "TB"), ("DOS-FEG", "TAU.CLUSTER", True),

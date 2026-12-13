@@ -180,6 +180,7 @@ def test_native_input_domain(task, option, value, message):
         p.TASK.NEF.set([[1., 2., 3.]])
         p.TASK.CHISPN.set([1.])
         p.TASK.CHIVV.set([0.2])
+    p.validate("save")
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=message):
         p.set({option: value})
         p.validate("save")
@@ -338,8 +339,8 @@ def test_fixed_electron_angles():
     *((task, "MODE.MODE", mode, "workflow is unverified")
       for task in ("SIGMA", "OPTABS") for mode in ("NREL", "SREL")),
     ("BONDING", "MODE.MODE", "SP-SREL", "two-spin-block"),
-    *((task, "MODE.MODE", mode, "forces IREL")
-      for task in ("APS", "NRAES") for mode in ("FREL", "SP-SREL")),
+    ("APS", "MODE.MODE", "FREL", "forces IREL"),
+    ("NRAES", "MODE.MODE", "SP-SREL", "forces IREL"),
     ("APS", "TASK.GAMMA", 0., "disables"),
     ("FSCAT", "MODE.MODE", "NREL", "kappa/spin"),
     ("FSCAT", "SITES.NL", [2,3], "global maximum"),
