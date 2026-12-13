@@ -60,7 +60,8 @@ def _parameters(task):
     ("EKREL", "ENERGY", "NE", 2),
     *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1", "TORQUE") for mode in ("NREL", "SREL")),
     ("FMAG", "MODE", "MODE", "SP-SREL"),
-    *((task, "MODE", "MODE", "SP-SREL") for task in ("SIGMA", "OPTABS")),
+    ("SIGMA", "MODE", "MODE", "SP-SREL"),
+    *(("OPTABS", "MODE", "MODE", mode) for mode in ("NREL", "SREL", "SP-SREL")),
     *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
     ("T1", "CONTROL", "RUNELOOP", False),
     ("T1", "CONTROL", "PRINT", 0),
@@ -334,8 +335,7 @@ def test_fixed_electron_angles():
 
 
 @pytest.mark.parametrize("task,option,value,message", [
-    *((task, "MODE.MODE", mode, "workflow is unverified")
-      for task, mode in (("SIGMA", "NREL"), ("OPTABS", "SREL"))),
+    ("SIGMA", "MODE.MODE", "NREL", "workflow is unverified"),
     ("BONDING", "MODE.MODE", "SP-SREL", "two-spin-block"),
     ("APS", "MODE.MODE", "FREL", "forces IREL"),
     ("NRAES", "MODE.MODE", "SP-SREL", "forces IREL"),
