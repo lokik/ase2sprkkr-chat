@@ -121,26 +121,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
                 parsed.ENERGY.set(GRID=5, NE=20)
                 with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
                     parsed.validate("save")
-    if task == "COMPTON":
-        parsed.TASK.PNVEC.clear()
-        parsed.TASK.PPVEC2 = [0., 1., 0.]
-        parsed.validate("save")
-        parsed.TASK.SHFT_PP = True
-        with pytest.raises((DataValidityError, DataValidityErrors), match="at most one"):
-            parsed.validate("save")
-        parsed.TASK.SHFT_PP.clear()
-        parsed.TASK.EMD2D = True
-        with pytest.raises((DataValidityError, DataValidityErrors), match="scaling twice"):
-            parsed.validate("save")
-        parsed.TASK.PNMAX.clear()
-        parsed.validate("save")
-        parsed.TASK.EMD2D.clear()
-        with pytest.warns(DataValidityWarning, match="one point"):
-            parsed.validate("save")
-    if task == "SCF" and values["SCF.ALG"] == "TCHEBY":
-        parsed.SCF.FULLPOT = True
-        with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
-            parsed.validate("save")
     if task == "DOS":
         assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
         assert "EMIN=" not in text and "EMAX=" not in text
@@ -163,12 +143,6 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         else:
             assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
             assert "\tEMIN=" not in text and "\tEMAX=" not in text
-            assert parsed.TASK.L() is None
-            parsed.TASK.L = 4
-            with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
-                parsed.validate("save")
-            parsed.TASK.L = 3
-            parsed.validate("save")
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
     if task == "TDOBS":

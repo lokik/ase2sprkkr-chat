@@ -89,3 +89,30 @@ def test_fixed_electron_angles():
     p.SPEC_EL.set(THETA=[30., 30.], PHI=[75., 75.])
     assert p.SPEC_EL.NT() == p.SPEC_EL.NP() == 1
     p.validate("save")
+
+
+def test_spec_energy_mesh():
+    p = _parameters("ARPES")
+    e = p.ENERGY
+    assert e.GRID().tolist() == ["1"]
+    with pytest.raises((DataValidityError, ValueError)):
+        e.GRID.set(3)
+    p.CONTROL.FSOHFF = True
+    with pytest.raises(DataValidityError, match="requires a single energy contour"):
+        e.validate("setup")
+    p.CONTROL.FSOHFF = False
+    with pytest.raises(DataValidityError):
+        e.EWORK_EV = -1.
+    with pytest.raises(DataValidityError):
+        p.SPEC_PH.EPHOT = 0.
+    p.TASK.INPVER = 0
+    assert all(not e[name].is_allowed() for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"))
+    assert not p.SPEC_PH["EPHOT"].is_allowed()
+    assert all(not p.SPEC_EL[name].is_allowed() for name in ("THETA", "PHI", "NT", "NP"))
+    e.validate("setup")
+
+
+def test_band_allows_zero_photon_energy():
+    p = _parameters("BAND")
+    p.SPEC_PH.EPHOT = 0.
+    assert p.SPEC_PH.EPHOT() == 0.

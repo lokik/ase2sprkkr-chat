@@ -105,5 +105,6 @@ def test_temperature_file_is_required():
 @pytest.mark.parametrize("mode,option", [(None, "NTMP"), (None, "NVIBRA"),
                                          ("MLIN", "NFTET"), ("MLIN", "NFPHI")])
 def test_positive_counts(mode, option):
+    p = parameters(mode)
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        parameters(mode).TASK[option].set(0)
+        p.TASK[option].set(0)

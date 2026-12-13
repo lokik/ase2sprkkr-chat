@@ -84,8 +84,9 @@ def test_xc_metadata_follow_selected_functional():
 
 @pytest.mark.parametrize("option", ["MIX", "MIXOP", "TOL"])
 def test_positive_mixing_parameters(option):
+    p = parameters()
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        parameters().SCF[option].set(0.)
+        p.SCF[option].set(0.)
 
 
 @pytest.mark.parametrize("option,value", [
@@ -97,4 +98,13 @@ def test_scf_input_domain(option, value):
     p.validate("save")
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
         p.set({option: value})
+        p.validate("save")
+
+
+def test_tcheby_requires_asa():
+    p = parameters()
+    p.SCF.ALG = "TCHEBY"
+    p.validate("save")
+    p.SCF.FULLPOT = True
+    with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
         p.validate("save")

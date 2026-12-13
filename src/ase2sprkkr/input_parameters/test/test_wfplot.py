@@ -41,8 +41,9 @@ def test_core_selection_and_source_mj_clamping():
 
 @pytest.mark.parametrize("value", ["2/2", "63/2", "1/3"])
 def test_reject_invalid_mj(value):
+    p = parameters()
     with pytest.raises((DataValidityError, ValueError)):
-        parameters().TASK.MJ.set(value)
+        p.TASK.MJ.set(value)
 
 
 def test_wfplot_state_switch():
@@ -59,3 +60,14 @@ def test_wfplot_state_switch():
     with pytest.warns(DataValidityWarning, match="TASK.CL is inactive"):
         text = p.to_string(validate=True)
     assert "\tL=3" in text and "CL=" not in text
+
+
+def test_band_angular_momentum_cutoff():
+    p = parameters()
+    p.SITES.NL = 4
+    assert p.TASK.L() is None
+    p.TASK.L = 4
+    with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
+        p.validate("save")
+    p.TASK.L = 3
+    p.validate("save")

@@ -284,34 +284,6 @@ def test_combined_energy_grid_relative_bounds_are_not_absolute():
         e.validate("setup")
 
 
-@pytest.mark.parametrize("task", ["ARPES", "BAND"])
-def test_spec_energy_mesh(task):
-    p = InputParameters.create(task)
-    e = p.ENERGY
-    if task == "ARPES":
-        assert e.GRID().tolist() == ["1"]
-        with pytest.raises((DataValidityError, ValueError)):
-            e.GRID.set(3)
-        p.CONTROL.FSOHFF = True
-        with pytest.raises(DataValidityError, match="requires a single energy contour"):
-            e.validate("setup")
-        p.CONTROL.FSOHFF = False
-        with pytest.raises(DataValidityError):
-            e.EWORK_EV = -1.
-    if "SPEC_PH" in p:
-        if task == "BAND":
-            p.SPEC_PH.EPHOT = 0.
-        else:
-            with pytest.raises(DataValidityError):
-                p.SPEC_PH.EPHOT = 0.
-    if task == "ARPES":
-        p.TASK.INPVER = 0
-        assert all(not e[name].is_allowed() for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"))
-        assert not p.SPEC_PH["EPHOT"].is_allowed()
-        assert all(not p.SPEC_EL[name].is_allowed() for name in ("THETA", "PHI", "NT", "NP"))
-        e.validate("setup")
-
-
 @pytest.mark.parametrize("grid,ne", [([5, 3], [30]), ([5], [30, 50])])
 def test_unsplit_energy_requires_one_value(grid, ne):
     e = InputParameters.create("SCF").ENERGY

@@ -77,40 +77,42 @@ def _parameters(task):
     ("T1", "SITES", "NL", [3, 6]),
 ])
 def test_native_section_rejects_value(task, section, option, value):
+    p = _parameters(task)
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        _parameters(task)[section][option].set(value)
+        p[section][option].set(value)
 
 
-@pytest.mark.parametrize("task,section,option,value", [
-    ("AES","TASK","CL","6S"),
-    ("AES","TASK","NEME",2),
-    ("AES","TASK","CL","4F"),
-    *(("EKREL","TASK",key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
-    ("PLOT2DPR", "TASK", "NA", 0),
-    ("MEPLOT", "TASK", "ITSEL", 0), ("WFPLOT", "TASK", "L", -1),
-    ("MEPLOT","TASK","NEPHOT",0), ("MEPLOT","TASK","SEFIN",4),
-    *(("TORQUE","TASK",key,[]) for key in ("THETAQ","PHIQ")),
-    ("XAS", "TASK", "IT", 0), ("XAS", "TASK", "CL", "6S"),
-    ("XAS", "TASK", "DIPOL", 2),
-    ("XRS","TASK","NE3",0), ("XRS","TASK","TSELECT",3),
-    ("XAS", "TASK", "CL", "1P"),
-    ("XES", "TASK", "TAUCORE", [-.1]),
-    *((task,"TASK","ME","GRV") for task in ("CLXPS","VBPES")),
-    ("PLOT2DPR", "TASK", "AVEC", [1., 2.]),
-    ("MECHECK", "TASK", "ERYDI", [0.5]),
-    ("APS", "TASK", "CL", "6S"),
-    ("BSFKK", "TASK", "NK1", 1),
-    ("CHILANDAU","TASK","CLURAD",-1.),
-    ("COMPTON", "TASK", "PNMAX", -1.),
-    ("COMPTON", "TASK", "PPMAX", -1.),
-    ("VBPES", "TASK", "QVECPH", [0., 0., 0.]),
-    *(("COMPTON","TASK",key,value)
+@pytest.mark.parametrize("task,option,value", [
+    ("AES", "CL","6S"),
+    ("AES", "NEME",2),
+    ("AES", "CL","4F"),
+    *(("EKREL", key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
+    ("PLOT2DPR", "NA", 0),
+    ("MEPLOT", "ITSEL", 0), ("WFPLOT", "L", -1),
+    ("MEPLOT", "NEPHOT",0), ("MEPLOT", "SEFIN",4),
+    *(("TORQUE", key,[]) for key in ("THETAQ","PHIQ")),
+    ("XAS", "IT", 0), ("XAS", "CL", "6S"),
+    ("XAS", "DIPOL", 2),
+    ("XRS", "NE3",0), ("XRS", "TSELECT",3),
+    ("XAS", "CL", "1P"),
+    ("XES", "TAUCORE", [-.1]),
+    *((task, "ME","GRV") for task in ("CLXPS","VBPES")),
+    ("PLOT2DPR", "AVEC", [1., 2.]),
+    ("MECHECK", "ERYDI", [0.5]),
+    ("APS", "CL", "6S"),
+    ("BSFKK", "NK1", 1),
+    ("CHILANDAU", "CLURAD",-1.),
+    ("COMPTON", "PNMAX", -1.),
+    ("COMPTON", "PPMAX", -1.),
+    ("VBPES", "QVECPH", [0., 0., 0.]),
+    *(("COMPTON", key,value)
       for key,value in [("NPMAX",1),("NPMAX",10001),("MEMODE",3),("NPN",0),("USE_PEQUIV",3)]),
 ])
-def test_native_task_rejects_value(task, section, option, value):
+def test_native_task_rejects_value(task, option, value):
+    p = _parameters(task)
     with pytest.raises((DataValidityError, DataValidityErrors, ValueError),
                        match="TASK.CL" if task == "APS" and option == "CL" else None):
-        _parameters(task)[section][option].set(value)
+        p.TASK[option].set(value)
 
 
 # Check representative shared constraints and task-specific native requirements.
