@@ -31,36 +31,55 @@ def momentum_options():
     ]
 
 
-def validate_momentum(TASK, why, *, sqq_2d=True):
-    """Validate momentum geometry and native output-mode combinations."""
-    if why == "set":
+def _validate_geometry(task):
+    names = ("PNVEC", "PPVEC1", "PPVEC2")
+    if any(task[name].is_dangerous() for name in names):
         return
-    normal, first, second = TASK.PNVEC(), TASK.PPVEC1(), TASK.PPVEC2()
+    normal, first, second = (task[name](allow_dangerous=False) for name in names)
     if normal is not None:
         if second is not None:
-            yield DataValidityError("PPVEC2 is ignored when PNVEC is present; omit PPVEC2.")
-        pair = (normal, first)
+            yield DataValidityError("PPVEC2 is ignored when PNVEC is present; omit PPVEC2.",
+                                    paths=(("TASK", "PNVEC"), ("TASK", "PPVEC2")))
+        pair, pair_names = (normal, first), ("PNVEC", "PPVEC1")
     else:
         if (first is None) != (second is None):
-            yield DataValidityError("Without PNVEC, supply both PPVEC1 and PPVEC2 or neither.")
-        pair = (first, second)
+            yield DataValidityError("Without PNVEC, supply both PPVEC1 and PPVEC2 or neither.",
+                                    paths=(("TASK", "PPVEC1"), ("TASK", "PPVEC2")))
+        pair, pair_names = (first, second), ("PPVEC1", "PPVEC2")
     if all(value is not None for value in pair):
         a, b = pair
         norms = np.linalg.norm(a) * np.linalg.norm(b)
         if norms and abs(np.dot(a, b)) > 1e-10 * norms:
-            yield DataValidityError("Momentum basis vectors must be perpendicular; native code does not orthogonalize them.")
-    shift, pp, pn = TASK.SHFT(), TASK.SHFT_PP(), TASK.SHFT_PN()
-    if sum((shift, pp, pn)) > 1:
-        yield DataValidityError("Select at most one momentum shift flag.")
-    if (shift or pp) and TASK.NPP() % 2 == 0:
-        yield DataValidityError("Shifted transverse grids require odd NPP to retain both endpoints.")
-    if (shift or pn) and TASK.NPN() % 2 == 0:
-        yield DataValidityError("Shifted longitudinal grids require odd NPN to retain both endpoints.")
-    if TASK.EMD2D() and TASK.PNMAX() != 0:
-        yield DataValidityError("Native EMD2D applies the longitudinal scaling twice; only PNMAX=0 is audited safely.")
-    if TASK.MD2D() and TASK.EMD2D():
-        yield DataValidityError("Choose MD2D or EMD2D.")
-    if not sqq_2d and TASK.SQQ_RESOLVED() and (TASK.MD2D() or TASK.EMD2D()):
-        yield DataValidityError("SQQ_RESOLVED is not implemented for 2D output.")
-    if TASK.PNMAX() == 0 and not TASK.EMD2D():
-        yield DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile.")
+            yield DataValidityError("Momentum basis vectors must be perpendicular; native code does not orthogonalize them.",
+                                    paths=[("TASK", name) for name in pair_names])
+
+
+def validate_momentum(TASK, why, *, sqq_2d=True):
+    """Validate momentum geometry and native output-mode combinations."""
+    if why == "set":
+        return
+    yield from _validate_geometry(TASK)
+
+    shift_names = ("SHFT", "SHFT_PP", "SHFT_PN")
+    shift, pp, pn = (TASK[name](allow_dangerous=False) for name in shift_names)
+    if sum(bool(value) for value in (shift, pp, pn)) > 1:
+        yield DataValidityError("Select at most one momentum shift flag.",
+                                paths=[("TASK", name) for name, value in zip(shift_names, (shift, pp, pn)) if value])
+    for flag, active, count, label in (("SHFT_PP", pp, "NPP", "transverse"),
+                                      ("SHFT_PN", pn, "NPN", "longitudinal")):
+        points = TASK[count](allow_dangerous=False)
+        if (shift or active) and points is not None and points % 2 == 0:
+            yield DataValidityError(f"Shifted {label} grids require odd {count} to retain both endpoints.",
+                                    paths=(("TASK", count), ("TASK", "SHFT" if shift else flag)))
+    md2d, emd2d, pnmax = (TASK[name](allow_dangerous=False) for name in ("MD2D", "EMD2D", "PNMAX"))
+    if emd2d and pnmax is not None and pnmax != 0:
+        yield DataValidityError("Native EMD2D applies the longitudinal scaling twice; only PNMAX=0 is audited safely.",
+                                paths=(("TASK", "EMD2D"), ("TASK", "PNMAX")))
+    if md2d and emd2d:
+        yield DataValidityError("Choose MD2D or EMD2D.", paths=(("TASK", "MD2D"), ("TASK", "EMD2D")))
+    if not sqq_2d and TASK.SQQ_RESOLVED(allow_dangerous=False) and (md2d or emd2d):
+        yield DataValidityError("SQQ_RESOLVED is not implemented for 2D output.",
+                                paths=(("TASK", "SQQ_RESOLVED"), ("TASK", "MD2D" if md2d else "EMD2D")))
+    if pnmax == 0 and emd2d is False:
+        yield DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile.",
+                                  path=("TASK", "PNMAX"))

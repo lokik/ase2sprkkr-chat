@@ -38,18 +38,21 @@ def _validate_jxc(parameters):
     mode = parameters.MODE.MODE()
 
     if not jxc and not dmi:
-        yield DataValidityError("At least one of TASK.JXC or TASK.DMI must be enabled.")
+        yield DataValidityError("At least one of TASK.JXC or TASK.DMI must be enabled.",
+                                paths=(("TASK", "JXC"), ("TASK", "DMI")))
     embedded = parameters.CONTROL.CLUTYPE() == "embedded"
     if dmi and mode != "FREL":
-        yield DataValidityError("DMI requires magnetic FREL.")
+        yield DataValidityError("DMI requires magnetic FREL.",
+                                paths=(("TASK", "DMI"), ("MODE", "MODE")))
     elif embedded and mode != "FREL":
         # Embedded exchange tensors require FREL. The embedded SP-SREL scalar
         # exchange workflow has not been verified.
         yield DataValidityError(
-            "Embedded JXC/DMI currently requires FREL."
+            "Embedded JXC/DMI currently requires FREL.",
+            paths=(("CONTROL", "CLUTYPE"), ("MODE", "MODE")),
         )
     elif jxc and mode in ("NREL", "SREL"):
-        yield DataValidityError("JXC requires magnetic FREL or SP-SREL.")
+        yield DataValidityError("JXC requires magnetic FREL or SP-SREL.", path=("MODE", "MODE"))
 
 
 def definition():

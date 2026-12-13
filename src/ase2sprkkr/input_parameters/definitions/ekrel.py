@@ -21,27 +21,33 @@ task = TaskDefinition(
 
 @only_complete
 def _validate_ekrel(TASK):
-    low, high = TASK.EMIN(), TASK.EMAX()
-    if high <= low:
-        yield DataValidityError("EKREL requires TASK.EMIN < TASK.EMAX.")
+    low, high = TASK.EMIN(allow_dangerous=False), TASK.EMAX(allow_dangerous=False)
+    if low is not None and high is not None and high <= low:
+        yield DataValidityError("EKREL requires TASK.EMIN < TASK.EMAX.",
+                                paths=(("TASK", "EMIN"), ("TASK", "EMAX")))
 
-    if TASK["F-SURF"]():
-        eslice = TASK.ESLICE()
-        if eslice is not None and not low <= eslice <= high:
-            yield DataValidityError("EKREL requires EMIN <= ESLICE <= EMAX.")
-        if TASK.NKDIR() or TASK.KPATH.is_set():
+    if TASK["F-SURF"](allow_dangerous=False):
+        eslice = TASK.ESLICE(allow_dangerous=False)
+        if eslice is not None and ((low is not None and eslice < low) or (high is not None and eslice > high)):
+            yield DataValidityError("EKREL requires EMIN <= ESLICE <= EMAX.",
+                                    paths=(("TASK", "EMIN"), ("TASK", "ESLICE"), ("TASK", "EMAX")))
+        if TASK.NKDIR(allow_dangerous=False) or TASK.KPATH.is_set():
             yield DataValidityWarning("F-SURF uses the Brillouin-zone grid, not the selected k-path.")
 
-    count = TASK.NKDIR()
+    count = TASK.NKDIR(allow_dangerous=False)
+    if count is None:
+        return
     if count and TASK.KPATH.is_set():
         yield DataValidityWarning("Explicit NKDIR overrides TASK.KPATH.")
     for i in range(1, 10):
-        ka, ke = TASK[f"KA{i}"](), TASK[f"KE{i}"]()
+        ka, ke = (TASK[f"{name}{i}"](allow_dangerous=False) for name in ("KA", "KE"))
         if i <= count:
             if ka is not None and ke is not None and np.array_equal(ka, ke):
-                yield DataValidityError(f"KA{i}/KE{i} must define a nonzero segment.")
+                yield DataValidityError(f"KA{i}/KE{i} must define a nonzero segment.",
+                                        paths=(("TASK", f"KA{i}"), ("TASK", f"KE{i}")))
         elif ka is not None or ke is not None:
-            yield DataValidityError("KA/KE indices must lie in 1..NKDIR; set NKDIR for a manual path.")
+            yield DataValidityError("KA/KE indices must lie in 1..NKDIR; set NKDIR for a manual path.",
+                                    paths=(("TASK", "NKDIR"), ("TASK", f"KA{i}"), ("TASK", f"KE{i}")))
             break
 
 

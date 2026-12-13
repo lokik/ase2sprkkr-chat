@@ -46,7 +46,7 @@ def _validate_kk_geometry(TASK):
     if not np.all(np.isfinite(directions)) or not np.any(np.cross(*directions)):
         return DataValidityError(
             "K1 and K2 are endpoints relative to KA and must span a finite nondegenerate plane.",
-            path=("TASK",),
+            paths=(("TASK", "KA_KK"), ("TASK", "K1"), ("TASK", "K2")),
         )
 
 
