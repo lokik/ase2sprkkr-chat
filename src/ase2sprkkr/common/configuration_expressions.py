@@ -1,12 +1,15 @@
 """Composable, pickleable callbacks over a runtime configuration.
 
 Value paths are relative to the configuration root. A string supplied as
-the first operand of a comparison or First denotes a value path; other
-strings are literal values. Callables receive the current runtime item.
+either operand of an ordered comparison, the first operand of Equal or In,
+the first operand of Contains, or the source of First denotes a value path. Other strings are literal
+values. Callables receive the current runtime item.
 """
 
 from functools import partial
-from operator import eq, gt
+from operator import eq, ge, gt
+
+from .warnings import DataValidityError
 
 
 def _evaluate(value, item):
@@ -103,14 +106,30 @@ def Equal(left, right):
     return _expression(_compare, f"{_describe(left)} == {_describe(right)}", eq, left, right)
 
 
+def _ordered_compare(op, left, right, item):
+    left = _evaluate(left, item)
+    right = _evaluate(right, item)
+    return left is not None and right is not None and bool(op(left, right))
+
+
+def _ordered_comparison(op, symbol, left, right):
+    left, right = _source(left), _source(right)
+    return _expression(_ordered_compare, f"{_describe(left)} {symbol} {_describe(right)}",
+                       op, left, right)
+
+
 def Greater(left, right):
-    """Test left > right, using the same operands as Equal."""
-    left = _source(left)
-    return _expression(_compare, f"{_describe(left)} > {_describe(right)}", gt, left, right)
+    """Test left > right; strings denote paths, unset operands do not match."""
+    return _ordered_comparison(gt, ">", left, right)
+
+
+def GreaterEqual(left, right):
+    """Test left >= right; strings denote paths, unset operands do not match."""
+    return _ordered_comparison(ge, ">=", left, right)
 
 
 def _in(value, values):
-    return value is not None and value in values
+    return value is not None and values is not None and value in values
 
 
 def In(value, values):
@@ -131,6 +150,16 @@ def In(value, values):
     """
     value = _source(value, default=None)
     return _expression(_compare, f"{_describe(value)} in {_describe(values)}", _in, value, values)
+
+
+def Contains(values, value):
+    """Test whether a collection contains a value; missing collections do not match.
+
+    A string collection denotes an option path; a string value is literal.
+    """
+    values = _source(values, default=None)
+    return _expression(_compare, f"{_describe(values)} contains {_describe(value)}",
+                       _in, value, values)
 
 
 def _first(source, fallback, item):
@@ -179,13 +208,40 @@ def Not(condition):
     return If(condition, False, True)
 
 
-def _logical(op, conditions, item):
-    return op(_evaluate(condition, item) for condition in conditions)
+def NotIn(value, values):
+    return Not(In(value, values))
 
 
-def And(*conditions):
-    return _expression(_logical, " and ".join(f"({_describe(c)})" for c in conditions), all, conditions)
+def _logical(op, terms, item):
+    return op(_evaluate(term, item) for term in terms)
 
 
-def Or(*conditions):
-    return _expression(_logical, " or ".join(f"({_describe(c)})" for c in conditions), any, conditions)
+def And(*terms):
+    return _expression(_logical, " and ".join(f"({_describe(term)})" for term in terms), all, terms)
+
+
+def Or(*terms):
+    return _expression(_logical, " or ".join(f"({_describe(term)})" for term in terms), any, terms)
+
+
+def _warn_if(condition, message, option, why):
+    if (why != "set" or option.is_being_edited()) and condition(option):
+        return message
+
+
+def WarnIf(condition, message):
+    """Create an option warning when a predicate holds.
+
+    Warn during editing of the option and during complete validation.
+    """
+    return partial(_warn_if, condition, message)
+
+
+def _error_if(condition, message, item, why):
+    if why != "set" and condition(item):
+        return DataValidityError(message)
+
+
+def ErrorIf(condition, message):
+    """Create a semantic error on complete validation when a predicate holds."""
+    return partial(_error_if, condition, message)

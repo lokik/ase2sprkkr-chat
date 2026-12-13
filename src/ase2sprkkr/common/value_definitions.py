@@ -6,6 +6,7 @@ from .warnings import warnings, DataValidityError, ValidationResult, ValidationC
 from .repetition import Repeated
 from .decorators import cached_property
 from .grammar import as_delimiter
+from .parsing_results import ValidateKey
 
 from collections.abc import Mapping
 import builtins
@@ -219,7 +220,8 @@ class ValueDefinition(RealItemDefinition):
         fixed_value: mixed
           If it is given, this option have a fixed_value value (provided by this parameter),
           that can not be changed by an user.
-          #TODO - currently, callback (as in default_value) is not supported
+          A callable (receiving the Option) defines a computed, read-only value.
+          Explicit native input is checked after the other options are parsed.
 
         result_is_visible: bool
           If True, the result (see the result property of :class:`Option`) assigned to the
@@ -350,6 +352,8 @@ class ValueDefinition(RealItemDefinition):
         else:
             default_value = fixed_value
             self.is_fixed = True
+            if callable(fixed_value):
+                self.is_generated = True
 
         modifier = type if isinstance(type, ValueModifier) else None
         if modifier:
@@ -451,6 +455,29 @@ class ValueDefinition(RealItemDefinition):
     def default_value(self, val):
         """Convert a new default without changing the definition's presence contract."""
         self._default_value = self.type.convert(val) if val is not None and not callable(val) else val
+
+    @property
+    def fixed_value(self):
+        """The declared fixed value, or None for an editable definition."""
+        return self._default_value if self.is_fixed else None
+
+    @fixed_value.setter
+    def fixed_value(self, value):
+        """Fix the value; None keeps the default but unfixes it.
+
+        Change definitions before building their grammar or using their runtime
+        objects. Existing grammars and objects are not rebuilt automatically.
+        """
+        if self.is_generated and not self._computed_fixed:
+            raise ValueError("Cannot fix an independently generated value")
+
+        if value is not None:
+            self.default_value = value
+        self.is_fixed = value is not None
+        if callable(value):
+            self.is_generated = True
+        else:
+            self.__dict__.pop("is_generated", None)
 
     def normalize_default(self, value):
         """The declared default is a single occurrence, not a collection."""
@@ -589,16 +616,39 @@ class ValueDefinition(RealItemDefinition):
         super().added_to_parent(parent)
         self.type.added_to_parent(parent)
 
+    @property
+    def _computed_fixed(self):
+        return self.is_fixed and callable(self.default_value)
+
+    def get_generated(self, option, *keys):
+        if not self._computed_fixed:
+            return super().get_generated(option, *keys)
+        value = option.default_value
+        return self.type.get_option_index(value, keys[0]) if keys else value
+
+    def stage_generated(self, option, transaction, value, *keys):
+        if not self._computed_fixed:
+            return super().stage_generated(option, transaction, value, *keys)
+        if value is not None or keys:
+            transaction.validation.record_error(DataValidityError(
+                f"{option._get_path()} is fixed by other options and cannot be set."))
+
+    def validate_parsed(self, option, parsed):
+        if self._computed_fixed and self.name in parsed.checks:
+            self.validate(option, parsed.checks[self.name], "parse")
+
     def validate(self, opt, value, why="set", updates=None):
         try:
             if value is None:
                 return True
             if self.value_mapping:
                 value = self.value_mapping(opt, value)
-            if self.is_fixed and not np.array_equal(self.default_value, value):
-                raise ValueError(
-                    f"The value of {opt._get_path()} is required to be {self.default_value}, cannot set it to {value}"
-                )
+            if self.is_fixed:
+                expected = opt.default_value
+                if not np.array_equal(expected, value):
+                    raise ValueError(
+                        f"The value of {opt._get_path()} is required to be {expected}, cannot set it to {value}"
+                    )
             if updates is not None and not (self.value_mapping or self.is_fixed):
                 self.type.validate_indexed(value, updates, why=why, option=opt)
             else:
@@ -748,7 +798,7 @@ class ValueDefinition(RealItemDefinition):
         # Grammar hooks can use the value to construct the following syntax.
         body = type.grammar(self.name, defer_validation=named and not self.grammar_hooks)
 
-        if self.is_fixed:
+        if self.is_fixed and not self._computed_fixed:
 
             def check_fixed(s, loc, x, body=body):
                 if self.default_value.__class__ is np.ndarray:
@@ -810,6 +860,8 @@ class ValueDefinition(RealItemDefinition):
 
         out = self._tuple_with_my_name(body, has_value=self.type.has_value, name_in_grammar=name_in_grammar)
         out.set_name(nbody)
+        if self._computed_fixed:
+            out.set_parse_action(lambda _s, _loc, tokens: (ValidateKey(tokens[0]), tokens[1]))
         return out
 
     def get_value(self, option=None):

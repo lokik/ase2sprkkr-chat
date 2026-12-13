@@ -3,9 +3,10 @@
 import numpy as np
 import pytest
 
-from ...common.configuration_expressions import Value, Equal, Greater, First, If, In, IsSet
+from ...common.configuration_expressions import Value, Equal, Greater, First, If, In, Contains, IsSet
 from ...common.dangerous_values import DangerousValue
 from ...common.grammar_types import Integer, Keyword, SetOf
+from ...common.warnings import DataValidityError
 from ..input_parameters_definitions import (
     InputParametersDefinition, InputValueDefinition as V, InputSectionDefinition as Section,
 )
@@ -86,6 +87,18 @@ def test_in_predicate():
     assert In(lambda _: 3, lambda _: (2, 3))(p)
 
 
+def test_contains_predicate():
+    p = InputParametersDefinition("example", [
+        Section("TASK", [V("GRID", SetOf(Keyword("3", "5")), is_optional=True)])
+    ]).create_object()
+    predicate = Contains("TASK.GRID", "3")
+    for value, expected in ((None, False), ([], False), (["5"], False),
+                            (["5", "3"], True)):
+        p.TASK.GRID.set(value)
+        assert predicate(p) is expected
+    assert not Contains("TASK.MISSING", "3")(p)
+
+
 def test_is_set_predicate():
     p = InputParametersDefinition("example", [
         Section("TASK", [V("N", int, 0), V("OPTIONAL", int, is_optional=True)])
@@ -159,3 +172,27 @@ def test_visible_result_default_is_converted_only_once():
     assert option.default_value == 11
     definition.default_value = lambda option: 30
     assert option.default_value == 31
+
+
+def test_fixed_value_assignment_during_definition_construction():
+    definition = V("N", SetOf(int), [2], is_required=True)
+    definition.fixed_value = 1
+    editable = definition.copy()
+    editable.fixed_value = None
+    computed = definition.copy()
+    computed.fixed_value = Value("TASK.M")
+
+    option = definition.create_object()
+    assert option().tolist() == [1]
+    with pytest.raises((DataValidityError, ValueError)):
+        option.set([2])
+
+    option = editable.create_object()
+    option.set([2])
+    assert option().tolist() == [2]
+
+    p = InputParametersDefinition("example", [
+        Section("TASK", [V("M", int, 5), computed]),
+    ]).create_object()
+    p.TASK.M.set(7)
+    assert p.TASK.N().tolist() == [7]
