@@ -245,7 +245,7 @@ class TestDefinitions:
             parsed.TASK.K2.set([4., 2., 0.])
             with pytest.raises(DataValidityError, match="nondegenerate plane") as error:
                 parsed.validate("setup")
-            assert error.value.paths == (("TASK",),)
+            assert error.value.paths == (("TASK", "KA_KK"), ("TASK", "K1"), ("TASK", "K2"))
             parsed.TASK.KA = None
             parsed.validate("setup")
             parsed.TASK.KA.set_dangerous("invalid")
