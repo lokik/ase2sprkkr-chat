@@ -578,17 +578,30 @@ def test_switch_equivalence_copies_repeated_values():
 
 @pytest.mark.parametrize("resizable", [False, True])
 def test_switch_equivalence_respects_lengths(resizable):
+    reject_growth = resizable
+
+    def validate_peer(option, why):
+        if reject_growth and option.is_set():
+            return DataValidityError("Cannot create C automatically")
+
     task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
         V("MODE", 0),
         *switch("MODE", {
             0: V("A", int, is_optional=True),
             1: [V("B", gt.Integer(min=1), is_optional=True, is_repeated="NUMBERED"),
-                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7),
+                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7,
+                  validators=validate_peer),
                 V("N", Length("B", "C", resizable=resizable))],
         }, equivalence=[("A", "B")]),
     ]}).create_object().TASK
     task.A = 2
-    if not resizable:
+    if resizable:
+        task.MODE = 1
+        assert task.MODE() == 1 and task["A"]() == 2
+        assert not task.B.is_set() and not task.C.is_set()
+        task.MODE = 0
+        reject_growth = False
+    else:
         task["C"].set([7])
     task.MODE = 1
     assert_equal(task.B(), [2])
@@ -601,27 +614,6 @@ def test_switch_equivalence_respects_lengths(resizable):
     assert_equal(task.C(), [3, 4])
     with pytest.warns(DataValidityWarning, match=r"TASK\.A is inactive"), pytest.raises(DataValidityError, match="Lengths"):
         task.validate("save")
-
-
-def test_switch_equivalence_rejects_invalid_automatic_resize():
-    def validate_peer(option, why):
-        if option.is_set():
-            return DataValidityError("Cannot create C automatically")
-
-    task = cd.InputParametersDefinition.definition_from_dict({"TASK": [
-        V("MODE", 0),
-        *switch("MODE", {
-            0: V("A", int, is_optional=True),
-            1: [V("B", int, is_optional=True, is_repeated="NUMBERED"),
-                V("C", int, is_optional=True, is_repeated="NUMBERED", item_default=7,
-                  validators=validate_peer),
-                V("N", Length("B", "C", resizable=True))],
-        }, equivalence=[("A", "B")]),
-    ]}).create_object().TASK
-    task.A = 2
-    task.MODE = 1
-    assert task.MODE() == 1 and task["A"]() == 2
-    assert not task.B.is_set() and not task.C.is_set()
 
 
 def test_switch_expression_selector():
