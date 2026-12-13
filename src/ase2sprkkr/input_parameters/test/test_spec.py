@@ -129,4 +129,7 @@ def test_spec_energy_mesh():
 def test_band_allows_zero_photon_energy():
     p = native_parameters("BAND")
     p.SPEC_PH.EPHOT = 0.
-    assert p.SPEC_PH.EPHOT() == 0.
+    p.SPEC_BAND.CALC_TRANS_PROB = True
+    parsed = p._definition.read_from_string(p.to_string(validate=True))
+    assert parsed.SPEC_PH.EPHOT() == 0.
+    assert parsed.SPEC_BAND.CALC_TRANS_PROB()

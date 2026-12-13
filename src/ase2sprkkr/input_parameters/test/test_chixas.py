@@ -2,7 +2,7 @@
 import io
 from pathlib import Path
 import pytest
-from ._pytest_helpers import native_parameters, assert_invalid_configuration
+from ._pytest_helpers import native_parameters
 from ...common.warnings import DataValidityError, DataValidityWarning
 
 
@@ -28,11 +28,22 @@ def test_defaults_and_data_roundtrip(tmp_path):
     assert q.ENERGY.EMAX() == 4 and q.ENERGY.NE().tolist() == [180]
     assert p.task_definition.executable == "kkrchi" and p.task_definition.mpi is False
 
-    # The same schema also supports multiple data types.
+    # The absorber and susceptibility arrays must follow the supplied type count.
+    p.TASK.ITXRAY = 2
+    with pytest.raises(DataValidityError, match="type count"):
+        p.validate("save")
+    p.TASK.ITXRAY = 1
+    p.TASK.CHIVV = [1., 2.]
+    with pytest.raises(DataValidityError, match="same contiguous"):
+        p.validate("save")
+    p.TASK.CHIVV = [0.2]
     p.TASK.NEF.set([[1., 2.], [3., 4.]])
+    with pytest.raises(DataValidityError, match="same contiguous"):
+        p.validate("save")
     p.TASK.CHISPN.set([1., 2.])
     p.TASK.CHIVV.set([0.2, 0.3])
     p.TASK.ITXRAY.set(2)
+    p.validate("save")
     p.TASK.ABSUNIT.set(True)
     q = p._definition.read_from_file(io.StringIO(p.to_string()))
     assert q.TASK.ITXRAY() == 2 and q.TASK.ABSUNIT() is True
@@ -58,19 +69,16 @@ def test_defaults_and_data_roundtrip(tmp_path):
     assert "manifest_test_*_GG.dat" in names
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("TASK.ITXRAY", 2, "type count"),
-    ("TASK.CL", "6P", None),
-    ("TASK.CHIVV", [1., 2.], "same contiguous"),
-    ("TASK.NEF", [[1.], [2.]], "same contiguous"),
-    ("TASK.NEF", [[-1.]], "greater"),
-    ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
-    ("ENERGY.NE", [1], None),
-    ("ENERGY.GRID", [5], None),
-    ("ENERGY.ImE", 0., "ImE"),
-    ("SCF.FULLPOT", True, "FULLPOT"),
-])
-def test_chixas_input_domain(option, value, message):
+def test_chixas_input_domain():
     p = native_parameters("CHIXAS")
     p.TASK.set(NEF=[[1., 2., 3.]], CHISPN=[1.], CHIVV=[0.2])
-    assert_invalid_configuration(p, {option: value}, match=message)
+    for path, value, message in (
+        ("TASK.CL", "6P", None), ("TASK.NEF", [[-1.]], "greater"),
+        ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
+        ("ENERGY.NE", [1], None), ("ENERGY.GRID", [5], None),
+        ("ENERGY.ImE", 0., "ImE"), ("SCF.FULLPOT", True, "FULLPOT"),
+    ):
+        section, option = path.split(".")
+        with pytest.raises((DataValidityError, ValueError), match=message):
+            p[section][option].set(value)
+    p.validate("save")

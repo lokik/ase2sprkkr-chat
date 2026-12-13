@@ -2,7 +2,7 @@
 import io
 import numpy as np
 import pytest
-from ._pytest_helpers import native_parameters, assert_invalid_configuration
+from ._pytest_helpers import native_parameters
 from ...common.warnings import DataValidityError
 
 
@@ -76,20 +76,14 @@ def test_xc_metadata_follow_selected_functional():
     assert (vxc.jacobs_ladder(), vxc.libxc_name()) == ("metaGGA", "MGGA_X_BJ06")
 
 
-@pytest.mark.parametrize("option", ["MIX", "MIXOP", "TOL"])
-def test_positive_mixing_parameters(option):
+def test_scf_input_domain():
     p = native_parameters("SCF")
-    with pytest.raises((DataValidityError, ValueError)):
-        p.SCF[option].set(0.)
-
-
-@pytest.mark.parametrize("option,value", [
-    ("SCF.ALG", "PULAY"), ("SCF.NITER", 0),
-    ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
-])
-def test_scf_input_domain(option, value):
-    p = native_parameters("SCF")
-    assert_invalid_configuration(p, {option: value})
+    for option, value in (("ALG", "PULAY"), ("NITER", 0), ("ISTBRY", 0),
+                          ("ITDEPT", 2), ("ITDEPT", 41), ("MIX", 0.),
+                          ("MIXOP", 0.), ("TOL", 0.)):
+        with pytest.raises((DataValidityError, ValueError)):
+            p.SCF[option].set(value)
+    p.validate("save")
 
 
 def test_tcheby_requires_asa():

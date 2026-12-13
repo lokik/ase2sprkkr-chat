@@ -236,28 +236,36 @@ def test_sigma_grid_is_computed_and_checked_on_read():
     p = _parameters("SIGMA")
     assert p.ENERGY.GRID()[0] == "0"
     p.ENERGY.NE.set(30)
+    p.TASK.SIGSPROJ = [1, 2, 3]
     assert p.ENERGY.GRID()[0] == "5"
-    text = p.to_string()
+    text = p.to_string(validate=True)
+    parsed = p._definition.read_from_string(text)
+    assert parsed.TASK.SIGSPROJ().tolist() == [1, 2, 3]
     assert "GRID={5}" in text
     with pytest.raises(DataValidityError, match="GRID"):
         p._definition.read_from_string(text.replace("GRID={5}", "GRID={0}"), report_invalid="raise")
 
 
-@pytest.mark.parametrize("name,value", [("EMIN", .5), ("EMINEV", 2.)])
-def test_stoner_single_energy(name, value):
+def test_stoner_single_energy():
     p = _parameters("STONER")
     energy = p.ENERGY
-    upper = name.replace("MIN", "MAX")
     assert all(energy[n]() is None for n in ("EMIN", "EMAX", "EMINEV", "EMAXEV"))
     assert p.SITES.NL() is None
-    with pytest.warns(DataValidityWarning, match="nonstandard"):
-        energy[name].set(value)
-    assert energy[upper]() == value
-    with pytest.warns(DataValidityWarning, match="nonstandard"):
-        text = p.to_string(validate=True)
-    assert f"{upper}={value}" in text
-    with pytest.warns(DataValidityWarning, match="nonstandard"):
-        parsed = p._definition.read_from_string(text)
-    assert parsed.ENERGY[upper]() == value
-    energy[name].clear()
-    assert energy[upper]() is None
+    p.SITES.NL = 3
+    energy.EMINEV = 0.
+    parsed = p._definition.read_from_string(p.to_string(validate=True))
+    assert parsed.ENERGY.EMINEV() == parsed.ENERGY.EMAXEV() == 0.
+    energy.EMINEV.clear()
+    for name, value in (("EMIN", .5), ("EMINEV", 2.)):
+        upper = name.replace("MIN", "MAX")
+        with pytest.warns(DataValidityWarning, match="nonstandard"):
+            energy[name].set(value)
+        assert energy[upper]() == value
+        with pytest.warns(DataValidityWarning, match="nonstandard"):
+            text = p.to_string(validate=True)
+        assert f"{upper}={value}" in text
+        with pytest.warns(DataValidityWarning, match="nonstandard"):
+            parsed = p._definition.read_from_string(text)
+        assert parsed.ENERGY[upper]() == value
+        energy[name].clear()
+        assert energy[upper]() is None

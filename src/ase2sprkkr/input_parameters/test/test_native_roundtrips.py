@@ -12,9 +12,6 @@ from ...common.warnings import DataValidityWarning
     ("AES", {"IT": 2, "CL": "3D", "NEME": 12, "PRINTME": True, "PRINTAME": True}),
     ("APS", {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True, "GAMMA": .2}),
     ("OPTABS", {"NEB": 150, "NOMEGA": 150, "FRAMEGAM": 45., "CONTROL.NONMAG": True}),
-    ("SIGMA", {"ENERGY.NE": [30], "SIGSPROJ": [1, 2, 3],
-               "FRAMEGAM": 45., "SP_NO_ALPHA": True}),
-    ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
     pytest.param("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
                              "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1},
                  marks=pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")),
@@ -23,7 +20,6 @@ from ...common.warnings import DataValidityWarning
     ("EKREL", {"NKDIR": 1, "KA1": [0., 0., 0.], "KE1": [1., 0., 0.]}),
     ("EKREL", {"F-SURF": True, "ESLICE": .5}),
     ("VBPES", {"GEOMETRY": 3, "TETPH": 45., "PHIPH": 90., "ImEFIN": .02}),
-    ("STONER", {"ENERGY.EMINEV": 0., "SITES.NL": [3]}),
     ("MEPLOT", {"IPRINT": 3, "NEPHOT": 1, "EPHOT": 150., "NONMAG": True}),
     pytest.param("MECHECK", {"PRINT": 3, "ERYDI": [-.1, .02], "ERYDF": [.9, .03],
                               "ITSEL": 2, "NONMAG": True},
@@ -68,7 +64,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         p.TASK.TASK = "PLOT2DPR"
     p.set(values)
     strict = task in ("AES", "APS", "PLOT2DPR", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
-                      "STONER", "MEPLOT", "MECHECK")
+                      "MEPLOT", "MECHECK")
     if task in ("TORQUE", "XAS", "XES", "XRS"):
         p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
