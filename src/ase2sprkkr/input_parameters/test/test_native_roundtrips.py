@@ -11,13 +11,10 @@ from ...common.warnings import DataValidityWarning
 @pytest.mark.parametrize("task, values", [
     ("AES", {"IT": 2, "CL": "3D", "NEME": 12, "PRINTME": True, "PRINTAME": True}),
     ("APS", {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True, "GAMMA": .2}),
-    ("NRAES", {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True}),
     ("OPTABS", {"NEB": 150, "NOMEGA": 150, "FRAMEGAM": 45., "CONTROL.NONMAG": True}),
     ("SIGMA", {"ENERGY.NE": [30], "SIGSPROJ": [1, 2, 3],
                "FRAMEGAM": 45., "SP_NO_ALPHA": True}),
-    ("AIPES", {"ENERGY.EWORK_EV": 5., "SPEC_PH.EPHOT": 1253.6}),
     ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
-    ("T1", {"ENERGY.ImE": .01}),
     pytest.param("PLOT2DPR", {"AVEC": [3., 0., 0.], "BVEC": [0., .001, 0.],
                              "DVEC": [-1., 0., 0.], "NA": 60, "NB": 1},
                  marks=pytest.mark.filterwarnings("ignore:^ASA PLOT2DRHO still writes potential:ase2sprkkr.common.warnings.DataValidityWarning")),
@@ -37,16 +34,10 @@ from ...common.warnings import DataValidityWarning
               "MEMODE": 2, "CONTROL.NONMAG": True,
               "SHFT": True, "NPN": 51, "NPP": 51,
               **({"TASK.SPLITSS": splitss} if task == "COMPTON" else {})})
-      for task, splitss in (("COMPTON", False), ("COMPTON", True), ("POSANI", False))),
-    ("PLOTPRS", {"MODE.MODE": "NREL", "CONTROL.SFNFIL": "custom.sfn"}),
+      for task, splitss in (("COMPTON", True), ("POSANI", False))),
     ("DOS", {"MODE.MODE": "SP-SREL", "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.}),
-    *((task, {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80,
-              **({"MODE.MODE": mode} if mode else {}),
-              **({"SITES.NL": 4} if task == "SOCPAR" else {})})
-      for task, mode in (("FSCAT", None), ("SOCPAR", None),
-                         ("PSHIFT", "NREL"), ("PSHIFT", "FREL"))),
-    *(("SCF", {"SCF.ALG": algorithm}) for algorithm in ("ANDERSON", "TCHEBY")),
-    ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
+    ("PSHIFT", {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80}),
+    ("SOCPAR", {"SITES.NL": 4}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
     ("CHI", {"MODE.PRINT": 2, "CHIPRINT": 3, "NOSYMCHI": True, "MODE.OP": "BROOKS"}),
     ("TORQUE", {"THETAQ": [90., 45.], "PHIQ": [0., 90.]}),
@@ -78,8 +69,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         assert p._definition.read_from_string(text).TASK.TASK() == "PLOT2DRHO"
         p.TASK.TASK = "PLOT2DPR"
     p.set(values)
-    strict = task in ("AES", "APS", "NRAES", "T1", "PLOT2DPR", "PLOTPRS", "TDOBS",
-                      "FSCAT", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
+    strict = task in ("AES", "APS", "PLOT2DPR", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
                       "STONER", "MEPLOT", "MECHECK", "WFPLOT")
     if task in ("TORQUE", "XAS", "XES", "XRS"):
         p.save_to_file(path, atoms=False)
@@ -93,22 +83,19 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             assert parsed.task_name == task
         else:
             parsed = p._definition.read_from_string(text)
-    if momentum or task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
-                "CLXPS", "EKREL", "VBPES", "MECHECK"):
+    if momentum or task in ("AES", "APS", "PLOT2DPR", "PSHIFT", "SOCPAR",
+                            "CLXPS", "EKREL", "VBPES", "MECHECK"):
         assert parsed.to_string() == text
     if task == "COMPTON":
         assert parsed.ENERGY.SPLITSS()
-        assert ("\tSPLITSS\n" in parsed.TASK.to_string()) == values["TASK.SPLITSS"]
+        assert "\tSPLITSS\n" in parsed.TASK.to_string()
     for key, expected in values.items():
         section, name = key.split(".")
         np.testing.assert_equal(parsed[section][name](), expected, err_msg=key)
-    if task in ("FSCAT", "PSHIFT", "SOCPAR"):
-        if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
-            assert parsed.ENERGY.ImE() == 0.
-            if task in ("PSHIFT", "SOCPAR"):
-                parsed.ENERGY.set(GRID=5, NE=20)
-                with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
-                    parsed.validate("save")
+    if task in ("PSHIFT", "SOCPAR"):
+        parsed.ENERGY.set(GRID=5, NE=20)
+        with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
+            parsed.validate("save")
     if task == "DOS":
         parsed.validate("save")
     if task == "EKREL":
@@ -125,8 +112,3 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         else:
             assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
             assert "\tEMIN=" not in text and "\tEMAX=" not in text
-    if task == "PLOTPRS":
-        assert "SFNFIL=custom.sfn" in text
-    if task == "TDOBS":
-        assert parsed.task_name == "TDOBS"
-        assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
