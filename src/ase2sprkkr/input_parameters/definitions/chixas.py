@@ -1,7 +1,7 @@
 """Field-induced XAS dichroism with externally supplied susceptibilities."""
 from ...common.grammar_types import Integer, Real, SetOf, real
 from ...sprkkr.sprkkr_grammar_types import CoreShell
-from ...common.warnings import DataValidityError, only_complete
+from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -38,17 +38,20 @@ task = TaskDefinition(
 @only_complete
 def _validate_chixas(parameters):
     TASK = parameters.TASK
-    spin = TASK.CHISPN(allow_dangerous=False)
-    orbital = TASK.CHIVV(allow_dangerous=False)
     dos = TASK.NEF(all_values=True, allow_dangerous=False)
-    if spin is None or orbital is None or dos is None:
+    if dos is None or not len(dos):
         return
-    count = len(spin)
-    if len(orbital) != count or len(dos) != count:
-        yield DataValidityError("CHISPN, CHIVV and NEF1..NEFn must cover the same contiguous type count.")
+    count = len(dos)
+    for name in ("CHISPN", "CHIVV"):
+        values = TASK[name](allow_dangerous=False)
+        if values is not None and len(values) != count:
+            yield DataValidityError(f"{name} must cover the same contiguous type count as NEF1..NEFn.",
+                                    path=("TASK", name))
     it = TASK.ITXRAY(allow_dangerous=False)
     if it is not None and it > count:
         yield DataValidityError("ITXRAY exceeds the supplied type count.")
+    if not TASK.CHISPN.is_set() and not TASK.CHIVV.is_set():
+        yield DataValidityWarning("CHISPN and CHIVV are omitted; SPR-KKR uses zero spin and orbital susceptibilities.")
 
 
 def definition():
@@ -71,15 +74,18 @@ def definition():
                 V("CL", CoreShell(max_n=5), "2P", info="Initial core shell."),
                 V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True, is_required=True,
                   info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
-                V("CHISPN", SetOf(real, min_length=1), is_optional=True, is_required=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),
-                V("CHIVV", SetOf(real, min_length=1), is_optional=True, is_required=True, info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins."),
+                V("CHISPN", SetOf(real, min_length=1), is_optional=True,
+                  info="Per-type spin susceptibility in 10^-6 cm^3/mol; zero if omitted."),
+                V("CHIVV", SetOf(real, min_length=1), is_optional=True,
+                  info="Per-type total orbital susceptibility in 10^-6 cm^3/mol; split equally between spins, zero if omitted."),
                 V("ABSUNIT", False, info="Use absolute absorption units."),
                 V("PRINT", Integer(min=0), is_optional=True, info="Native CHIXAS print control."),
             ]),
         ],
         validators=_validate_chixas,
         info="Field-induced magnetic circular dichroism in XAS",
-        description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
+        description="Serial periodic ASA FREL CHIXAS with supplied NEF for every potential type. "
+                    "CHISPN and CHIVV may be supplied independently; omitted susceptibilities default to zero in the native calculation. "
                     "Input-only validation cannot establish agreement with the potential or DOS normalization. "
                     "Spin-resolved orbital input, restart and TAU reuse have not been verified."
     )

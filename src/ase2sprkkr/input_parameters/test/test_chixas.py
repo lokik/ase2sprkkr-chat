@@ -3,15 +3,22 @@ import io
 from pathlib import Path
 import pytest
 from ._pytest_helpers import native_parameters, assert_invalid_configuration
-from ...common.warnings import DataValidityError
+from ...common.warnings import DataValidityError, DataValidityWarning
 
 
 def test_defaults_and_data_roundtrip(tmp_path):
     p = native_parameters("CHIXAS")
-    for name, value in (("NEF", [[1., 2., 3.]]), ("CHISPN", [1.]), ("CHIVV", [0.2])):
-        errors = p.validate("save", report_invalid="ignore")
-        assert ("TASK", name) in {path for error in errors for path in error.paths}
-        p.TASK[name].set(value)
+    errors = p.validate("save", report_invalid="ignore")
+    assert ("TASK", "NEF") in {path for error in errors for path in error.paths}
+    p.TASK.NEF.set([[1., 2., 3.]])
+    with pytest.warns(DataValidityWarning, match="zero spin and orbital susceptibilities"):
+        p.validate("save")
+    p.TASK.CHISPN.set([1.])
+    p.validate("save")
+    p.TASK.CHISPN.clear()
+    p.TASK.CHIVV.set([0.2])
+    p.validate("save")
+    p.TASK.CHISPN.set([1.])
     p.validate("save")
     text = p.to_string()
     q = p._definition.read_from_file(io.StringIO(text))
