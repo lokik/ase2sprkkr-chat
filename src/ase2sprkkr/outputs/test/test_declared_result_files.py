@@ -265,18 +265,19 @@ def test_jxc_registers_existing_dat_and_agr_without_overwriting_parser_files(tmp
     assert str(plot) in {entry.local_path for entry in result.file_manifest.outputs.entries}
 
 
-@pytest.mark.parametrize("task,npol,polarization,file_type", [
-    ("ARPES", 1, "P", "spc"), ("CLPES", 1, "S", "spc"),
-    ("ARPES", 3, "S", "spc"), ("BAND", None, None, "band_spc"),
-    pytest.param("ARPES", 1, None, "spc", id="inferred-single"),
-    pytest.param("ARPES", 3, None, "spc", id="inferred-polarized"),
+@pytest.mark.parametrize("task,npol,mode,file_type", [
+    ("ARPES", 1, "modern", "spc"), ("CLPES", 1, "modern", "spc"),
+    ("ARPES", 3, "legacy", "spc"), ("BAND", None, "modern", "band_spc"),
+    pytest.param("ARPES", 1, "inferred", "spc", id="inferred-single"),
+    pytest.param("ARPES", 3, "inferred", "spc", id="inferred-polarized"),
 ])
-def test_spectra_are_registered_during_import(tmp_path, monkeypatch, task, npol, polarization, file_type):
-    inferred = task == "ARPES" and polarization is None
+def test_spectra_are_registered_during_import(tmp_path, monkeypatch, task, npol, mode, file_type):
+    inferred = mode == "inferred"
     parameters = None if inferred else _parameters(task)
-    if parameters is not None and npol is not None:
+    if mode == "legacy":
+        parameters.TASK.INPVER = 0
+    elif mode == "modern" and npol is not None:
         parameters.SPEC_PH.NPOL = npol
-        parameters.SPEC_PH.POL_P = polarization
     prefix = "Fe" if inferred else f"Fe_{task}"
     suffixes = ("_data_pol1.spc", "_data_pol2.spc") if npol == 3 else ("_data.spc",)
     paths = tuple(tmp_path / (prefix + suffix) for suffix in suffixes)

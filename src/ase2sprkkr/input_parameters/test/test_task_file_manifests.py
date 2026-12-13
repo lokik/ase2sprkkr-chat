@@ -196,7 +196,7 @@ def test_requested_tau_files(task, tmp_path):
 
 @pytest.mark.parametrize("task", (
     # Tasks whose default pattern names are not covered by the native-prefix tests.
-    "AES", "APS", "BSDOSIJ", "CHI", "MECHECK", "NUCSSCPL", "OPTABS",
+    "MECHECK", "OPTABS",
     "PLOT2DPOT", "PLOT2DPR", "PLOT2DRHO", "PLOTPOT", "PLOTPRS", "PLOTRHO",
     "PLOTSFN", "SIGMA", "XES", "XRS",
 ))
@@ -218,19 +218,26 @@ def test_native_output_patterns_are_declared_as_patterns(tmp_path, task):
                if not has_magic(Path(file.pathname).name) and file.kind != "directory")
 
 
-@pytest.mark.parametrize("task,pattern,core,shell", [
-    ("AES", "Fe_CUSTOM*.{shell}.aes", "1S", "K"),
-    ("AES", "Fe_CUSTOM*.{shell}.aes", "2P", "L23"),
-    ("AES", "Fe_CUSTOM*.{shell}.aes", "3D", "M45"),
-    ("CLXPS", "Fe_CUSTOM*.{shell}.xps", "2P", "L23"),
-    ("APS", "Fe_CUSTOM.*.{shell}.aps", "2P", "L23"),
-    ("NRAES", "Fe_CUSTOM.*.{shell}.aes", "2P", "L23"),
+@pytest.mark.parametrize("task,pattern", [
+    ("AES", "Fe_CUSTOM*.{shell}.aes"),
+    ("CLXPS", "Fe_CUSTOM*.{shell}.xps"),
+    ("APS", "Fe_CUSTOM.*.{shell}.aps"),
+    ("NRAES", "Fe_CUSTOM.*.{shell}.aes"),
 ])
-def test_core_shell_filename_patterns(tmp_path, task, pattern, core, shell):
+def test_core_shell_filename_patterns(tmp_path, task, pattern):
+    from glob import has_magic
+    from pathlib import Path
+
     p = InputParameters.create(task)
     p.CONTROL.set(DATASET="Fe", ADSI="CUSTOM")
-    p.TASK.CL = core
-    assert TaskFile(tmp_path / pattern.format(shell=shell), kind="pattern", scientific=True) in p.result_files(str(tmp_path))
+    # Exercise the shared shell-label conversion on one representative task.
+    shells = (("1S", "K"), ("2P", "L23"), ("3D", "M45")) if task == "AES" else (("2P", "L23"),)
+    for core, shell in shells:
+        p.TASK.CL = core
+        assert TaskFile(tmp_path / pattern.format(shell=shell), kind="pattern", scientific=True) in p.result_files(str(tmp_path))
+        for file in p.output_files(str(tmp_path)):
+            if file.kind != "directory":
+                assert file.kind == ("pattern" if has_magic(Path(file.pathname).name) else "file")
 
 
 def test_vbpes_final_state_filenames(tmp_path):

@@ -74,22 +74,12 @@ _NATIVE_PREFIXES = [
     ("WFPLOT", "WFPLOT", "output", "_WF_match_l?_*.agr"),
 ]
 
-# Every task must declare its native filename. Only cases with additional
-# empty-ADSI filename contracts need a second run.
-@pytest.mark.parametrize("task, adsi_default, kind, suffix, adsi", [
-    (*case, None) for case in _NATIVE_PREFIXES
-] + [
-    (*case, "") for case in _NATIVE_PREFIXES
-    if case[0] in {"DMI", "CHI", "BSDOSIJ", "GILBERT", "STONER", "NUCSSCPL"}
-])
-def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
+@pytest.mark.parametrize("task, adsi_default, kind, suffix", _NATIVE_PREFIXES)
+def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix):
     parameters = InputParameters.create(task)
     parameters.CONTROL.DATASET = "Fe"
     assert parameters.CONTROL.ADSI() == adsi_default
-    if adsi is not None:
-        parameters.CONTROL.ADSI = adsi
-    effective_adsi = adsi_default if adsi is None else adsi
-    prefix = "Fe" + ("_" + effective_adsi if effective_adsi else "")
+    prefix = f"Fe_{adsi_default}"
     specs = getattr(parameters, f"{kind}_files")(tmp_path)
     files = tuple(map(str, specs))
     assert str(tmp_path / (prefix + suffix)) in files
@@ -115,18 +105,25 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
         assert {file.pathname for file in specs if file.scientific} == {
             file.pathname for file in results if file.collect
         }
-    if adsi == "":
-        additional = {
-            "DMI": {"Fe_DMIVEC_Dij.dat", "Fe_DMIVEC_Dij_[xyz]_*.agr"},
-            "CHI": {"Fe*_dens.agr", "Fe*_chifmag.agr", "Fe_*_GAMMA-OP.dat",
-                    "Fe_*_CHI-r.dat", "Fe_*_*_I-spin.dat"},
-            "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
-            "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
-            "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
-            "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
-        }
+    additional = {
+        "DMI": {"Fe_DMIVEC_Dij.dat", "Fe_DMIVEC_Dij_[xyz]_*.agr"},
+        "CHI": {"Fe*_dens.agr", "Fe*_chifmag.agr", "Fe_*_GAMMA-OP.dat",
+                "Fe_*_CHI-r.dat", "Fe_*_*_I-spin.dat"},
+        "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
+        "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
+        "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
+        "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
+    }
+    if task in additional:
+        parameters.CONTROL.ADSI = ""
+        specs = getattr(parameters, f"{kind}_files")(tmp_path)
+        assert str(tmp_path / ("Fe" + suffix)) in tuple(map(str, specs))
         outputs = parameters.output_files(tmp_path) if kind != "output" else specs
         assert {str(tmp_path / name) for name in additional[task]} <= set(map(str, outputs))
+        if task == "CHI":
+            for file in outputs:
+                if file.kind != "directory":
+                    assert file.kind == ("pattern" if has_magic(Path(file.pathname).name) else "file")
         if task == "GILBERT":
             assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
     if task == "JXC":
