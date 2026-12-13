@@ -53,6 +53,7 @@ def test_defaults_and_data_roundtrip(tmp_path):
 
 @pytest.mark.parametrize("option,value,message", [
     ("TASK.ITXRAY", 2, "type count"),
+    ("TASK.CL", "6P", None),
     ("TASK.CHIVV", [1., 2.], "same contiguous"),
     ("TASK.NEF", [[1.], [2.]], "same contiguous"),
     ("TASK.NEF", [[-1.]], "greater"),

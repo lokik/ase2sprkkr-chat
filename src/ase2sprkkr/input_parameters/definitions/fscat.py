@@ -29,9 +29,10 @@ def definition():
     energy = ENERGY(single_contour=True, allow_single_point=True, emax=None, grid=1, ne=300)
     energy["SPLITSS"].fixed_value = False
     energy["ImE"].fixed_value = 0.0
-    sites = SITES(warning_condition=WarnIf(
-        _nonuniform_nl, "FSCAT overwrites local cutoffs with the global maximum NL."))
+    sites = SITES()
     sites["NL"].type.condition = _nl_valid
+    sites["NL"].warning_condition = WarnIf(
+        _nonuniform_nl, "FSCAT overwrites local cutoffs with the global maximum NL.")
     return InputParametersDefinition(
         "fscat",
         [

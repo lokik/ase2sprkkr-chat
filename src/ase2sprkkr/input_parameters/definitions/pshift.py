@@ -44,6 +44,8 @@ def definition():
     mode = MODE(allowed_op=("NONE", "BROOKS", "SIGMA"))
     mode["SOC"].warning_condition = WarnIf(And(fully_relativistic, IsSet("MODE.SOC", explicit=True)),
         "Relativistic PSHIFT calls DIRBS directly without SOCTL; MODE.SOC does not scale its SOC.")
+    sites = SITES()
+    sites["NL"].warning_condition = _warn_nl
     return InputParametersDefinition(
         "pshift",
         [
@@ -51,7 +53,7 @@ def definition():
             mode,
             TAU(),
             energy,
-            SITES(warning_condition=_warn_nl),
+            sites,
             STRCONST(),
             TASK("PSHIFT"),
         ],

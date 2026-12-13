@@ -24,14 +24,13 @@ def STRCONST():
     )
 
 
-def SITES(nl=None, *, warning_condition=None):
+def SITES(nl=None):
     return Section(
         "SITES",
         [
             V(
                 "NL",
                 SetOf(Integer(min=1), min_length=1), nl,
-                warning_condition=warning_condition,
                 is_optional=True,
                 info="Angular momentum cutoff (the first discarded l-space)",
                 description="The KKR-method is a minimum basis set method. This means that the angular-momentum "

@@ -1,5 +1,6 @@
 """Field-induced XAS dichroism with externally supplied susceptibilities."""
 from ...common.grammar_types import Integer, Real, SetOf, real
+from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ...common.warnings import DataValidityError, only_complete
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -67,7 +68,7 @@ def definition():
             SCF_FULLPOT(fixed=False),
             TASK("CHIXAS", add=[
                 V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
-                V("CL", str, "2P", info="Initial core shell."),
+                V("CL", CoreShell(max_n=5), "2P", info="Initial core shell."),
                 V("NEF", SetOf(Real(min=0), min_length=1), is_repeated="NUMBERED", is_optional=True, is_required=True,
                   info="NEF1, NEF2, ...: l-resolved DOS at EF for every potential type; must match native normalization."),
                 V("CHISPN", SetOf(real, min_length=1), is_optional=True, is_required=True, info="Per-type spin susceptibility in 10^-6 cm^3/mol."),

@@ -35,7 +35,6 @@ def definition():
     photon.copy_member(
         "NPOL",
         type=Keyword({key: photon["NPOL"].type.choices[key] for key in (1, 2)}),
-        condition=MODERN_INPUT,
     )
     sections = spec_sections(
         "CLPES",

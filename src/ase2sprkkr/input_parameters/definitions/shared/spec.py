@@ -144,7 +144,7 @@ def SPEC_PH(*, ephot=25.0, allow_nonpositive_energy=False):
         "SPEC_PH",
         [
             V("EPHOT", float if allow_nonpositive_energy else Real(gt=0), ephot,
-              condition=MODERN_INPUT, info="Photon energy in eV"),
+              info="Photon energy in eV"),
             V("THETA", 45.0, info="Direction of the photon (polar angle)"),
             V("PHI", 0.0, info="Direction of the photon (azimuthal angle)"),
             V("POL_P", DefKeyword("P", "S", "C+", "C-"), info="Polarization of the light"),
@@ -200,6 +200,7 @@ def SPEC_PH(*, ephot=25.0, allow_nonpositive_energy=False):
             ),
             V("THETA_FIX", float, is_expert=True, info="Light and electrons are at fixed polarization angle"),
         ],
+        condition=MODERN_INPUT,
         info="",
     )
 

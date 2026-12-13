@@ -39,10 +39,11 @@ def test_clpes_state_count():
 def test_clpes_legacy_npol():
     p = native_parameters("CLPES")
     p.TASK.INPVER = 0
-    assert not p.SPEC_PH["NPOL"].is_allowed()
+    assert not p.SPEC_PH.is_allowed()
+    assert "SPEC_PH" not in p.to_string()
     p.validate("save")
     p.TASK.INPVER = 1
-    assert p.SPEC_PH.NPOL.is_allowed()
+    assert p.SPEC_PH.is_allowed()
     p.SPEC_PH.NPOL = "2"
     p.validate("save")
 
@@ -115,7 +116,7 @@ def test_spec_energy_mesh():
     p.TASK.INPVER = 0
     assert not p.SPEC_EL["NK1"].is_allowed()
     assert all(not e[name].is_allowed() for name in ("EWORK_EV", "IMV_INI_EV", "IMV_FIN_EV"))
-    assert not p.SPEC_PH["EPHOT"].is_allowed()
+    assert not p.SPEC_PH.is_allowed()
     assert all(not p.SPEC_EL[name].is_allowed() for name in ("THETA", "PHI", "NT", "NP"))
     e.validate("setup")
     p.TASK.INPVER = 1
