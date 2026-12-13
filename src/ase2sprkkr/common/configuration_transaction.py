@@ -11,6 +11,7 @@ from .warnings import (
     DataValidityError,
     DataValidityErrors,
     _DiscardInvalidValue,
+    _RejectOptionValue,
     ReportInvalidPolicy,
     RetainInvalidPolicy,
     ValidationContext,
@@ -208,12 +209,7 @@ class ConfigurationTransaction:
         hooks = {}
         try:
             if exception_type is None:
-                if not validation.rollback_required:
-                    for switch, container, previous in self._equivalence_states:
-                        switch.transfer_equivalences(container, previous, self)
-                validation.add_semantic(
-                    ValidationResult.collect(self._root._validate, validation.why)
-                )
+                self._validate_changes()
             if exception_type is not None or validation.rollback_required:
                 self._rollback_after(0)
             else:
@@ -301,6 +297,39 @@ class ConfigurationTransaction:
         """Return a structural savepoint in the current transaction."""
         self._require_active()
         return self._Savepoint(self)
+
+    def _validate_changes(self):
+        """Revalidate only after rejecting independent option edits."""
+        validation = self.validation
+        while True:
+            before = len(self._changes)
+            if not validation.rollback_required:
+                for switch, container, previous in self._equivalence_states:
+                    switch.transfer_equivalences(container, previous, self)
+            results = ValidationResult.collect(self._root._validate, validation.why)
+            # Do not undo individual edits after coordinated equivalence transfers.
+            if (validation.rollback_required or validation.retain_typed
+                    or validation.report_invalid == "raise" or len(self._changes) != before):
+                break
+            for issue in results:
+                if isinstance(issue, _RejectOptionValue) and self._rollback_option(issue.option):
+                    validation.discard(issue)
+            if len(self._changes) == before:
+                break
+        validation.add_semantic(results)
+
+    def _rollback_option(self, option):
+        """Undo independent edits of an option, not coordinated length changes."""
+        parent = option._parent
+        if parent is not None and getattr(parent._definition, "_lengths_by_source", {}).get(option.name):
+            return False
+        changes = [c for c in self._changes if getattr(c, "option", None) is option]
+        if not changes or any(not getattr(c, "explicit", False) for c in changes):
+            return False
+        for change in reversed(changes):
+            change.rollback()
+            self._changes.remove(change)
+        return True
 
     def _rollback_after(self, position: int) -> None:
         """Undo changes after a position in the change log."""

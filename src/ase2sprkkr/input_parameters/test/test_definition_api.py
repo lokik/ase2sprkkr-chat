@@ -231,3 +231,35 @@ def test_fixed_repeated_dictionary_of_arrays(repeated):
     option[2] = DangerousValue(7, validate=False)
     np.testing.assert_equal(p.as_dict(True, copy=True)["TASK"]["A"], {**values, 2: 7})
 
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bulk_fixed_assignment_warn_rejects_only_conflicting_values(reverse):
+    def validate_presence(option, why):
+        if option._parent.F.is_set():
+            return DataValidityError("F must not be explicitly stored")
+
+    p = InputParametersDefinition("example", [
+        Section("TASK", [
+            V("N", int, 5, validators=validate_presence),
+            V("F", int, fixed_value=1),
+            V("G", int, fixed_value=Value("TASK.N")),
+            V("C", int, 3, is_fixed=Equal("TASK.N", 7)),
+        ]),
+    ]).create_object()
+    p.TASK.C = 9
+    values = [("F", 2), ("G", 6), ("C", 4), ("N", 7)]
+    if reverse:
+        values.reverse()
+
+    with pytest.warns(DataValidityError, match="is fixed") as warnings:
+        p.TASK.set(dict(values), report_invalid="warn")
+    assert len(warnings) == 3
+    assert {w.message.paths for w in warnings} == {
+        (("TASK", name),) for name in ("F", "G", "C")
+    }
+    assert p.TASK.N() == p.TASK.G() == 7
+    assert p.TASK.F() == 1 and not p.TASK.F.is_set()
+    assert not p.TASK.G.is_set()
+    assert p.TASK.C() == 3
+    p.TASK.N = 5
+    assert p.TASK.C() == 9
