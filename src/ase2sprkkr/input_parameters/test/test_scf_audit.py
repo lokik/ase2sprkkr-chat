@@ -95,7 +95,8 @@ def test_scf_input_domain(option, value):
 def test_tcheby_requires_asa():
     p = native_parameters("SCF")
     p.SCF.ALG = "TCHEBY"
-    p.validate("save")
+    p = p._definition.read_from_string(p.to_string(validate=True))
+    assert p.SCF.ALG() == "TCHEBY"
     p.SCF.FULLPOT = True
     with pytest.raises(DataValidityError, match="TCHEBY"):
         p.validate("save")
