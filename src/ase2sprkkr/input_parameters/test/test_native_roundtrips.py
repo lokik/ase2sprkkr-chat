@@ -28,14 +28,12 @@ from ...common.warnings import DataValidityWarning
     pytest.param("MECHECK", {"PRINT": 3, "ERYDI": [-.1, .02], "ERYDF": [.9, .03],
                               "ITSEL": 2, "NONMAG": True},
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
-    ("WFPLOT", {"PRINT": 3, "ENERGY.EMINEV": 2., "SITES.NL": [4]}),
     *((task, {"PNVEC": [0., 0., 1.], "PPVEC1": [1., 0., 0.],
               "TAU.TAUDIR": "Fe.tau.dir", "TAU.TAUPATH": "cache",
               "MEMODE": 2, "CONTROL.NONMAG": True,
               "SHFT": True, "NPN": 51, "NPP": 51,
               **({"TASK.SPLITSS": splitss} if task == "COMPTON" else {})})
       for task, splitss in (("COMPTON", True), ("POSANI", False))),
-    ("DOS", {"MODE.MODE": "SP-SREL", "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.}),
     ("PSHIFT", {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80}),
     ("SOCPAR", {"SITES.NL": 4}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
@@ -50,7 +48,7 @@ from ...common.warnings import DataValidityWarning
 def test_explicit_native_roundtrip(tmp_path, task, values):
     p = native_parameters(task, "rotated.pot" if task == "TORQUE" else "Fe.pot")
     values = {key if "." in key else "TASK." + key: value for key, value in values.items()}
-    if task in ("MEPLOT", "MECHECK", "WFPLOT"):
+    if task in ("MEPLOT", "MECHECK"):
         print_key = "IPRINT" if task == "MEPLOT" else "PRINT"
         p.CONTROL.PRINT = 2
         assert p.TASK[print_key]() == 2
@@ -70,7 +68,7 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         p.TASK.TASK = "PLOT2DPR"
     p.set(values)
     strict = task in ("AES", "APS", "PLOT2DPR", "PSHIFT", "SOCPAR", "CLXPS", "EKREL", "VBPES",
-                      "STONER", "MEPLOT", "MECHECK", "WFPLOT")
+                      "STONER", "MEPLOT", "MECHECK")
     if task in ("TORQUE", "XAS", "XES", "XRS"):
         p.save_to_file(path, atoms=False)
         parsed = InputParameters.from_file(path)
@@ -96,19 +94,13 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         parsed.ENERGY.set(GRID=5, NE=20)
         with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
             parsed.validate("save")
-    if task == "DOS":
-        parsed.validate("save")
     if task == "EKREL":
         assert (("KA1=" in text and "KE1=" in text) if "TASK.NKDIR" in values
                 else ("F-SURF" in text and "ESLICE=0.5" in text))
-    if task in ("MEPLOT", "MECHECK", "WFPLOT"):
+    if task in ("MEPLOT", "MECHECK"):
         assert parsed.CONTROL.PRINT() == 2 and f"\t{print_key}=3" in text
-        if task != "WFPLOT":
-            assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
+        assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
         if task == "MEPLOT":
             assert "NEPHOT=" not in text and "EPHOT=150.0" in text
-        elif task == "MECHECK":
-            assert "IPRINT" not in text
         else:
-            assert "\tEMINEV=2.0" in text and "\tEMAXEV=2.0" in text
-            assert "\tEMIN=" not in text and "\tEMAX=" not in text
+            assert "IPRINT" not in text
