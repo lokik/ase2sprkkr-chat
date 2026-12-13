@@ -30,6 +30,8 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
         assert tuple(map(str, p.input_files(directory))) == (
             str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
         )
+        p.TASK.INPVER.clear()
+        p.TASK.STRVER.clear()
 
     def check(suffixes):
         spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
