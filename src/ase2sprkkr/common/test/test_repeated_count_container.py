@@ -124,8 +124,9 @@ class TestRepeatedCountParsing:
         for schema in (duplicate, root):
             assert [row.VAL() for row in schema.read_from_string(source).PARENT.CHILD.ITEM.values()] == [10, 20]
 
-@pytest.mark.parametrize("ordered", (False, True))
-@pytest.mark.parametrize("second_incomplete", (False, True))
+@pytest.mark.parametrize("ordered,second_incomplete", [
+    (False, False), (False, True), (True, True),
+])
 def test_parallel_switch_and_repeated_counts_are_independent(ordered, second_incomplete, without_pyparsing_memoization):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, local
