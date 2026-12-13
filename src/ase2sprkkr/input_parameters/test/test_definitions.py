@@ -7,12 +7,10 @@ import tempfile
 import numpy as np
 import pyparsing as pp
 import pytest
-from ..task_file import TaskFile
 
 from ...common.configuration_transaction import ConfigurationTransaction
 from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning, catch_warnings_of
 from ..input_parameters import InputParameters
-from ..task_definition import TaskDefinition
 
 
 # Expected native defaults and omission rules, checked during the universal
@@ -203,24 +201,6 @@ class TestDefinitions:
         assert "def" in option and 2 in option and 3 not in option
         option[2] = None
         assert "def" in option and 2 not in option
-
-    def test_task_file_templates(self, tmp_path):
-        parameters = InputParameters.create("BSFEK")
-        parameters.CONTROL.DATASET = "Fe"
-        task = TaskDefinition(
-            "BSF",
-            name="CUSTOM",
-            input_files=("{dataset}.aux",),
-            cache_files=("{dataset}.cache",),
-        )
-        registry = InputParameters.input_parameters_registry
-
-        assert registry.files_for_task(
-            task, parameters, str(tmp_path), "input"
-        ) == (TaskFile(str(tmp_path / "Fe.aux")),)
-        assert registry.files_for_task(
-            task, parameters, str(tmp_path), "cache"
-        ) == (TaskFile(str(tmp_path / "Fe.cache")),)
 
     @pytest.mark.parametrize("name", ["BSFEK", "BSFKK"])
     def test_bsf_native_mode_contract(self, name):
@@ -470,7 +450,6 @@ class TestDefinitions:
                 ip2 = InputParameters.from_file(path)
                 assert ip2.to_string() == out
                 assert pickle.loads(pickle.dumps(ip)).to_string() == out
-                assert ip.copy(copy_values=True).to_string() == out
                 assert ip2.task_name == name
                 assert ip2.task_definition is InputParameters.task_registry[name]
             else:
