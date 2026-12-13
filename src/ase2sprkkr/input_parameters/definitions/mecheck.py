@@ -1,4 +1,4 @@
-"""Matrix-element diagnostics implemented by ME_TEST_11 in SPR-KKR 9.7."""
+"""Matrix-element consistency diagnostics."""
 
 from ...common.configuration_definitions import switch
 from ...common.configuration_expressions import And, Equal, IsSet, Or, Value, WarnIf
@@ -21,7 +21,7 @@ task = TaskDefinition(
     experimental=True,
     executable="kkrgen",
     mpi=False,
-    # K_CALC_ME=2 disables DATASET_check_*.dat in public 9.7.
+    # SPR-KKR 9.7 does not produce the J-to-Z consistency-check files.
     result_files=tuple(TaskFile(f"MPZAZB_{polarization}_*-*-*.dat", kind="pattern",
                                 condition=core_energy_scan)
                        for polarization in ("-", "z", "+")),
@@ -103,5 +103,5 @@ def definition():
         info="Compare NAB and ADA matrix elements (fully relativistic, serial).",
         description="BAND uses two complex TASK energies; CORE uses CL and the ENERGY mesh. "
                     "Full-potential branches exist but are numerically unverified. "
-                    "The compiled K_CALC_ME=2 disables the J-to-Z consistency test."
+                    "The J-to-Z consistency test is disabled in the distributed SPR-KKR 9.7 source."
     )

@@ -1,4 +1,4 @@
-"""X-ray emission input, based on the common SPR-KKR 9.7 XRAYSPEC reader."""
+"""X-ray emission spectroscopy."""
 from ...common.grammar_types import Keyword
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
@@ -19,7 +19,7 @@ def definition():
     energy["EMAX"].set_info("XES forces the upper bound to EF")
     task_section = XRAY_TASK("XES", add=[
         V("OUTPUT", Keyword("BARN", "MBARN", "SIGMA"), "BARN", is_always_added=False),
-        TAUCORE(info="Read by XRAYSPEC, but no use in the RXES rate is established."),
+        TAUCORE(info="The effect of TAUCORE on the emission rate has not been established."),
     ])
     return InputParametersDefinition(
         "xes",
@@ -33,6 +33,6 @@ def definition():
         ],
         info="X-ray emission through the common XRAYSPEC workflow.",
         description="Requires an occupied-state TAU directory with NE matching ENERGY.NE, or a workflow producing it. "
-                    "Native XES forces EMAX=EF. RXES shares the calculation with RXAS; numerical emission "
-                    "interpretation is unverified. MESPLIT is forced true and is not exposed as a tunable flag."
+                    "Native XES forces EMAX=EF. XES shares the calculation with XAS; numerical emission "
+                    "interpretation is unverified. MESPLIT is always enabled."
     )

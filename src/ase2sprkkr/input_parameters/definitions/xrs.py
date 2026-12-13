@@ -1,4 +1,4 @@
-"""X-ray resonant scattering input, based on the common SPR-KKR 9.7 XRAYSPEC reader."""
+"""Resonant X-ray scattering."""
 from ...common.configuration_expressions import ErrorIf, GreaterEqual
 from ...common.grammar_types import Integer
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -25,7 +25,7 @@ def definition():
                              "EMAX3 must be above ENERGY.EMAX."),
           info="Third integration upper bound in Ry."),
         V("TSELECT", Integer(min=0, max=2), 0, is_always_added=False, info="0 both terms; 1 resonant; 2 non-resonant."),
-        TAUCORE(info="Read by XRAYSPEC, but no use in the RXRS rate is established."),
+        TAUCORE(info="The effect of TAUCORE on the scattering rate has not been established."),
     ])
     return InputParametersDefinition(
         "xrs",
@@ -39,6 +39,6 @@ def definition():
         ],
         info="X-ray resonant scattering through the common XRAYSPEC workflow.",
         description="Three-integration resonant scattering tensor; requires NE matching the first TAU contour. "
-                    "Native SIG is only partly initialized, so numerical results require Fortran repair. "
-                    "OUTPUT is forced to SIGMA and MESPLIT to true. Dynamic workflow is not read for XRS."
+                    "The scattering tensor is incompletely initialized in SPR-KKR 9.7; the calculation requires repair. "
+                    "OUTPUT is forced to SIGMA and MESPLIT to true. The dynamical workflow is unavailable for XRS."
     )

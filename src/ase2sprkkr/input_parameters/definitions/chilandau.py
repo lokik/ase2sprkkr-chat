@@ -34,6 +34,6 @@ def definition():
         ],
         info="Landau orbital magnetic susceptibility",
         description="Serial periodic ASA FREL workflow; KMROT=0 required by native calculation. "
-                    "Native MPI has allocation and reduction defects. Converge both energy mesh and neighbour radius. "
+                    "MPI is unreliable in SPR-KKR 9.7. Converge both energy mesh and neighbour radius. "
                     "Native output contains partial energy sums; use the last serial block."
     )

@@ -1,4 +1,4 @@
-"""Nuclear spin relaxation, with initialization safeguards for SPR-KKR 9.7."""
+"""Nuclear spin relaxation."""
 from ...common.configuration_expressions import Equal, WarnIf
 from ...common.grammar_types import Integer, SetOf, flag
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -32,7 +32,7 @@ def definition():
                 "T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified."), allowed_op=("NONE", "BROOKS", "SIGMA")),
             TAU(),
             energy,
-            SITES(nl_type=SetOf(Integer(max=5))),  # RELT1 has only 10 kappa labels.
+            SITES(nl_type=SetOf(Integer(max=5))),  # NL<=5 fits the ten relativistic angular-momentum channels.
             STRCONST(),
             TASK("T1"),
         ],
@@ -40,6 +40,6 @@ def definition():
         description="No task-specific parameters are read. The energy is fixed at EF+i*ImE. "
                     "Nuclear data come from internal tables; no temperature or isotope option is read. "
                     "NREL/SREL, FULLPOT, DMFT and LDA+U are unavailable. PRINT=1 and RUNELOOP "
-                    "are explicitly written to avoid native initialization defects. RELT1 additionally "
-                    "uses signed kappa values as loop bounds, so numerical relaxation rates remain unverified."
+                    "are needed for correct initialization. SPR-KKR 9.7 additionally "
+                    "has a relativistic angular-momentum indexing defect; numerical relaxation rates remain unverified."
     )

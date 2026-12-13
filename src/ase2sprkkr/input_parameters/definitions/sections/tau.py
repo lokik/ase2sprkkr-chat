@@ -182,9 +182,7 @@ class TauSection(Section):
 
         if atoms is not None:
             pbc = atoms.pbc.sum()
-            # setting the dangerous value to the non-used options
-            # prevents them to use its default values and so to be
-            # writed to the output file
+            # Omit k-point counts for dimensions not used by the calculation.
             if pbc == 3:
                 section.NKTAB2D.result = section.NKTAB2D._create_dangerous_value(None)
                 section.NKTAB3D.result = section.NKTAB3D._create_dangerous_value(None)

@@ -62,8 +62,6 @@ def _validate_bsf_mode(option, why):
 
 
 def _BSF_ENERGY():
-    # NE itself selects the mode, so only its initial default depends on
-    # the requested task. The other defaults follow the actual NE.
     requested_ek = RequestedTask(BSFEK)
     energy = ENERGY(
         allow_single_point=True,
@@ -157,7 +155,6 @@ def _BSF_TASK():
 
 
 def definition():
-    """Construct the schema shared by both registered BSF tasks."""
     return InputParametersDefinition(
         "bsf",
         [

@@ -14,7 +14,7 @@ from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
 def _final_state_photon_label(parameters):
     """Return the integer photon-energy label used in VBPES final-state files."""
     energy = parameters.TASK.EPHOT()
-    # SPR-KKR uses NINT(EPHOTEV)=1/2 for Mg/Al K-alpha, then INT(EPHOTEV).
+    # Photon-energy aliases 1 and 2 select Mg and Al K-alpha; filenames truncate the resulting energy.
     if 0.5 <= energy < 1.5:
         return 1253
     if 1.5 <= energy < 2.5:

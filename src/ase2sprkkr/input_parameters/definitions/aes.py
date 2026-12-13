@@ -1,4 +1,4 @@
-"""Fully relativistic AES, audited against SPR-KKR 9.7."""
+"""Fully relativistic Auger electron spectroscopy."""
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -39,7 +39,7 @@ def definition():
         ],
         info="Fully relativistic Auger electron spectroscopy (ASA, NQ=1).",
         description="Requires an initial-state TAU directory on a uniform increasing mesh with at least three energies. "
-                    "Only s, p and d core shells are supported (the native STRME array has 12 entries). "
-                    "The source stops for NQ>1. ENERGY.NE must match the number of energies in the TAU file. "
+                    "Only s, p and d core shells are supported. "
+                    "Only single-site systems (NQ=1) are supported. ENERGY.NE must match the number of energies in the TAU file. "
                     "FULLPOT, DMFT and LDA+U are unsupported. Numerical output is unverified."
     )

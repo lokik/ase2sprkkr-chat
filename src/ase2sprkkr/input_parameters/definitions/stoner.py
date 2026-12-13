@@ -1,4 +1,4 @@
-"""Stoner parameter input audited against SPR-KKR 9.7."""
+"""Stoner parameter and magnetic susceptibility."""
 from ...common.configuration_expressions import And, Equal, IsSet, Not, Value, WarnIf
 from ...common.grammar_types import Integer, SetOf
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
@@ -54,9 +54,9 @@ def definition():
                     "The final STONER branch is skipped by SPR-KKR in MPI mode. "
                     "Embedded clusters are unsupported: native SUSC_GAMMA loops over "
                     "host atom types, substitutes artificial host DOS and can read "
-                    "unwritten host wave-function records (SPR-KKR 9.7 audit). "
+                    "unwritten host wave-function records. "
                     "Only the fully relativistic, single-energy workflow is exposed; "
                     "numerical results and FULLPOT have not been verified."
     )
-    # Native SUSC_GAMMA is not cluster-safe (host-type loops and missing WF).
+    # Embedded clusters are unsupported because host wave functions may be missing.
     return schema

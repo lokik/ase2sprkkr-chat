@@ -16,6 +16,6 @@ def definition():
         "aipes", sections,
         info="Native angle-integrated valence photoemission with surface contribution",
         description="AIPES is a native local/incoherent photoemission approximation plus surface contribution, "
-                    "not numerical integration of an ARPES angular mesh. Fixed electron geometry is audited here; "
+                    "not numerical integration of an ARPES angular mesh. Use fixed electron geometry; "
                     "converge layers, angular-momentum cutoff and optical potentials.",
     )

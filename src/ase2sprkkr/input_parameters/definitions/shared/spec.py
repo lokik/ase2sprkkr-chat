@@ -59,8 +59,7 @@ def _validate_angular_scan(SPEC_EL):
                 path=("SPEC_EL", count),
             )
         elif not has_range and points > 1:
-            # SPEC_INPUT requires BETA1 at fixed PHI; SPEC_TILT activates
-            # the rotation only when BETA2 is supplied.
+            # At fixed PHI, BETA1 is required; BETA2 enables rotation.
             if angle == "PHI" and SPEC_EL.BETA1() is not None:
                 if SPEC_EL.BETA2() is None:
                     yield DataValidityWarning("BETA1 alone does not activate the sample tilt; specify BETA2 as well.")
@@ -80,7 +79,7 @@ def _tilt_axis_required(option):
         points = section["NK2"](allow_dangerous=False) if _SECOND_MOMENTUM_VECTOR(section) else 1
     else:
         points = section["NP"](allow_dangerous=False)
-    # SPEC_TILT checks FOUND_REAL after reading BETA (one point) or BETA2.
+    # A tilt requires BETA for one point or BETA2 for a scan.
     return points is not None and section["BETA2" if points > 1 else "BETA"](allow_dangerous=False) is not None
 
 

@@ -35,5 +35,5 @@ def definition():
                     "and no thermal fluctuations. Native export runs one Hartree SCF step with NITER=1 "
                     "and MIX=1 regardless of the input values, writing POTFIL_ex_sprkkr and "
                     "POTFIL.only_coulomb_new. "
-                    "PHAGEN_CALCTYPE is hardcoded EXP; no phase-shift solver is invoked.",
+                    "PHAGEN exports potentials; it does not calculate phase shifts.",
     )

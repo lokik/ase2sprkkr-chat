@@ -18,7 +18,7 @@ def definition():
     return InputParametersDefinition(
         "torque",
         [
-            # TORQUE requires magnetic moments and spin/orbital matrices (CALCAME skips IREL <= 1).
+            # TORQUE requires magnetic moments and spin/orbital matrices.
             CONTROL("TORQUE", fixed_nonmag=False),
             MODE(allowed_modes=("FREL", "SP-SREL")),
             TAU(),

@@ -1,4 +1,4 @@
-"""Core-level XPS input, audited against CLXPS in SPR-KKR 9.7."""
+"""Core-level X-ray photoelectron spectroscopy."""
 from ...common.configuration_expressions import WarnIf
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...sprkkr.sprkkr_grammar_types import CoreShell
@@ -49,7 +49,7 @@ def _near_zero(option):
 
 
 def definition():
-    # Allocate enough space even for 4f (14 states); native CLXPS default is 18.
+    # A 4f shell can contain 14 states; SPR-KKR defaults to space for 18.
     energy = ENERGY(emax=None, grid=3, ne=18, ime=0.01)
     energy["EMAX"].set_info("Initialization bound; actual final energies come from core levels plus EPHOT")
     values = [

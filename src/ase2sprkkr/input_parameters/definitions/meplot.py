@@ -1,4 +1,4 @@
-"""Dipole matrix-element plots, based on ME_PLOT in SPR-KKR 9.7.
+"""Dipole matrix-element plots.
 
 BAND scans initial electron energies at fixed photon energy, or photon energies
 at one initial electron energy. CORE scans final electron energies. The source
@@ -76,7 +76,6 @@ def _validate_orbital(parameters):
 
 
 def definition():
-    # EMAX is left unset so SPR-KKR can use the actual Fermi energy.
     energy = ENERGY(allow_single_point=True, emax=None, grid=3, ne=If(photon_scan, 1, 300), ime=0.01)
     energy["EMAX"].set_info("Upper electron energy in Ry; omitted means the Fermi energy")
     energy["NE"].validators += (ErrorIf(
@@ -97,7 +96,7 @@ def definition():
             STRCONST(),
             TASK("MEPLOT", validators=ErrorIf(
                 And(photon_scan, GreaterEqual("TASK.EPHOTMIN", "TASK.EPHOTMAX")),
-                # XMGR tick generation requires a strictly positive energy span.
+                # The energy plot requires a nonzero, positive energy span.
                 "TASK.EPHOTMAX must be > TASK.EPHOTMIN.",
             ), add=[
                 V("ITSEL", Integer(min=1), 1, is_always_added=False,
@@ -114,7 +113,7 @@ def definition():
                     "BAND": [
                         V("L", Integer(min=0), is_optional=True,
                           info="Select initial BAND orbital l. If omitted, all initial band orbitals are included."),
-                        # Writing even NEPHOT=1 selects the native range branch.
+                        # Explicit NEPHOT=1 still selects a photon-energy range.
                         V("NEPHOT", Integer(min=1), 1, is_always_added=False,
                           write_condition=Not(Equal("TASK.NEPHOT", 1)),
                           info="Number of photon energies. For >1 supply both bounds and ENERGY.NE=1."),
@@ -145,6 +144,6 @@ def definition():
         validators=_validate_orbital,
         info="Plot dipole matrix elements for core/band initial states (serial).",
         description="ME_PLOT fixes initial m_j=1/2 and polarization q=0. "
-                    "Full-potential branches exist but have not been tested here. "
+                    "Full-potential calculations have not been verified. "
                     "Photon scans must use a single initial electron energy."
     )

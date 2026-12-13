@@ -78,5 +78,5 @@ def definition():
         info="Field-induced magnetic circular dichroism in XAS",
         description="Serial periodic ASA FREL CHIXAS with supplied NEF, CHISPN and CHIVV for every potential type. "
                     "Input-only validation cannot establish agreement with the potential or DOS normalization. "
-                    "Spin-resolved orbital input, restart and TAU cache workflows are outside this audit."
+                    "Spin-resolved orbital input, restart and TAU reuse have not been verified."
     )

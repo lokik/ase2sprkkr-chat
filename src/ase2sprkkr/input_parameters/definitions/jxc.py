@@ -54,10 +54,8 @@ def _validate_jxc(parameters):
     if dmi and mode != "FREL":
         yield DataValidityError("DMI requires magnetic FREL.")
     elif embedded and mode != "FREL":
-        # The explicit embedded tensor route (CLUXCPLTENSOR) is FREL-only.
-        # In SP-SREL, GEN chooses XCPLJIJ vs CLUXCPLJIJ using IBZINT,
-        # which is also needed for host TAUIJ setup. Do not claim that
-        # this variant works until its full native workflow is validated.
+        # Embedded exchange tensors require FREL. The embedded SP-SREL scalar
+        # exchange workflow has not been verified.
         yield DataValidityError(
             "Embedded JXC/DMI currently requires FREL."
         )
@@ -92,7 +90,7 @@ def definition():
         initialize_from_result=_initialize_from_result,
         info="JXC / DMI",
         validators=_validate_jxc,
-        description="Magnetic E-INTEGRAL JXC/DMI: periodic FREL tensor and DMIVECTOR "
+        description="Magnetic exchange and DMI: periodic FREL tensor and DMIVECTOR "
                     "or SP-SREL scalar Jij; embedded CLUGEN supports the FREL "
                     "CLUXCPLTENSOR branch with separate output filenames.",
     )

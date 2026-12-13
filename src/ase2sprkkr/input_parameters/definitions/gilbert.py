@@ -46,7 +46,7 @@ def _validate_gilbert(parameters):
                          and task.INITSVEC(allow_dangerous=False) in (None, 0)
                          and not (task.NVIBRA.is_dangerous() or task.INITSVEC.is_dangerous()))
         if no_vibrations and low is not None and low > 1e-6:
-            # THERMAL_INIT stops for a positive TMPMIN without lattice displacements.
+            # A positive starting temperature requires lattice displacements.
             yield DataValidityError("Lattice-only temperatures require NVIBRA>1 or INITSVEC=1 when TMPMIN>1e-6 K.")
         elif temperature_scan and low is not None and low != high:
             if no_vibrations:
@@ -54,7 +54,7 @@ def _validate_gilbert(parameters):
                                           "or SETFLUCT. Set NVIBRA>1 or INITSVEC=1 for thermal displacements; "
                                           "use SETFLUCT=MLIN with NFPHI=1 for a regular temperature mesh.")
             else:
-                # THERMAL_INIT only advances the lattice-only mesh while TEMP_LAT < 1 K.
+                # The lattice-only temperature mesh advances only below 1 K.
                 penultimate_temperature = high - (high - low) / (count - 1)
                 if max(low, penultimate_temperature) >= 1:
                     yield DataValidityWarning("SPR-KKR may repeat temperatures in a lattice-only mesh. "
@@ -76,7 +76,7 @@ def _validate_gilbert(parameters):
                 max_temperature = low if low is not None else 0.
                 if temperature_scan:
                     max_temperature = max(max_temperature, high)
-                # The conical ACOS and two-state DLM weights require -1 <= M(T) <= 1.
+                # Reduced magnetization must lie in [-1, 1] for conical and two-state DLM.
                 if slope * max_temperature > 2:
                     yield DataValidityError("MLIN requires DMAGDT*T <= 2 at every temperature "
                                             "for valid normalized magnetization.")
@@ -152,7 +152,7 @@ def definition():
         ],
         validators=_validate_gilbert,
         description="Standard periodic magnetic FREL Gilbert damping at EF. Native GIL requires KMROT=0. "
-                    "RDTAU is set by native INITVAR; compatible initialization TAU data may be required. "
-                    "MCS, RDLM and NLCPA workflows are not audited here.",
+                    "Compatible initialization TAU data may be required. "
+                    "MCS, RDLM and NLCPA workflows have not been verified.",
         info="The Gilbert damping parameter calculation"
     )

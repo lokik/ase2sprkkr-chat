@@ -24,7 +24,7 @@ task = TaskDefinition(
 
 
 def definition():
-    # INIT_MOD_ENERGY requires NEMAX>0 even though no energy loop is run.
+    # At least one energy point is required for initialization, although no energy loop runs.
     energy = ENERGY(allow_single_point=True, emax=None, grid=1, ne=1, split_grid_condition=RUNELOOP)
     energy["EMAX"].set_info("Upper energy for optional energy loops; omitted means the Fermi energy")
     energy["NE"].warning_condition = WarnIf(Greater(First("ENERGY.NE", 0), 1),
@@ -48,6 +48,6 @@ def definition():
                     "densities; FULLPOT adds nonspherical components and shape functions per radial mesh. "
                     "The potential must already contain the radial data. This task does not create "
                     "a self-consistent density or new shape functions. No task-specific options are read. "
-                    "DMFT and LDA+U are unsupported. Selective PLOTPOT/PLOTRHO/PLOTSFN task aliases "
-                    "are not registered by this definition; standalone PLOTRHO has a native allocation bug."
+                    "DMFT and LDA+U are unsupported. Use PLOTPOT, PLOTRHO or PLOTSFN for individual plot groups. "
+                    "Standalone PLOTRHO has a memory-allocation defect in SPR-KKR 9.7."
     )

@@ -16,7 +16,7 @@ task = TaskDefinition(
 
 def definition():
     energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01)
-    # INIT_MOD_ENERGY always initializes two contours for COMPTON.
+    # COMPTON initializes two energy contours even without SPLITSS.
     energy["SPLITSS"].fixed_value = True
     tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
@@ -37,6 +37,6 @@ def definition():
         ],
         info="Compton momentum density and profiles",
         description="Periodic FREL workflow using an existing compatible TAU directory. "
-                           "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
+                           "ONLY_CORE and USE_ZJOVZZ have not been verified. NONMAG is allowed. "
                            "Native code forces the ZJ wavefunction convention even for FULLPOT."
     )

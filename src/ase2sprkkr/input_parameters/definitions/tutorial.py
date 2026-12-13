@@ -1,4 +1,4 @@
-"""Complete native SPR-KKR 9.7 TUTORIAL dispatch and input parameters."""
+"""SPR-KKR diagnostic and tutorial calculations."""
 from ...common.configuration_definitions import switch
 from ...common.configuration_expressions import And, Equal, ErrorIf, GreaterEqual, If, In, Not, NotIn, Or, Value
 from ...common.grammar_types import Integer, Keyword, Real
@@ -182,5 +182,5 @@ def definition():
         description="POT-DECOMP requires ASA with XC=VBH/MJW/VWN. POT-XC compares VBH/MJW/VWN/PBE on the same density, "
                     "without separate SCF runs. CORE-ALL uses only type 1 and forces B=0. RWF uses scalar-relativistic "
                     "wave functions and absolute Ry bounds. DOS-CLU requires explicit TAU cluster geometry; DOS-BULK "
-                    "and GEN retain the supplied TAU settings. Native diagnostic branches are not certified for MPI."
+                    "and GEN retain the supplied TAU settings. MPI calculations have not been verified."
     )

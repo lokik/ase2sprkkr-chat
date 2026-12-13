@@ -42,10 +42,10 @@ def definition():
             energy,
             Section("SITES", [V("NL", Integer(min=2, max=51), 3,
                 info="Common angular momentum cutoff (the first discarded l-space)",
-                description="SOCPAR evaluates all types up to the global NL, but SSITE computes "
+                description="SOCPAR evaluates all types up to the global NL, but computes "
                             "wave functions only up to each type's local NLT. A single NL for all "
                             "sites avoids accessing missing wave functions. NL>=2 includes p states; "
-                            "NL<=51 fits the 50 orbital legends.")]),
+                            "NL<=51 is required by the output format.")]),
             STRCONST(),
             TASK("SOCPAR"),
         ],

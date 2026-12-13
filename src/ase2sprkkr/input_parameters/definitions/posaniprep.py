@@ -39,6 +39,6 @@ def definition():
         ],
         info="Prepare positron wavefunction and scattering data for POSANI",
         description="Periodic 3D ASA FREL preparation at a user-chosen energy near the positron band bottom. "
-                    "Uses an electronic potential and writes DATASET_pos_dat.pan. Native code keeps s_1/2 only. "
-                    "Requires KMROT=0 and NQ=NT for the current export; an existing DATASET_positron.rho can suppress the energy loop and must not be reused as this task's cache."
+                    "Uses an electronic potential and writes DATASET_pos_dat.pan. Only the s_1/2 positron state is retained. "
+                    "Requires KMROT=0 and NQ=NT to export the positron state; remove any existing DATASET_positron.rho before preparation to ensure the energy loop runs."
     )

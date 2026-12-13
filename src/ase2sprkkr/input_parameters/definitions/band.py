@@ -24,5 +24,5 @@ def definition():
         info="KKRSPEC Bloch band calculation",
         description="KKRSPEC BAND uses transfer-matrix Bloch eigenvalues and a kz imaginary-part filter. "
                     "It is not BSF or EKREL. The default electron geometry is normal incidence (k_parallel=0); spectral range is relative to EF. "
-                    "Transmission, many-body, full-potential and parallel branches are not numerically certified.",
+                    "Transmission, many-body, full-potential and parallel calculations have not been numerically verified.",
     )

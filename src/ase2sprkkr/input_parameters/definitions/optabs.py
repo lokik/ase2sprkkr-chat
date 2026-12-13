@@ -59,7 +59,7 @@ def definition():
         ],
         validators=_validate_optabs,
         info="Absorptive optical conductivity",
-        description="Standard periodic ASA FREL OPTABS. Native task name becomes OPTICS-ABS. "
+        description="Absorptive optical conductivity for periodic ASA FREL calculations. "
                     "TASK.NEB controls energy and photon grids; initialization ENERGY bounds are unused by OPT_ABS. "
-                    "Native low-temperature KBT and frequency allocation require safeguards. MPI not certified here."
+                    "Low-temperature and frequency-grid calculations need safeguards. MPI has not been verified."
     )

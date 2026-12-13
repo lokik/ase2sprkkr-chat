@@ -25,7 +25,7 @@ def definition():
         "fmag",
         [
             CONTROL("FMAG"),
-            # DENSITY reads relativistic wave functions; NRSSITE writes a different format.
+            # FMAG requires relativistic wave functions, not the nonrelativistic file format.
             MODE(allowed_modes=("FREL",)),
             TAU(),
             energy,
@@ -34,7 +34,7 @@ def definition():
             TASK("FMAG"),
         ],
         info="Magnetic form factor from charge, spin and orbital densities (ASA).",
-        description="No task-specific form-factor options are read. FMAG becomes E-INTEGRAL internally. "
-                    "The momentum mesh is fixed to 100 points. FULLPOT stops in GEN. "
-                    "Normalization of a zero magnetic moment is unguarded in SPR-KKR. Numerical output is unverified."
+        description="No task-specific form-factor options are read. "
+                    "The momentum mesh is fixed to 100 points. FULLPOT is unsupported. "
+                    "A zero magnetic moment can lead to invalid normalization. Numerical output is unverified."
     )

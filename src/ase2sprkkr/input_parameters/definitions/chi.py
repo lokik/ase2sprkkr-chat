@@ -49,11 +49,11 @@ def definition():
             SCF_FULLPOT(allowed=False),
             TASK("CHI", add=[
                 V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
-                V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry in native INITVAR."),
+                V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry."),
             ]),
         ],
         info="Magnetic susceptibility in the serial ASA workflow",
-        description="Periodic ASA FREL CHI, one pass only. Native MPI terminates as under construction; "
-                    "native magnetization iteration is forcibly disabled. FULLPOT is unavailable in the public version. "
-                    "Converge energy and k meshes; this definition does not expose restart, AF signs or manual NEF arrays."
+        description="Periodic ASA FREL CHI, one pass only. MPI and self-consistent magnetization iteration are unavailable. FULLPOT is unavailable in the public version. "
+                    "Converge energy and k meshes. Restart, explicit antiferromagnetic signs and manual NEF arrays "
+                    "are not supported by this definition."
     )

@@ -1,4 +1,4 @@
-"""APS postprocessing of existing DOS (SPR-KKR 9.7 NRAPS)."""
+"""Appearance potential spectroscopy from an existing DOS."""
 from ...common.configuration_expressions import Greater, GreaterEqual, WarnIf
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell

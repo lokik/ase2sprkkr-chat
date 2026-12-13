@@ -1,4 +1,4 @@
-"""NRAES postprocessing of existing DOS (SPR-KKR 9.7 NRAES)."""
+"""Nonrelativistic Auger electron spectroscopy from an existing DOS."""
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V

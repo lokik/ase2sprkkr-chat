@@ -43,8 +43,8 @@ def definition():
             task_section,
         ],
         info="Experimental nuclear spin-spin coupling tensor (ASA).",
-        description="Native 9.7 deallocates unallocated arrays on intermediate energies and clears "
-                    "previous types' matrix elements. Fortran repair is needed before numerical use. "
-                    "FULLPOT and KMROT!=0 are rejected by native code. Isotopes come from TABMUQIN; "
+        description="SPR-KKR 9.7 has memory-management defects at intermediate energies and overwrites "
+                    "matrix elements for earlier atomic types. The calculation requires repair before numerical use. "
+                    "FULLPOT and KMROT!=0 are rejected by native code. Isotopes come from internal tables; "
                     "the task does not read isotope or nuclear-moment input parameters."
     )

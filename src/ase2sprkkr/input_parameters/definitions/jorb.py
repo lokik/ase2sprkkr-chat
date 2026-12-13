@@ -27,7 +27,7 @@ def definition():
             TASK("JORB"),
         ],
         info="Valence paramagnetic current density in the full-potential formalism.",
-        description="No task-specific options are read. JORB becomes E-INTEGRAL internally. "
-                    "The final ORBCURDNS call is skipped by the native MPI postprocessing guard. "
+        description="No task-specific options are read. "
+                    "SPR-KKR skips the orbital current-density calculation in MPI mode. "
                     "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
     )

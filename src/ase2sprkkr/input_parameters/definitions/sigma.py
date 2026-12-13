@@ -32,7 +32,7 @@ def definition():
         "sigma",
         [
             CONTROL("SIGMA"),
-            # CHECK_INPUT and CHI_STD reject IREL=2; SIG has an IREL<=1 branch.
+            # SP-SREL is unsupported; nonmagnetic NREL and SREL have a separate conductivity branch.
             MODE(allowed_modes=("FREL", "NREL", "SREL"), allowed_op=("NONE", "BROOKS"),
                  warning_condition=WarnIf(In("MODE.MODE", ("NREL", "SREL")),
                      "SIGMA NREL/SREL uses only response projector 9; the complete workflow is unverified.")),
@@ -53,7 +53,7 @@ def definition():
             ]),
         ],
         info="DC conductivity and selected response tensors",
-        description="Standard periodic ASA Kubo-Streda SIGMA (FREL audited; NREL/SREL unverified). Default NE=1 omits the Fermi-sea integral; "
+        description="Standard periodic ASA Kubo-Streda SIGMA (NREL/SREL not verified numerically). Default NE=1 omits the Fermi-sea integral; "
                     "set NE>1 to include it (GRID is selected automatically). Native surface point is EF+i*ImE. "
-                    "Layer, NLCPA, PROJECT, thermal and many-body workflows are not audited here; MPI not certified."
+                    "Layer, NLCPA, PROJECT, thermal, many-body and MPI calculations have not been verified."
     )

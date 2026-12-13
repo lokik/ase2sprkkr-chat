@@ -34,6 +34,6 @@ def definition():
             task_section,
         ],
         info="Experimental site-resolved back-scattering DOS.",
-        description="Native 9.7 component and output indexing appear faulty; numerical results are unverified. "
+        description="Suspected indexing defects in SPR-KKR 9.7 may affect numerical results and output. "
                     "Potential-dependent native checks also require KMROT=0, NKM=NKMMAX and representative type sites."
     )

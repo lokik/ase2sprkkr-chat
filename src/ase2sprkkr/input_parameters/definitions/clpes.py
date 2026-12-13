@@ -1,4 +1,4 @@
-"""Core-level photoemission through native KKRSPEC (serial scope)."""
+"""Serial core-level photoemission (KKRSPEC)."""
 from ...common.grammar_types import Integer
 from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ...common.warnings import DataValidityError, only_complete

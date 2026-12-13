@@ -78,6 +78,6 @@ def definition():
         info="E(k) bands or Fermi-surface search for ordered systems.",
         description="CPA alloys are rejected by SPR-KKR: use BSF for disorder. TASK sets the actual "
                     "energy search and k-path; ENERGY initializes a single energy point. Without explicit "
-                    "segments, KDIRTAB is called even for F-SURF. "
-                    "MPI is implemented in the native k-loop; numerical output is unverified."
+                    "segments, the predefined k-path is used even for F-SURF. "
+                    "Numerical results, including MPI runs, have not been verified."
     )

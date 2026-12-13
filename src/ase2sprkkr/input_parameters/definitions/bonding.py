@@ -23,7 +23,7 @@ def definition():
         "bonding",
         [
             CONTROL("BONDING"),
-            # CLUBONDING has a two-spin-block path for IREL<=2, but requires scratch TAU data.
+            # SP-SREL bonding analysis uses two spin blocks.
             MODE(allowed_modes=("FREL", "SP-SREL"), warning_condition=WarnIf(
                 Equal("MODE.MODE", "SP-SREL"),
                 "BONDING SP-SREL has an unaudited two-spin-block scratch TAU workflow.")),
@@ -34,7 +34,6 @@ def definition():
             TASK("BONDING"),
         ],
         info="Experimental bonding analysis of molecular site 1.",
-        description="Native 9.7 TAU_DRIVE supplies KTAUIJ=0, while CLUBONDING reads scratch units "
-                    "that require KTAUIJ>=2. The native workflow needs repair before numerical use. "
-                    "CLUBONDING also returns silently for KMROT!=0 and writes to unit 22."
+        description="SPR-KKR 9.7 does not provide the scattering-path data required for bonding analysis; "
+                    "the workflow needs repair before numerical use. Rotated moments (KMROT!=0) are unsupported."
     )

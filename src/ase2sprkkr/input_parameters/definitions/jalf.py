@@ -37,7 +37,7 @@ def definition():
         ],
         validators=_validate_jalf,
         info="Valence current density from Dirac alpha matrices, with magnetic moment.",
-        description="No task-specific options are read. JALF becomes E-INTEGRAL internally. "
-                    "The final CURDNS call is skipped by the native MPI postprocessing guard. "
+        description="No task-specific options are read. "
+                    "SPR-KKR skips the current-density calculation in MPI mode. "
                     "Only the fully relativistic serial workflow is exposed. Numerical output is unverified."
     )

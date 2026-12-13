@@ -60,9 +60,9 @@ def definition():
         ],
         validators=_validate_plot2dpr,
         info="2D windows for stored potential/density data (serial).",
-        description="Select PLOT2DPOT or PLOT2DRHO through TASK.TASK. The ASA routine writes "
-                    "only potential PLY files and ignores the density selection. FULLPOT first calls "
-                    "an experimental PLY routine which terminates the program before the older grid writer. "
+        description="Choose PLOT2DPOT for potential or PLOT2DRHO for density plots. The ASA routine writes "
+                    "only potential PLY files and ignores the density selection. FULLPOT uses "
+                    "an experimental PLY output; the older grid output is not produced. "
                     "Window vectors are Cartesian in units ALAT, not fractional lattice coordinates. "
                     "DMFT and LDA+U are unsupported; numerical output is unverified."
     )

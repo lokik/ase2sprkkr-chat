@@ -1,8 +1,8 @@
-"""WFPLOT input parameters, checked against SPR-KKR 9.7 public sources.
+"""Radial core and band wave functions.
 
 WFPLOT plots radial core or band wave functions and runs only in serial mode.
-The implementation in wfplot.f rejects full-potential calculations. BAND uses
-only ETAB(1, 1), not a spectrum over the supplied energy mesh.
+Full-potential calculations are unsupported. BAND uses only the first
+energy point, not a spectrum over the supplied energy mesh.
 """
 
 from ...common.configuration_definitions import switch
@@ -81,7 +81,7 @@ def definition():
     energy["EMAX"].is_hidden = energy["EMAXEV"].is_hidden = True
     conditional_energy_parameters(energy, Or(Equal("TASK.STATE", "BAND"), AUXILIARY_MESH))
     energy["NE"].warning_condition = WarnIf(And(Equal("TASK.STATE", "BAND"), ENERGY_NE_GT_ONE),
-        "WFPLOT uses only the first energy point ETAB(1,1).")
+        "WFPLOT uses only the first energy point.")
     return InputParametersDefinition(
         "wfplot",
         [
@@ -93,8 +93,6 @@ def definition():
             SITES(),
             STRCONST(),
             TASK("WFPLOT", add=[
-                # ITSEL=1 is an ASE2SPRKKR convenience. It MUST be written:
-                # SECTION_SET_INTEGER('ITSEL', ITSEL, 9999, 1) requires it.
                 V("ITSEL", Integer(min=1), 1, is_required=True,
                   info="One-based atomic-type index, not a lattice-site index. Required by WFPLOT."),
                 V("STATE", Keyword("BAND", "CORE"), "BAND", is_always_added=False,

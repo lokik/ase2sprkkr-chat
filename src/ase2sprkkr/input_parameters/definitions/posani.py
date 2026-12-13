@@ -38,7 +38,7 @@ def definition():
             TASK("POSANI", add=members, validators=partial(validate_momentum, sqq_2d=False)),
         ],
         info="Positron annihilation momentum density and profiles",
-        description="Periodic FREL workflow using electron potential, electron TAU data and DATASET_pos_dat.pan from POSANIPREP. Native TAUQQ reader/writer assumes NQ=NT; other systems are unsafe. "
-                           "ONLY_CORE and USE_ZJOVZZ workflows are not audited. NONMAG is allowed. "
+        description="Periodic FREL workflow using electron potential, electron TAU data and DATASET_pos_dat.pan from POSANIPREP. Requires NQ=NT for safe scattering-path data reuse. "
+                           "ONLY_CORE and USE_ZJOVZZ have not been verified. NONMAG is allowed. "
                            "Native code forces the ZJ wavefunction convention even for FULLPOT."
     )

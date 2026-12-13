@@ -47,6 +47,6 @@ def definition():
         description="All atomic types are evaluated. Initial directions are [001], [100], "
                     "and [111]; final directions are their opposites. No task-specific options are read. "
                     "The output energy axis is relative to EF in eV. FULLPOT, DMFT and LDA+U "
-                    "are unsupported. SPR-KKR 9.7 has an erroneous spherical-harmonic index "
-                    "and computes phase before guarding zero amplitude; numerical results are unverified."
+                    "are unsupported. Known spherical-harmonic indexing and zero-amplitude phase defects in SPR-KKR 9.7 "
+                    "may affect numerical results."
     )
