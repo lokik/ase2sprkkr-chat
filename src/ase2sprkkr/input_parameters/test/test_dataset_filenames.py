@@ -103,6 +103,9 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     elif task == "DOS":
         assert files == (str(tmp_path / (prefix + ".dos")),)
         assert specs[0].type == "DOS"
+    elif task == "TDOBS":
+        assert not parameters.task_definition.mpi
+        assert parameters.task_definition.executable == "kkrgen"
     elif task == "JXC":
         assert files == tuple(str(tmp_path / (prefix + s)) for s in (
             "_XCPLTEN_Jij.dat", "_XCPLTEN_Jij_*.agr", "_XCPLTEN_Dij.dat", "_XCPLTEN_Dij_[xyz]_*.agr"))
