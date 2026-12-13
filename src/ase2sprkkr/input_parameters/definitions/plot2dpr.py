@@ -1,13 +1,13 @@
 """2D plot windows for ASA and experimental FULLPOT PLY output."""
 import numpy as np
-from ...common.configuration_expressions import First, Greater, WarnIf
+from ...common.configuration_expressions import WarnIf
 from ...common.grammar_types import DefKeyword
 from ...common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from .shared.plot2d_selectors import _PLY_OUTPUTS, plot_window_options
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-from .sections.energy import RUNELOOP
+from .sections.energy import ENERGY_NE_GT_ONE, RUNELOOP
 
 
 task = TaskDefinition(
@@ -41,7 +41,7 @@ def _validate_plot2dpr(parameters):
 def definition():
     energy = ENERGY(allow_single_point=True, emax=None, grid=1, ne=1, split_grid_condition=RUNELOOP)
     energy["EMAX"].set_info("Upper energy for optional energy loops; omitted means the Fermi energy")
-    energy["NE"].warning_condition = WarnIf(Greater(First("ENERGY.NE", 0), 1),
+    energy["NE"].warning_condition = WarnIf(ENERGY_NE_GT_ONE,
         "PLOT2DPR plots stored radial data; ENERGY.NE is not the spatial resolution.")
     task_section = TASK(
         DefKeyword("PLOT2DPR", "PLOT2DPOT", "PLOT2DRHO"),

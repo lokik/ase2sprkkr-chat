@@ -23,13 +23,12 @@ def definition():
               info="Absolute energy at the bottom of the positron band (Ry)."),
         ],
     )
-    tau = TAU(bzint="POINTS", allowed_bzint=("POINTS",))
     return InputParametersDefinition(
         "posaniprep",
         [
             CONTROL("POSANIPREP"),
             MODE(allowed_modes=("FREL",)),
-            tau,
+            TAU(bzint="POINTS", allowed_bzint=("POINTS",)),
             energy,
             SITES(),
             STRCONST(),

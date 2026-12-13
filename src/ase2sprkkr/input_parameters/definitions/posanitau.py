@@ -16,13 +16,12 @@ task = TaskDefinition(
 
 
 def definition():
-    tau = TAU(bzint="POINTS", allowed_bzint=("POINTS",))
     return InputParametersDefinition(
         "posanitau",
         [
             CONTROL("POSANITAU"),
             MODE(allowed_modes=("FREL",)),
-            tau,
+            TAU(bzint="POINTS", allowed_bzint=("POINTS",)),
             ENERGY(emin=False, emax=False, allowed_grids=(5,), single_contour=True,
                    ne=30, ime=0.01, add=[
                        V("EMIN", float, is_required=True, info="Lower positron integration bound (Ry)."),

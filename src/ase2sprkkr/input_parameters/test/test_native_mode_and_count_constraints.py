@@ -71,6 +71,9 @@ def _parameters(task):
 
     # Angular-momentum cutoffs.
     ("STONER", "SITES", "NL", [2, 3]),
+    *((task, "SITES", "NL", []) for task in ("SCF", "STONER", "T1")),
+    ("FSCAT", "SITES", "NL", [3, -1]),
+    ("T1", "SITES", "NL", 0),
     *((task, "SITES", "NL", nl) for task, nl in (("FSCAT", 1), ("SOCPAR", 1), ("SOCPAR", 52), ("SOCPAR", [2, 3]))),
     ("T1", "SITES", "NL", 6),
     ("T1", "SITES", "NL", [3, 6]),

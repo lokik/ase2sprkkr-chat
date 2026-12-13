@@ -1,10 +1,10 @@
 """Radial potential, density and shape-function plots (SPR-KKR 9.7)."""
-from ...common.configuration_expressions import First, Greater, Value, WarnIf
+from ...common.configuration_expressions import Value, WarnIf
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-from .sections.energy import RUNELOOP
+from .sections.energy import ENERGY_NE_GT_ONE, RUNELOOP
 
 
 task = TaskDefinition(
@@ -27,7 +27,7 @@ def definition():
     # At least one energy point is required for initialization, although no energy loop runs.
     energy = ENERGY(allow_single_point=True, emax=None, grid=1, ne=1, split_grid_condition=RUNELOOP)
     energy["EMAX"].set_info("Upper energy for optional energy loops; omitted means the Fermi energy")
-    energy["NE"].warning_condition = WarnIf(Greater(First("ENERGY.NE", 0), 1),
+    energy["NE"].warning_condition = WarnIf(ENERGY_NE_GT_ONE,
         "PLOTPRS reads existing radial data; ENERGY.NE does not define a plot spectrum.")
     task_section = TASK("PLOTPRS")
     task_section["HFF"].warning_condition = WarnIf(Value("TASK.HFF"),

@@ -32,7 +32,7 @@ def definition():
                 "T1 SP-SREL enters RELT1; its relativistic channel assumptions are unverified."), allowed_op=("NONE", "BROOKS", "SIGMA")),
             TAU(),
             energy,
-            SITES(nl_type=SetOf(Integer(max=5))),  # NL<=5 fits the ten relativistic angular-momentum channels.
+            SITES(nl_type=SetOf(Integer(min=1, max=5), min_length=1)),  # NL<=5 fits the ten relativistic angular-momentum channels.
             STRCONST(),
             TASK("T1"),
         ],

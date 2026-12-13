@@ -18,7 +18,6 @@ def definition():
     energy = ENERGY(allowed_grids=(5,), grid=[5, 5], ne=[30, 50], ime=0.01)
     # COMPTON initializes two energy contours even without SPLITSS.
     energy["SPLITSS"].fixed_value = True
-    tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
         V("SPLITSS", flag, False, info="Integrate single-site contributions on a separate contour. COMPTON reads this flag independently of ENERGY.SPLITSS."),
         *momentum_options(),
@@ -28,7 +27,7 @@ def definition():
         [
             CONTROL("COMPTON"),
             MODE(allowed_modes=("FREL",)),
-            tau,
+            TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",)),
             energy,
             SITES(),
             STRCONST(),

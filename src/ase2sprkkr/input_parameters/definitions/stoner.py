@@ -44,7 +44,7 @@ def definition():
             MODE(allowed_modes=("FREL",)),
             TAU(directory=True),
             energy,
-            SITES(nl_type=SetOf(Integer(min=3))),
+            SITES(nl_type=SetOf(Integer(min=3), min_length=1)),
             STRCONST(),
             TASK("STONER"),
         ],

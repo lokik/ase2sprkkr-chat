@@ -30,7 +30,7 @@ def SITES(nl=None, *, nl_type=None, warning_condition=None):
         [
             V(
                 "NL",
-                SetOf(Integer(min=1)) if nl_type is None else nl_type, nl,
+                SetOf(Integer(min=1), min_length=1) if nl_type is None else nl_type, nl,
                 warning_condition=warning_condition,
                 is_optional=True,
                 info="Angular momentum cutoff (the first discarded l-space)",

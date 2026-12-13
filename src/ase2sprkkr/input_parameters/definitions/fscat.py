@@ -1,6 +1,5 @@
 """FSCAT input for the fixed backscattering geometries in SPR-KKR 9.7."""
 from ...common.configuration_expressions import Equal, Not, WarnIf
-from ...common.grammar_types import SetOf
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
@@ -30,6 +29,9 @@ def definition():
     energy = ENERGY(single_contour=True, allow_single_point=True, emax=None, grid=1, ne=300)
     energy["SPLITSS"].fixed_value = False
     energy["ImE"].fixed_value = 0.0
+    sites = SITES(warning_condition=WarnIf(
+        _nonuniform_nl, "FSCAT overwrites local cutoffs with the global maximum NL."))
+    sites["NL"].type.condition = _nl_valid
     return InputParametersDefinition(
         "fscat",
         [
@@ -38,8 +40,7 @@ def definition():
                 Not(Equal("MODE.MODE", "FREL")), "FSCAT constructs relativistic kappa/spin channels; other MODE settings are unverified.")),
             TAU(),
             energy,
-            SITES(nl_type=SetOf(int, condition=_nl_valid), warning_condition=WarnIf(
-                _nonuniform_nl, "FSCAT overwrites local cutoffs with the global maximum NL.")),
+            sites,
             STRCONST(),
             TASK("FSCAT"),
         ],

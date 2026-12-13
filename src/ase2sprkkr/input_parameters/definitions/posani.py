@@ -19,7 +19,6 @@ def definition():
     energy = ENERGY(single_contour=True, ne=30, ime=0.01)
     energy["GRID"].fixed_value = 5
     energy["SPLITSS"].fixed_value = False
-    tau = TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",))
     members = [
         V("SPLITSS", flag, fixed_value=False, info="Excluded from this single-contour workflow."),
         *momentum_options(),
@@ -30,7 +29,7 @@ def definition():
         [
             control,
             MODE(allowed_modes=("FREL",)),
-            tau,
+            TAU(directory=True, bzint="POINTS", allowed_bzint=("POINTS",)),
             energy,
             SITES(),
             STRCONST(),
