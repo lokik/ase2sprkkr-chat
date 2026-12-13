@@ -87,9 +87,13 @@ def definition():
         "meplot",
         [
             CONTROL("MEPLOT"),
-            MODE(warning_condition=WarnIf(Not(Equal("MODE.MODE", "FREL")),
-                "MEPLOT constructs relativistic kappa/j/m_j channels. "
-                "Other MODE.MODE settings are not verified; use fully relativistic mode.")),
+            MODE(
+                warning_condition=WarnIf(
+                    Not(Equal("MODE.MODE", "FREL")),
+                    "MEPLOT constructs relativistic kappa/j/m_j channels. "
+                    "Other MODE.MODE settings are not verified; use fully relativistic mode.",
+                ),
+            ),
             TAU(),
             energy,
             SITES(),

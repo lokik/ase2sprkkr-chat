@@ -37,7 +37,7 @@ def definition():
     energy["EMIN"].warning_condition = WarnIf(IsSet("ENERGY.EMIN"), warning)
     energy["EMINEV"].warning_condition = WarnIf(
         And(IsSet("ENERGY.EMINEV"), Not(Equal("ENERGY.EMINEV", 0))), warning)
-    schema = InputParametersDefinition(
+    return InputParametersDefinition(
         "stoner",
         [
             CONTROL("STONER"),
@@ -58,5 +58,3 @@ def definition():
                     "Only the fully relativistic, single-energy workflow is exposed; "
                     "numerical results and FULLPOT have not been verified."
     )
-    # Embedded clusters are unsupported because host wave functions may be missing.
-    return schema

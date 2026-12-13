@@ -2,10 +2,27 @@
 from functools import partial
 
 from ....common.configuration_definitions import Switch, switch
-from ....common.configuration_expressions import And, Contains, Equal, ErrorIf, First, Greater, If, In, IsSet, Or, Value, WarnIf
+from ....common.configuration_expressions import And, Equal, ErrorIf, First, Greater, If, In, IsSet, Or, Value
 from ....common.grammar_types import SetOf, Energy, Integer, Keyword, flag
 from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
+
+
+_GRID_TYPES = {
+    0: 'only real energies -- Gauss integration mesh',
+    1: 'only real energies -- equidistant path',
+    2: 'rectangular complex path',
+    3: 'straight complex path parallel to real axis',
+    4: 'rectangular complex grid, return to real axis on log scale',
+    5: 'arc in the complex plane',
+    6: 'standard X-ray mesh from E_Fermi to 3.5 Ry',
+    7: 'X-ray mesh',
+    8: 'arc in the complex plane (logarithmic)',
+    9: "arc in the complex plane (Akai's scheme)",
+    10: 'ellipse in the complex plane',
+    11: "semicircle (5) plus straight line (3)",
+}
+_GRID_ALIASES = {'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7}
 
 
 def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
@@ -66,30 +83,6 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
     max_length = 1 if single_contour else 2
     parameters = _energy_parameters(emin, emax, eminev, emaxev, ime)
 
-    grid = _grid_definition(grid, allowed_grids, max_length)
-    if not single_contour:
-        grid.validators = (ErrorIf(
-            And(split_grid_condition, _invalid_split_grid),
-            "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second.",
-        ),)
-
-    ne = V("NE", SetOf(Integer(min=ne_min, max=ne_max), min_length=1, max_length=max_length),
-           ne, is_required=True, info="Number of points in energy-mesh")
-
-    energy_points = (ne,)
-    if 11 in allowed_grids:
-        energy_points = switch(GRID_11, {
-            False: ne,
-            True: [
-                V("NE3", Integer(min=2), is_required=True,
-                  info="Number of points on the straight part of GRID=11."),
-                V("NE5", Integer(min=1), is_required=True,
-                  info="Number of Gauss-Legendre points on the semicircle of GRID=11."),
-                V("E53", float, is_required=True,
-                  info="Absolute real energy (Ry) joining the semicircle and the straight path. Keep it between EMIN and EMAX (the evolving Fermi energy in SCF)."),
-            ],
-        })
-
     validators = []
     if any(p.name in ("EMINEV", "EMAXEV") for p in parameters):
         validators.append(_validate_energy_reference)
@@ -101,8 +94,8 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         V("SPLITSS", flag, False,
           info="Evaluate single-site contributions on a separate energy contour. GRID and NE each accept one value (used twice) or two values.",
           description="Forced to true, if TASK=COMPTON or CONTROL.FSOHFF"),
-        grid,
-        *energy_points,
+        _grid_definition(grid, allowed_grids, max_length, single_contour, split_grid_condition),
+        *_energy_points(ne, ne_min, ne_max, max_length, allowed_grids),
         *add,
     ], validators=validators)
 
@@ -144,29 +137,38 @@ def _energy_bound(name, absolute_default, relative_default, info):
     ]
 
 
-_GRID_TYPES = {
-    0: 'only real energies -- Gauss integration mesh',
-    1: 'only real energies -- equidistant path',
-    2: 'rectangular complex path',
-    3: 'straight complex path parallel to real axis',
-    4: 'rectangular complex grid, return to real axis on log scale',
-    5: 'arc in the complex plane',
-    6: 'standard X-ray mesh from E_Fermi to 3.5 Ry',
-    7: 'X-ray mesh',
-    8: 'arc in the complex plane (logarithmic)',
-    9: "arc in the complex plane (Akai's scheme)",
-    10: 'ellipse in the complex plane',
-    11: "semicircle (5) plus straight line (3)",
-}
-_GRID_ALIASES = {'REAL': 1, 'RECTANG': 2, 'STRAIGHT': 3, 'RECT-LOG': 4, 'ARC': 5, 'XAS': 6, 'XMOD': 7}
-
-
-def _grid_definition(grid, allowed_grids, max_length):
+def _grid_definition(grid, allowed_grids, max_length, single_contour, split_grid_condition):
     grids = {key: _GRID_TYPES[key] for key in allowed_grids}
     aliases = {key: str(value) for key, value in _GRID_ALIASES.items() if value in grids}
-    return V("GRID", SetOf(Keyword(grids, aliases=aliases),
-                           min_length=1, max_length=max_length),
-             grid, is_required=True, info="Type of the grid for the energy-mesh")
+    definition = V(
+        "GRID", SetOf(Keyword(grids, aliases=aliases), min_length=1, max_length=max_length),
+        grid, is_required=True, info="Type of the grid for the energy-mesh",
+    )
+    if not single_contour:
+        definition.validators = (ErrorIf(
+            And(split_grid_condition, _invalid_split_contour_geometry),
+            "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second.",
+        ),)
+    return definition
+
+
+def _energy_points(ne, ne_min, ne_max, max_length, allowed_grids):
+    ne = V("NE", SetOf(Integer(min=ne_min, max=ne_max), min_length=1, max_length=max_length),
+           ne, is_required=True, info="Number of points in energy-mesh")
+
+    if 11 in allowed_grids:
+        return switch(GRID_11, {
+            False: ne,
+            True: [
+                V("NE3", Integer(min=2), is_required=True,
+                  info="Number of points on the straight part of GRID=11."),
+                V("NE5", Integer(min=1), is_required=True,
+                  info="Number of Gauss-Legendre points on the semicircle of GRID=11."),
+                V("E53", float, is_required=True,
+                  info="Absolute real energy (Ry) joining the semicircle and the straight path. Keep it between EMIN and EMAX (the evolving Fermi energy in SCF)."),
+            ],
+        })
+    return (ne,)
 
 
 @only_complete
@@ -195,7 +197,7 @@ def _validate_energy_reference(section):
             )
 
 
-def _invalid_split_grid(option):
+def _invalid_split_contour_geometry(option):
     grids = option(allow_dangerous=False)
     if grids is None or not len(grids) or "11" in grids:
         return False
@@ -286,7 +288,7 @@ AUXILIARY_MESH = Or(
     Value("MODE.LLOYD", default=False),
     Value("CONTROL.WRNOS", default=False),
     IsSet("CONTROL.POTFIX", explicit=True, allow_dangerous=True),
-    In("CONTROL.TEST", (5,)),
+    Equal("CONTROL.TEST", 5),
 )
 
 
@@ -311,10 +313,3 @@ def conditional_energy_parameters(energy, condition):
     )
     control = Switch(enabled, {True: names, False: ()})
     energy[control.name] = control
-
-
-warn_dos_ime = WarnIf(
-    And(Contains("ENERGY.GRID", "3"), Equal("ENERGY.ImE", 0)),
-    "DOS with GRID=3 and ImE=0 is evaluated on the real axis without "
-    "imaginary-energy broadening, which may cause numerical convergence problems.",
-)

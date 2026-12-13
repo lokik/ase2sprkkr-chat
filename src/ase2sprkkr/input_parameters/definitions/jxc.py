@@ -1,6 +1,6 @@
 """JXC task definition."""
 
-from ...common.configuration_expressions import Value
+from ...common.configuration_expressions import In, Value, WarnIf
 from ...common.generated_configuration_definitions import GeneratedValueDefinition
 from ...common.grammar_types import flag
 from ...common.warnings import DataValidityError, only_complete
@@ -31,19 +31,8 @@ def _selected_task_name(section):
     return "JXC" if section.JXC() or not section.DMI() else "DMI"
 
 
-def _jxc_mode_warning_condition(option, why):
-    return (
-        "JXC task does not support SREL (scalar relativity without spin) or "
-        "NREL (no relativity at all) MODE. Please change MODE.MODE, or "
-        "the computation will fail."
-        if option() in ("SREL", "NREL")
-        else None
-    )
-
-
 @only_complete
 def _validate_jxc(parameters):
-
     jxc = parameters.TASK.JXC()
     dmi = parameters.TASK.DMI()
     mode = parameters.MODE.MODE()
@@ -68,7 +57,14 @@ def definition():
         "jxc",
         [
             CONTROL("JXC", fixed_nonmag=False),
-            MODE(warning_condition=_jxc_mode_warning_condition),
+            MODE(
+                warning_condition=WarnIf(
+                    In("MODE.MODE", ("SREL", "NREL")),
+                    "JXC task does not support SREL (scalar relativity without spin) or "
+                    "NREL (no relativity at all) MODE. Please change MODE.MODE, or "
+                    "the computation will fail.",
+                ),
+            ),
             TAU(bzint="POINTS", allowed_bzint=("POINTS",)),
             ENERGY(allowed_grids=(5,), single_contour=True, ne=30, ime=0.01),
             SITES(),

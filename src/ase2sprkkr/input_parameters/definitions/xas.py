@@ -21,13 +21,13 @@ def definition():
         "xas",
         [
             CONTROL("XAS"),
-            TAU(directory=True),
             MODE(allowed_modes=("FREL",)),
+            TAU(directory=True),
             energy,
+            SITES(),
             XRAY_TASK("XAS", core_always_added=True, frame_default=0.0, frame_expert=True, add=[
                 V("OUTPUT", Keyword("MBARN", "BARN", "SIGMA"), is_optional=True, info="Default cross section in Mb; SIGMA uses 10^15/s."),
             ]),
-            SITES(),
         ],
         info="Calculates X-ray absorption spectra",
         description="Requires NE to match the first TAU contour and a valid core shell in the potential. "

@@ -42,51 +42,59 @@ def _validate_gilbert(parameters):
         if any(present) and not all(present):
             yield DataValidityError("Lattice-only temperatures require TMPMIN, TMPMAX and NTMP together.")
             return
-        no_vibrations = (task.NVIBRA(allow_dangerous=False) in (None, 1)
-                         and task.INITSVEC(allow_dangerous=False) in (None, 0)
-                         and not (task.NVIBRA.is_dangerous() or task.INITSVEC.is_dangerous()))
-        if no_vibrations and low is not None and low > 1e-6:
-            # A positive starting temperature requires lattice displacements.
-            yield DataValidityError("Lattice-only temperatures require NVIBRA>1 or INITSVEC=1 when TMPMIN>1e-6 K.")
-        elif temperature_scan and low is not None and low != high:
-            if no_vibrations:
-                yield DataValidityWarning("SPR-KKR does not advance temperatures without lattice vibrations "
-                                          "or SETFLUCT. Set NVIBRA>1 or INITSVEC=1 for thermal displacements; "
-                                          "use SETFLUCT=MLIN with NFPHI=1 for a regular temperature mesh.")
-            else:
-                # The lattice-only temperature mesh advances only below 1 K.
-                penultimate_temperature = high - (high - low) / (count - 1)
-                if max(low, penultimate_temperature) >= 1:
-                    yield DataValidityWarning("SPR-KKR may repeat temperatures in a lattice-only mesh. "
-                                              "Use SETFLUCT=MLIN with NFPHI=1 instead.")
+        yield from _validate_lattice_temperatures(task, low, high, count, temperature_scan)
     elif mode == "MLIN":
-        ntheta = task.NFTET(allow_dangerous=False)
-        nphi = task.NFPHI(allow_dangerous=False)
-        # MLIN collapses NFLUCT to one when NFPHI=1, but the mesh generator
-        # still iterates over NFTET>2 for ordinary (theta-independent) potentials.
-        if ntheta is not None and ntheta > 2 and nphi == 1:
-            yield DataValidityError("MLIN with NFTET>2 requires NFPHI>1 to avoid an out-of-bounds native mesh.")
-        elif ntheta is not None and ntheta > 1 and nphi is not None and nphi > 1:
-            yield DataValidityWarning("MLIN with NFTET>1 uses Weiss-field weights, but MLIN does not initialize "
-                                      "the Weiss fields for that model. Use NFTET=1 for conical M(T).")
-        if ntheta == 1 and nphi is not None and nphi > 1:
-            slope = task.DMAGDT(allow_dangerous=False)
-            if slope is not None and not any(task[name].is_dangerous()
-                                             for name in ("TMPMIN", "TMPMAX", "NTMP")):
-                max_temperature = low if low is not None else 0.
-                if temperature_scan:
-                    max_temperature = max(max_temperature, high)
-                # Reduced magnetization must lie in [-1, 1] for conical and two-state DLM.
-                if slope * max_temperature > 2:
-                    yield DataValidityError("MLIN requires DMAGDT*T <= 2 at every temperature "
-                                            "for valid normalized magnetization.")
-        if count is not None and high is None and not task.TMPMAX.is_dangerous():
-            yield DataValidityWarning("MLIN ignores NTMP without TMPMAX.")
-        elif high is not None and count in (None, 1) and not task.NTMP.is_dangerous():
-            yield DataValidityWarning("MLIN ignores TMPMAX when NTMP is omitted or one.")
+        yield from _validate_mlin(task, low, high, count, temperature_scan)
 
     if temperature_scan and low is not None and high < low:
         yield DataValidityWarning("TMPMAX is below TMPMIN; the temperature mesh is descending.")
+
+
+def _validate_lattice_temperatures(task, low, high, count, temperature_scan):
+    no_vibrations = (task.NVIBRA(allow_dangerous=False) in (None, 1)
+                     and task.INITSVEC(allow_dangerous=False) in (None, 0)
+                     and not (task.NVIBRA.is_dangerous() or task.INITSVEC.is_dangerous()))
+    if no_vibrations and low is not None and low > 1e-6:
+        # A positive starting temperature requires lattice displacements.
+        yield DataValidityError("Lattice-only temperatures require NVIBRA>1 or INITSVEC=1 when TMPMIN>1e-6 K.")
+    elif temperature_scan and low is not None and low != high:
+        if no_vibrations:
+            yield DataValidityWarning("SPR-KKR does not advance temperatures without lattice vibrations "
+                                      "or SETFLUCT. Set NVIBRA>1 or INITSVEC=1 for thermal displacements; "
+                                      "use SETFLUCT=MLIN with NFPHI=1 for a regular temperature mesh.")
+        else:
+            # The lattice-only temperature mesh advances only below 1 K.
+            penultimate_temperature = high - (high - low) / (count - 1)
+            if max(low, penultimate_temperature) >= 1:
+                yield DataValidityWarning("SPR-KKR may repeat temperatures in a lattice-only mesh. "
+                                          "Use SETFLUCT=MLIN with NFPHI=1 instead.")
+
+
+def _validate_mlin(task, low, high, count, temperature_scan):
+    ntheta = task.NFTET(allow_dangerous=False)
+    nphi = task.NFPHI(allow_dangerous=False)
+    # MLIN collapses NFLUCT to one when NFPHI=1, but the mesh generator
+    # still iterates over NFTET>2 for ordinary (theta-independent) potentials.
+    if ntheta is not None and ntheta > 2 and nphi == 1:
+        yield DataValidityError("MLIN with NFTET>2 requires NFPHI>1 to avoid an out-of-bounds native mesh.")
+    elif ntheta is not None and ntheta > 1 and nphi is not None and nphi > 1:
+        yield DataValidityWarning("MLIN with NFTET>1 uses Weiss-field weights, but MLIN does not initialize "
+                                  "the Weiss fields for that model. Use NFTET=1 for conical M(T).")
+    if ntheta == 1 and nphi is not None and nphi > 1:
+        slope = task.DMAGDT(allow_dangerous=False)
+        if slope is not None and not any(task[name].is_dangerous()
+                                         for name in ("TMPMIN", "TMPMAX", "NTMP")):
+            max_temperature = low if low is not None else 0.
+            if temperature_scan:
+                max_temperature = max(max_temperature, high)
+            # Reduced magnetization must lie in [-1, 1] for conical and two-state DLM.
+            if slope * max_temperature > 2:
+                yield DataValidityError("MLIN requires DMAGDT*T <= 2 at every temperature "
+                                        "for valid normalized magnetization.")
+    if count is not None and high is None and not task.TMPMAX.is_dangerous():
+        yield DataValidityWarning("MLIN ignores NTMP without TMPMAX.")
+    elif high is not None and count in (None, 1) and not task.NTMP.is_dangerous():
+        yield DataValidityWarning("MLIN ignores TMPMAX when NTMP is omitted or one.")
 
 
 def definition():
