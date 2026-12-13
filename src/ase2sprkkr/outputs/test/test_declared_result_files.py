@@ -174,6 +174,19 @@ def test_literal_and_expanded_declarations_preserve_annotation_order(tmp_path):
     ]
 
 
+def test_wildcard_declaration_matching(tmp_path):
+    from ase2sprkkr.input_parameters.task_file import TaskFile, as_file_spec
+    from ase2sprkkr.outputs.file_provenance import match_result_declarations
+
+    declaration = TaskFile("run_?[xyz]*.dat", kind="pattern")
+    assert as_file_spec(declaration).kind == "pattern"
+    matching = tmp_path / "run_1x_result.dat"
+    other = tmp_path / "run_1q_result.dat"
+    assert list(match_result_declarations(tmp_path, (declaration,), (matching, other))) == [
+        (matching, declaration),
+    ]
+
+
 def test_missing_output_diagnostic_comes_from_manifest(tmp_path):
     import warnings
 
