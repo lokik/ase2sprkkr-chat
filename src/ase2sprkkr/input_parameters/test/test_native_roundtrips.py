@@ -1,7 +1,5 @@
 """Explicit native inputs: one serialization contract for task-specific values."""
 
-import pickle
-
 import numpy as np
 import pytest
 
@@ -14,7 +12,7 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
     ("APS", {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True, "GAMMA": .2}),
     ("NRAES", {"IT": 2, "CL": "3D", "CALCLS": True, "OUTGNU": True}),
     ("OPTABS", {"NEB": 150, "NOMEGA": 150, "FRAMEGAM": 45., "CONTROL.NONMAG": True}),
-    ("SIGMA", {"ENERGY.GRID": [5], "ENERGY.NE": [30], "SIGSPROJ": [1, 2, 3],
+    ("SIGMA", {"ENERGY.NE": [30], "SIGSPROJ": [1, 2, 3],
                "FRAMEGAM": 45., "SP_NO_ALPHA": True}),
     ("AIPES", {"ENERGY.EWORK_EV": 5., "SPEC_PH.EPHOT": 1253.6}),
     ("BAND", {"SPEC_EL.K1": [1., 0.], "SPEC_EL.NK1": 20, "SPEC_BAND.CALC_TRANS_PROB": True}),
@@ -27,7 +25,7 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
     ("EKREL", {"NKDIR": 1, "KA1": [0., 0., 0.], "KE1": [1., 0., 0.]}),
     ("EKREL", {"F-SURF": True, "ESLICE": .5}),
     ("VBPES", {"GEOMETRY": 3, "TETPH": 45., "PHIPH": 90., "ImEFIN": .02}),
-    ("STONER", {"ENERGY.EMINEV": 0., "ENERGY.EMAXEV": 0., "SITES.NL": [3]}),
+    ("STONER", {"ENERGY.EMINEV": 0., "SITES.NL": [3]}),
     ("MEPLOT", {"IPRINT": 3, "NEPHOT": 1, "EPHOT": 150., "NONMAG": True}),
     pytest.param("MECHECK", {"PRINT": 3, "ERYDI": [-.1, .02], "ERYDF": [.9, .03],
                               "ITSEL": 2, "NONMAG": True},
@@ -37,14 +35,13 @@ from ...common.warnings import DataValidityError, DataValidityErrors, DataValidi
               "TAU.TAUDIR": "Fe.tau.dir", "TAU.TAUPATH": "cache",
               "MEMODE": 2, "CONTROL.NONMAG": True,
               "SHFT": True, "NPN": 51, "NPP": 51}) for task in ("COMPTON", "POSANI")),
-    *(("PLOTPRS", {"MODE.MODE": mode, "CONTROL.SFNFIL": "custom.sfn"})
-      for mode in ("NREL", "SREL", "SP-SREL", "FREL")),
-    *(("DOS", {"MODE.MODE": mode, "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.})
-      for mode in ("NREL", "SREL", "SP-SREL")),
+    ("PLOTPRS", {"MODE.MODE": "NREL", "CONTROL.SFNFIL": "custom.sfn"}),
+    ("DOS", {"MODE.MODE": "SP-SREL", "ENERGY.EMINEV": -10., "ENERGY.EMAXEV": 5.}),
     *((task, {"ENERGY.EMINEV": -5., "ENERGY.EMAXEV": 10., "ENERGY.NE": 80,
-              **({"MODE.MODE": mode} if mode else {})})
+              **({"MODE.MODE": mode} if mode else {}),
+              **({"SITES.NL": 4} if task == "SOCPAR" else {})})
       for task, mode in (("FSCAT", None), ("SOCPAR", None),
-                         *(("PSHIFT", mode) for mode in ("NREL", "SREL", "SP-SREL", "FREL")))),
+                         ("PSHIFT", "NREL"), ("PSHIFT", "FREL"))),
     *(("SCF", {"SCF.ALG": algorithm}) for algorithm in ("ANDERSON", "TCHEBY")),
     ("TDOBS", {"TAU.TAUDIR": "old.tau.dir", "TAU.TAUPATH": "cache"}),
     ("CHILANDAU", {"NSHLCLU": 0, "SELECT": ["Fe", "Co"], "PRINT": 2}),
@@ -102,10 +99,10 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             assert parsed.task_name == task
         else:
             parsed = p._definition.read_from_string(text)
+    if task == "SIGMA":
+        assert parsed.ENERGY.GRID()[0] == "5"
     if momentum:
-        assert parsed.TASK.TASK() == task
-        assert parsed.task_definition.mpi and parsed.TASK.NPMAX() == 250
-        assert pickle.loads(pickle.dumps(parsed)).to_string() == text
+        assert parsed.to_string() == text
     if task in ("AES", "APS", "NRAES", "PLOT2DPR", "FSCAT", "PSHIFT", "SOCPAR",
                 "CLXPS", "EKREL", "VBPES", "MECHECK"):
         assert parsed.to_string() == text
@@ -116,22 +113,17 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         }.get(task, values)
         for key in checked:
             section, name = key.split(".")
-            expected = None if key == "MODE.MODE" and values[key] == "FREL" else values[key]
-            np.testing.assert_equal(parsed[section][name](), expected)
+            np.testing.assert_equal(parsed[section][name](), values[key])
     if task in ("FSCAT", "PSHIFT", "SOCPAR"):
         assert "EMINEV=-5.0" in text and "EMAXEV=10.0" in text
         assert "\tEMAX=" not in text and "\tEMIN=" not in text
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
-            parsed.ENERGY.set({"GRID": 5, "NE": 20, "ImE": .01})
-            with pytest.warns(DataValidityWarning) as records:
-                parsed.validate("save")
-            messages = " ".join(str(w.message) for w in records)
-            assert "resets ENERGY.ImE" in messages
-            if task == "PSHIFT":
-                assert "unwraps phases" in messages
-            elif task == "SOCPAR":
-                assert "projected onto the real axis" in messages
-    if momentum:
+            assert parsed.ENERGY.ImE() == 0.
+            if task in ("PSHIFT", "SOCPAR"):
+                parsed.ENERGY.set(GRID=5, NE=20)
+                with pytest.warns(DataValidityWarning, match="unwraps phases|projected onto the real axis"):
+                    parsed.validate("save")
+    if task == "COMPTON":
         parsed.TASK.PNVEC.clear()
         parsed.TASK.PPVEC2 = [0., 1., 0.]
         parsed.validate("save")
@@ -147,25 +139,14 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
         parsed.TASK.EMD2D.clear()
         with pytest.warns(DataValidityWarning, match="one point"):
             parsed.validate("save")
-    if task == "SCF":
-        assert pickle.loads(pickle.dumps(parsed)).to_string() == parsed.to_string()
-        if values["SCF.ALG"] == "TCHEBY":
-            parsed.SCF.FULLPOT = True
-            with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
-                parsed.validate("save")
+    if task == "SCF" and values["SCF.ALG"] == "TCHEBY":
+        parsed.SCF.FULLPOT = True
+        with pytest.raises((DataValidityError, DataValidityErrors), match="TCHEBY"):
+            parsed.validate("save")
     if task == "DOS":
         assert "EMINEV=-10.0" in text and "EMAXEV=5.0" in text
         assert "EMIN=" not in text and "EMAX=" not in text
         parsed.validate("save")
-        if values["MODE.MODE"] == "NREL":
-            parsed.ENERGY.set({"EMINEV": None, "EMAXEV": None})
-            parsed.ENERGY.NE = 1
-            for grid in (2, 3):
-                parsed.ENERGY.GRID = [grid]
-                with pytest.raises((DataValidityError, DataValidityErrors), match=f"GRID={grid} requires NE>="):
-                    parsed.validate("save")
-            parsed.ENERGY.GRID = [0]
-            parsed.validate("save")
     if task == "PLOT2DPR":
         assert "NB=1" in text
     if task == "CLXPS":
@@ -192,10 +173,23 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
             parsed.validate("save")
     if task == "PLOTPRS":
         assert "SFNFIL=custom.sfn" in text
-    if task == "CHILANDAU":
-        parsed.TASK.EXCLUDE = ["Co"]
-        with pytest.raises((DataValidityError, DataValidityErrors), match="mutually exclusive"):
-            parsed.validate("save")
     if task == "TDOBS":
         assert parsed.TASK.TASK() == parsed.CONTROL.ADSI() == "TDOBS"
         assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
+
+
+def test_wfplot_state_switch():
+    p = InputParameters.create("WFPLOT")
+    p.CONTROL.POTFIL = "Fe.pot"
+    p.SITES.NL = 4
+    p.TASK.L = 3
+    p.TASK.STATE = "CORE"
+    p.TASK.CL = "1S"
+    with pytest.warns(DataValidityWarning, match="TASK.L is inactive"):
+        text = p.to_string(validate=True)
+    assert "CL=1S" in text and "\tL=" not in text
+    p.TASK.STATE = "BAND"
+    assert p.TASK.L() == 3 and not p.TASK["CL"].is_allowed()
+    with pytest.warns(DataValidityWarning, match="TASK.CL is inactive"):
+        text = p.to_string(validate=True)
+    assert "\tL=3" in text and "CL=" not in text

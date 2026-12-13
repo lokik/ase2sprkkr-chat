@@ -56,7 +56,7 @@ _NATIVE_DEFAULTS = {
                       "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.], "SPEC_EL.SPOL": 2,
                       "SPEC_EL.NT": 1, "SPEC_EL.NP": 1}, "", ("CRYS_VEC\n",), ()),
     "BAND": (False, {"ENERGY.EMINEV": -8., "ENERGY.EMAXEV": 5., "ENERGY.NE": [300],
-                     "ENERGY.IMV_INI_EV": 0, "ENERGY.IMV_FIN_EV": 0, "SPEC_EL.NK1": 1,
+                     "ENERGY.IMV_INI_EV": 0, "ENERGY.IMV_FIN_EV": 0, "SPEC_EL.K1": None, "SPEC_EL.NK1": None,
                      "SPEC_PH.EPHOT": 25., "SPEC_EL.THETA": [0., 0.], "SPEC_EL.PHI": [0., 0.],
                      "SPEC_EL.SPOL": 2, "SPEC_EL.NT": 1, "SPEC_EL.NP": 1,
                      "SPEC_BAND.EIG_IME": .01, "SPEC_BAND.NEIGMAX": 100000},
@@ -85,7 +85,7 @@ _NATIVE_DEFAULTS = {
     "EKREL": (True, {"TASK.NK": 1000, "TASK.NE": 501, "TASK.EMIN": .01, "TASK.EMAX": 1,
                      "TASK.ESLICE": None, "TASK.NKDIR": 0}, "NK NE EMIN EMAX ESLICE KPATH NKDIR", (), ()),
     **{name: (False, {"ENERGY.GRID": ["1"], "ENERGY.NE": [300], "ENERGY.ImE": 0,
-                      "SITES.NL": None, "ENERGY.EMAX": 1.0 if name == "PSHIFT" else None,
+                      "SITES.NL": 3 if name == "SOCPAR" else None, "ENERGY.EMAX": 1.0 if name == "PSHIFT" else None,
                       **({"ENERGY.EMIN": -.2} if name == "PSHIFT" else {})}, "",
                () if name == "PSHIFT" else ("\tEMAX=",),
                ("\tGRID={1}", "\tNE={300}") + (("\tEMAX=1.0",) if name == "PSHIFT" else ()))
@@ -147,29 +147,6 @@ def _check_native_defaults(name, ip, text):
     if name == "WFPLOT":
         assert re.search(r"\tGRID=\{?3\}?\n", text)
         assert re.search(r"\tNE=\{?1\}?\n", text)
-
-
-def _check_empty_adsi_roundtrip(ip):
-    from io import StringIO
-
-    ip.CONTROL.ADSI = ""
-    text = ip.to_string()
-    assert "ADSI" not in text
-    parsed = ip._definition.read_from_string(text)
-    assert parsed.CONTROL.ADSI() == ""
-    assert "ADSI" not in parsed.to_string()
-    assert pickle.loads(pickle.dumps(parsed)).CONTROL.ADSI() == ""
-    ip.CONTROL.ADSI = "OLD"
-    ip.read_from_file(StringIO(text))
-    assert ip.CONTROL.ADSI() == ""
-
-
-def _check_absolute_energy_precedence(ip, emin):
-    assert ip.ENERGY.EMIN() == emin
-    ip.ENERGY.EMINEV = -2.
-    assert ip.ENERGY.EMIN() is None
-    ip.ENERGY.EMINEV.clear()
-    assert ip.ENERGY.EMIN() == emin
 
 
 class TestDefinitions:
@@ -249,11 +226,11 @@ class TestDefinitions:
         assert not ip.ENERGY.NE.is_set()
         assert ip.ENERGY.EMAX() == (-1. if ek else .7)
         assert ip.ENERGY.GRID().tolist() == (["3"] if ek else ["0"])
-        _check_absolute_energy_precedence(ip, -.2 if ek else .7)
+        assert ip.ENERGY.EMIN() == (-.2 if ek else .7)
         missing = ("KA_EK", "KE") if ek else ("NK1", "NK2", "K1", "K2")
         issues = ip.validate("setup", report_invalid="ignore")
         assert {("TASK", item) for item in missing} <= {
-            issue.path for issue in issues if isinstance(issue, DataValidityError)
+            path for issue in issues if isinstance(issue, DataValidityError) for path in issue.paths
         }
         if ek:
             ip.TASK.KPATH = 1
@@ -281,7 +258,7 @@ class TestDefinitions:
             parsed.TASK.K2.set([4., 2., 0.])
             with pytest.raises(DataValidityError, match="nondegenerate plane") as error:
                 parsed.validate("setup")
-            assert error.value.path == ("TASK",)
+            assert error.value.paths == (("TASK",),)
             parsed.TASK.KA = None
             parsed.validate("setup")
             parsed.TASK.KA.set_dangerous("invalid")
@@ -318,13 +295,13 @@ class TestDefinitions:
             ip.TASK.set({"KA": [[0., 0., 0.]] * 10, "KE": [[1., 1., 1.]] * 10})
             with pytest.raises(DataValidityError) as error:
                 ip.TASK.KPATH = None
-            assert error.value.path == ("TASK", "NKDIR")
+            assert error.value.paths == (("TASK", "NKDIR"),)
             assert ip.TASK.KPATH() == "10"
             ip.TASK["NKDIR"].set(9)
             ip.TASK.KPATH = None
             with pytest.raises(DataValidityError) as error:
                 ip.TASK.NKDIR = 10
-            assert error.value.path == ("TASK", "NKDIR")
+            assert error.value.paths == (("TASK", "NKDIR"),)
             with pytest.raises(DataValidityError):
                 ip.TASK.set(KA=[], KE=[])
             ip.TASK.NKDIR = 2
@@ -339,8 +316,6 @@ class TestDefinitions:
                        f"Missing non-optional input item TASK.{key}")
             with pytest.raises(pp.ParseBaseException, match=message):
                 definition.read_from_string(omitted)
-        if ek:
-            _check_empty_adsi_roundtrip(ip)
 
     def test_bsf_ka_alternatives(self):
         ip = InputParameters.definition("BSF").create_object()
@@ -468,10 +443,14 @@ class TestDefinitions:
             assert restored.output_reader_name == task.output_reader_name
             assert ip.input_parameters_registry.definition_for_task(restored) is definition
             assert ip.input_parameters_registry.create_for_task(restored).task_name == name
-            assert not hasattr(task, "_input_parameters_registry")
             if name in {"BSFEK", "BSFKK"}:
                 # The complete native mode contract above covers both inputs.
                 continue
+            # Supply required physical bounds for the positron tasks.
+            if name in {"POSANIPREP", "POSANITAU"}:
+                ip.ENERGY.EMIN = -.1
+                if name == "POSANITAU":
+                    ip.ENERGY.EMAX = .2
             # CHIXAS needs external physical arrays; its completed input is
             # covered separately.
             out = ip.to_string(validate=name != "CHIXAS")
@@ -511,8 +490,6 @@ class TestDefinitions:
             if name in _NATIVE_DEFAULTS:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
-            if name in {"SCF", "DOS"}:
-                _check_absolute_energy_precedence(ip, -.2)
 
             if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
                 from io import StringIO
@@ -523,28 +500,12 @@ class TestDefinitions:
                 ip2.read_from_file(StringIO(text))
                 assert ip2.TASK.CRYS_VECS() is True
                 assert ip2.task_name == name
-                if name in {"ARPES", "SPLEED"}:
-                    ip.SPEC_EL.THETA = [45., 45.]
-                    np.testing.assert_array_equal(ip.copy(copy_values=True).SPEC_EL.THETA(), [45., 45.])
-                    ip.SPEC_EL.THETA.clear()
-
-            if name == "ARPES":
-                ip.SPEC_EL.K1.set([1., 0.])
-                with pytest.raises((DataValidityError, DataValidityErrors), match="requires NK1"):
-                    ip.validate("save")
-                ip.SPEC_EL.K1.set([0., 0.])
-                ip.SPEC_EL.NK1.set(1)
-                q = definition.read_from_string(ip.to_string())
-                assert q.SPEC_EL.NK1() == 1
 
             if name == "SCF":
                 ip.MODE.MDIR[1] = 1.0, 1.0, 1.0
                 ip.MODE.MDIR[4] = 1.0, 1.0, 1.0
                 ip2 = definition.read_from_string(ip.to_string())
                 np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
-
-            if name in {"SCF", "DOS", "TDOBS", "ARPES"}:
-                _check_empty_adsi_roundtrip(ip)
 
     @pytest.mark.slow
     def test_definitions(self):

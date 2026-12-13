@@ -6,6 +6,7 @@ import pytest
 
 from ...potentials.definitions.potential import potential_definition
 from ..definitions.sections import ENERGY, TAU
+from ...common.configuration_expressions import Value
 from ..input_parameters import InputParameters
 
 
@@ -89,20 +90,9 @@ class TestDefinitionCallbacks:
     def test_callbacks_use_importable_functions(self):
         roots = [
             potential_definition,
-            TAU,
-            ENERGY(emin=(0.7, "the energy to compute the BSF", None), emax="emin"),
-            ENERGY(
-                emin=(
-                    None,
-                    "Minimum of the energy window in eV with respect to the Fermi level",
-                    -8.0,
-                ),
-                emax=(
-                    None,
-                    "Maximum of the energy window in eV with respect to the Fermi level",
-                    5.0,
-                ),
-            ),
+            TAU(),
+            ENERGY(emin=.7, emax=Value("ENERGY.EMIN")),
+            ENERGY(eminev=-8., emaxev=5.),
             _schema_for("TORQUE"),
             _schema_for("JXC"),
         ]

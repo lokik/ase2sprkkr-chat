@@ -66,3 +66,16 @@ def test_cluster_site_reference_follows_2d_potfil_order_on_each_write():
     potential.set_from_atoms()
     positions = potential.SITES.SCALED_ATOMIC_POSITIONS()
     np.testing.assert_allclose(positions * scale, atoms.positions)
+
+
+def test_xc_metadata_follow_selected_functional():
+    import pickle
+
+    p = parameters()
+    vxc = p.SCF.VXC
+    assert (vxc.jacobs_ladder(), vxc.libxc_name()) == ("LDA", "LDA_C_VWN")
+    vxc.set("PBE")
+    q = pickle.loads(pickle.dumps(p))
+    assert (q.SCF.VXC.jacobs_ladder(), q.SCF.VXC.libxc_name()) == ("GGA", "GGA_X_PBE")
+    vxc.set("MBJ")
+    assert (vxc.jacobs_ladder(), vxc.libxc_name()) == ("metaGGA", "MGGA_X_BJ06")

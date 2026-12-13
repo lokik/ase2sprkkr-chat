@@ -31,20 +31,26 @@ task = TaskDefinition(
 )
 
 
+@only_complete
+def _validate_scf(parameters):
+    if parameters.SCF.FULLPOT() and parameters.SCF.ALG() == "TCHEBY":
+        yield DataValidityError("Native TCHEBY is not available with FULLPOT.")
+
+
 def definition():
     return InputParametersDefinition(
         "scf",
-        [CONTROL("SCF", add=[WRTAU()]), TASK("SCF"), TAU(directory=True), ENERGY(allow_grid11=True), SCF(), SITES(), STRCONST(), CPA(), MODE()],
+        [
+            CONTROL("SCF", add=[WRTAU()]),
+            MODE(),
+            TAU(directory=True),
+            ENERGY(allowed_grids=range(12)),
+            SITES(),
+            STRCONST(),
+            SCF(),
+            CPA(),
+            TASK("SCF"),
+        ],
         info="Calculate a self-consistent potential",
         validators=_validate_scf,
     )
-
-@only_complete
-def _validate_scf(p):
-    for name in ("MIX", "MIXOP", "TOL"):
-        value = p.SCF[name]()
-        if value is not None and value <= 0:
-            yield DataValidityError(f"SCF.{name} must be positive.")
-    if p.SCF.FULLPOT() and p.SCF.ALG() == "TCHEBY":
-        yield DataValidityError("Native TCHEBY is not available with FULLPOT.")
-

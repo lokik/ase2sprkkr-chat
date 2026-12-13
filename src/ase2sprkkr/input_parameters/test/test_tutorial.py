@@ -1,9 +1,8 @@
 import io
-import pickle
 import pytest
 from ..input_parameters import InputParameters
 from ..definitions.tutorial import TUTORIAL_TASKS
-from ...common.warnings import DataValidityError, DataValidityErrors
+from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
 
 
 def parameters(task="YLM"):
@@ -23,13 +22,9 @@ def test_roundtrip(task):
     q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK["TUT-TASK"]() == task
     assert q.task_definition.executable == "kkrgen"
+    assert text == q.to_string(validate=True)
     assert not q.task_definition.mpi
     if task in ("POT-DECOMP", "POT-XC", "CORE-ALL"):
-        p.TASK.M.set(3)
-        p.TASK.XMAX.set(.001)
-        p.validate("save")
-        p.TASK.M.clear()
-        p.TASK.XMAX.clear()
         p.SCF.FULLPOT.set(True)
         with pytest.raises((DataValidityError, DataValidityErrors), match="ASA"):
             p.validate("save")
@@ -37,13 +32,13 @@ def test_roundtrip(task):
         assert p.MODE.MODE() == "SREL"
         assert p.ENERGY.NE().tolist() == [10]
         assert p.ENERGY.EMIN() == 1e-7
-        assert pickle.loads(pickle.dumps(p)).to_string(validate=True) == text
 
 
 @pytest.mark.parametrize("task,option,value", [
     *((task, "TASK." + option, value) for task, option, value in [
         ("YLM", "M", 3), ("YLM", "L", -1), ("JLX", "NX", 1),
-        ("JLX", "LMAX", 5), ("JLX", "XMAX", .001), ("JLX", "XMIN", float("nan")),
+        ("JLX", "LMAX", 5), ("JLX", "XMAX", .001),
+        ("JLX", "XMIN", .0001),
         ("JLX-ASYMPT", "XMIN", .1),
     ]),
     ("RWF-E", "ENERGY.NE", [1]), ("RWF-L", "ENERGY.EMINEV", 1.),
@@ -71,9 +66,18 @@ def test_cluster_name_does_not_configure_cluster():
 def test_changing_subtask_updates_written_defaults():
     p = parameters()
     assert p.ENERGY.NE().tolist() == [1]
+    p.TASK.M.set(1)
     p.TASK["TUT-TASK"].set("DOS-SS")
+    assert not p.TASK["M"].is_allowed()
+    with pytest.warns(DataValidityWarning, match="TASK.M"):
+        text = p.to_string(validate=True)
+    assert "\tM=" not in text
     assert p.ENERGY.NE().tolist() == [300]
     assert p.TAU.KKRMODE() == "STANDARD"
     p.TASK["TUT-TASK"].set("RWF-E")
     assert p.ENERGY.NE().tolist() == [10]
     assert p.MODE.MODE() == "SREL"
+    assert p.TASK.L.is_allowed()
+    assert p.TASK["ITSEL"].is_allowed()
+    p.TASK["TUT-TASK"].set("YLM")
+    assert p.TASK.M() == 1

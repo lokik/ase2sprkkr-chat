@@ -3,7 +3,7 @@
 from ..input_parameters_definitions import InputParametersDefinition
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from .sections.energy import validate_dos_energy
+from .sections.energy import warn_dos_ime
 from .shared.file_manifests import TAU_CACHE, TAU_OUTPUT
 from .sections import CONTROL, TAU, RDTAU, WRTAU, ENERGY, TASK, SITES, MODE, CPA, STRCONST
 
@@ -20,18 +20,20 @@ task = TaskDefinition(
 )
 
 def definition():
+    energy = ENERGY(emax=1.0, grid=3, ne=300, ime=0.01)
+    energy["ImE"].type.min = 0
+    energy["ImE"].warning_condition = warn_dos_ime
     return InputParametersDefinition(
         "dos",
         [
             CONTROL("DOS", add=[RDTAU(), WRTAU()]),
-            TAU(directory=True),
-            ENERGY(emax=1.0, grid=3, ne=300, ime=0.01),
             MODE(),
-            CPA(),
-            STRCONST(),
-            TASK("DOS"),
+            TAU(directory=True),
+            energy,
             SITES(),
+            STRCONST(),
+            CPA(),
+            TASK("DOS"),
         ],
         info="DOS - The density of states computation",
-        validators=validate_dos_energy,
     )

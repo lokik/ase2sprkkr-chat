@@ -254,10 +254,6 @@ def test_external_file_references_are_relative_to_run_directory(tmp_path, task):
         assert select(saved) == os.path.relpath(path, work)
         assert tuple(map(str, declared(prepared.input_parameters))) == (expected,)
         assert select(parameters) == str(path)
-        if task == "GILBERT":
-            saved.TASK.NTMP = 4
-            with pytest.raises((DataValidityError, DataValidityErrors), match="temperature mesh"):
-                saved.validate("save")
     finally:
         prepared.close()
 

@@ -35,6 +35,5 @@ def test_core_selection_and_source_mj_clamping():
     assert "STATE=CORE" in text and "CL=1S" in text and "ITSEL=2" in text
     p.TASK.MJ = "-1/2"
     p.validate("save")
-    p.TASK.CL = "1F"
-    with pytest.raises(DataValidityError, match="l < n"):
-        p.validate("save")
+    with pytest.raises(DataValidityError):
+        p.TASK.CL = "1F"

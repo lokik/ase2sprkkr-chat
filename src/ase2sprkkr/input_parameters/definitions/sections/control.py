@@ -1,19 +1,11 @@
 """CONTROL section definition."""
-from ....common.grammar_types import Integer
+from ....common.grammar_types import Integer, flag
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
 from ..shared.filenames import map_filename
 from ..shared.identifiers import _DatasetString, _AdsiString, _FilenameString
 
 
-def _sfnfil_default(option):
-    return option._parent.DATASET() + ".sfn"
-
-
-def _adsi_write_condition(option):
-    return bool(option())
-
-
-def CONTROL(ADSI, add=()):
+def CONTROL(ADSI, add=(), *, fixed_nonmag=None):
     """Create the definition of the CONTROL section of the task input file.
 
     Parameters
@@ -22,6 +14,8 @@ def CONTROL(ADSI, add=()):
       the default value for the ADSI parameter of the resulting section
     add: iterable
       additional CONTROL options
+    fixed_nonmag: bool or None
+      fixed NONMAG flag, or None to leave it editable
 
     Return
     ------
@@ -105,8 +99,8 @@ def CONTROL(ADSI, add=()):
                 info="Verbosity of the output (0-5). Do not affect the results in any way, just the amount of the printed output.",
             ),
             V(
-                "NONMAG",
-                False,
+                "NONMAG", flag, False, fixed_value=fixed_nonmag,
+                is_always_added=fixed_nonmag is True,
                 info="The system considered is non-magnetic. This leads to a higher symmetry and a faster calculation. ",
             ),
             V(
@@ -127,3 +121,11 @@ def CONTROL(ADSI, add=()):
             *add,
         ],
     )
+
+
+def _sfnfil_default(option):
+    return option._parent.DATASET() + ".sfn"
+
+
+def _adsi_write_condition(option):
+    return bool(option())

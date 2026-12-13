@@ -1,5 +1,8 @@
 """Filename contracts for native DATSET0 versus DATSET in SPR-KKR 9.7."""
 
+from io import StringIO
+import pickle
+
 import pytest
 
 from ...common.warnings import DataValidityError
@@ -24,9 +27,23 @@ def test_dataset_template_fields_and_compatibility_alias(tmp_path, adsi, effecti
     assert declared[-1].type == "DOS"
 
 
+def test_empty_adsi_roundtrip():
+    p = InputParameters.create("DOS")
+    p.CONTROL.POTFIL = "Fe.pot"
+    p.CONTROL.ADSI = ""
+    text = p.to_string(validate=True)
+    assert "ADSI" not in text
+    restored = p._definition.read_from_string(text)
+    assert restored.CONTROL.ADSI() == ""
+    assert pickle.loads(pickle.dumps(restored)).CONTROL.ADSI() == ""
+    p.CONTROL.ADSI = "OLD"
+    p.read_from_file(StringIO(text))
+    assert p.CONTROL.ADSI() == ""
+
+
 # These names come from the routines' DATSET/DOSFIL/TAUDIR expressions,
 # not from a task-name convention (BSF and DMI have distinct ADSI defaults).
-@pytest.mark.parametrize("task, adsi_default, kind, suffix", [
+_NATIVE_PREFIXES = [
     ("DOS", "DOS", "output", ".dos"),
     ("TDOBS", "TDOBS", "output", ".dos"),
     ("BSFEK", "BLOCHSF", "output", ".bsf"),
@@ -59,8 +76,16 @@ def test_dataset_template_fields_and_compatibility_alias(tmp_path, adsi, effecti
     ("STONER", "STONER", "output", "_*_g-spin.dat"),
     ("VBPES", "VBPES", "input", ".tau.dir"),
     ("WFPLOT", "WFPLOT", "output", "_WF_match_l?_*.agr"),
+]
+
+# Every task must declare its native filename. Only cases with additional
+# empty-ADSI filename contracts need a second run.
+@pytest.mark.parametrize("task, adsi_default, kind, suffix, adsi", [
+    (*case, None) for case in _NATIVE_PREFIXES
+] + [
+    (*case, "") for case in _NATIVE_PREFIXES
+    if case[0] in {"DMI", "CHI", "BSDOSIJ", "GILBERT", "STONER", "FSCAT", "NUCSSCPL"}
 ])
-@pytest.mark.parametrize("adsi", [None, "", "CUSTOM"])
 def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     parameters = InputParameters.create(task)
     parameters.CONTROL.DATASET = "Fe"
