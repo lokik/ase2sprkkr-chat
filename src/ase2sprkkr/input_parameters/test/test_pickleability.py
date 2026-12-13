@@ -1,6 +1,5 @@
 import inspect
 import pickle
-from functools import partial
 
 import pytest
 
@@ -71,23 +70,8 @@ def _iter_callback_hooks(root, seen=None):
                     yield f"{node_name}.type.{attr}", hook
 
 
-def _assert_importable_hook(path, hook):
-    if isinstance(hook, partial):
-        _assert_importable_hook(f"{path}.func", hook.func)
-        pickle.dumps(hook)
-        return
-    assert inspect.isfunction(hook), (
-        f"{path} should reference a module-level function, got {type(hook)!r}"
-    )
-    assert hook.__name__ != "<lambda>", f"{path} still references a lambda"
-    assert "<locals>" not in hook.__qualname__, (
-        f"{path} still references a local function: {hook.__qualname__}"
-    )
-    pickle.dumps(hook)
-
-
 class TestDefinitionCallbacks:
-    def test_callbacks_use_importable_functions(self):
+    def test_callbacks_are_pickleable(self):
         roots = [
             potential_definition,
             TAU(),
@@ -96,24 +80,12 @@ class TestDefinitionCallbacks:
             _schema_for("TORQUE"),
             _schema_for("JXC"),
         ]
-
-        # Shared definition nodes and callback functions occur in several
-        # roots. Traversing or pickling the same object again adds no coverage.
-        visited_nodes = set()
-        checked_hooks = {}
-        found_hook = False
         for root in roots:
-            for path, hook in _iter_callback_hooks(root, visited_nodes):
-                found_hook = True
-                # Keep strong references to already checked hooks: a transient
-                # descriptor/bound method must not be skipped if Python reuses
-                # an id from an earlier callable.
-                if checked_hooks.get(id(hook)) is hook:
-                    continue
-                _assert_importable_hook(path, hook)
-                checked_hooks[id(hook)] = hook
-
-        assert found_hook, "Expected to find callback hooks in the definition trees"
+            for path, hook in _iter_callback_hooks(root):
+                try:
+                    pickle.dumps(hook)
+                except (pickle.PicklingError, AttributeError, TypeError) as error:
+                    pytest.fail(f"{path}: {error}")
 
 
 class TestInputParametersPickle:

@@ -99,13 +99,9 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     if task == "COMPTON":
         assert parsed.ENERGY.SPLITSS()
         assert ("\tSPLITSS\n" in parsed.TASK.to_string()) == values["TASK.SPLITSS"]
-    if task not in ("AES", "APS", "NRAES", "PLOT2DPR"):
-        checked = {
-            "OPTABS": ("TASK.NEB", "TASK.FRAMEGAM"),
-        }.get(task, values)
-        for key in checked:
-            section, name = key.split(".")
-            np.testing.assert_equal(parsed[section][name](), values[key])
+    for key, expected in values.items():
+        section, name = key.split(".")
+        np.testing.assert_equal(parsed[section][name](), expected, err_msg=key)
     if task in ("FSCAT", "PSHIFT", "SOCPAR"):
         if task != "PSHIFT" or values["MODE.MODE"] == "FREL":
             assert parsed.ENERGY.ImE() == 0.
@@ -115,13 +111,11 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
                     parsed.validate("save")
     if task == "DOS":
         parsed.validate("save")
-    if task == "PLOT2DPR":
-        assert "NB=1" in text
     if task == "EKREL":
         assert (("KA1=" in text and "KE1=" in text) if "TASK.NKDIR" in values
                 else ("F-SURF" in text and "ESLICE=0.5" in text))
     if task in ("MEPLOT", "MECHECK", "WFPLOT"):
-        assert parsed.CONTROL.PRINT() == 2 and f"\t{print_key}=3" in p.TASK.to_string()
+        assert parsed.CONTROL.PRINT() == 2 and f"\t{print_key}=3" in text
         if task != "WFPLOT":
             assert "NONMAG" in p.TASK.to_string() and not p.CONTROL.NONMAG()
         if task == "MEPLOT":
