@@ -136,8 +136,10 @@ class Length(InheritingValueModifier):
         Different source sizes warn during editing and setup; saving or parsing
         inconsistent lengths reports an error.
 
-        Assigning zero or None, or clearing a source, resets all sources to their
-        declared defaults. Clearing propagates through explicitly set peers.
+        Assigning zero or None, or clearing a source, resets sources in the
+        same activity group to their declared defaults. Clearing propagates
+        through explicitly set peers. Inactive sources do not participate in
+        an active length and vice versa.
         """
         self.type = Integer(min=0) if type is None else type
         self.of = of
@@ -154,7 +156,12 @@ class Length(InheritingValueModifier):
                 parent._register_length_source(source, self)
 
     def sources(self, container):
-        return (container[name] for name in self._length.of)
+        """Return sources in the same activity group as this length."""
+        active = bool(container[self.name].is_allowed())
+        for name in self._length.of:
+            source = container[name]
+            if bool(source.is_allowed()) == active:
+                yield source
 
     def _source_lengths(self, container):
         for source in self.sources(container):

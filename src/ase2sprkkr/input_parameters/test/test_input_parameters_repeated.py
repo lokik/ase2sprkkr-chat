@@ -230,6 +230,32 @@ def test_clearing_resizable_length_source(active):
     assert not section.A.is_set() and not section.B.is_set()
 
 
+def test_length_coordinates_only_matching_activity():
+    def enabled(option):
+        return option._parent.MODE() == 1
+
+    section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
+        V("MODE", 1),
+        V("N", Length("A", "B", resizable=True)),
+        V("A", int, is_repeated="NUMBERED", item_default=1, is_optional=True),
+        V("B", int, is_repeated="NUMBERED", item_default=2,
+          is_optional=True, condition=enabled),
+    ]}).create_object().ENERGY
+    section.N = 2
+    section.MODE = 0
+
+    a, b, n = section.A, section["B"], section["N"]
+    b.set([2, 2])
+    a[2] = 3
+    assert_equal(b(), [2, 2])
+    assert n() == 3
+
+    # An explicit length assignment also selects only its own group.
+    n.set(1)
+    assert_equal(a(), [1])
+    assert_equal(b(), [2, 2])
+
+
 def test_clearing_source_clears_all_related_lengths():
     section = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
         V("N1", Length("A", "B", resizable=True)),

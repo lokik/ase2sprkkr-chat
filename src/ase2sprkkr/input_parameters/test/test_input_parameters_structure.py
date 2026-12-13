@@ -665,8 +665,68 @@ def test_explicit_state_preserves_inactive_members(repeated, kind):
     assert ("CONTROL" if not repeated else "VALUE=") not in root.to_string(validate=False)
     copied = root.copy(copy_values=True)
     assert root.as_dict(only_changed="explicit") == copied.as_dict(only_changed="explicit") == explicit
+    before = root.to_string(validate=False)
+    root.clear_inactive()
+    assert root.as_dict("stored") == wrapped({"MODE": 2})
+    assert root.to_string(validate=False) == before
     (copied["CONTROL"][0] if repeated else copied["CONTROL"]).MODE = 1
     assert "VALUE=7" in copied.to_string(validate=False) and section.MODE() == 2
+
+
+def test_clear_inactive_below_inactive_ancestor():
+    section = _switch_schema([
+        V("MODE", 1),
+        cd.InputSectionDefinition("OUTER", [
+            cd.InputSectionDefinition("INNER", [V("A", 1), V("B", 2)]),
+            V("KEEP", 3),
+        ], condition=lambda item: item._parent.MODE() == 1),
+    ], ordered=False).create_object().ENERGY
+    section.set({"OUTER": {"INNER": {"A": 7, "B": 8}, "KEEP": 9}})
+    outer = section.OUTER
+    inner = outer.INNER
+    section.MODE = 2
+    inner.A.clear_inactive()
+    assert not inner.A.is_set() and inner.B() == 8
+    inner.clear_inactive()
+    assert not inner.B.is_set() and outer["KEEP"]() == 9
+    section.MODE = 1
+    assert inner.A() == 1 and inner.B() == 2
+
+
+@pytest.mark.parametrize("cleanup", [False, True])
+def test_clearing_inactive_preserves_active_equivalent(cleanup):
+    section = _switch_schema([
+        V("MODE", 1),
+        *switch("MODE", {1: V("A", int, is_optional=True),
+                         2: V("B", int, is_optional=True)},
+                equivalence=[("A", "B")]),
+    ], ordered=False).create_object().ENERGY
+    section.A = 7
+    section.MODE = 2
+    if cleanup:
+        section.clear_inactive()
+    else:
+        section["A"].clear()
+    assert section.B() == 7
+    assert not section["A"].is_set()
+
+
+def test_clear_inactive_preserves_active_length_sources():
+    def first_mode(item):
+        return item._parent.MODE() == 1
+
+    section = _switch_schema([
+        V("MODE", 1),
+        V("N", Length("A", "B", "C", resizable=True), condition=first_mode),
+        V("A", gt.Array(int), is_optional=True),
+        V("B", gt.Array(int), is_optional=True, condition=first_mode),
+        V("C", gt.Array(int), is_optional=True, condition=first_mode),
+    ], ordered=False).create_object().ENERGY
+    section.set(A=[1, 2], B=[3, 4], C=[5, 6])
+    section.MODE = 2
+    section["B"].clear_inactive()
+    np.testing.assert_equal(section.A(), [1, 2])
+    assert not section["B"].is_set() and not section["C"].is_set()
 
 
 def test_repeated_section_condition_applies_to_occurrences():
@@ -721,8 +781,10 @@ def _assert_speculative_parses(schema, source):
 
 def test_switch():
     schema = _switch_schema([V("A", 1), *switch("A", {
-        1: [V("B", 2), V("C", 1, is_optional=False)], 2: ["C", V("E", 1), "B"],
-    })])
+        1: [V("B", 2), V("C", 1, is_optional=False)], 2: ["C", V("E", 1, is_expert=True), "B"],
+    }, name="TEST_SWITCH")])
+    assert "TEST_SWITCH" not in schema.description(verbose="all")
+    assert "TEST_SWITCH" in schema.description(verbose="all", show_hidden=True)
     grammar = schema.grammar()
     for source in ("A=2 C=4 E=2 B=6", "A=1 B=5 C=5"):
         section = schema.read_from_string("ENERGY " + source).ENERGY

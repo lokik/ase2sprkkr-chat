@@ -794,8 +794,13 @@ class VirtualDefinition(BaseDefinition):
     the flow of the parsing"""
 
     is_hidden = True
+    is_expert = False
+    info_in_data_description = True
     counter = 1
     item_type = "control item"
+
+    def data_description(self, verbose=False, show_hidden=False, prefix=""):
+        return f"{prefix}{self.name} ({self.item_type})"
 
     def create_object(self, container=None):
         return Dummy(self, container)
@@ -1066,7 +1071,7 @@ class Switch(ControlDefinition):
                     source.stage(transaction, None, _source="equivalent")
             elif previous.get(source) is target:
                 transferred = source._stage_transfer_to(target, transaction)
-                if not transferred and edited is source and target.is_set():
+                if not transferred and edited is source and source.is_set() and target.is_set():
                     target.stage(transaction, None, _source="equivalent")
 
     def ordered_grammar(self, occurrence, allow_incomplete):

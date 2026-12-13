@@ -62,6 +62,13 @@ class BaseConfigurationContainer(BaseConfiguration, ABC):
     def values(self):
         """Return the configuration objects contained by this container."""
 
+    def _inactive_items(self):
+        if not self.is_allowed():
+            yield from super()._inactive_items()
+        else:
+            for member in self.values():
+                yield from member._inactive_items()
+
     def _has_any_value(self, include_inactive):
         return any(item.has_any_value(include_inactive=include_inactive) for item in self.values())
 
@@ -680,7 +687,7 @@ class ConfigurationContainer(BaseConfigurationContainer):
         lengths = getattr(self._definition, "_lengths_by_source", {})
         for definition in lengths.get(source.name, ()):
             option = self[definition.name]
-            if definition._length.resizable and (not size or option.is_allowed()):
+            if definition._length.resizable and bool(option.is_allowed()) == bool(source.is_allowed()):
                 definition._resize_sources(option, transaction, size, exclude=source)
 
     def _as_dict(self, get, *, explicit=False):
