@@ -154,13 +154,16 @@ def test_momentum_density_file_roles(tmp_path, task, md2d, emd2d, suffix, diagno
 def test_tau_directory_role(task, role, tmp_path):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
-    p.CONTROL.ADSI = "CUSTOM"
+    adsi = "BLOCHSF" if task in ("BSFEK", "BSFKK") else task
+    assert p.CONTROL.ADSI() == adsi
     files = p.file_declarations(str(tmp_path), "input", "cache")
-    expected = TaskFile(tmp_path / "Fe_CUSTOM.tau.dir", kind="directory")
+    expected = TaskFile(tmp_path / f"Fe_{adsi}.tau.dir", kind="directory")
     assert expected in files[role]
     assert expected not in files["input" if role == "cache" else "cache"]
     # Path resolution is shared by TAU_DIR consumers; exercise both roles.
     if task in ("AES", "BSFEK"):
+        p.CONTROL.ADSI = "CUSTOM"
+        assert TaskFile(tmp_path / "Fe_CUSTOM.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
         p.TAU.set(TAUPATH="shared", TAUDIR="custom.tau.dir")
         assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
         p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
@@ -188,10 +191,10 @@ def test_requested_tau_files(task, tmp_path):
         assert roles() == {"cache"}
 
 @pytest.mark.parametrize("task", (
-    "AES", "APS", "BSDOSIJ", "CHI", "CHIXAS", "CLXPS", "FMAG", "FSCAT",
-    "MECHECK", "MEPLOT", "NRAES", "NUCSSCPL", "OPTABS", "PLOT2DPOT",
-    "PLOT2DPR", "PLOT2DRHO", "PLOTPOT", "PLOTPRS", "PLOTRHO", "PLOTSFN",
-    "PSHIFT", "SIGMA", "SOCPAR", "STONER", "WFPLOT", "XAS", "XES", "XRS",
+    # Tasks whose default pattern names are not covered by the native-prefix tests.
+    "AES", "APS", "BSDOSIJ", "CHI", "MECHECK", "NUCSSCPL", "OPTABS",
+    "PLOT2DPOT", "PLOT2DPR", "PLOT2DRHO", "PLOTPOT", "PLOTPRS", "PLOTRHO",
+    "PLOTSFN", "SIGMA", "XES", "XRS",
 ))
 def test_native_output_patterns_are_declared_as_patterns(tmp_path, task):
     from glob import has_magic
