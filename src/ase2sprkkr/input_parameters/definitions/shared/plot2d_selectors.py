@@ -5,7 +5,7 @@ from ....common.warnings import DataValidityError, only_complete
 from ...input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ...task_file import TaskFile
 from ..sections import CONTROL, TASK, TAU, ENERGY, SITES, SCF_FULLPOT
-from ..sections.energy import RUNELOOP, split_grid_validator
+from ..sections.energy import RUNELOOP
 
 
 _PLY_OUTPUTS = (
@@ -51,8 +51,7 @@ def _validate_plot2d(parameters):
 def plot2d_parameters(task):
     t = TASK(task, add=plot_window_options(nb=50, write_defaults=True))
     scf = SCF_FULLPOT(task == "PLOT2DRHO", allowed=True if task == "PLOT2DRHO" else None)
-    energy = ENERGY(emin=False, grid=0, ne=1)
-    energy["GRID"].validators = (split_grid_validator(RUNELOOP),)
+    energy = ENERGY(emin=False, grid=0, ne=1, split_grid_condition=RUNELOOP)
     return InputParametersDefinition(task.lower(), [
         CONTROL(task),
         TAU(),

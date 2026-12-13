@@ -8,7 +8,7 @@ from ..input_parameters_definitions import (
 )
 from ..task_definition import TaskDefinition
 from .sections import CONTROL, TASK, TAU, ENERGY, SITES, MODE, CPA, STRCONST, SCF_FULLPOT
-from .sections.energy import conditional_energy_parameters, split_grid_validator
+from .sections.energy import conditional_energy_parameters
 
 TUTORIAL_TASKS = {
     "YLM": "Plot a real spherical harmonic, with positive and negative parts separated",
@@ -153,8 +153,8 @@ def definition():
         grid=If(Or(rwf, dos), ["3"], ["0"]),
         ne=If(rwf, [10], If(dos, [300], [1])),
         ime=If(dos, 0.01, 0.0),
+        split_grid_condition=Or(dos, Value("CONTROL.RDTAU", default=False)),
     )
-    energy["GRID"].validators = (split_grid_validator(Or(dos, Value("CONTROL.RDTAU", default=False))),)
     energy["EMIN"].set_info("Absolute lower energy in Ry; RWF ignores relative eV bounds")
     energy["EMAX"].set_info("Absolute upper energy in Ry")
     energy.validators += (_validate_energy,)

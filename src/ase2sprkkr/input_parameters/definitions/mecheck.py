@@ -9,7 +9,7 @@ from ..input_parameters_definitions import InputParametersDefinition, InputValue
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-from .sections.energy import AUXILIARY_MESH, ENERGY_NE_GT_ONE, RUNELOOP, conditional_energy_parameters, split_grid_validator
+from .sections.energy import AUXILIARY_MESH, ENERGY_NE_GT_ONE, RUNELOOP, conditional_energy_parameters
 
 
 core_energy_scan = And(Equal("TASK.INITIALSTATE", "CORE"), ENERGY_NE_GT_ONE)
@@ -59,8 +59,8 @@ def _validate_mecheck(parameters):
 def definition():
     energy = ENERGY(
         allow_single_point=True, emax=None, grid=3, ne=1, ime=0.01,
+        split_grid_condition=RUNELOOP,
     )
-    energy["GRID"].validators = (split_grid_validator(RUNELOOP),)
     energy["EMAX"].set_info("Upper CORE final-state energy in Ry; omitted means the Fermi energy")
     conditional_energy_parameters(energy, Or(Equal("TASK.INITIALSTATE", "CORE"), AUXILIARY_MESH))
     return InputParametersDefinition(

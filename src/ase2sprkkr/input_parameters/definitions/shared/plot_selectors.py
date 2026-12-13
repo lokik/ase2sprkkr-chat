@@ -2,7 +2,7 @@
 from ...input_parameters_definitions import InputParametersDefinition
 from ...task_file import TaskFile
 from ..sections import CONTROL, TASK, TAU, ENERGY, SITES, SCF_FULLPOT
-from ..sections.energy import RUNELOOP, split_grid_validator
+from ..sections.energy import RUNELOOP
 
 
 _OUTPUTS = {
@@ -15,8 +15,7 @@ _OUTPUTS = {
 def plot_parameters(task, info):
     scf = SCF_FULLPOT(task == "PLOTSFN", allowed=True if task == "PLOTSFN" else None,
         info="PLOTSFN needs an existing FULLPOT potential with shape-function data; this flag does not generate it.")
-    energy = ENERGY(emin=False, grid=0, ne=1)
-    energy["GRID"].validators = (split_grid_validator(RUNELOOP),)
+    energy = ENERGY(emin=False, grid=0, ne=1, split_grid_condition=RUNELOOP)
     return InputParametersDefinition(task.lower(), [
         CONTROL(task),
         TAU(),

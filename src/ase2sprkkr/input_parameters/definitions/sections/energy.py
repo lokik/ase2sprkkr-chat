@@ -31,6 +31,7 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
            grid=5, ne=32, ime=0.0, ne_min=1, ne_max=None,
            allowed_grids=range(11),
            allow_single_point=False, single_contour=False,
+           split_grid_condition=True,
            add=()):
     """Define the ENERGY section for a task.
 
@@ -62,6 +63,9 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
         Permit NE=1 on GRID=3, where the integration weight is zero.
     single_contour : bool, optional
         Allow exactly one GRID and NE value and disallow SPLITSS.
+    split_grid_condition : bool or callable, optional
+        Apply the SPLITSS contour geometry constraint only when this holds.
+        Other energy mesh validations are unaffected.
     add : iterable of definitions, optional
         Additional section members.
 
@@ -83,7 +87,10 @@ def ENERGY(*, emin=..., emax=..., eminev=None, emaxev=None,
 
     grid = _grid_definition(grid, allowed_grids, max_length)
     if not single_contour:
-        grid.validators = (split_grid_validator(),)
+        grid.validators = (ErrorIf(
+            And(split_grid_condition, _invalid_split_grid),
+            "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second.",
+        ),)
 
     ne = V("NE", SetOf(Integer(min=ne_min, max=ne_max), min_length=1, max_length=max_length),
            ne, is_required=True, info="Number of points in energy-mesh")
@@ -228,12 +235,6 @@ def _grid_definition(grid, allowed_grids, max_length):
     return V("GRID", SetOf(Keyword(grids, aliases=aliases),
                            min_length=1, max_length=max_length),
              grid, is_required=True, info="Type of the grid for the energy-mesh")
-
-
-def split_grid_validator(*conditions):
-    """Check split-grid geometry when all additional conditions hold."""
-    return ErrorIf(And(*conditions, _invalid_split_grid),
-                   "SPLITSS requires GRID=5 for the first contour or GRID=3 for the second.")
 
 
 def _invalid_split_grid(option):
