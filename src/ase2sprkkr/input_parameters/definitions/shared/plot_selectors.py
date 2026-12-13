@@ -13,7 +13,7 @@ _OUTPUTS = {
 
 
 def plot_parameters(task, info):
-    scf = SCF_FULLPOT(task == "PLOTSFN", allowed=True if task == "PLOTSFN" else None,
+    scf = SCF_FULLPOT(fixed=True if task == "PLOTSFN" else None,
         info="PLOTSFN needs an existing FULLPOT potential with shape-function data; this flag does not generate it.")
     energy = ENERGY(emin=False, grid=0, ne=1, split_grid_condition=RUNELOOP)
     return InputParametersDefinition(task.lower(), [

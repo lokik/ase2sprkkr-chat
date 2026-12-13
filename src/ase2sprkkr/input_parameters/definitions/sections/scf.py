@@ -82,14 +82,16 @@ def SCF(*, phagen=False):
     )
 
 
-def SCF_FULLPOT(fullpot=False, *, allowed=None, info=None):
-    """Minimal SCF section exposing FULLPOT.
+def SCF_FULLPOT(*, fixed=None, info=None):
+    """Minimal SCF section exposing FULLPOT, with ASA as the editable default.
 
-    fullpot is the default flag. allowed=False fixes ASA, allowed=True
-    fixes full potential; None permits either.
+    fixed=False requires ASA, fixed=True requires full potential.
     """
-    if allowed is not None:
-        fullpot = allowed
-    return Section("SCF", [V("FULLPOT", flag, fullpot, fixed_value=allowed, is_always_added=fullpot, info=info)],
-                   is_optional=not fullpot, is_expert=not fullpot)
+    fullpot = fixed is True
+    return Section(
+        "SCF",
+        [V("FULLPOT", flag, fullpot, fixed_value=fixed, is_always_added=fullpot, info=info)],
+        is_optional=not fullpot,
+        is_expert=not fullpot,
+    )
 

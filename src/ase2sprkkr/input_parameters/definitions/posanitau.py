@@ -31,7 +31,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("POSANITAU", add=[POSVC()]),
         ],
         info="Positron annihilation rate and lifetime",

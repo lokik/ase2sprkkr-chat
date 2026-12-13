@@ -34,7 +34,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("POSANIPREP", add=[POSVC()]),
         ],
         info="Prepare positron wavefunction and scattering data for POSANI",

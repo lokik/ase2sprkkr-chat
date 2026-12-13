@@ -62,7 +62,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("CHIXAS", add=[
                 V("ITXRAY", Integer(min=1), 1, info="Absorbing atom type; native key is ITXRAY, not IT."),
                 V("CL", str, "2P", info="Initial core shell."),

@@ -41,7 +41,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("SIGMA", add=[
                 V("SIGSPROJ", SetOf(Integer(min=1, max=16), min_length=1, max_length=16,
                                   condition=_validate_sigsproj), is_optional=True,

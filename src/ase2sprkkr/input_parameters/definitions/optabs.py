@@ -46,7 +46,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("OPTABS", add=[
                 V("OMEGA1", float, fixed_value=0.0, is_always_added=True, info="Use zero: native replaces it by OMEGA2/NEB; arbitrary offsets miss energy-pair matching."),
                 V("OMEGA2", Real(gt=0), 8.0, info="Maximum photon energy in eV."),

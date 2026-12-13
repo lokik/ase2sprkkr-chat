@@ -26,7 +26,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("CHILANDAU", add=[
                 *cluster_options(radius_type=Real(min=0)),
                 V("PRINT", Integer(min=0), is_optional=True, info="Native TASK print control."),

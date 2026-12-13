@@ -46,7 +46,7 @@ def definition():
             SITES(),
             STRCONST(),
             CPA(),
-            SCF_FULLPOT(allowed=False),
+            SCF_FULLPOT(fixed=False),
             TASK("CHI", add=[
                 V("CHIPRINT", Integer(min=0), is_optional=True, info="Response preparation print control."),
                 V("NOSYMCHI", False, info="Disable response symmetry; also disables global symmetry."),

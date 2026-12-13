@@ -50,7 +50,7 @@ def _validate_plot2d(parameters):
 
 def plot2d_parameters(task):
     t = TASK(task, add=plot_window_options(nb=50, write_defaults=True))
-    scf = SCF_FULLPOT(task == "PLOT2DRHO", allowed=True if task == "PLOT2DRHO" else None)
+    scf = SCF_FULLPOT(fixed=True if task == "PLOT2DRHO" else None)
     energy = ENERGY(emin=False, grid=0, ne=1, split_grid_condition=RUNELOOP)
     return InputParametersDefinition(task.lower(), [
         CONTROL(task),
