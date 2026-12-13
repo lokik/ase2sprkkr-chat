@@ -71,7 +71,7 @@ def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
         assert "\tEMINEV=-3.0" in source and "\tEMAXEV=-3.0" in source
         assert "\tEMIN=" not in source and "\tEMAX=" not in source
         parsed = p._definition.read_from_string(source)
-        assert parsed.ENERGY.EMINEV() == parsed.ENERGY.EMAXEV() == -3.
+        assert parsed.ENERGY.EMINEV() == parsed.ENERGY["EMAXEV"]() == -3.
     else:
         assert restored.to_string() == original
         p.ENERGY.EMINEV = -3.0
