@@ -9,7 +9,19 @@ from ._pytest_helpers import native_parameters
 
 def test_complete_photon_scan_and_relative_initial_energy():
     p = native_parameters("MEPLOT")
-    p.TASK.set({"NEPHOT": 5, "EPHOTMIN": 10.0, "EPHOTMAX": 100.0})
+    p.TASK.NEPHOT = 5
+    p.TASK.EPHOTMAX = 100.
+    with pytest.raises(DataValidityError, match="EPHOTMIN"):
+        p.validate("save")
+    p.TASK.EPHOTMAX.clear()
+    p.TASK.EPHOTMIN = 100.
+    with pytest.raises(DataValidityError, match="EPHOTMAX"):
+        p.validate("save")
+    for high in (10., 100.):
+        p.TASK.EPHOTMAX = high
+        with pytest.raises(DataValidityError, match="EPHOTMAX must be > TASK.EPHOTMIN"):
+            p.validate("save")
+    p.TASK.EPHOTMIN = 10.
     assert p.ENERGY.NE()[0] == 1
     p.ENERGY.NE = 300
     with pytest.raises(DataValidityError, match="overwrites"):
@@ -53,34 +65,13 @@ def test_core_uses_final_energy_grid_and_shell(task):
         p.SITES.NL = 4
         p.validate("save")
 
-
-def test_photon_bounds():
-    p = native_parameters("MEPLOT")
-    p.TASK.NEPHOT = 5
-    p.TASK.EPHOTMAX = 100.
-    with pytest.raises(DataValidityError, match="EPHOTMIN"):
+    else:
+        p.TASK.CL = "2P"
+        p.SITES.NL = 1
         p.validate("save")
-    p.TASK.EPHOTMAX.clear()
-    p.TASK.EPHOTMIN = 100.
-    with pytest.raises(DataValidityError, match="EPHOTMAX"):
-        p.validate("save")
-    for high in (10., 100.):
-        p.TASK.EPHOTMAX = high
-        with pytest.raises(DataValidityError, match="EPHOTMAX must be > TASK.EPHOTMIN"):
+        p.TASK.CL = "4F"
+        p.SITES.NL = [2, 3]
+        with pytest.raises(DataValidityError, match="global cutoff"):
             p.validate("save")
-    p.TASK.EPHOTMAX = 101.
-    p.validate("save")
-
-
-def test_global_angular_momentum_cutoff():
-    p = native_parameters("MEPLOT")
-    p.TASK.INITIALSTATE = "CORE"
-    p.TASK.CL = "2P"
-    p.SITES.NL = 1
-    p.validate("save")
-    p.TASK.CL = "4F"
-    p.SITES.NL = [2, 3]
-    with pytest.raises(DataValidityError, match="global cutoff"):
+        p.SITES.NL = [1, 4]
         p.validate("save")
-    p.SITES.NL = [1, 4]
-    p.validate("save")
