@@ -66,16 +66,24 @@ def test_absolute_energy_bounds_are_optional_in_parsed_input(task):
         restored.ENERGY.EMINEV = -3.0
         assert restored.ENERGY["EMAX"]() is None
         assert restored.ENERGY["EMAXEV"]() == -3.0
-        restored.ENERGY.validate("setup")
+        source = restored.to_string(validate=True)
+        assert "\tEMINEV=-3.0" in source and "\tEMAXEV=-3.0" in source
+        assert "\tEMIN=" not in source and "\tEMAX=" not in source
+        parsed = p._definition.read_from_string(source)
+        assert parsed.ENERGY.EMINEV() == parsed.ENERGY.EMAXEV() == -3.
     else:
         assert restored.to_string() == original
-    if task == "DOS":
         p.ENERGY.EMINEV = -3.0
         assert p.ENERGY.EMIN() is None
         with pytest.raises(DataValidityError, match="must be supplied together") as error:
             p.validate("setup")
         assert error.value.paths == (("ENERGY", "EMINEV"), ("ENERGY", "EMAXEV"))
-        p.ENERGY.EMINEV.clear()
+        p.ENERGY.EMAXEV = 5.
+        p.MODE.MODE = "SP-SREL"
+        parsed = p._definition.read_from_string(p.to_string(validate=True))
+        assert (parsed.ENERGY.EMINEV(), parsed.ENERGY.EMAXEV()) == (-3., 5.)
+        assert parsed.MODE.MODE() == "SP-SREL"
+        p.ENERGY.set(EMINEV=None, EMAXEV=None)
         assert p.ENERGY.EMIN() == -.2
 
 
