@@ -23,16 +23,6 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
     prefix = f"Fe_{task}"
     directory = str(tmp_path)
     assert p.input_files(directory) == ()
-    if task == "ARPES":
-        p.TASK.INPVER = 0
-        assert tuple(map(str, p.input_files(directory))) == (str(tmp_path / "input.inp"),)
-        p.TASK.STRVER = 0
-        assert tuple(map(str, p.input_files(directory))) == (
-            str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
-        )
-        p.TASK.INPVER.clear()
-        p.TASK.STRVER.clear()
-
     def check(suffixes):
         spectra = tuple(str(tmp_path / (prefix + suffix)) for suffix in suffixes)
         expected = (str(tmp_path / (prefix + "_SPEC.out")), *spectra)
@@ -81,6 +71,19 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task):
         for diagram in (0, 1, 2):
             p.SPEC_EL.TYP = diagram
             check(("_data.spc",))
+
+    # Legacy input.inp determines both the calculation mode and polarization.
+    p.TASK.INPVER = 0
+    assert tuple(map(str, p.input_files(directory))) == (str(tmp_path / "input.inp"),)
+    spectra = tuple(TaskFile(tmp_path / (prefix + suffix), optional=True, scientific=True)
+                    for suffix in ("_data.spc", "_data_pol1.spc", "_data_pol2.spc"))
+    assert p.result_files(directory) == spectra
+    assert tuple(file for file in p.output_files(directory) if file.scientific) == spectra
+    if task == "ARPES":
+        p.TASK.STRVER = 0
+        assert tuple(map(str, p.input_files(directory))) == (
+            str(tmp_path / "input.inp"), str(tmp_path / "struc.inp"),
+        )
 
 
 def test_manifest_rejects_duplicate_output_declarations(tmp_path):
