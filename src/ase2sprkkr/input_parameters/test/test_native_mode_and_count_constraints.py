@@ -254,7 +254,7 @@ def test_stoner_single_energy():
     p.SITES.NL = 3
     energy.EMINEV = 0.
     parsed = p._definition.read_from_string(p.to_string(validate=True))
-    assert parsed.ENERGY.EMINEV() == parsed.ENERGY.EMAXEV() == 0.
+    assert parsed.ENERGY.EMINEV() == parsed.ENERGY["EMAXEV"]() == 0.
     energy.EMINEV.clear()
     for name, value in (("EMIN", .5), ("EMINEV", 2.)):
         upper = name.replace("MIN", "MAX")

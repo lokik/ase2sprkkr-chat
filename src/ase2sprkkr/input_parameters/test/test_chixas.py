@@ -75,10 +75,14 @@ def test_chixas_input_domain():
     for path, value, message in (
         ("TASK.CL", "6P", None), ("TASK.NEF", [[-1.]], "greater"),
         ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
-        ("ENERGY.NE", [1], None), ("ENERGY.GRID", [5], None),
+        ("ENERGY.GRID", [5], None),
         ("ENERGY.ImE", 0., "ImE"), ("SCF.FULLPOT", True, "FULLPOT"),
     ):
         section, option = path.split(".")
         with pytest.raises((DataValidityError, ValueError), match=message):
             p[section][option].set(value)
+    p.ENERGY.NE = 1
+    with pytest.raises(DataValidityError, match="requires NE>=2"):
+        p.validate("save")
+    p.ENERGY.NE.clear()
     p.validate("save")
