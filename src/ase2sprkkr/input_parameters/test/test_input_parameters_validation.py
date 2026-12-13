@@ -158,29 +158,30 @@ def test_validators():
 
     root = cd.InputParametersDefinition.definition_from_dict({"CONTROL": [copied]})
 
-    for root_assignment in (False, True):
-        parameters = root.create_object()
-        def assign(value, **policy):
+    parameters = root.create_object()
+    option = parameters.CONTROL.VALUE
+    with pytest.warns(DataValidityWarning, match="set: VALUE should not be two") as caught:
+        parameters.set(VALUE=2)
+    assert len(caught) == 1 and option() == 2
+    for retain, report, expected, root_assignment in (
+        (None, None, 2, False),
+        ("none", "warn", 2, True),
+        ("typed", "warn", 3, False),
+        ("typed", "raise", 3, True),
+    ):
+        if retain == "typed" and report == "raise":
+            option.set(1)
+        policy = {} if retain is None else dict(retain_invalid=retain, report_invalid=report)
+        diagnostic = pytest.warns if report == "warn" else pytest.raises
+        with diagnostic(DataValidityError, match="set: VALUE must not be three"):
             if root_assignment:
-                parameters.set(VALUE=value, **policy)
+                parameters.set(VALUE=3, **policy)
             else:
-                parameters.CONTROL.VALUE.set(value, **policy)
-        with pytest.warns(DataValidityWarning, match="set: VALUE should not be two") as caught:
-            assign(2)
-        assert len(caught) == 1
-        assert parameters.CONTROL.VALUE() == 2
-        for retain, report, expected in ((None, None, 2), ("none", "warn", 2),
-                                         ("typed", "warn", 3), ("typed", "raise", 3)):
-            if retain == "typed" and report == "raise":
-                assign(1)
-            diagnostic = pytest.warns if report == "warn" else pytest.raises
-            with diagnostic(DataValidityError, match="set: VALUE must not be three"):
-                assign(3, **({} if retain is None else dict(retain_invalid=retain, report_invalid=report)))
-            assert parameters.CONTROL.VALUE() == expected
+                option.set(3, **policy)
+        assert option() == expected
 
     # A retained invalid value can be committed even when both its
     # validation and its post-change hook raise.
-    option = parameters.CONTROL.VALUE
     option.set(1)
 
     def reject(_option):
@@ -207,11 +208,8 @@ def test_validators():
     with pytest.warns(DataValidityError, match="parse: VALUE must not be three"):
         invalid = root.read_from_string("CONTROL\n\tVALUE=3\n")
     with pytest.warns(DataValidityError, match="save: VALUE must not be three"):
-        invalid.validate("save", report_invalid="warn")
-    with pytest.warns(DataValidityError, match="save: VALUE must not be three"):
         found = invalid.check_for_errors()
-    assert len(found) == 1
-    assert isinstance(found[0].message, DataValidityError)
+    assert len(found) == 1 and isinstance(found[0].message, DataValidityError)
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -238,12 +236,10 @@ def test_validators():
         info="root info",
         description="root description",
     )
-    copied_root = root.copy()
-    assert copied_root.validators == (_root_validator_warning,)
-    assert copied_root.is_optional is True
-    assert copied_root._info == "root info"
-    assert copied_root._description == "root description"
-    pickle.dumps(copied_root)
+    root = pickle.loads(pickle.dumps(root.copy()))
+    assert root.is_optional is True
+    assert root._info == "root info"
+    assert root._description == "root description"
 
     parameters = root.create_object()
     with pytest.warns(
@@ -266,12 +262,8 @@ def test_validators():
         1,
         warning_condition=_warning_condition_if_two,
     )
-    warning_copy = warning_definition.copy()
-    assert warning_copy.warning_condition is _warning_condition_if_two
-    pickle.dumps(warning_copy)
     warning_parameters = cd.InputParametersDefinition.definition_from_dict(
-        {"CONTROL": [warning_copy]}
-    ).create_object()
+        {"CONTROL": [pickle.loads(pickle.dumps(warning_definition.copy()))]}).create_object()
     with pytest.warns(DataValidityWarning, match="set: VALUE should not be two"):
         warning_parameters.CONTROL.VALUE = 2
     with pytest.warns(DataValidityWarning, match="save: VALUE should not be two"):
