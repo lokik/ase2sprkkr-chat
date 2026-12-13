@@ -198,12 +198,16 @@ def test_file_template_callbacks_skip_none_and_support_pickle(tmp_path):
     task = TaskDefinition(
         "DOS", name="FILE_CALLBACK_TEST",
         input_files=("{dataset}.required", _optional_task_file),
+        cache_files=("{dataset}.cache",),
         output_files=(TaskFile("data.dos", type="DOS", scientific=True), "log.out"),
         result_files=("other.dos",),
     )
     registry = InputParameters.input_parameters_registry
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
         str(tmp_path / "Fe.required"),
+    )
+    assert registry.files_for_task(task, parameters, str(tmp_path), "cache") == (
+        TaskFile(str(tmp_path / "Fe.cache")),
     )
     parameters.CONTROL.PRINT = 1
     assert tuple(map(str, registry.files_for_task(task, parameters, str(tmp_path), "input"))) == (
