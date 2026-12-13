@@ -17,12 +17,14 @@ task = TaskDefinition(
 
 def definition():
     energy = ENERGY(
-        emin=False, emax=False, grid=0, allowed_grids=(0,), single_contour=True, ne=1, ne_max=1,
+        emin=False, emax=False, single_contour=True,
         add=[
             V("EMIN", float, is_required=True,
               info="Absolute energy at the bottom of the positron band (Ry)."),
         ],
     )
+    energy["GRID"].fixed_value = 0
+    energy["NE"].fixed_value = 1
     return InputParametersDefinition(
         "posaniprep",
         [

@@ -100,13 +100,16 @@ def _validate_mlin(task, low, high, count, temperature_scan):
 
 
 def definition():
+    energy = ENERGY(single_contour=True, emin=False)
+    energy["GRID"].fixed_value = 0
+    energy["NE"].fixed_value = 1
     return InputParametersDefinition(
         "gilbert",
         [
             CONTROL("GILBERT", fixed_nonmag=False),
             MODE(allowed_modes=("FREL",)),
             TAU(directory=True, allowed_bzint=("POINTS",)),
-            ENERGY(grid=0, allowed_grids=(0,), single_contour=True, emin=False, ne=1, ne_max=1),
+            energy,
             SITES(nl=4),
             STRCONST(),
             CPA(),
