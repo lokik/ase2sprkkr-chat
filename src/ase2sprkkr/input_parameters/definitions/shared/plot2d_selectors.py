@@ -48,7 +48,7 @@ def validate_plot_window(task):
     if a is None or b is None:
         return
     na, nb = np.linalg.norm(a), np.linalg.norm(b)
-    paths = (("TASK", "AVEC"), ("TASK", "BVEC"))
+    paths = ("TASK.AVEC", "TASK.BVEC")
     if na == 0 or nb == 0 or np.linalg.norm(np.cross(a, b)) <= 1e-12 * na * nb:
         yield DataValidityError("Plot window needs nonzero, nonparallel AVEC/BVEC.", paths=paths)
         return
@@ -59,7 +59,7 @@ def validate_plot_window(task):
     if task.NB(allow_dangerous=False) is None and not task.NB.is_dangerous() and count is not None:
         if int(np.floor(count * nb / na + 0.5)) < 1:
             yield DataValidityError("The native automatic NB rounds to zero; set NB>=1.",
-                                    paths=(*paths, ("TASK", "NA"), ("TASK", "NB")))
+                                    paths=(*paths, "TASK.NA", "TASK.NB"))
 
 
 def plot2d_parameters(task):

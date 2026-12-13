@@ -43,14 +43,14 @@ def _validate_geometry(task):
     else:
         if (first is None) != (second is None):
             yield DataValidityError("Without PNVEC, supply both PPVEC1 and PPVEC2 or neither.",
-                                    paths=(("TASK", "PPVEC1"), ("TASK", "PPVEC2")))
+                                    paths=("TASK.PPVEC1", "TASK.PPVEC2"))
         pair, pair_names = (first, second), ("PPVEC1", "PPVEC2")
     if all(value is not None for value in pair):
         a, b = pair
         norms = np.linalg.norm(a) * np.linalg.norm(b)
         if norms and abs(np.dot(a, b)) > 1e-10 * norms:
             yield DataValidityError("Momentum basis vectors must be perpendicular; native code does not orthogonalize them.",
-                                    paths=[("TASK", name) for name in pair_names])
+                                    paths=[f"TASK.{name}" for name in pair_names])
 
 
 def validate_momentum(TASK, why, *, sqq_2d=True):
@@ -71,13 +71,13 @@ def validate_momentum(TASK, why, *, sqq_2d=True):
         points = TASK[count](allow_dangerous=False)
         if shift in ("SHFT", "SHFT_" + axis) and points is not None and points % 2 == 0:
             yield DataValidityWarning(f"Shifted {label} grids use {points - 1} points instead of {points}; use odd {count} to retain both endpoints.",
-                                    paths=(("TASK", count), ("TASK", "SHIFT")))
+                                    paths=(f"TASK.{count}", "TASK.SHIFT"))
     if mode == "EMD2D" and pnmax is not None and pnmax != 0:
         yield DataValidityError("Native EMD2D applies the longitudinal scaling twice; use PNMAX=0.",
-                                paths=(("TASK", "OUTPUT_MODE"), ("TASK", "PNMAX")))
+                                paths=("TASK.OUTPUT_MODE", "TASK.PNMAX"))
     if not sqq_2d and TASK.SQQ_RESOLVED(allow_dangerous=False) and mode is not None:
         yield DataValidityError("SQQ_RESOLVED is not implemented for 2D output.",
-                                paths=(("TASK", "SQQ_RESOLVED"), ("TASK", "OUTPUT_MODE")))
+                                paths=("TASK.SQQ_RESOLVED", "TASK.OUTPUT_MODE"))
     if pnmax == 0 and mode != "EMD2D":
         yield DataValidityWarning("PNMAX=0 collapses the longitudinal grid to one point; set PNMAX for a profile.",
-                                  path=("TASK", "PNMAX"))
+                                  path="TASK.PNMAX")

@@ -56,7 +56,7 @@ def _validate_angular_scan(SPEC_EL):
         if has_range and points == 1:
             yield DataValidityError(
                 f"A nonzero {angle} range requires {count} >= 2.",
-                paths=(("SPEC_EL", angle), ("SPEC_EL", count)),
+                paths=(f"SPEC_EL.{angle}", f"SPEC_EL.{count}"),
             )
         elif not has_range and points > 1:
             # At fixed PHI, BETA1 is required; BETA2 enables rotation.
@@ -67,7 +67,7 @@ def _validate_angular_scan(SPEC_EL):
             alternative = " or a sample-tilt scan (explicit BETA1 and BETA2)" if angle == "PHI" else ""
             yield DataValidityError(
                 f"{count} > 1 requires a nonzero {angle} range{alternative}.",
-                paths=(("SPEC_EL", angle), ("SPEC_EL", count)),
+                paths=(f"SPEC_EL.{angle}", f"SPEC_EL.{count}"),
             )
 
 

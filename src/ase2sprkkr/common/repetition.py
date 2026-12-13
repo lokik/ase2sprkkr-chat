@@ -258,7 +258,7 @@ class RepeatedItemGrammar:
                  and not item._definition.repetition_is_block else DataValidityError)
         if limits is None:
             return issue(f"Cannot determine the repetition count of {item._get_path()}",
-                         path=tuple(item._get_path().split(".")))
+                         path=item._get_path())
         lower, upper = limits
         if (why != "grow" and lower is not None and count < lower
                 or upper is not None and count > upper):
@@ -272,7 +272,7 @@ class RepeatedItemGrammar:
                 requirement = f"between {lower} and {upper}"
             path = item._get_path()
             return issue(f"Item {path} has to occur {requirement} times",
-                                     path=tuple(path.split(".")))
+                                     path=path)
 
     @staticmethod
     def _delimited_list(grammar, delimiter, min=None, max=None):

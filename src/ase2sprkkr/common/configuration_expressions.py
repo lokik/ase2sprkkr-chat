@@ -267,4 +267,4 @@ def RequireGreater(a, b, message=None, *, allow_equal=False):
     invalid = Greater(b, a) if allow_equal else GreaterEqual(b, a)
     relation = ">=" if allow_equal else ">"
     return ErrorIf(invalid, message or f"{a} must be {relation} {b}.",
-                   paths=(tuple(b.split(".")), tuple(a.split("."))))
+                   paths=(b, a))

@@ -185,7 +185,7 @@ def _validate_energy_reference(section):
         return DataValidityError(
             "ENERGY.EMINEV and ENERGY.EMAXEV must be supplied together. "
             "Use absolute energy for tasks without both relative bounds.",
-            paths=[("ENERGY", name) for name in ("EMINEV", "EMAXEV") if name in section],
+            paths=[f"ENERGY.{name}" for name in ("EMINEV", "EMAXEV") if name in section],
         )
     if relative == 2:
         absolute = [("ENERGY", name) for name in ("EMIN", "EMAX") if present(name)]
@@ -220,7 +220,7 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False, single_cont
     if "11" in grids:
         if split or len(grids) != 1:
             yield DataValidityError("GRID=11 requires a single energy contour without SPLITSS.",
-                                    paths=[("ENERGY", "GRID"), *split_paths])
+                                    paths=["ENERGY.GRID", *split_paths])
         else:
             yield from _validate_e53(section)
         return
@@ -238,7 +238,7 @@ def _validate_energy_mesh(section, why, *, allow_single_point=False, single_cont
         for name, values in (("GRID", grids), ("NE", counts)):
             if len(values) != 1:
                 yield DataValidityError(f"ENERGY.{name} requires exactly one value without SPLITSS.",
-                                        path=("ENERGY", name))
+                                        path=f"ENERGY.{name}")
     # GRID=3 has zero integration weights for NE=1, but is valid for point tasks.
     minimum = {"2": 4, "3": 1 if allow_single_point else 2, "4": 4,
                "6": 4, "9": 3, "10": 12}
@@ -271,7 +271,7 @@ def _validate_e53(section):
     emin, emax = absolute_bound("EMIN"), absolute_bound("EMAX")
     if (emin is not None and not emin < e53) or (emax is not None and not e53 < emax):
         yield DataValidityError("GRID=11 requires EMIN < E53 < EMAX for known absolute bounds.",
-                                path=("ENERGY", "E53"))
+                                path="ENERGY.E53")
 
 
 # NE is an array; these tasks use its first contour.

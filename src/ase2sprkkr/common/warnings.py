@@ -69,8 +69,15 @@ def catch_warnings_of(
                 )
 
 
+def _path_tuple(path):
+    return tuple(path.split(".") if isinstance(path, str) else path)
+
+
 class ValidationResult(UserWarning):
-    """A diagnostic with zero or more affected configuration paths."""
+    """A diagnostic with zero or more affected configuration paths.
+
+    Paths may be dotted strings or sequences of explicit components.
+    """
 
     paths = ()
 
@@ -78,8 +85,8 @@ class ValidationResult(UserWarning):
         super().__init__(*args)
         if path is not None and paths is not None:
             raise TypeError("Specify either path or paths.")
-        self.paths = tuple(map(tuple, paths)) if paths is not None else (
-            (tuple(path),) if path is not None else ()
+        self.paths = tuple(map(_path_tuple, paths)) if paths is not None else (
+            (_path_tuple(path),) if path is not None else ()
         )
 
     @staticmethod
@@ -109,7 +116,7 @@ class ValidationResult(UserWarning):
             raise invalid_result
         for issue in results:
             if path is not None and not issue.paths:
-                issue.paths = (tuple(path().split(".")),)
+                issue.paths = (_path_tuple(path()),)
             warnings.warn(issue, stacklevel=3)
 
     @staticmethod
@@ -196,7 +203,7 @@ def conversion_diagnostics(option):
             yield
         except DataValidityError as error:
             if not error.paths:
-                error.paths = (tuple(option._get_path().split(".")),)
+                error.paths = (_path_tuple(option._get_path()),)
             raise
         except (TypeError, ValueError, OverflowError) as error:
             raise DataValidityError(str(error), path=tuple(option._get_path().split("."))) from error

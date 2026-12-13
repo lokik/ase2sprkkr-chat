@@ -24,7 +24,7 @@ def cluster_options(*, radius_type=float, representative=True):
         V("EXCLUDE", SetOf(str, min_length=1, max_length=100), is_optional=True,
           validators=ErrorIf(And(IsSet("TASK.SELECT"), IsSet("TASK.EXCLUDE")),
                              "SELECT and EXCLUDE are mutually exclusive.",
-                             paths=(("TASK", "SELECT"), ("TASK", "EXCLUDE"))),
+                             paths=("TASK.SELECT", "TASK.EXCLUDE")),
           info="Excluded element symbols."),
     ]
     if representative:
