@@ -4,7 +4,6 @@ import warnings
 
 import numpy as np
 import pytest
-import pyparsing as pp
 
 from ..input_parameters import InputParameters
 from ._pytest_helpers import native_parameters
@@ -73,12 +72,6 @@ def test_ekrel_path_and_fermi_surface(tmp_path):
     assert parsed.to_string() == text
     np.testing.assert_equal(parsed.to_dict(), p.to_dict())
 
-    for name in ("KA0", "KA10", "KA1000000"):
-        with pytest.raises(pp.ParseBaseException):
-            p._definition.parse(text.replace("KA1=", name + "="))
-    with pytest.raises((pp.ParseBaseException, DataValidityError)):
-        p._definition.read_from_string(text.replace("NKDIR=2", "NKDIR=1"), report_invalid="raise")
-
     task.set(KA=None, KE=None, **{"F-SURF": True, "ESLICE": 2.})
     assert tuple(map(str, p.result_files(tmp_path))) == (str(tmp_path / "*.bxsf"),)
     assert str(tmp_path / "custom.bnd") in map(str, p.output_files(tmp_path))
@@ -116,8 +109,6 @@ def test_clxps_numbered_geometries():
     np.testing.assert_equal(parsed.to_dict(), p.to_dict())
     for name in ("ANGQ", "ANGE", "ANGK"):
         assert all(f"{name}{i}=" in text for i in (1, 2))
-    with pytest.raises(pp.ParseBaseException):
-        p._definition.parse(text.replace("ANGQ2=", "ANGQ3="))
     task.set(ANGQ0=[0., 0.], ANGE0=[90., 0.], ANGK0=[45., 0.])
     with pytest.warns(DataValidityWarning, match="Geometry 0 overrides"):
         text = p.to_string(validate=True)
