@@ -33,3 +33,8 @@ def test_defaults_and_discovery(task, grid, ne, posvc, tmp_path):
     assert q.task_name == task
     assert not q.task_definition.mpi
     assert q.TASK.POSVC() == posvc and q.CONTROL.NONMAG()
+    q.CONTROL.DATASET = "Fe"
+    assert q.CONTROL.ADSI() == task
+    files, suffix = (q.output_files(tmp_path), "_pos_dat.pan") if task == "POSANIPREP" else (
+        q.cache_files(tmp_path), "_positron.rho")
+    assert str(tmp_path / f"Fe_{task}{suffix}") in map(str, files)
