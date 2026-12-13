@@ -126,24 +126,23 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
                 parameters.validate("save")
 
 
-@pytest.mark.parametrize(("task", "md2d", "emd2d", "suffix", "diagnostic"), [
-    ("COMPTON", False, False, ".mcp", "_data.mcp"),
-    ("COMPTON", True, False, "_mcp2d.dat", None),
-    ("COMPTON", False, True, "_emd2d.dat", None),
-    ("POSANI", False, False, ".mpa", "_data.mpa"),
-    ("POSANI", True, False, "_pan2d.dat", None),
-    ("POSANI", False, True, "_pan2d.dat", None),
+@pytest.mark.parametrize("task,extension,md_suffix,emd_suffix", [
+    ("COMPTON", ".mcp", "_mcp2d.dat", "_emd2d.dat"),
+    ("POSANI", ".mpa", "_pan2d.dat", "_pan2d.dat"),
 ])
-def test_momentum_density_file_roles(tmp_path, task, md2d, emd2d, suffix, diagnostic):
+def test_momentum_density_file_roles(tmp_path, task, extension, md_suffix, emd_suffix):
     p = InputParameters.create(task)
     p.CONTROL.DATASET = "Fe"
     p.CONTROL.PRINT = 1
-    p.TASK.set(MD2D=md2d, EMD2D=emd2d)
-    results = tuple(map(str, p.result_files(str(tmp_path))))
-    outputs = tuple(map(str, p.output_files(str(tmp_path))))
-    expected = tuple(str(tmp_path / f"Fe_{task}_{part}{suffix}") for part in ("BND", "COR", "TOT"))
-    assert results == expected
-    assert outputs == (expected + (str(tmp_path / ("Fe_" + task + diagnostic)),) if diagnostic else expected)
+    for md2d, emd2d, suffix in ((False, False, extension), (True, False, md_suffix),
+                                (False, True, emd_suffix)):
+        p.TASK.set(MD2D=md2d, EMD2D=emd2d)
+        expected = tuple(str(tmp_path / f"Fe_{task}_{part}{suffix}")
+                         for part in ("BND", "COR", "TOT"))
+        assert tuple(map(str, p.result_files(str(tmp_path)))) == expected
+        if not (md2d or emd2d):
+            expected += (str(tmp_path / f"Fe_{task}_data{extension}"),)
+        assert tuple(map(str, p.output_files(str(tmp_path)))) == expected
 
 
 @pytest.mark.parametrize("task, role", [
@@ -231,13 +230,12 @@ def test_core_shell_filename_patterns(tmp_path, task, pattern, core, shell):
     assert TaskFile(tmp_path / pattern.format(shell=shell), kind="pattern", scientific=True) in p.result_files(str(tmp_path))
 
 
-@pytest.mark.parametrize("energy,label", [
-    (0.49, 0), (0.5, 1253), (1.5, 1486), (2.5, 2), (1253.6, 1253),
-])
-def test_vbpes_final_state_filenames(tmp_path, energy, label):
+def test_vbpes_final_state_filenames(tmp_path):
     p = InputParameters.create("VBPES")
     p.CONTROL.set(DATASET="Fe", ADSI="CUSTOM")
-    p.TASK.set(EPHOT=energy, USETAUNN=True)
-    files = p.file_declarations(str(tmp_path), "cache", "output")
-    assert str(tmp_path / f"Fe_CUSTOM.tau.dir.F_{label}") in tuple(map(str, files["cache"]))
-    assert str(tmp_path / f"Fe_CUSTOM.dos.F_{label}") in tuple(map(str, files["output"]))
+    p.TASK.USETAUNN = True
+    for energy, label in ((0.49, 0), (0.5, 1253), (1.5, 1486), (2.5, 2), (1253.6, 1253)):
+        p.TASK.EPHOT = energy
+        files = p.file_declarations(str(tmp_path), "cache", "output")
+        assert str(tmp_path / f"Fe_CUSTOM.tau.dir.F_{label}") in tuple(map(str, files["cache"]))
+        assert str(tmp_path / f"Fe_CUSTOM.dos.F_{label}") in tuple(map(str, files["output"]))
