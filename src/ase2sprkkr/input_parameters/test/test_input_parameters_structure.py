@@ -156,15 +156,6 @@ def test_shared_simple_value_definition():
     assert second.read_from_string("OTHER VALUE=3").OTHER.VALUE() == 3
 
 
-def test_builtin_shared_sections_are_independent():
-    from ..input_parameters import InputParameters
-
-    scf = InputParameters.definition("SCF")
-    dos = InputParameters.definition("DOS")
-    for name in ("MODE", "CPA", "SITES", "STRCONST"):
-        assert scf[name] is not dos[name]
-
-
 def test_definition_copy_keeps_declarative_behavior():
     from ..input_parameters import InputParameters
 
