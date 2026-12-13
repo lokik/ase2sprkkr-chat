@@ -4,15 +4,8 @@ from ...sprkkr.sprkkr_grammar_types import CoreShell
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from .shared.file_manifests import TAU_DIR, xray_shell_label
-from .shared.filenames import dataset_adsi
+from .shared.file_manifests import TAU_DIR
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-
-
-def _aes_filename(parameters):
-    dataset = dataset_adsi(parameters)
-    shell = xray_shell_label(parameters.TASK.CL())
-    return f"{dataset}*.{shell}.aes"
 
 
 task = TaskDefinition(
@@ -20,7 +13,7 @@ task = TaskDefinition(
     executable="kkrgen", mpi=False,
     input_files=(TAU_DIR,),
     cache_files=("ME", *(f"ME{i}" for i in range(1, 13))),
-    result_files=(TaskFile(_aes_filename, kind="pattern"),),
+    result_files=(TaskFile("{DATASET_ADSI}*.{TASK.CL:xray_shell}.aes", kind="pattern"),),
 )
 
 

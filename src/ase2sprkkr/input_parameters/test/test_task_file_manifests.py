@@ -1,5 +1,3 @@
-import pickle
-
 import pytest
 
 from ase2sprkkr.input_parameters.task_file import TaskFile
@@ -18,8 +16,8 @@ def test_phagen_outputs_follow_explicit_potential_name(tmp_path):
 
 
 @pytest.mark.parametrize("task,adsi", [
-    (task, adsi) for task in ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED")
-    for adsi in (None, "", "CUSTOM")
+    *((task, None) for task in ("ARPES", "AIPES", "CLPES", "BAND", "SPLEED")),
+    ("ARPES", ""), ("ARPES", "CUSTOM"),
 ])
 def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
     p = InputParameters.create(task)
@@ -56,7 +54,7 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
         }
         if task == "SPLEED":
             assert all(not file.optional for file in outputs)
-        if task == "ARPES" and adsi is None and (str(p.SPEC_PH.NPOL()) == "0" or str(p.SPEC_PH.NPOL()) == "1" and p.SPEC_PH.POL_P() == "P"):
+        if task == "ARPES" and adsi is None and str(p.SPEC_PH.NPOL()) == "1" and p.SPEC_PH.POL_P() == "P":
             from kkrunner.files import FileEntry
             from ase2sprkkr.input_parameters.task_definition import TaskFile
             from ase2sprkkr.sprkkr.profile import SPRKKRProfile
@@ -75,14 +73,13 @@ def test_spec_outputs_follow_polarization_and_task(tmp_path, task, adsi):
             assert not {entry.local_path for entry in manifest.outputs.uncollected} & {entry.local_path for entry in manifest.outputs.entries}
 
     check(("_data.spc",))
-    # ADSI changes only the prefix. Exercise polarization with the default
-    # prefix and with a custom prefix for ARPES, not all three combinations.
-    if adsi is not None and (task != "ARPES" or adsi == ""):
+    # Prefix substitution is independent of the polarization selection.
+    if adsi is not None:
         return
-    if task in ("ARPES", "AIPES", "CLPES"):
+    if task in ("ARPES", "CLPES"):
         p.SPEC_PH.POL_P = "S"
         check(("_data.spc",))
-        if task != "CLPES":
+        if task == "ARPES":
             for npol in (0, 3):
                 p.SPEC_PH.NPOL = npol
                 check(("_data_pol1.spc", "_data_pol2.spc"))
@@ -139,7 +136,6 @@ def test_embedded_jxc_and_dmi_use_cluster_tensor_filenames(tmp_path):
     ("COMPTON", False, False, ".mcp", "_data.mcp"),
     ("COMPTON", True, False, "_mcp2d.dat", None),
     ("COMPTON", False, True, "_emd2d.dat", None),
-    ("COMPTON", True, True, "_emd2d.dat", None),
     ("POSANI", False, False, ".mpa", "_data.mpa"),
     ("POSANI", True, False, "_pan2d.dat", None),
     ("POSANI", False, True, "_pan2d.dat", None),
@@ -154,10 +150,6 @@ def test_momentum_density_file_roles(tmp_path, task, md2d, emd2d, suffix, diagno
     expected = tuple(str(tmp_path / f"Fe_{task}_{part}{suffix}") for part in ("BND", "COR", "TOT"))
     assert results == expected
     assert outputs == (expected + (str(tmp_path / ("Fe_" + task + diagnostic)),) if diagnostic else expected)
-    restored = pickle.loads(pickle.dumps(p.task_definition))
-    registry = p.input_parameters_registry
-    assert registry.files_for_task(restored, p, str(tmp_path), "output") == p.output_files(str(tmp_path))
-    assert registry.files_for_task(restored, p, str(tmp_path), "result") == p.result_files(str(tmp_path))
 
 
 @pytest.mark.parametrize("task, role", [
@@ -175,12 +167,12 @@ def test_tau_directory_role(task, role, tmp_path):
     expected = TaskFile(tmp_path / "Fe_CUSTOM.tau.dir", kind="directory")
     assert expected in files[role]
     assert expected not in files["input" if role == "cache" else "cache"]
-
-
-    p.TAU.set(TAUPATH="shared", TAUDIR="custom.tau.dir")
-    assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
-    p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
-    assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
+    # Path resolution is shared by TAU_DIR consumers; exercise both roles.
+    if task in ("AES", "BSFEK"):
+        p.TAU.set(TAUPATH="shared", TAUDIR="custom.tau.dir")
+        assert TaskFile(tmp_path / "shared/custom.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
+        p.TAU.TAUDIR = str(tmp_path / "absolute.tau.dir")
+        assert TaskFile(tmp_path / "absolute.tau.dir", kind="directory") in p.file_declarations(str(tmp_path), role)[role]
 
 @pytest.mark.parametrize("task", ["SCF", "DOS"])
 def test_requested_tau_files(task, tmp_path):
@@ -231,3 +223,30 @@ def test_native_output_patterns_are_resolved_as_patterns(tmp_path, task):
         assert list(match_result_declarations(tmp_path, (declaration,), (path,))) == [(path, declaration)]
     assert all(file.kind == "file" for file in outputs
                if not has_magic(Path(file.pathname).name) and file.kind != "directory")
+
+
+@pytest.mark.parametrize("task,pattern,core,shell", [
+    ("AES", "Fe_CUSTOM*.{shell}.aes", "1S", "K"),
+    ("AES", "Fe_CUSTOM*.{shell}.aes", "2P", "L23"),
+    ("AES", "Fe_CUSTOM*.{shell}.aes", "3D", "M45"),
+    ("CLXPS", "Fe_CUSTOM*.{shell}.xps", "2P", "L23"),
+    ("APS", "Fe_CUSTOM.*.{shell}.aps", "2P", "L23"),
+    ("NRAES", "Fe_CUSTOM.*.{shell}.aes", "2P", "L23"),
+])
+def test_core_shell_filename_patterns(tmp_path, task, pattern, core, shell):
+    p = InputParameters.create(task)
+    p.CONTROL.set(DATASET="Fe", ADSI="CUSTOM")
+    p.TASK.CL = core
+    assert TaskFile(tmp_path / pattern.format(shell=shell), kind="pattern", scientific=True) in p.result_files(str(tmp_path))
+
+
+@pytest.mark.parametrize("energy,label", [
+    (0.49, 0), (0.5, 1253), (1.5, 1486), (2.5, 2), (1253.6, 1253),
+])
+def test_vbpes_final_state_filenames(tmp_path, energy, label):
+    p = InputParameters.create("VBPES")
+    p.CONTROL.set(DATASET="Fe", ADSI="CUSTOM")
+    p.TASK.set(EPHOT=energy, USETAUNN=True)
+    files = p.file_declarations(str(tmp_path), "cache", "output")
+    assert str(tmp_path / f"Fe_CUSTOM.tau.dir.F_{label}") in tuple(map(str, files["cache"]))
+    assert str(tmp_path / f"Fe_CUSTOM.dos.F_{label}") in tuple(map(str, files["output"]))

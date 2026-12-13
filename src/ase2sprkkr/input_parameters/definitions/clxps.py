@@ -6,22 +6,15 @@ from ...common.warnings import DataValidityError, DataValidityWarning, only_comp
 from ..input_parameters_definitions import InputParametersDefinition, InputValueDefinition as V
 from ..task_definition import TaskDefinition
 from ..task_file import TaskFile
-from .shared.file_manifests import TAU_DIR, xray_shell_label
-from .shared.filenames import dataset_adsi
+from .shared.file_manifests import TAU_DIR
 from .sections import CONTROL, ENERGY, MODE, SITES, STRCONST, TASK, TAU
-
-
-def _clxps_filename(parameters):
-    dataset = dataset_adsi(parameters)
-    shell = xray_shell_label(parameters.TASK.CL())
-    return f"{dataset}*.{shell}.xps"
 
 
 task = TaskDefinition(
     "CLXPS", supports={"3d", "2d"}, experimental=True,
     executable="kkrgen", mpi=False,
     cache_files=(TAU_DIR,),
-    result_files=(TaskFile(_clxps_filename, kind="pattern"),),
+    result_files=(TaskFile("{DATASET_ADSI}*.{TASK.CL:xray_shell}.xps", kind="pattern"),),
 )
 
 
