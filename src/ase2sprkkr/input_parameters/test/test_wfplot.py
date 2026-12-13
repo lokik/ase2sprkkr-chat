@@ -1,24 +1,28 @@
 """WFPLOT reader syntax, omitted defaults and source-level restrictions."""
 
-from contextlib import nullcontext
-
 import pytest
 
 from ase2sprkkr.common.warnings import DataValidityError, DataValidityWarning
 from ._pytest_helpers import native_parameters
 
 
-@pytest.mark.parametrize("value", ["+3/2", "-5/2", "-61/2"])
-def test_mj_uses_fortran_fraction_syntax(value):
+def test_mj_uses_fortran_fraction_syntax():
     p = native_parameters("WFPLOT")
-    p.TASK.MJ = value
-    # BAND limits MJ only when the angular momentum is known.
-    if "61" in value:
-        p.TASK.L = 1
-    expected = pytest.warns(DataValidityWarning, match="reduces TASK.MJ") if "61" in value else nullcontext()
-    with expected:
+    for value in ("+3/2", "-5/2"):
+        p.TASK.MJ = value
         parsed = p._definition.read_from_string(p.to_string(validate=False))
-    assert parsed.TASK.MJ() == value
+        assert parsed.TASK.MJ() == value
+
+    # BAND limits MJ only when the angular momentum is known.
+    p.TASK.MJ = "-61/2"
+    p.TASK.L = 1
+    with pytest.warns(DataValidityWarning, match="reduces TASK.MJ"):
+        parsed = p._definition.read_from_string(p.to_string(validate=False))
+    assert parsed.TASK.MJ() == "-61/2"
+
+    for value in ("2/2", "63/2", "1/3"):
+        with pytest.raises((DataValidityError, ValueError)):
+            p.TASK.MJ.set(value)
 
 
 def test_core_selection_and_source_mj_clamping():
@@ -33,17 +37,15 @@ def test_core_selection_and_source_mj_clamping():
         p.TASK.CL = "1F"
 
 
-@pytest.mark.parametrize("value", ["2/2", "63/2", "1/3"])
-def test_reject_invalid_mj(value):
-    p = native_parameters("WFPLOT")
-    with pytest.raises((DataValidityError, ValueError)):
-        p.TASK.MJ.set(value)
-
-
 def test_wfplot_state_switch():
     p = native_parameters("WFPLOT")
     p.SITES.NL = 4
+    assert p.TASK.L() is None
+    p.TASK.L = 4
+    with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
+        p.validate("save")
     p.TASK.L = 3
+    p.validate("save")
     p.TASK.STATE = "CORE"
     p.TASK.CL = "1S"
     with pytest.warns(DataValidityWarning, match="TASK.L is inactive"):
@@ -55,13 +57,3 @@ def test_wfplot_state_switch():
         text = p.to_string(validate=True)
     assert "\tL=3" in text and "CL=" not in text
 
-
-def test_band_angular_momentum_cutoff():
-    p = native_parameters("WFPLOT")
-    p.SITES.NL = 4
-    assert p.TASK.L() is None
-    p.TASK.L = 4
-    with pytest.raises(DataValidityError, match="smaller than SITES.NL"):
-        p.validate("save")
-    p.TASK.L = 3
-    p.validate("save")
