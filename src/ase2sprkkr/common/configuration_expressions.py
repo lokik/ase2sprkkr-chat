@@ -3,7 +3,8 @@
 Value paths are relative to the configuration root. A string supplied as
 either operand of an ordered comparison, the first operand of Equal or In,
 the first operand of Contains, or the source of First denotes a value path. Other strings are literal
-values. Callables receive the current runtime item.
+values. Missing options and excluded dangerous values evaluate to None.
+Callables receive the current runtime item.
 """
 
 from functools import partial
@@ -38,7 +39,7 @@ def _value(path, item, *, allow_dangerous, default):
     return option(allow_dangerous=allow_dangerous)
 
 
-def Value(path, *, allow_dangerous=False, default=...):
+def Value(path, *, allow_dangerous=False, default=None):
     """Create an expression reading an effective option value.
 
     Parameters
@@ -48,7 +49,8 @@ def Value(path, *, allow_dangerous=False, default=...):
     allow_dangerous : bool, optional
         Whether to include dangerous values. By default, they evaluate to None.
     default : object, optional
-        Value returned if the option path does not exist. Otherwise raise KeyError.
+        Value returned if the option path does not exist (None by default).
+        Pass ... to raise KeyError instead.
 
     Returns
     -------
@@ -92,8 +94,8 @@ def IsSet(path, *, explicit=False, allow_dangerous=False):
                        explicit=explicit, allow_dangerous=allow_dangerous)
 
 
-def _source(value, *, default=...):
-    return Value(value, default=default) if isinstance(value, str) else value
+def _source(value):
+    return Value(value) if isinstance(value, str) else value
 
 
 def _compare(op, left, right, item):
@@ -101,7 +103,10 @@ def _compare(op, left, right, item):
 
 
 def Equal(left, right):
-    """Compare scalar values; a string on the left denotes an option path."""
+    """Compare scalar values; a string on the left denotes an option path.
+
+    Missing and unset values compare as None.
+    """
     left = _source(left)
     return _expression(_compare, f"{_describe(left)} == {_describe(right)}", eq, left, right)
 
@@ -148,7 +153,7 @@ def In(value, values):
     callable
         Predicate accepting the current runtime configuration item.
     """
-    value = _source(value, default=None)
+    value = _source(value)
     return _expression(_compare, f"{_describe(value)} in {_describe(values)}", _in, value, values)
 
 
@@ -157,7 +162,7 @@ def Contains(values, value):
 
     A string collection denotes an option path; a string value is literal.
     """
-    values = _source(values, default=None)
+    values = _source(values)
     return _expression(_compare, f"{_describe(values)} contains {_describe(value)}",
                        _in, value, values)
 

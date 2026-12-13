@@ -277,7 +277,7 @@ def _validate_e53(section):
 ENERGY_NE_GT_ONE = Greater(First("ENERGY.NE"), 1)
 GRID_11 = Equal(First("ENERGY.GRID"), "11")
 
-RUNELOOP = Or(Value("CONTROL.RUNELOOP", default=False), In("CONTROL.TEST", (2, 3)))
+RUNELOOP = Or(Value("CONTROL.RUNELOOP"), In("CONTROL.TEST", (2, 3)))
 
 # Keep energy parameters available when KKRGEN needs an auxiliary energy
 # mesh, even if the selected task does not use it directly.
@@ -285,10 +285,10 @@ RUNELOOP = Or(Value("CONTROL.RUNELOOP", default=False), In("CONTROL.TEST", (2, 3
 # enable Lloyd in the native code.
 AUXILIARY_MESH = Or(
     RUNELOOP,
-    Value("MODE.LLOYD", default=False),
-    Value("CONTROL.WRNOS", default=False),
+    Value("MODE.LLOYD"),
+    Value("CONTROL.WRNOS"),
     IsSet("CONTROL.POTFIX", explicit=True, allow_dangerous=True),
-    In("CONTROL.TEST", (5,)),
+    Equal("CONTROL.TEST", 5),
 )
 
 

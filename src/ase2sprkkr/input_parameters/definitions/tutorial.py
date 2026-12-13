@@ -153,7 +153,7 @@ def definition():
         grid=If(Or(rwf, dos), ["3"], ["0"]),
         ne=If(rwf, [10], If(dos, [300], [1])),
         ime=If(dos, 0.01, 0.0),
-        split_grid_condition=Or(dos, Value("CONTROL.RDTAU", default=False)),
+        split_grid_condition=Or(dos, Value("CONTROL.RDTAU")),
     )
     energy["EMIN"].set_info("Absolute lower energy in Ry; RWF ignores relative eV bounds")
     energy["EMAX"].set_info("Absolute upper energy in Ry")

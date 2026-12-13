@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from ...common.configuration_expressions import Value, Equal, Greater, First, If, In, Contains, IsSet
+from ...common.configuration_expressions import Value, Equal, Greater, GreaterEqual, First, If, In, Contains, IsSet
 from ...common.dangerous_values import DangerousValue
 from ...common.grammar_types import Integer, Keyword, SetOf
 from ...common.warnings import DataValidityError
@@ -52,10 +52,19 @@ def test_first_falls_back_for_missing_empty_and_dangerous_values():
     assert Value("TASK.NK", allow_dangerous=True)(p) == [4, 5]
     assert First(Value("TASK.NK", allow_dangerous=True))(p) == 4
     assert Value("TASK.NK", default=False)(p) is None
+    assert not Equal("TASK.NK", 4)(p)
+    assert not Greater("TASK.NK", 2)(p)
+    assert not GreaterEqual(2, "TASK.NK")(p)
     for path in ("CONTROL.RDTAU", "TASK.MISSING"):
         assert Value(path, default=False)(p) is False
+        assert Value(path)(p) is None
+        assert First(path, fallback=9)(p) == 9
+        assert not Equal(path, 2)(p)
+        assert Equal(path, None)(p)
+        assert not Greater(path, 2)(p)
+        assert not GreaterEqual(2, path)(p)
         with pytest.raises(KeyError):
-            Value(path)(p)
+            Value(path, default=...)(p)
 
 
 def test_get_default_for_missing_member():
