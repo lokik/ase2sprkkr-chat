@@ -242,11 +242,11 @@ def WarnIf(condition, message):
     return partial(_warn_if, condition, message)
 
 
-def _error_if(condition, message, item, why):
+def _error_if(condition, message, item, why, *, path, paths):
     if why != "set" and condition(item):
-        return DataValidityError(message)
+        return DataValidityError(message, path=path, paths=paths)
 
 
-def ErrorIf(condition, message):
+def ErrorIf(condition, message, *, path=None, paths=None):
     """Create a semantic error on complete validation when a predicate holds."""
-    return partial(_error_if, condition, message)
+    return partial(_error_if, condition, message, path=path, paths=paths)

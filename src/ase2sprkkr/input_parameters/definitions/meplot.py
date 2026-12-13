@@ -72,7 +72,8 @@ def _validate_orbital(parameters):
     # SPR-KKR enforces a global NL >= 2, but may retain smaller local cutoffs.
     if l is not None and l >= max(2, max(nl)):
         return DataValidityError(
-            "The selected initial orbital requires SITES.NL > l (global cutoff).")
+            "The selected initial orbital requires SITES.NL > l (global cutoff).",
+            paths=(("SITES", "NL"), ("TASK", "CL" if state == "CORE" else "L")))
 
 
 def definition():
@@ -82,6 +83,7 @@ def definition():
         And(photon_scan, ENERGY_NE_GT_ONE),
         "Photon scans require ENERGY.NE=1: ME_PLOT otherwise overwrites "
         "each photon curve at every initial electron energy.",
+        paths=(("ENERGY", "NE"), ("TASK", "NEPHOT")),
     ),)
     return InputParametersDefinition(
         "meplot",
@@ -102,6 +104,7 @@ def definition():
                 And(photon_scan, GreaterEqual("TASK.EPHOTMIN", "TASK.EPHOTMAX")),
                 # The energy plot requires a nonzero, positive energy span.
                 "TASK.EPHOTMAX must be > TASK.EPHOTMIN.",
+                paths=(("TASK", "EPHOTMIN"), ("TASK", "EPHOTMAX")),
             ), add=[
                 V("ITSEL", Integer(min=1), 1, is_always_added=False,
                   info="One-based atomic-type index. SPR-KKR defaults to 1."),

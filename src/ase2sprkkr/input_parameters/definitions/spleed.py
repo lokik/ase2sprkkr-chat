@@ -20,7 +20,8 @@ def _validate_polarization(SPEC_EL):
     if MODERN_INPUT(SPEC_EL) and sum(
         SPEC_EL[name]() is not None for name in ("POL_E", "POL0", "POL0L")
     ) != 1:
-        return DataValidityError("Specify exactly one of POL_E, POL0 and POL0L.")
+        return DataValidityError("Specify exactly one of POL_E, POL0 and POL0L.",
+                                 paths=[("SPEC_EL", name) for name in ("POL_E", "POL0", "POL0L")])
 
 
 def definition():
@@ -34,7 +35,8 @@ def definition():
     energy["EMAXEV"] = V("EMAXEV", Real(gt=0), 60.0, is_required=True,
                          condition=MODERN_INPUT,
                          validators=ErrorIf(Greater("ENERGY.EMINEV", "ENERGY.EMAXEV"),
-                                            "EMINEV must not exceed EMAXEV."),
+                                            "EMINEV must not exceed EMAXEV.",
+                                            paths=(("ENERGY", "EMINEV"), ("ENERGY", "EMAXEV"))),
                          info="Incident energy upper bound in eV.")
 
     electron = SPEC_EL(theta=45., phi=270., spol=1, angular_scan=False, momentum=False)
