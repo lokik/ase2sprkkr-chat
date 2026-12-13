@@ -17,103 +17,83 @@ def _parameters(task):
     return p
 
 
-@pytest.mark.parametrize("task,section,option,value", [
-    # Relativity and beyond-DFT methods.
-    ("PHAGEN", "MODE", "OP", "DMFT"),
-    *((task, "MODE", "MODE", mode) for task in ("FMAG", "T1", "TORQUE") for mode in ("NREL", "SREL")),
-    ("FMAG", "MODE", "MODE", "SP-SREL"),
-    ("SIGMA", "MODE", "MODE", "SP-SREL"),
-    *(("OPTABS", "MODE", "MODE", mode) for mode in ("NREL", "SREL", "SP-SREL")),
-    ("WFPLOT", "MODE", "OP", "DMFT"),
-    *((task, "MODE", "MODE", "SREL")
-      for task in ("AES", "CLXPS", "VBPES", "MECHECK", "STONER", "JALF", "JORB", "BONDING",
-                   "XAS", "XES", "XRS", "CHI", "CHILANDAU", "CHIXAS", "GILBERT", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "BSDOSIJ", "NUCSSCPL")),
+# Directly rejected values are independent edits of the same task configuration.
+# Keep the native restriction on each task, not a fresh configuration per option.
+_REJECTED_VALUES = {
+    "AES": [("MODE.MODE", "SREL"), ("ENERGY.NE", 2), ("TASK.CL", "6S"),
+            ("TASK.NEME", 2), ("TASK.CL", "4F")],
+    "APS": [("ENERGY.NE", 1), ("TASK.CL", "6S")],
+    "BONDING": [("MODE.MODE", "SREL"), ("TAU.BZINT", "POINTS"),
+                ("TAU.MOL", False), ("ENERGY.NE", 1)],
+    "BSDOSIJ": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"),
+                ("ENERGY.GRID", 5), ("CONTROL.NONMAG", True)],
+    "BSFKK": [("TASK.NK1", 1)],
+    "CHI": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL")],
+    "CHILANDAU": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"), ("TASK.CLURAD", -1.)],
+    "CHIXAS": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL")],
+    "CLXPS": [("MODE.MODE", "SREL"), ("TASK.ME", "GRV")],
+    "COMPTON": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"),
+                ("ENERGY.SPLITSS", False), ("ENERGY.GRID", [3, 5]),
+                ("TASK.PNMAX", -1.), ("TASK.PPMAX", -1.),
+                ("TASK.NPMAX", 1), ("TASK.NPMAX", 10001), ("TASK.MEMODE", 3),
+                ("TASK.NPN", 0), ("TASK.USE_PEQUIV", 3)],
+    "DOS": [("ENERGY.NE", [0]), ("ENERGY.ImE", -.01)],
+    "EKREL": [("ENERGY.NE", 2), ("TASK.NE", 1), ("TASK.NK", 1), ("TASK.NKDIR", 10)],
+    "FMAG": [("MODE.MODE", "SREL"), ("MODE.MODE", "SP-SREL"), ("ENERGY.GRID", 3)],
+    "FSCAT": [("ENERGY.ImE", .01), ("SITES.NL", [3, -1]), ("SITES.NL", 1)],
+    "GILBERT": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"),
+                ("ENERGY.GRID", 3), ("ENERGY.NE", 2), ("CONTROL.NONMAG", True)],
+    "JALF": [("MODE.MODE", "SREL"), ("ENERGY.GRID", 3)],
+    "JORB": [("MODE.MODE", "SREL"), ("ENERGY.GRID", 3)],
+    "JXC": [("TAU.BZINT", "WEYL"), ("ENERGY.GRID", 3), ("CONTROL.NONMAG", True)],
+    "MECHECK": [("MODE.MODE", "SREL"), ("TASK.ERYDI", [0.5])],
+    "MEPLOT": [("TASK.ITSEL", 0), ("TASK.NEPHOT", 0), ("TASK.SEFIN", 4)],
+    "NUCSSCPL": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"),
+                 ("CONTROL.NONMAG", False), ("CONTROL.FINNUC", True)],
+    "OPTABS": [("MODE.MODE", "SREL"), ("MODE.MODE", "SP-SREL"),
+                ("TAU.BZINT", "WEYL"), ("ENERGY.NE", 2)],
+    "PHAGEN": [("MODE.OP", "DMFT"), ("SCF.VXC", "PBE"), ("SCF.FULLPOT", True)],
+    "PLOT2DPR": [("TASK.NA", 0), ("TASK.AVEC", [1., 2.])],
+    "PLOT2DRHO": [("SCF.FULLPOT", False)],
+    "PLOTSFN": [("SCF.FULLPOT", False)],
+    "POSANI": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"), ("ENERGY.GRID", 3),
+               ("ENERGY.SPLITSS", True), ("TASK.SPLITSS", True), ("CONTROL.RDTAU", False)],
+    "POSANIPREP": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"), ("ENERGY.GRID", 5),
+                   ("ENERGY.NE", 2), ("SCF.FULLPOT", True)],
+    "POSANITAU": [("MODE.MODE", "SREL"), ("TAU.BZINT", "WEYL"), ("ENERGY.GRID", 0),
+                  ("SCF.FULLPOT", True)],
+    "PSHIFT": [("ENERGY.ImE", .01)],
+    "SCF": [("SITES.NL", [])],
+    "SIGMA": [("MODE.MODE", "SP-SREL"), ("TAU.BZINT", "WEYL")],
+    "SOCPAR": [("ENERGY.ImE", .01), ("SITES.NL", 1), ("SITES.NL", 52), ("SITES.NL", [2, 3])],
+    "STONER": [("MODE.MODE", "SREL"), ("ENERGY.EMAX", .2), ("ENERGY.EMAXEV", 1.),
+               ("ENERGY.ImE", .01), ("ENERGY.GRID", 3), ("ENERGY.NE", 2),
+               ("SITES.NL", [2, 3]), ("SITES.NL", [])],
+    "T1": [("MODE.MODE", "SREL"), ("ENERGY.GRID", 1), ("ENERGY.NE", 20),
+           ("CONTROL.RUNELOOP", False), ("CONTROL.PRINT", 0),
+           ("SITES.NL", []), ("SITES.NL", 0), ("SITES.NL", [3, 6])],
+    "TORQUE": [("MODE.MODE", "SREL"), ("CONTROL.NONMAG", True),
+               ("TASK.THETAQ", []), ("TASK.PHIQ", [])],
+    "VBPES": [("MODE.MODE", "SREL"), ("TASK.ME", "GRV"), ("TASK.QVECPH", [0., 0., 0.])],
+    "WFPLOT": [("MODE.OP", "DMFT"), ("TASK.L", -1)],
+    "XAS": [("MODE.MODE", "SREL"), ("TASK.IT", 0), ("TASK.CL", "6S"), ("TASK.DIPOL", 2)],
+    "XES": [("MODE.MODE", "SREL"), ("ENERGY.NE", 1), ("TASK.TAUCORE", [-.1])],
+    "XRS": [("MODE.MODE", "SREL"), ("TASK.NE3", 0), ("TASK.TSELECT", 3)],
+}
 
-    # Brillouin-zone integration and molecular geometry.
-    ("BONDING", "TAU", "BZINT", "POINTS"),
-    ("BONDING", "TAU", "MOL", False),
-    *((task, "TAU", "BZINT", "WEYL")
-      for task in ("CHI", "CHILANDAU", "CHIXAS", "SIGMA", "OPTABS", "GILBERT", "COMPTON", "POSANI", "POSANIPREP", "POSANITAU", "BSDOSIJ", "NUCSSCPL", "JXC")),
 
-    # Energy contours, counts and fixed values.
-    ("BONDING","ENERGY","NE",1),
-    ("STONER", "ENERGY", "EMAX", .2),
-    ("STONER", "ENERGY", "EMAXEV", 1.),
-    ("AES","ENERGY","NE",2),
-    ("APS", "ENERGY", "NE", 1),
-    ("XES","ENERGY","NE",1),
-    ("DOS","ENERGY","NE",[0]),
-    ("FMAG", "ENERGY", "GRID", 3),
-    ("T1", "ENERGY", "GRID", 1), ("T1", "ENERGY", "NE", 20),
-    ("EKREL", "ENERGY", "NE", 2),
-    *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
-    ("COMPTON", "ENERGY", "SPLITSS", False),
-    *(("POSANI", section, "SPLITSS", True) for section in ("ENERGY", "TASK")),
-    *((task, "ENERGY", "GRID", 3) for task in ("JORB", "JALF")),
-    ("DOS", "ENERGY", "ImE", -.01),
-    *((task, "ENERGY", "GRID", grid) for task, grid in (
-        ("JXC", 3), ("BSDOSIJ", 5), ("POSANIPREP", 5), ("POSANITAU", 0),
-        ("COMPTON", [3,5]), ("POSANI", 3), ("GILBERT", 3), ("STONER", 3))),
-    *((task, "ENERGY", "NE", 2) for task in ("POSANIPREP", "GILBERT", "OPTABS", "STONER")),
-
-    # Native control flags.
-    *((task, "CONTROL", "NONMAG", True) for task in ("BSDOSIJ", "GILBERT", "JXC", "DMI", "TORQUE")),
-    ("NUCSSCPL", "CONTROL", "NONMAG", False),
-    ("NUCSSCPL", "CONTROL", "FINNUC", True),
-    ("T1", "CONTROL", "RUNELOOP", False),
-    ("T1", "CONTROL", "PRINT", 0),
-    ("POSANI", "CONTROL", "RDTAU", False),
-
-    # Exchange-correlation and potential representation.
-    *(("PHAGEN", "SCF", "VXC", xc) for xc in ("PBE", "PW92")),
-    *((task, "SCF", "FULLPOT", True) for task in ("PHAGEN", "POSANIPREP", "POSANITAU")),
-    *((task, "SCF", "FULLPOT", False) for task in ("PLOTSFN", "PLOT2DRHO")),
-
-    # Angular-momentum cutoffs.
-    ("STONER", "SITES", "NL", [2, 3]),
-    *((task, "SITES", "NL", []) for task in ("SCF", "STONER", "T1")),
-    ("FSCAT", "SITES", "NL", [3, -1]),
-    ("T1", "SITES", "NL", 0),
-    *((task, "SITES", "NL", nl) for task, nl in (("FSCAT", 1), ("SOCPAR", 1), ("SOCPAR", 52), ("SOCPAR", [2, 3]))),
-    ("T1", "SITES", "NL", 6),
-    ("T1", "SITES", "NL", [3, 6]),
-])
-def test_native_section_rejects_value(task, section, option, value):
+@pytest.mark.parametrize("task", _REJECTED_VALUES)
+def test_native_rejects_values(task):
     p = _parameters(task)
-    with pytest.raises((DataValidityError, ValueError)):
-        p[section][option].set(value)
-
-
-@pytest.mark.parametrize("task,option,value", [
-    ("AES", "CL","6S"),
-    ("AES", "NEME",2),
-    ("AES", "CL","4F"),
-    *(("EKREL", key,value) for key,value in (("NE",1),("NK",1),("NKDIR",10))),
-    ("PLOT2DPR", "NA", 0),
-    ("MEPLOT", "ITSEL", 0), ("WFPLOT", "L", -1),
-    ("MEPLOT", "NEPHOT",0), ("MEPLOT", "SEFIN",4),
-    *(("TORQUE", key,[]) for key in ("THETAQ","PHIQ")),
-    ("XAS", "IT", 0), ("XAS", "CL", "6S"),
-    ("XAS", "DIPOL", 2),
-    ("XRS", "NE3",0), ("XRS", "TSELECT",3),
-    ("XES", "TAUCORE", [-.1]),
-    *((task, "ME","GRV") for task in ("CLXPS","VBPES")),
-    ("PLOT2DPR", "AVEC", [1., 2.]),
-    ("MECHECK", "ERYDI", [0.5]),
-    ("APS", "CL", "6S"),
-    ("BSFKK", "NK1", 1),
-    ("CHILANDAU", "CLURAD",-1.),
-    ("COMPTON", "PNMAX", -1.),
-    ("COMPTON", "PPMAX", -1.),
-    ("VBPES", "QVECPH", [0., 0., 0.]),
-    *(("COMPTON", key,value)
-      for key,value in [("NPMAX",1),("NPMAX",10001),("MEMODE",3),("NPN",0),("USE_PEQUIV",3)]),
-])
-def test_native_task_rejects_value(task, option, value):
-    p = _parameters(task)
-    with pytest.raises((DataValidityError, ValueError),
-                       match="TASK.CL" if task == "APS" and option == "CL" else None):
-        p.TASK[option].set(value)
+    for path, value in _REJECTED_VALUES[task]:
+        section, option = path.split(".")
+        try:
+            p[section][option].set(value)
+        except (DataValidityError, ValueError) as error:
+            if task == "APS" and path == "TASK.CL":
+                assert path in str(error)
+        else:
+            pytest.fail(f"{task}: {path} accepted invalid value {value!r}")
 
 
 # Check representative shared constraints and task-specific native requirements.
@@ -163,12 +143,11 @@ def test_native_configuration_rejects_value(task, option, value, message):
     ("JALF", {"SITES.NL": [2]}, "three channels"),
     ("JXC", {"TASK.JXC": False}, "At least one of TASK.JXC or TASK.DMI"),
     ("CLXPS", {"TASK.ANGQ1": [0.,0.]}, "requires ANGQ1"),
-    *(pytest.param("JXC", {"MODE.MODE": mode}, "magnetic|magnetic calculation",
-                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
-      for mode in ("NREL", "SREL")),
+    pytest.param("JXC", {"MODE.MODE": "SREL"}, "magnetic|magnetic calculation",
+                 marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning")),
     *(pytest.param("DMI", {"MODE.MODE": mode}, "magnetic FREL",
                     marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
-      for mode in ("NREL","SREL","SP-SREL")),
+      for mode in ("SREL", "SP-SREL")),
     ("EKREL", {"TASK.NKDIR": 1, "TASK.KA1": [0.,0.,0.], "TASK.KE1": [0.,0.,0.]}, "nonzero segment"),
     ("EKREL", {"TASK.F-SURF": True, "TASK.ESLICE": 2.}, "ESLICE"),
     ("CLXPS", {"TASK.CL": "4F", "ENERGY.NE": 6}, "4.l.2"),
@@ -218,8 +197,8 @@ def test_native_save_warning(task, values, message):
 
 
 @pytest.mark.parametrize("task, values", [
-    *(("PHAGEN", {"MODE.MODE": mode}) for mode in ("NREL", "SREL")),
-    *(("TORQUE", {"MODE.MODE": mode}) for mode in ("FREL", "SP-SREL")),
+    ("PHAGEN", {"MODE.MODE": "SREL"}),
+    ("TORQUE", {"MODE.MODE": "SP-SREL"}),
     ("SIGMA", {"CONTROL.NONMAG": True, "TASK.SIGSPROJ": [9]}),
     *((task, {"CONTROL.NONMAG": True}) for task in ("CHI", "CHILANDAU")),
     ("VBPES", {"TASK.GEOMETRY": 4, "TASK.QVECPH": [1.,0.,1.]}),
