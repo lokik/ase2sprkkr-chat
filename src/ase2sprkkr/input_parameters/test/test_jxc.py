@@ -1,14 +1,14 @@
 from types import SimpleNamespace
 
 import pytest
-from ase2sprkkr.common.warnings import DataValidityError, DataValidityErrors
+from ase2sprkkr.common.warnings import DataValidityError
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
+from ._pytest_helpers import native_parameters
 
 
 @pytest.mark.parametrize("task,shells", [("JXC", 2), ("DMI", 0), ("BSDOSIJ", 2)])
 def test_cluster_options(tmp_path, task, shells):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     if task != "BSDOSIJ":
         p.TASK.EXCLUDE = ["Cu"]
         p.validate("save")

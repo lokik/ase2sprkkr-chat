@@ -44,6 +44,7 @@ def _parameters(task):
     ("XES","ENERGY","NE",1),
     ("DOS","ENERGY","NE",[0]),
     ("FMAG", "ENERGY", "GRID", 3),
+    ("T1", "ENERGY", "GRID", 1), ("T1", "ENERGY", "NE", 20),
     ("EKREL", "ENERGY", "NE", 2),
     *((task, "ENERGY", "ImE", .01) for task in ("FSCAT", "PSHIFT", "SOCPAR", "STONER")),
     *((task, section, "SPLITSS", task == "POSANI")
@@ -150,60 +151,70 @@ def test_native_configuration_rejects_value(task, option, value, message):
     assert_invalid_configuration(p, {option: value}, match=message)
 
 
-@pytest.mark.parametrize("task,section,option,value,message", [
-    ("XRS", "TASK", "EMAX3", 4., None),
-    ("EKREL", "TASK", "EMAX", 0.0, "EMIN < TASK.EMAX"),
-    ("EKREL", "TASK", "NKDIR", 1, "required"),
-    ("CLXPS", "TASK", "ANGRES", True, "complete geometry"),
-    ("VBPES", "TASK", "GEOMETRY", 3, "Custom geometry"),
-    ("PLOT2DPR", "TASK", "BVEC", [0., .001, 0.], "rounds to zero"),
-    ("COMPTON", "TASK", "SHFT", True, "odd"),
-    ("JALF", "SITES", "NL", [2], "three channels"),
-    ("JXC","TASK","JXC",False,"At least one of TASK.JXC or TASK.DMI"),
-    ("CLXPS","TASK","ANGQ1",[0.,0.],"requires ANGQ1"),
-    *(pytest.param("JXC",section,key,value,"magnetic|magnetic calculation",
-                    marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
-      for section,key,value in (("MODE","MODE","NREL"),("MODE","MODE","SREL"))),
-    *(pytest.param("DMI","MODE","MODE",mode,"magnetic FREL",
+@pytest.mark.parametrize("task,values,message", [
+    ("XRS", {"TASK.EMAX3": 4.}, None),
+    ("EKREL", {"TASK.EMAX": 0.0}, "EMIN < TASK.EMAX"),
+    ("EKREL", {"TASK.NKDIR": 1}, "required"),
+    ("CLXPS", {"TASK.ANGRES": True}, "complete geometry"),
+    ("VBPES", {"TASK.GEOMETRY": 3}, "Custom geometry"),
+    ("PLOT2DPR", {"TASK.BVEC": [0., .001, 0.]}, "rounds to zero"),
+    ("COMPTON", {"TASK.SHFT": True}, "odd"),
+    ("JALF", {"SITES.NL": [2]}, "three channels"),
+    ("JXC", {"TASK.JXC": False}, "At least one of TASK.JXC or TASK.DMI"),
+    ("CLXPS", {"TASK.ANGQ1": [0.,0.]}, "requires ANGQ1"),
+    *(pytest.param("JXC", {"MODE.MODE": mode}, "magnetic|magnetic calculation",
+                   marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
+      for mode in ("NREL", "SREL")),
+    *(pytest.param("DMI", {"MODE.MODE": mode}, "magnetic FREL",
                     marks=pytest.mark.filterwarnings("ignore::ase2sprkkr.common.warnings.DataValidityWarning"))
       for mode in ("NREL","SREL","SP-SREL")),
+    ("EKREL", {"TASK.NKDIR": 1, "TASK.KA1": [0.,0.,0.], "TASK.KE1": [0.,0.,0.]}, "nonzero segment"),
+    ("EKREL", {"TASK.F-SURF": True, "TASK.ESLICE": 2.}, "ESLICE"),
+    ("CLXPS", {"TASK.CL": "4F", "ENERGY.NE": 6}, "4.l.2"),
+    ("VBPES", {"TASK.GEOMETRY": 3, "TASK.TETPH": 45.}, "requires PHIPH"),
+    ("POSANI", {"TASK.MD2D": True, "TASK.SQQ_RESOLVED": True}, "not implemented"),
+    *(("COMPTON", {"TASK." + key: value for key,value in values.items()}, None)
+      for values in [
+        dict(PPVEC1=[1.,0.,0.]),
+        dict(PNVEC=[0.,0.,1.], PPVEC1=[1.,0.,1.]), dict(PNVEC=[0.,0.,1.], PPVEC2=[0.,1.,0.]),
+      ]),
+    ("CLXPS", {"TASK.ANGQ2": [0.,0.], "TASK.ANGE2": [90.,0.], "TASK.ANGK2": [45.,0.]}, "consecutive"),
+    *(("PLOT2DPR", {"TASK.AVEC": a, "TASK.BVEC": b}, "nonzero, nonparallel")
+      for a,b in [([0.,0.,0.],[0.,1.,0.]), ([1.,0.,0.],[2.,0.,0.])]),
 ])
 @pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")
-def test_native_completion_error(task, section, option, value, message):
+def test_native_completion_error(task, values, message):
     p = _parameters(task)
-    p[section][option].set(value)
+    p.set(values)
     with pytest.raises(DataValidityError, match=message):
         p.validate("save")
 
 
-@pytest.mark.parametrize("task,section,option,value,message", [
-    ("XAS", "TASK", "ME", "NAB", "forces DIPOL"),
-    ("MEPLOT","MODE","MODE","NREL","relativistic kappa"),
-    ("PLOT2DPR","TASK","BVEC",[1.,2.,0.],"orthogonalizes"),
-    ("DOS","ENERGY","ImE",0.,"real axis"),
-    ("WFPLOT","MODE","MODE","NREL","forces fully relativistic"),
-    ("WFPLOT","ENERGY","NE",3,"only the first energy point"),
-    ("FSCAT", "MODE", "MODE", "SP-SREL", "kappa/spin"),
-    ("SOCPAR", "MODE", "MODE", "SP-SREL", "relativistic wave-function"),
-    ("PSHIFT", "MODE", "SOC", .5, "without SOCTL"),
-    ("SOCPAR", "MODE", "SOC", .5, "SOCTL=1e-3"),
-    ("PSHIFT", "SITES", "NL", 6, "invalid legends"),
-    *(pytest.param("MECHECK","TASK",key,value,message,
+@pytest.mark.parametrize("task,values,message", [
+    ("XAS", {"TASK.ME": "NAB"}, "forces DIPOL"),
+    ("MEPLOT", {"MODE.MODE": "NREL"}, "relativistic kappa"),
+    ("PLOT2DPR", {"TASK.BVEC": [1.,2.,0.]}, "orthogonalizes"),
+    ("DOS", {"ENERGY.ImE": 0.}, "real axis"),
+    ("WFPLOT", {"MODE.MODE": "NREL"}, "forces fully relativistic"),
+    ("WFPLOT", {"ENERGY.NE": 3}, "only the first energy point"),
+    ("FSCAT", {"MODE.MODE": "SP-SREL"}, "kappa/spin"),
+    ("SOCPAR", {"MODE.MODE": "SP-SREL"}, "relativistic wave-function"),
+    ("PSHIFT", {"MODE.SOC": .5}, "without SOCTL"),
+    ("SOCPAR", {"MODE.SOC": .5}, "SOCTL=1e-3"),
+    ("PSHIFT", {"SITES.NL": 6}, "invalid legends"),
+    *(pytest.param("MECHECK", {"TASK." + key: value}, message,
                    marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning"))
       for key,value,message in [("ERYDI",[0.,0.],"magnitude"),
                                ("NMEFORM",2,"overwrites")]),
-    pytest.param("MECHECK","ENERGY","NE",10,"ENERGY does not select",
+    pytest.param("MECHECK", {"ENERGY.NE": 10}, "ENERGY does not select",
                  marks=pytest.mark.filterwarnings("ignore:^MECHECK BAND uses TASK.ERYDI:ase2sprkkr.common.warnings.DataValidityWarning")),
-    ("XAS", None, None, {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
-    ("VBPES", None, None, {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
-    ("PSHIFT", None, None, {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
+    ("XAS", {"TASK.NONDIPE2": True, "TASK.NONDIPM1": True}, "takes precedence"),
+    ("VBPES", {"TASK.USETFIN": True, "TASK.USETAUNN": True}, "disables USETAUNN"),
+    ("PSHIFT", {"SITES.NL": [2,3], "MODE.MODE": "SP-SREL"}, "uninitialized"),
 ])
-def test_native_save_warning(task, section, option, value, message):
+def test_native_save_warning(task, values, message):
     p = _parameters(task)
-    if section is None:
-        p.set(value)
-    else:
-        p[section][option].set(value)
+    p.set(values)
     with pytest.warns(DataValidityWarning, match=message):
         p.validate("save")
 
@@ -221,34 +232,6 @@ def test_native_accepted_options(task, values):
     p = _parameters(task)
     p.set(values)
     p.validate("save")
-
-
-@pytest.mark.parametrize("task,values,message", [
-    ("EKREL", {"TASK.NKDIR": 1, "TASK.KA1": [0.,0.,0.], "TASK.KE1": [0.,0.,0.]}, "nonzero segment"),
-    ("EKREL", {"TASK.F-SURF": True, "TASK.ESLICE": 2.}, "ESLICE"),
-    ("CLXPS", {"TASK.CL": "4F", "ENERGY.NE": 6}, "4.l.2"),
-    ("VBPES", {"TASK.GEOMETRY": 3, "TASK.TETPH": 45.}, "requires PHIPH"),
-    ("POSANI", {"TASK.MD2D": True, "TASK.SQQ_RESOLVED": True}, "not implemented"),
-    *(("COMPTON", {"TASK." + key: value for key,value in values.items()}, None)
-      for values in [
-        dict(PPVEC1=[1.,0.,0.]),
-        dict(PNVEC=[0.,0.,1.], PPVEC1=[1.,0.,1.]), dict(PNVEC=[0.,0.,1.], PPVEC2=[0.,1.,0.]),
-      ]),
-    ("CLXPS", {"TASK.ANGQ2": [0.,0.], "TASK.ANGE2": [90.,0.], "TASK.ANGK2": [45.,0.]}, "consecutive"),
-    *(("PLOT2DPR", {"TASK.AVEC": a, "TASK.BVEC": b}, "nonzero, nonparallel")
-      for a,b in [([0.,0.,0.],[0.,1.,0.]), ([1.,0.,0.],[2.,0.,0.])]),
-])
-def test_native_combination_error(task, values, message):
-    p = _parameters(task)
-    p.set(values)
-    with pytest.raises(DataValidityError, match=message):
-        p.validate("save")
-
-@pytest.mark.parametrize("name,value", [("GRID", 1), ("NE", 20)])
-def test_t1_energy_mesh_is_fixed(name, value):
-    p = _parameters("T1")
-    with pytest.raises((DataValidityError, ValueError)):
-        p.ENERGY[name].set(value)
 
 
 @pytest.mark.parametrize("task,option,value,message", [

@@ -10,9 +10,7 @@ def test_defaults_and_data_roundtrip(tmp_path):
     p = native_parameters("CHIXAS")
     with pytest.raises(DataValidityError, match="required"):
         p.validate("save")
-    p.TASK.NEF.set([[1., 2., 3.]])
-    p.TASK.CHISPN.set([1.])
-    p.TASK.CHIVV.set([0.2])
+    p.TASK.set(NEF=[[1., 2., 3.]], CHISPN=[1.], CHIVV=[0.2])
     text = p.to_string()
     q = p._definition.read_from_file(io.StringIO(text))
     assert q.TASK.ITXRAY() == 1 and q.TASK.CL() == "2P"
@@ -64,7 +62,5 @@ def test_defaults_and_data_roundtrip(tmp_path):
 ])
 def test_chixas_input_domain(option, value, message):
     p = native_parameters("CHIXAS")
-    p.TASK.NEF.set([[1., 2., 3.]])
-    p.TASK.CHISPN.set([1.])
-    p.TASK.CHIVV.set([0.2])
+    p.TASK.set(NEF=[[1., 2., 3.]], CHISPN=[1.], CHIVV=[0.2])
     assert_invalid_configuration(p, {option: value}, match=message)

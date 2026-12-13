@@ -2,6 +2,7 @@
 import pytest
 
 from ..input_parameters import InputParameters
+from ._pytest_helpers import native_parameters
 
 
 @pytest.mark.parametrize("task,grid,ne,posvc", [
@@ -9,8 +10,7 @@ from ..input_parameters import InputParameters
     ("POSANITAU", 5, 30, "IPM"),
 ])
 def test_defaults_and_discovery(task, grid, ne, posvc, tmp_path):
-    p = InputParameters.create(task)
-    p.CONTROL.POTFIL = "Fe.pot"
+    p = native_parameters(task)
     p.ENERGY.EMIN = -.1
     if task == "POSANITAU":
         p.ENERGY.EMAX = .2

@@ -1,13 +1,12 @@
 import io
 import pytest
-from ..input_parameters import InputParameters
+from ._pytest_helpers import native_parameters, assert_invalid_configuration
 from ..definitions.tutorial import TUTORIAL_TASKS
-from ...common.warnings import DataValidityError, DataValidityErrors, DataValidityWarning
+from ...common.warnings import DataValidityError, DataValidityWarning
 
 
 def parameters(task="YLM"):
-    p = InputParameters.create("TUTORIAL")
-    p.CONTROL.POTFIL.set("Fe.pot")
+    p = native_parameters("TUTORIAL")
     p.TASK["TUT-TASK"].set(task)
     if task == "DOS-CLU":
         p.TAU.CLUSTER.set(True)
@@ -24,7 +23,7 @@ def test_roundtrip(task):
     assert text == q.to_string(validate=True)
     if task == "POT-DECOMP":
         p.SCF.FULLPOT.set(True)
-        with pytest.raises((DataValidityError, DataValidityErrors), match="ASA"):
+        with pytest.raises(DataValidityError, match="ASA"):
             p.validate("save")
     elif task == "RWF-L":
         assert p.MODE.MODE() == "SREL"
@@ -49,15 +48,13 @@ def test_roundtrip(task):
 ])
 def test_remaining_branch_validation(task, option, value):
     p = parameters(task)
-    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
-        p.set({option: value})
-        p.validate("save")
+    assert_invalid_configuration(p, {option: value})
 
 
 def test_cluster_name_does_not_configure_cluster():
     p = parameters("DOS-BULK")
     p.TASK["TUT-TASK"].set("DOS-CLU")
-    with pytest.raises((DataValidityError, DataValidityErrors), match="DOS-CLU"):
+    with pytest.raises(DataValidityError, match="DOS-CLU"):
         p.validate("save")
 
 
