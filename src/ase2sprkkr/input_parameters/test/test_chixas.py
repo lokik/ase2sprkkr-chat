@@ -52,3 +52,26 @@ def test_defaults_and_data_roundtrip(tmp_path):
     names = {Path(path.pathname).name for path in p.output_files(tmp_path)}
     assert "manifest_test_*_M45.rat" in names
     assert "manifest_test_*_GG.dat" in names
+
+
+@pytest.mark.parametrize("option,value,message", [
+    ("TASK.ITXRAY", 2, "type count"),
+    ("TASK.CHIVV", [1., 2.], "same contiguous"),
+    ("TASK.NEF", [[1.], [2.]], "same contiguous"),
+    ("TASK.NEF", [[-1.]], "greater"),
+    ("TASK.CHISPN", [float("nan")], "NaN is not allowed"),
+    ("ENERGY.NE", [1], None),
+    ("ENERGY.GRID", [5], None),
+    ("ENERGY.ImE", 0., "ImE"),
+    ("SCF.FULLPOT", True, "FULLPOT"),
+])
+def test_chixas_input_domain(option, value, message):
+    p = InputParameters.create("CHIXAS")
+    p.CONTROL.POTFIL = "Fe.pot"
+    p.TASK.NEF.set([[1., 2., 3.]])
+    p.TASK.CHISPN.set([1.])
+    p.TASK.CHIVV.set([0.2])
+    p.validate("save")
+    with pytest.raises((DataValidityError, DataValidityErrors, ValueError), match=message):
+        p.set({option: value})
+        p.validate("save")

@@ -3,6 +3,7 @@ import io
 import numpy as np
 import pytest
 from ..input_parameters import InputParameters
+from ...common.warnings import DataValidityError, DataValidityErrors
 
 
 def parameters():
@@ -79,3 +80,21 @@ def test_xc_metadata_follow_selected_functional():
     assert (q.SCF.VXC.jacobs_ladder(), q.SCF.VXC.libxc_name()) == ("GGA", "GGA_X_PBE")
     vxc.set("MBJ")
     assert (vxc.jacobs_ladder(), vxc.libxc_name()) == ("metaGGA", "MGGA_X_BJ06")
+
+
+@pytest.mark.parametrize("option", ["MIX", "MIXOP", "TOL"])
+def test_positive_mixing_parameters(option):
+    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
+        parameters().SCF[option].set(0.)
+
+
+@pytest.mark.parametrize("option,value", [
+    ("SCF.ALG", "PULAY"), ("SCF.NITER", 0),
+    ("SCF.ISTBRY", 0), ("SCF.ITDEPT", 2), ("SCF.ITDEPT", 41),
+])
+def test_scf_input_domain(option, value):
+    p = parameters()
+    p.validate("save")
+    with pytest.raises((DataValidityError, DataValidityErrors, ValueError)):
+        p.set({option: value})
+        p.validate("save")

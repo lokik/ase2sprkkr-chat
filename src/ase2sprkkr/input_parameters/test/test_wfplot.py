@@ -37,3 +37,25 @@ def test_core_selection_and_source_mj_clamping():
     p.validate("save")
     with pytest.raises(DataValidityError):
         p.TASK.CL = "1F"
+
+
+@pytest.mark.parametrize("value", ["2/2", "63/2", "1/3"])
+def test_reject_invalid_mj(value):
+    with pytest.raises((DataValidityError, ValueError)):
+        parameters().TASK.MJ.set(value)
+
+
+def test_wfplot_state_switch():
+    p = parameters()
+    p.SITES.NL = 4
+    p.TASK.L = 3
+    p.TASK.STATE = "CORE"
+    p.TASK.CL = "1S"
+    with pytest.warns(DataValidityWarning, match="TASK.L is inactive"):
+        text = p.to_string(validate=True)
+    assert "CL=1S" in text and "\tL=" not in text
+    p.TASK.STATE = "BAND"
+    assert p.TASK.L() == 3 and not p.TASK["CL"].is_allowed()
+    with pytest.warns(DataValidityWarning, match="TASK.CL is inactive"):
+        text = p.to_string(validate=True)
+    assert "\tL=3" in text and "CL=" not in text

@@ -174,20 +174,3 @@ def test_explicit_native_roundtrip(tmp_path, task, values):
     if task == "TDOBS":
         assert parsed.task_name == "TDOBS"
         assert not parsed.task_definition.mpi and parsed.task_definition.executable == "kkrgen"
-
-
-def test_wfplot_state_switch():
-    p = InputParameters.create("WFPLOT")
-    p.CONTROL.POTFIL = "Fe.pot"
-    p.SITES.NL = 4
-    p.TASK.L = 3
-    p.TASK.STATE = "CORE"
-    p.TASK.CL = "1S"
-    with pytest.warns(DataValidityWarning, match="TASK.L is inactive"):
-        text = p.to_string(validate=True)
-    assert "CL=1S" in text and "\tL=" not in text
-    p.TASK.STATE = "BAND"
-    assert p.TASK.L() == 3 and not p.TASK["CL"].is_allowed()
-    with pytest.warns(DataValidityWarning, match="TASK.CL is inactive"):
-        text = p.to_string(validate=True)
-    assert "\tL=3" in text and "CL=" not in text
