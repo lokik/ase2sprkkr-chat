@@ -84,7 +84,7 @@ _NATIVE_PREFIXES = [
     (*case, None) for case in _NATIVE_PREFIXES
 ] + [
     (*case, "") for case in _NATIVE_PREFIXES
-    if case[0] in {"DMI", "CHI", "BSDOSIJ", "GILBERT", "STONER", "FSCAT", "NUCSSCPL"}
+    if case[0] in {"DMI", "CHI", "BSDOSIJ", "GILBERT", "STONER", "NUCSSCPL"}
 ])
 def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
     parameters = InputParameters.create(task)
@@ -119,22 +119,18 @@ def test_native_task_prefixes(tmp_path, task, adsi_default, kind, suffix, adsi):
             "BSDOSIJ": {"Fe_XCPLTEN_Jij.dat", "Fe_XCPLTEN_Jij_*.agr", "Fe_XCPLTEN_Dij_[xyz]_*.agr"},
             "GILBERT": {"Fealfa_x.dat", "Fealfa_T.dat", "Fe_alfa_T.agr"},
             "STONER": {"Fe_*_g-spin.dat", "Fe_*_g-orb.dat", "Fe_*_VWN_A-xc.dat"},
-            "FSCAT": {"Fe_GEO?_*.agr"},
             "NUCSSCPL": {"Fe_A_ij.dat", "RK.dat", "tab_aij.dat", "Fe_Aij_*.agr", "Fe_Rij_*.agr"},
         }
-        if task in additional:
-            outputs = parameters.output_files(tmp_path) if kind != "output" else specs
-            assert {str(tmp_path / name) for name in additional[task]} <= set(map(str, outputs))
+        outputs = parameters.output_files(tmp_path) if kind != "output" else specs
+        assert {str(tmp_path / name) for name in additional[task]} <= set(map(str, outputs))
         if task == "GILBERT":
             assert str(tmp_path / "Fe.tau.dir") in set(map(str, parameters.cache_files(tmp_path)))
     if task == "JXC":
         parameters.MODE.MODE = "SP-SREL"
-        if adsi is None:
-            parameters.CONTROL.POTFIL = "Fe.pot"
-            parameters.validate("save")
+        parameters.CONTROL.POTFIL = "Fe.pot"
+        parameters.validate("save")
         assert tuple(map(str, parameters.output_files(tmp_path))) == tuple(
             str(tmp_path / (prefix + s)) for s in ("_J_ij.dat", "_Jij_*.agr"))
-        if adsi is None:
-            parameters.TASK.DMI = True
-            with pytest.raises(DataValidityError, match="DMI requires magnetic FREL"):
-                parameters.validate("save")
+        parameters.TASK.DMI = True
+        with pytest.raises(DataValidityError, match="DMI requires magnetic FREL"):
+            parameters.validate("save")

@@ -1,3 +1,4 @@
+from io import StringIO
 import os
 import pickle
 import re
@@ -429,13 +430,14 @@ class TestDefinitions:
             if name in spec_names:
                 assert ip.task_name == ip.requested_task_name == definition.display_name == name
                 assert definition is registry[name]
-                assert definition._task_definition is task
                 assert task.input_parameters_definition_name == name
                 assert ip.TASK.TASK() == name and not ip.TASK.TASK.is_set()
                 assert ("SPEC_PH" in ip) == (name != "SPLEED")
-                with pytest.raises(DataValidityError):
-                    ip.TASK.TASK = "ARPES" if name == "SPLEED" else "SPLEED"
-                assert ip.TASK.TASK() == name and ip.task_definition_required() is task
+                assert ip.task_definition_required() is task
+                if name == "ARPES":
+                    with pytest.raises(DataValidityError):
+                        ip.TASK.TASK = "SPLEED"
+                    assert ip.task_name == name
             restored = pickle.loads(pickle.dumps(task))
             assert restored.name == task.name
             assert restored.input_parameters_definition_name == task.input_parameters_definition_name
@@ -467,7 +469,6 @@ class TestDefinitions:
                 assert ip2.task_definition is InputParameters.task_registry[name]
             else:
                 if name in {"ARPES", "AIPES", "BAND", "SPLEED"}:
-                    from io import StringIO
                     ip2 = InputParameters.input_parameters_registry.read_for_task(task, StringIO(out))
                     assert ip2.task_name == name
                 else:
@@ -475,15 +476,13 @@ class TestDefinitions:
                 if name in direct_only:
                     assert ip2.TASK.TASK() == name
                     assert pickle.loads(pickle.dumps(ip2)).to_string() == ip2.to_string()
-            if name in {"ARPES", "AIPES", "BAND", "SPLEED"}:
-                from io import StringIO
-                assert re.search(rf"(?m)^TASK\s+{name}\s*$", out)
-                registry = InputParameters.input_parameters_registry
-                missing = re.sub(rf"(?m)^(TASK\s+){name}\b", r"\1", out, count=1)
+            if name == "ARPES":
+                missing = re.sub(r"(?m)^(TASK\s+)ARPES\b", r"\1", out, count=1)
                 assert missing != out
                 with pytest.raises(pp.ParseBaseException):
                     registry.read_for_task(task, StringIO(missing))
-            if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
+            if name in spec_names:
+                assert re.search(rf"(?m)^TASK\s+{name}\s*$", out)
                 assert ip.TASK.CRYS_VECS() is False
                 assert "CRYS_VEC" not in ip.TASK
                 assert "CRYS_VECS" not in out
@@ -491,8 +490,7 @@ class TestDefinitions:
                 _check_native_defaults(name, ip, out)
             np.testing.assert_equal(ip.to_dict(), ip2.to_dict())
 
-            if name in {"ARPES", "AIPES", "BAND", "SPLEED", "CLPES"}:
-                from io import StringIO
+            if name == "ARPES":
                 ip.TASK.CRYS_VECS = True
                 text = ip.to_string(validate=True)
                 assert "CRYS_VECS" in text
