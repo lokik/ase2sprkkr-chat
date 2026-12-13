@@ -112,14 +112,14 @@ def test_tau_definitions_are_independent():
     assert first["BZINT"].default_value == "CLUSTER"
     assert second["BZINT"].default_value == "POINTS"
 
-@pytest.mark.parametrize("grid, minimum", [(2, 4), (3, 2), (4, 4), (6, 4), (9, 3), (10, 12)])
-def test_energy_grid_minimum(grid, minimum):
-    p = InputParametersDefinition('energy-test', [
-        TASK('DOS'), ENERGY(grid=grid, ne=minimum)]).create_object()
-    p.ENERGY.validate("setup")
-    p.ENERGY.NE.set(minimum - 1)
-    with pytest.raises(DataValidityError, match=f"GRID={grid} requires NE>={minimum}"):
-        p.ENERGY.validate("setup")
+def test_energy_grid_minimum():
+    e = InputParameters.create("SCF").ENERGY
+    for grid, minimum in ((2, 4), (3, 2), (4, 4), (6, 4), (9, 3), (10, 12)):
+        e.set(GRID=grid, NE=minimum)
+        e.validate("setup")
+        e.NE.set(minimum - 1)
+        with pytest.raises(DataValidityError, match=f"GRID={grid} requires NE>={minimum}"):
+            e.validate("setup")
 
 
 @pytest.mark.parametrize("task", ["WFPLOT", "T1", "BSFKK"])
@@ -144,16 +144,14 @@ def test_energy_mesh_minimum_applies_to_second_contour(grid, ne, index):
     e.validate("setup")
 
 
-@pytest.mark.parametrize("grid,ne,valid", [
-    (5, [30, 50], True), (3, 30, True),
-    ([5, 8], 30, True), ([8, 3], 30, True), (8, 30, False), ([8, 5], 30, False),
-])
-def test_split_energy_grid_combination(grid, ne, valid):
+def test_split_energy_grid_combination():
     e = InputParameters.create("SCF").ENERGY
-    e.set(GRID=grid, NE=ne, SPLITSS=True)
-    if valid:
+    e.SPLITSS = True
+    for grid, ne in ((5, [30, 50]), (3, 30), ([5, 8], 30), ([8, 3], 30)):
+        e.set(GRID=grid, NE=ne)
         e.validate("setup")
-    else:
+    for grid in (8, [8, 5]):
+        e.set(GRID=grid, NE=30)
         with pytest.raises(DataValidityError, match="SPLITSS requires GRID=5"):
             e.validate("setup")
 
@@ -187,14 +185,20 @@ def test_split_disabled_for_single_site_diagnostics():
     assert exc.value.paths == (("CONTROL", "FSOHFF"),)
 
 
-@pytest.mark.parametrize("flag", ["ENERGY.SPLITSS", "CONTROL.FSOHFF"])
-def test_split_energy_control_flags(flag):
+def test_split_energy_control_flags():
     p = InputParameters.create("SCF")
     assert not p.has_separate_single_site_energy_contour()
-    p.set({flag: True})
-    assert p.has_separate_single_site_energy_contour()
-    p.ENERGY.set(GRID=[5, 3], NE=30)
+    p.ENERGY.set(GRID=[5, 3], NE=30, SPLITSS=True)
     p.ENERGY.validate("setup")
+    assert p.has_separate_single_site_energy_contour()
+    p.CONTROL.FSOHFF = True
+    p.ENERGY.SPLITSS = False
+    assert p.has_separate_single_site_energy_contour()
+    p.ENERGY.validate("setup")
+    p.CONTROL.FSOHFF = False
+    assert not p.has_separate_single_site_energy_contour()
+    with pytest.raises(DataValidityError, match="requires exactly one value without SPLITSS"):
+        p.ENERGY.validate("setup")
 
 
 def test_compton_energy_contours_are_independent_of_task_splitss():
@@ -252,20 +256,15 @@ def test_combined_energy_grid_requires_task_opt_in():
         e.GRID.set(11)
 
 
-def test_combined_energy_grid_absolute_bounds():
+def test_combined_energy_grid_bounds():
     e = InputParameters.create("JALF").ENERGY
     e.set(GRID=11, NE3=12, NE5=20, EMIN=-.2, EMAX=.6, E53=.4)
     e.validate("setup")
-    for e53 in (-.3, .7):
-        e.E53 = e53
+    for value in (-.3, .7):
+        e.E53 = value
         with pytest.raises(DataValidityError, match="EMIN < E53 < EMAX"):
             e.validate("setup")
-
-
-def test_combined_energy_grid_relative_bounds_are_not_absolute():
-    e = InputParameters.create("JALF").ENERGY
-    e.set(GRID=11, NE3=12, NE5=20, E53=.4,
-          EMIN=.5, EMAX=.6, EMINEV=-5., EMAXEV=0.)
+    e.set(E53=.4, EMIN=.5, EMINEV=-5., EMAXEV=0.)
     with pytest.warns(DataValidityWarning, match="relative energy bounds are present"):
         e.validate("setup")
 
@@ -281,21 +280,20 @@ def test_unsplit_energy_requires_one_value():
     e.validate("setup")
 
 
-@pytest.mark.parametrize("names", [("ENERGY.SPLITSS",), ("CONTROL.FSOHFF",),
-                                  ("ENERGY.SPLITSS", "CONTROL.FSOHFF")])
-def test_single_energy_contour(names):
+def test_single_energy_contour():
     p = InputParameters.create("PHAGEN")
-    p.set(dict.fromkeys(names, True))
-    with pytest.raises(DataValidityError, match="requires a single energy contour") as exc:
-        p.ENERGY.validate("setup")
-    assert exc.value.paths == tuple(tuple(name.split(".")) for name in names)
-
-
-@pytest.mark.parametrize("name,value", [("GRID", [5, 5]), ("NE", [20, 20])])
-def test_single_contour_requires_one_value(name, value):
-    e = InputParameters.create("PHAGEN").ENERGY
-    with pytest.raises(DataValidityError):
-        e[name].set(value)
+    for name, value in (("GRID", [5, 5]), ("NE", [20, 20])):
+        with pytest.raises(DataValidityError):
+            p.ENERGY[name].set(value)
+    for names in (("ENERGY.SPLITSS",), ("ENERGY.SPLITSS", "CONTROL.FSOHFF"),
+                  ("CONTROL.FSOHFF",)):
+        p.set({"ENERGY.SPLITSS": "ENERGY.SPLITSS" in names,
+               "CONTROL.FSOHFF": "CONTROL.FSOHFF" in names})
+        with pytest.raises(DataValidityError, match="requires a single energy contour") as exc:
+            p.ENERGY.validate("setup")
+        assert exc.value.paths == tuple(tuple(name.split(".")) for name in names)
+    p.CONTROL.FSOHFF = False
+    p.ENERGY.validate("setup")
 
 
 def test_restricted_energy_grid_choices():
