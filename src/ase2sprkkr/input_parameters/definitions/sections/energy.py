@@ -2,7 +2,7 @@
 from functools import partial
 
 from ....common.configuration_definitions import Switch, switch
-from ....common.configuration_expressions import And, Equal, ErrorIf, First, Greater, If, In, IsSet, Or, Value
+from ....common.configuration_expressions import And, Equal, ErrorIf, First, Greater, If, In, IsSet, NotSet, Or, Value
 from ....common.grammar_types import SetOf, Energy, Integer, Keyword, flag
 from ....common.warnings import DataValidityError, DataValidityWarning, only_complete
 from ...input_parameters_definitions import InputValueDefinition as V, InputSectionDefinition as Section
@@ -124,9 +124,9 @@ def _energy_bound(name, absolute_default, relative_default, info):
     SPRKKR uses its task-specific or Fermi-energy fallback.
     """
     if absolute_default is not None:
-        absolute_default = If(IsSet(f"ENERGY.{name}EV", allow_dangerous=True), None, absolute_default)
+        absolute_default = If(NotSet(f"ENERGY.{name}EV"), absolute_default, None)
     if relative_default is not None:
-        relative_default = If(IsSet(f"ENERGY.{name}", explicit=True, allow_dangerous=True), None, relative_default)
+        relative_default = If(NotSet(f"ENERGY.{name}", explicit=True), relative_default, None)
     return [
         V(name, float, absolute_default, is_optional=True,
           info=f"{info} in Ry. When both relative bounds (EMINEV and EMAXEV) "

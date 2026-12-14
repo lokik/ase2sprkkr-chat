@@ -1,6 +1,7 @@
 """Shared energy defaults must keep task values, precedence, and copy semantics."""
 import pytest
 from ase2sprkkr.common.configuration_expressions import Equal, First
+from ase2sprkkr.common.dangerous_values import DangerousValue
 from ase2sprkkr.input_parameters.definitions.sections.energy import conditional_energy_parameters
 
 from ase2sprkkr.input_parameters.input_parameters import InputParameters
@@ -94,6 +95,15 @@ def test_energy_bound_presence():
     assert "EMIN" not in energy and "EMINEV" not in energy
     assert "EMAX" in energy and "EMAXEV" in energy
     assert energy.EMAX() is None and energy.EMAXEV() == 5.0
+
+
+def test_dangerous_energy_bounds_suppress_alternative_defaults():
+    energy = InputParametersDefinition('energy-test', [
+        TASK('DOS'), ENERGY(emin=-.2, emax=None, emaxev=5.0)]).create_object().ENERGY
+    assert (energy.EMIN(), energy.EMAXEV()) == (-.2, 5.)
+    energy.EMINEV = DangerousValue(-3., validate=False)
+    energy.EMAX = DangerousValue(.8, validate=False)
+    assert energy.EMIN() is None and energy.EMAXEV() is None
 
 
 def test_relative_defaults_without_absolute_fallback():
