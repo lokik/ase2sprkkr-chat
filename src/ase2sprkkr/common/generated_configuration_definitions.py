@@ -125,7 +125,7 @@ class Length(InheritingValueModifier):
         if any(size != length and not (length == 0 and size is None) for _, size in lengths):
             issue = LengthMismatchWarning if why in ("set", "setup") and parsed is None else DataValidityError
             details = ", ".join(f"{name}={size}" for name, size in lengths)
-            reference = f" from {option.name}={length}" if has_explicit_length else ""
+            reference = f" from {option.display_name}={length}" if has_explicit_length else ""
             return issue(f"Lengths differ{reference}: {details}")
 
     validators = (_validate_length.__func__,)
@@ -168,7 +168,7 @@ class Length(InheritingValueModifier):
             value = source(unpack=False, all_values=True)
             if source._definition.is_repeated or not isinstance(value, DangerousValue):
                 value = DangerousValue.unwrap(value)
-                yield source.name, None if value is None else len(value)
+                yield source.display_name, None if value is None else len(value)
 
     def stage_generated(self, option, transaction, value, key=_NO_KEY):
         """Resize all sources atomically for an explicit length assignment."""

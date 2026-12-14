@@ -79,6 +79,8 @@ class ContainerDefinition(RealItemDefinition):
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
         condition=None,
         assignment_priority=(),
+        display_name=None,
+        aliases=(),
     ):
         """
         Definition of container (e.g. section of an input file).
@@ -103,6 +105,8 @@ class ContainerDefinition(RealItemDefinition):
         super().__init__(
             name=name,
             written_name=written_name,
+            display_name=display_name,
+            aliases=aliases,
             is_optional=is_optional,
             is_hidden=is_hidden,
             is_expert=is_expert,

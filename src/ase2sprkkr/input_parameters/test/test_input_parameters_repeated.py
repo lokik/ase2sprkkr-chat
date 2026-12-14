@@ -429,8 +429,8 @@ def test_switch_shared_alias_and_assignment_priority():
 
     definition = cd.InputParametersDefinition("variant", [
         cd.InputSectionDefinition("TASK", [*switch("ENERGY.NE", {
-            1: V(("SINGLE", "X"), int, written_name="X", is_optional=True),
-            5: V(("ARRAY", "X"), int, written_name="X", is_repeated="NUMBERED",
+            1: V("SINGLE", int, display_name="X", is_optional=True),
+            5: V("ARRAY", int, display_name="X", is_repeated="NUMBERED",
                  default_value=default),
             3: [],
         })]),

@@ -176,6 +176,11 @@ class Configuration:
         """
         return self._definition.name
 
+    @property
+    def display_name(self):
+        """Public name of the option or section."""
+        return self._definition.display_name
+
     def _as_dict(self, get, *, explicit=False):
         raise NotImplementedError()
 

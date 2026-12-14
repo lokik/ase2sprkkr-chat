@@ -105,9 +105,9 @@ def _BSF_TASK():
                         info="Number of segments in the custom k-path",
                     ),
                     V(
-                        ("KA_EK", "KA"),
+                        "KA_EK",
                         SetOf(float, length=3),
-                        written_name="KA",
+                        display_name="KA",
                         condition=no_kpath,
                         is_repeated="NUMBERED",
                         item_default=[0.0, 0.0, 0.0],
@@ -128,9 +128,9 @@ def _BSF_TASK():
                 ],
                 False: [
                     V(
-                        ("KA_KK", "KA"),
+                        "KA_KK",
                         SetOf(float, length=3),
-                        written_name="KA",
+                        display_name="KA",
                         info="Origin of the K-K plane in Cartesian coordinates in units of 2π/a",
                         is_optional=True,
                     ),

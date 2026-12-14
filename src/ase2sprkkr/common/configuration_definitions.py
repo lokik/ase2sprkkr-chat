@@ -426,17 +426,25 @@ class RealItemDefinition(BaseDefinition):
         warning_condition: Optional[Validator] = None,
         validators: Optional[Union[Validator, Iterable[Validator]]] = (),
         plot=None,
-        indent=None
+        indent=None,
+        display_name=None,
+        aliases=(),
     ):
         """
         Parameters
         ----------
-         name: str | Tuple(str)
-           Name of the value/section
+         name: str
+           Structural name of the value/section.
+
+         display_name: str or None
+           Public name used in diagnostics and runtime lookup. Defaults to name.
+
+         aliases: iterable of str
+           Additional runtime and parser names.
 
          written_name: str or None
            Native file name, accepted by the parser and used when writing.
-           It does not create a runtime alias. Default None means use the name.
+           It does not create a runtime alias. Defaults to display_name.
 
          is_optional: bool or callable
            If True, the section/value may be omitted from input. A callable
@@ -512,10 +520,9 @@ class RealItemDefinition(BaseDefinition):
             Vytiskne daný string před názvem
         """
         if isinstance(name, (tuple, list)):
-            self._aliases = tuple(name[1:])
-            name = name[0]
-        else:
-            self._aliases = ()
+            raise TypeError("Use display_name or aliases instead of a tuple of names")
+        self._display_name = display_name
+        self._aliases = tuple(aliases)
         super().__init__(name, is_optional, condition)
         self.written_name = written_name
 
@@ -583,8 +590,12 @@ class RealItemDefinition(BaseDefinition):
 
     @property
     def all_names(self):
-        """Internal identity and explicitly declared aliases."""
-        return (self.name, *self._aliases)
+        """Structural name, public name and additional aliases."""
+        return tuple(dict.fromkeys((self.name, self.display_name, *self._aliases)))
+
+    @property
+    def display_name(self):
+        return self._display_name or self.name
 
     def enrich(self, option):
         if self.plot:
@@ -603,7 +614,7 @@ class RealItemDefinition(BaseDefinition):
 
     @property
     def written_name(self):
-        return self.__dict__.get("_written_name", self.__dict__.get("written_name")) or self.name
+        return self.__dict__.get("_written_name", self.__dict__.get("written_name")) or self.display_name
 
     @written_name.setter
     def written_name(self, value):
@@ -795,8 +806,6 @@ class RealItemDefinition(BaseDefinition):
 
     def _get_init_args_for_copy(self, **kwargs):
         out = super()._get_init_args_for_copy(**kwargs)
-        if self._aliases and "name" in out and "name" not in kwargs:
-            out["name"] = (self.name, *self._aliases)
         if not self.is_repeated and kwargs.get("is_repeated") and "repeated_count" in out and "repeated_count" not in kwargs:
             out["repeated_count"] = None
         return out

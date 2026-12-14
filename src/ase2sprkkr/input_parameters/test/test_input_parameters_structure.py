@@ -32,8 +32,8 @@ def _generated_one(section):
 
 @pytest.mark.parametrize("explicit_native_alias", (False, True))
 def test_written_name_is_only_a_native_name(explicit_native_alias):
-    names = ("INTERNAL", "ALIAS", "NATIVE") if explicit_native_alias else ("INTERNAL", "ALIAS")
-    schema = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [V(names, int, written_name="NATIVE")]})
+    aliases = ("ALIAS", "NATIVE") if explicit_native_alias else ("ALIAS",)
+    schema = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [V("INTERNAL", int, aliases=aliases, written_name="NATIVE")]})
     for name in ("INTERNAL", "ALIAS", "NATIVE"):
         section = schema.read_from_string(f"ENERGY {name}=7").ENERGY
         assert section["INTERNAL"]() == 7 and "NATIVE=7" in section.to_string()
@@ -173,6 +173,11 @@ def test_copy_rederives_type_and_expert_defaults():
     assert not value.copy(is_expert=True).is_always_added
     assert V("A", int, is_always_added=True).copy(is_expert=True).is_always_added
     assert value.copy(name="B").written_name == "B"
+    assert value.copy(name="B").display_name == "B"
+    named = V("A", int, display_name="PUBLIC", aliases=("OLD",))
+    copied = named.copy(name="B")
+    assert copied.display_name == copied.written_name == "PUBLIC"
+    assert copied.all_names == ("B", "PUBLIC", "OLD")
     assert V("A", int, written_name="NATIVE").copy(name="B").written_name == "NATIVE"
 
     class SpecializedValue(V):
@@ -260,10 +265,14 @@ def test_spec_momentum_scan():
 
 def test_length_reports_all_mismatches_once():
     definition = cd.InputParametersDefinition.definition_from_dict({"ENERGY": [
-        V("N", Length("A", "B", "C")),
-        *(V(name, gt.Array(int), is_optional=True) for name in ("A", "B", "C")),
+        V("N", Length("A_internal", "B", "C")),
+        V("A_internal", gt.Array(int), display_name="A", is_optional=True),
+        *(V(name, gt.Array(int), is_optional=True) for name in ("B", "C")),
     ]})
     section = definition.create_object().ENERGY
+    assert section.A is section["A_internal"]
+    assert section.A.display_name == "A"
+    assert section.A._get_path() == "ENERGY.A_internal"
     message = "Lengths differ: A=1, B=2, C=3"
     with pytest.warns(DataValidityWarning, match=message) as issues:
         section.set(A=[1], B=[1, 2], C=[1, 2, 3])
@@ -823,7 +832,7 @@ def test_switch_native_names_and_shared_members():
     mode = gt.Keyword("ALIAS_MODE", "TEXT", "DECLARED", "INT", "EMPTY", aliases={"NATIVE_ALIAS": "ALIAS_MODE"})
     schema = _switch_schema([V("MODE", mode), *switch("MODE", {
         "ALIAS_MODE": "TEXT", "TEXT": ["A_text"],
-        "DECLARED": V(("A_text", "ALIAS"), str, written_name="A"),
+        "DECLARED": V("A_text", str, aliases=("ALIAS",), written_name="A"),
         "INT": V("A_int", int, written_name="A"), "EMPTY": [],
     })])
     section = schema.read_from_string("ENERGY MODE=NATIVE_ALIAS A=hello").ENERGY
